@@ -355,7 +355,71 @@
         }
       }
     </style>
-  </head>
+  <style id="navigation-layout">
+/* Shared by the online pages and the offline editions. */
+:root {
+  --link-gap: 16px;
+  --link-inset: 24px;
+}
+
+@media (max-width: 640px) {
+  :root {
+    --link-gap: 12px;
+    --link-inset: 16px;
+  }
+}
+
+#opening-links {
+  position: fixed;
+  z-index: 120;
+  left: max(var(--link-inset), env(safe-area-inset-left));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: baseline;
+  gap: var(--link-gap);
+}
+
+#opening-links > a {
+  position: static;
+  color: #b8c3cb;
+  text-decoration: none;
+}
+#opening-links > a:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+html body :is(#opening-links > a, #journey-links #vehicle-preview-link,
+  #ti-ending-archive, footer nav a, footer nav #replay,
+  .preview-actions a, .topbar a, a.bottom[data-return],
+  .archive-index a, .archive-overview a, .visitor-vehicle-index a):not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0;
+  font: 400 12px/1.4 Arial, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  letter-spacing: .06em;
+  text-align: center;
+  white-space: nowrap;
+}
+
+html body :is(footer nav.series-nav, footer nav.series, footer nav:has(#vehicle-preview-link),
+  .preview-actions, .archive-index, .archive-overview, .visitor-vehicle-index) {
+  column-gap: var(--link-gap);
+  align-items: center;
+}
+html body footer nav:is(.series-nav, .series) {
+  justify-content: flex-end;
+}
+
+/* Match both RETURN links to the content edge on wide preview screens. */
+body[data-return-base] .topbar {
+  padding-inline: max(var(--pad), calc((100% - 1320px) / 2 + var(--pad)));
+}
+</style>
+</head>
   <body data-phase="migration">
     <div id="cut" aria-hidden="true"></div>
     <div class="frame top"></div>
@@ -30898,6 +30962,85 @@ void main() {
         }
         return (gpuType !== void 0 && (result.gpuType = gpuType), result);
       }
+// Each rotating ring keeps its own pivot. Combine only rigid parts with the
+// same finish, shadow behaviour and vertex attributes; markings keep their pass.
+function batchMigrationRings(ark) {
+  const fixedRingParts = new Set(["", "habitat-spoke-hubs", "tubular-ring-spokes",
+    "recessed-ring-pressure-backs", "habitat-shield-edge-bands"]);
+  for (const owner of [ark, ...ark.userData.habitatRings]) {
+    const batches = new Map();
+    for (const mesh of owner.children) {
+      if (!mesh.isMesh || mesh.isInstancedMesh || !mesh.visible || mesh.material.transparent) continue;
+      if (owner === ark ? mesh.name !== "pressure-module" : !fixedRingParts.has(mesh.name)) continue;
+      const attributes = Object.entries(mesh.geometry.attributes).map(([name, attr]) =>
+        [name, attr.itemSize, attr.normalized, attr.array.constructor.name].join("/")
+      ).sort().join(",");
+      const key = [mesh.material.uuid, mesh.castShadow, mesh.receiveShadow, attributes].join("|");
+      if (!batches.has(key)) batches.set(key, []);
+      batches.get(key).push(mesh);
+    }
+    for (const meshes of batches.values()) {
+      if (meshes.length < 2) continue;
+      const first = meshes[0];
+      if (owner === ark) {
+        const modules = new InstancedMesh(first.geometry, first.material, meshes.length);
+        meshes.forEach((mesh, i) => { mesh.updateMatrix(); modules.setMatrixAt(i, mesh.matrix); });
+        modules.instanceMatrix.needsUpdate = true;
+        modules.computeBoundingSphere();
+        modules.name = "pressure-module-batch";
+        modules.castShadow = first.castShadow;
+        modules.receiveShadow = first.receiveShadow;
+        modules.userData.blueprintPart = first.userData.blueprintPart;
+        owner.remove(...meshes);
+        owner.add(modules);
+        continue;
+      }
+      const geometries = meshes.map(mesh => {
+        mesh.updateMatrix();
+        const geometry = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+        geometry.computeBoundingBox();
+        const center = geometry.boundingBox.getCenter(new Vector3());
+        const extent = geometry.boundingBox.getSize(new Vector3()).multiplyScalar(.5);
+        const position = geometry.getAttribute("position"), local = new Float32Array(position.count * 3);
+        for (let i = 0; i < position.count; i++) {
+          local[i * 3] = (position.getX(i) - center.x) / Math.max(.01, extent.x);
+          local[i * 3 + 1] = (position.getY(i) - center.y) / Math.max(.01, extent.y);
+          local[i * 3 + 2] = (position.getZ(i) - center.z) / Math.max(.01, extent.z);
+        }
+        geometry.setAttribute("voyagePartLocal", new Float32BufferAttribute(local, 3));
+        geometry.clearGroups();
+        return geometry.applyMatrix4(mesh.matrix);
+      });
+      const combined = mergeGeometries(geometries);
+      geometries.forEach(geometry => geometry.dispose());
+      if (!combined) continue;
+      const batch = new Mesh(combined, first.material);
+      batch.name = "habitat-ring-hardware-batch";
+      batch.castShadow = first.castShadow;
+      batch.receiveShadow = first.receiveShadow;
+      batch.userData.blueprintPart = first.userData.blueprintPart;
+      owner.remove(...meshes);
+      owner.add(batch);
+    }
+  }
+}
+
+// Retain the original part-space wear masks after rigid geometry is combined.
+function restoreRingWearCoordinates(ark) {
+  ark.traverse(mesh => {
+    if (!mesh.isMesh || !mesh.geometry.hasAttribute("voyagePartLocal")) return;
+    const material = mesh.material;
+    const compile = material.onBeforeCompile.bind(material);
+    const key = material.customProgramCacheKey.bind(material);
+    material.onBeforeCompile = (shader, renderer) => {
+      compile(shader, renderer);
+      shader.vertexShader = "attribute vec3 voyagePartLocal;\n" + shader.vertexShader.replace(
+        "vVoyagePart = (transformed-voyagePartCentre)/voyagePartExtent;", "vVoyagePart = voyagePartLocal;");
+    };
+    material.customProgramCacheKey = () => key() + "-ring-part-space";
+  });
+}
+
       function createFleetLOD(fleet2, tier2) {
         let threshold = { low: 200, mid: 140, high: 100 }[tier2],
           data = fleet2.map((ship) => {
@@ -58894,6 +59037,7 @@ leadShadowUniform.value = phase2 === "migration" ? 1 : 0;
             quietSpace: phase === "migration",
           })),
           (fleet = [...createFleet(tier, 5, phase === "migration"), createReferenceArk(tier, phase === "migration")]),
+          batchMigrationRings(fleet[5]),
           (fleetLOD = createFleetLOD(fleet, tier)),
           fleet.forEach((ship) => scene.add(ship)),
           phase === "migration" &&
@@ -58901,6 +59045,7 @@ leadShadowUniform.value = phase2 === "migration" ? 1 : 0;
             (ringVibration = createApproachVibration(fleet[5]))),
           (fitVoyageShadow = createVoyageShadowFit(keyLight, fleet)),
           (window.VOYAGE_AGEING = installVoyageAgeing(fleet, tier)),
+          restoreRingWearCoordinates(fleet[5]),
           (window.VOYAGE_ENGINES = installVoyageEngineGlow(
             fleet,
             tier,

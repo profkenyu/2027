@@ -366,7 +366,71 @@
         display: block;
       }
     </style>
-  </head>
+  <style id="navigation-layout">
+/* Shared by the online pages and the offline editions. */
+:root {
+  --link-gap: 16px;
+  --link-inset: 24px;
+}
+
+@media (max-width: 640px) {
+  :root {
+    --link-gap: 12px;
+    --link-inset: 16px;
+  }
+}
+
+#opening-links {
+  position: fixed;
+  z-index: 120;
+  left: max(var(--link-inset), env(safe-area-inset-left));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: baseline;
+  gap: var(--link-gap);
+}
+
+#opening-links > a {
+  position: static;
+  color: #b8c3cb;
+  text-decoration: none;
+}
+#opening-links > a:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+html body :is(#opening-links > a, #journey-links #vehicle-preview-link,
+  #ti-ending-archive, footer nav a, footer nav #replay,
+  .preview-actions a, .topbar a, a.bottom[data-return],
+  .archive-index a, .archive-overview a, .visitor-vehicle-index a):not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0;
+  font: 400 12px/1.4 Arial, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  letter-spacing: .06em;
+  text-align: center;
+  white-space: nowrap;
+}
+
+html body :is(footer nav.series-nav, footer nav.series, footer nav:has(#vehicle-preview-link),
+  .preview-actions, .archive-index, .archive-overview, .visitor-vehicle-index) {
+  column-gap: var(--link-gap);
+  align-items: center;
+}
+html body footer nav:is(.series-nav, .series) {
+  justify-content: flex-end;
+}
+
+/* Match both RETURN links to the content edge on wide preview screens. */
+body[data-return-base] .topbar {
+  padding-inline: max(var(--pad), calc((100% - 1320px) / 2 + var(--pad)));
+}
+</style>
+</head>
   <body data-artwork="event-horizon">
     <canvas
       id="view"
@@ -25498,8 +25562,8 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
           lastTick = 0,
           lastDraw = 0,
           clock = 0,
-          slow = 0,
-          mean = 16,
+          slowForMs = 0,
+          resolutionScale = 1,
           lastReadout = 0;
         const input = {
           azimuth: 0.18,
@@ -25671,7 +25735,7 @@ void main(){
           const q = tiers[level];
           width = innerWidth;
           height = innerHeight;
-          dpr = Math.min(devicePixelRatio || 1, q.ratio, q.cap / Math.max(width, height));
+          dpr = Math.min(devicePixelRatio || 1, q.ratio, q.cap / Math.max(width, height)) * resolutionScale;
           canvas.width = Math.max(1, Math.round(width * dpr));
           canvas.height = Math.max(1, Math.round(height * dpr));
           gl.viewport(0, 0, canvas.width, canvas.height);
@@ -26108,6 +26172,32 @@ void main(){
                 ? "긴 경로"
                 : Math.round(sim.gate * 100) + "%";
         }
+        function adaptQuality(interval) {
+          if (query.has("quality") || (!level && resolutionScale < 1)) return;
+          if (!interval) {
+            slowForMs = 0;
+            return;
+          }
+          // Count visible draw time. One long interruption can add at most 250 ms.
+          const sample = Math.min(interval, 250);
+          const budget = 1000 / tiers[level].fps;
+          slowForMs = Math.max(0, slowForMs + (interval > budget * 1.9 ? sample : -sample));
+          if (slowForMs < 6000) return;
+          slowForMs = 0;
+          qualityChanges++;
+          if (resolutionScale === 1) {
+            // Reduce shaded pixels by 36% while retaining the ray integration.
+            resolutionScale = 0.8;
+            resize();
+            return;
+          }
+          level--;
+          try {
+            initGL();
+          } catch (error) {
+            failure(error);
+          }
+        }
         function frame(now) {
           requestAnimationFrame(frame);
           if (document.hidden || lost || probeLost || dialog.open) {
@@ -26119,7 +26209,7 @@ void main(){
           if (!paused) update(dt);
           if (paused && !dirty) return;
           if (now - lastDraw < 1000 / tiers[level].fps - 0.8) return;
-          const interval = now - lastDraw;
+          const interval = lastDraw ? now - lastDraw : 0;
           lastDraw = now;
           paint();
           dirty = false;
@@ -26127,21 +26217,7 @@ void main(){
             ui();
             lastReadout = now;
           }
-          if (!query.has("quality") && level > 0 && !paused && interval < 150) {
-            mean += (interval - mean) * 0.025;
-            slow =
-              mean > (1000 / tiers[level].fps) * 1.9 ? slow + dt : Math.max(0, slow - dt * 0.5);
-            if (slow > 6) {
-              level--;
-              qualityChanges++;
-              slow = 0;
-              try {
-                initGL();
-              } catch (error) {
-                failure(error);
-              }
-            }
-          }
+          if (!paused) adaptQuality(interval);
         }
         $("sound").addEventListener("click", () => audio.toggle());
         $("restart").addEventListener("click", reset);
@@ -26173,6 +26249,7 @@ void main(){
           if (keys.includes(e.code)) e.preventDefault();
           if (e.code === "KeyP" && !e.repeat) {
             paused = !paused;
+            lastTick = lastDraw = 0;
             release();
             if (paused) audio.suspend();
             else audio.resume();
@@ -26246,6 +26323,7 @@ void main(){
             work: "event-horizon",
             quality: names[level],
             qualityChanges,
+            resolutionScale,
             time: clock,
             finite: [clock, sim.distance, sim.azimuth, sim.elevation, sim.gate, sim.shear].every(
               Number.isFinite,

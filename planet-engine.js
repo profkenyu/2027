@@ -51725,15 +51725,26 @@ var<${access}> ${name} : ${structName};`;
     }
   };
   function scatterCells(ring) {
-    let indices = [],
-      half = (ring.side - 1) * 0.5,
-      margin = ring.cell * Math.SQRT1_2;
+    const indices = [],
+      half = (ring.side - 1) * 0.5;
+    const margin = ring.cell * Math.SQRT1_2;
     for (let row = 0; row < ring.side; row++)
       for (let col = 0; col < ring.side; col++) {
-        let radius = Math.hypot((col - half) * ring.cell, (row - half) * ring.cell);
-        radius - margin >= ring.r1 ||
-          radius + margin <= ring.r0 ||
-          indices.push(row * ring.side + col);
+        const radius = Math.hypot(
+          (col - half) * ring.cell,
+          (row - half) * ring.cell,
+        );
+        if (radius - margin >= ring.r1 || radius + margin <= ring.r0) continue;
+        const index = row * ring.side + col;
+        if (ring.distantDensity < 1) {
+          // Keep the overlap with the middle ring dense; thin gradually beyond it.
+          const t = Math.min(1, Math.max(0, (radius - ring.r0 - 4) / 18));
+          const keep = 1 - (1 - ring.distantDensity) * t * t * (3 - 2 * t);
+          let hash = Math.imul(index ^ (index >>> 16), 0x85ebca6b);
+          hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35);
+          if (((hash ^ (hash >>> 16)) >>> 0) / 0x100000000 >= keep) continue;
+        }
+        indices.push(index);
       }
     return new Uint32Array(indices);
   }
@@ -69351,11 +69362,16 @@ body.ti-voyage #ti-transfer-trigger {
         lattice: { seed: (T2.seedBase + universeSeed()) >>> 0 },
         metric: { rs: BH.rs },
         scatter: {
-          rings: [
+          rings: entryPlanet === "terra" ? [
             { r0: 0, r1: 25.5, seg: 6, cell: pick({ high: 0.085, mid: 0.125, low: 0.21 }) },
             { r0: 22, r1: 67.5, seg: 3, cell: pick({ high: 0.29, mid: 0.42, low: 0.7 }) },
-            { r0: 64, r1: 136, seg: 1, cell: pick({ high: 0.66, mid: 1, low: 1.75 }) },
-          ],
+            {
+              r0: 64, r1: 136, seg: 1,
+              cell: pick({ high: 0.66, mid: 1, low: 1.75 }),
+              distantDensity: tier === "high" && new URLSearchParams(location.search).has("full")
+                ? 1 : pick({ high: 0.68, mid: 0.55, low: 0.42 }),
+            },
+          ] : [],
           fadeBand: 3.5,
           clumpCell: 2.35,
           minPixels: 1.3,
@@ -70034,7 +70050,7 @@ body.ti-voyage #ti-transfer-trigger {
           albedo: albedoGround(CFG.color),
           wake,
         })),
-        (field = new Field(ground, { potential })),
+        (field = CFG.scatter.rings.length ? new Field(ground, { potential }) : null),
         (scatter = new Scatter(ground, field, wake, { shade: shadeBlade(CFG.color) })),
         (beam = off("beam") ? { meshes: [] } : new Beam(ground)),
         (sky = buildSky(shadeSky)),
@@ -70501,7 +70517,7 @@ body.ti-voyage #ti-transfer-trigger {
       hud.set("fcount", scatter.stats.instances.toLocaleString()),
       hud.set("fverts", `${(scatter.stats.vertices / 1e6).toFixed(2)} M`),
       hud.set("frings", scatter.stats.rings.join(" / ")),
-      hud.set("fgrid", `${field.stats.grid}² · ${field.stats.cell.toFixed(2)} m`),
+      hud.set("fgrid", field ? `${field.stats.grid}² · ${field.stats.cell.toFixed(2)} m` : "—"),
       hud.set("nu", nuRatioCPU(BH.rBarrier, BH.start[1]).toFixed(3)),
       hud.set("limits", `${a.storageBuffers} storage / ${a.maxBufferMB} MB buffer`),
       (hasTimestamp = enableTimestamps(renderer)),
@@ -70993,15 +71009,19 @@ body.ti-voyage #ti-transfer-trigger {
       ),
       document.visibilityState === "hidden" && pause());
     async function rebuild() {
-      let t0 = performance.now();
+      const t0 = performance.now();
       await ground.recompute(renderer);
-      let t1 = performance.now();
+      const t1 = performance.now();
+      rc.ground = t1 - t0;
+      if (!field || world !== "terra") {
+        rc.field = rc.scatter = 0;
+        return;
+      }
       await field.recompute(renderer);
-      let t2 = performance.now();
-      (await scatter.recompute(renderer),
-        (rc.ground = t1 - t0),
-        (rc.field = t2 - t1),
-        (rc.scatter = performance.now() - t2));
+      const t2 = performance.now();
+      await scatter.recompute(renderer);
+      rc.field = t2 - t1;
+      rc.scatter = performance.now() - t2;
     }
     async function prewarmPipelines() {
       await renderer.compileAsync(scene, camera);

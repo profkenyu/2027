@@ -130,6 +130,19 @@
         display: inline-flex;
         align-items: center;
       }
+      #decision[data-view] {
+        align-items: flex-end;
+        padding-bottom: max(68px, calc(var(--cinema-matte, 0px) + 22px));
+        background: linear-gradient(transparent 64%, rgb(3 5 7 / 50%));
+      }
+      #decision[data-view] #decision-copy {
+        padding: 4px 16px;
+        text-shadow: 0 1px 6px #030507;
+        transition: opacity 0.5s;
+      }
+      #decision[data-view] p { color: #e2e8e9; }
+      #decision[data-view="pan"] #decision-copy { opacity: 0; }
+      #decision[data-view="strata"] h1 { display: none; }
       #decision[hidden] {
         display: none;
       }
@@ -288,7 +301,71 @@
         }
       }
     </style>
-  </head>
+  <style id="navigation-layout">
+/* Shared by the online pages and the offline editions. */
+:root {
+  --link-gap: 16px;
+  --link-inset: 24px;
+}
+
+@media (max-width: 640px) {
+  :root {
+    --link-gap: 12px;
+    --link-inset: 16px;
+  }
+}
+
+#opening-links {
+  position: fixed;
+  z-index: 120;
+  left: max(var(--link-inset), env(safe-area-inset-left));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: baseline;
+  gap: var(--link-gap);
+}
+
+#opening-links > a {
+  position: static;
+  color: #b8c3cb;
+  text-decoration: none;
+}
+#opening-links > a:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+html body :is(#opening-links > a, #journey-links #vehicle-preview-link,
+  #ti-ending-archive, footer nav a, footer nav #replay,
+  .preview-actions a, .topbar a, a.bottom[data-return],
+  .archive-index a, .archive-overview a, .visitor-vehicle-index a):not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0;
+  font: 400 12px/1.4 Arial, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  letter-spacing: .06em;
+  text-align: center;
+  white-space: nowrap;
+}
+
+html body :is(footer nav.series-nav, footer nav.series, footer nav:has(#vehicle-preview-link),
+  .preview-actions, .archive-index, .archive-overview, .visitor-vehicle-index) {
+  column-gap: var(--link-gap);
+  align-items: center;
+}
+html body footer nav:is(.series-nav, .series) {
+  justify-content: flex-end;
+}
+
+/* Match both RETURN links to the content edge on wide preview screens. */
+body[data-return-base] .topbar {
+  padding-inline: max(var(--pad), calc((100% - 1320px) / 2 + var(--pad)));
+}
+</style>
+</head>
   <body>
     <div class="matte top"></div>
     <div class="matte bottom"></div>
@@ -30285,7 +30362,83 @@ function axisCell(axis2, value) {
   }
   return lo;
 }
-function createSurface(scene2, tier2) {
+var canyonLightFiles = {
+  "low": {
+    "file": "low-b383e6572b04c832.js",
+    "vertices": 19881
+  },
+  "mid": {
+    "file": "mid-8b24440b7cef1b23.js",
+    "vertices": 48841
+  },
+  "high": {
+    "file": "high-6114c53ccce4dd09.js",
+    "vertices": 103041
+  }
+};
+
+// works/first_dawn/canyon-light.js
+var canyonDirections = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+var canyonRadii = [0, 80, 240, 650];
+function occlusionFromHorizon(heightAt, x, y, z, packed) {
+  let blocked = 0;
+  for (const [dx2, dz2] of canyonDirections) {
+    const r = canyonRadii[packed & 3];
+    packed >>>= 2;
+    if (!r) continue;
+    const horizon = Math.max(0, (heightAt(x + dx2 * r, z + dz2 * r) - y) / r);
+    blocked += horizon / Math.sqrt(1 + horizon * horizon);
+  }
+  return Math.max(0.42, 1 - blocked * 0.145);
+}
+async function loadCanyonLighting(tier2) {
+  const item = canyonLightFiles[tier2];
+  if (!item || typeof DecompressionStream === "undefined") return null;
+  const sourcePage = /\/works\/(?:candidate|first_dawn)\/[^/]+\.html$/.test(location.pathname);
+  const folder = sourcePage ? "../../assets/canyon-light/" : "./assets/canyon-light/";
+  const tag = document.createElement("script");
+  try {
+    const encoded = await new Promise((resolve) => {
+      const timeout = setTimeout(() => finish(null), 15e3);
+      function finish(value) {
+        clearTimeout(timeout);
+        tag.onload = tag.onerror = null;
+        resolve(value);
+      }
+      tag.onload = () => finish(tag.dataset.payload);
+      tag.onerror = () => finish(null);
+      tag.src = new URL(folder + item.file, document.baseURI).href;
+      document.head.append(tag);
+    });
+    if (!encoded) return null;
+    const compressed = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
+    const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"));
+    const buffer = await new Response(stream).arrayBuffer();
+    if (buffer.byteLength !== item.vertices * 5) return null;
+    return {
+      sunlight: new Float32Array(buffer, 0, item.vertices),
+      horizons: new Uint8Array(buffer, item.vertices * 4)
+    };
+  } catch {
+    return null;
+  } finally {
+    tag.remove();
+  }
+}
+async function takeCanyonLighting(pending, tier2) {
+  let timeout;
+  const budget = { low: 20, mid: 40, high: 75 }[tier2] ?? 20;
+  const fallback = new Promise((resolve) => {
+    timeout = setTimeout(() => resolve(null), budget);
+  });
+  try {
+    return await Promise.race([pending, fallback]);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function createSurface(scene2, tier2, bakedLight = null) {
   const group = new Group();
   group.name = "incised-mineral-plateau";
   group.visible = false;
@@ -30337,8 +30490,14 @@ function createSurface(scene2, tier2) {
     [0, 1],
     [0, -1]
   ], radii = [80, 240, 650];
+  const useBake = bakedLight?.horizons?.length === pos.count && bakedLight?.sunlight?.length === pos.count;
+  const sunlight = useBake ? bakedLight.sunlight : new Float32Array(pos.count);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    if (useBake) {
+      occlusion[i] = occlusionFromHorizon(heightAt, x, y, z, bakedLight.horizons[i]);
+      continue;
+    }
     let blocked = 0;
     for (const [dx2, dz2] of directions) {
       let horizon = 0;
@@ -30347,20 +30506,12 @@ function createSurface(scene2, tier2) {
       blocked += horizon / Math.sqrt(1 + horizon * horizon);
     }
     occlusion[i] = Math.max(0.42, 1 - blocked * 0.145);
+    sunlight[i] = terrainSunVisibility(heightAt, x, y, z, tier2);
   }
   geometry.setAttribute(
     "basinOcclusion",
     new Float32BufferAttribute(occlusion, 1)
   );
-  const sunlight = new Float32Array(pos.count);
-  for (let i = 0; i < pos.count; i++)
-    sunlight[i] = terrainSunVisibility(
-      heightAt,
-      pos.getX(i),
-      pos.getY(i),
-      pos.getZ(i),
-      tier2
-    );
   geometry.setAttribute(
     "basinSunlight",
     new Float32BufferAttribute(sunlight, 1)
@@ -31249,11 +31400,11 @@ function createBasinObservation() {
   return { camera, target };
 }
 
-async function readBaselineCamera() {
+async function readPlaceBaseline() {
   const db = await openExhibition();
   return new Promise((resolve, reject) => {
     const request = db.transaction("frames").objectStore("frames").get("before");
-    request.onsuccess = () => resolve(request.result?.camera);
+    request.onsuccess = () => resolve(request.result ?? null);
     request.onerror = () => reject(request.error);
   });
 }
@@ -31665,18 +31816,17 @@ function regions(model) {
 function createPlaceRecorder(renderer2, scene2, surface2, habitat2, tier2, state2) {
   const { camera: camera2 } = createBasinObservation();
   // A continuing installation keeps the lens of its original, irreplaceable photograph.
-  const lensReady = readBaselineCamera().then((saved) => {
-    if (saved?.aspect !== camera2.aspect || !(saved.fov > 0 && saved.fov < 179) ||
-        !Array.isArray(saved.position) || saved.position.length !== 3 ||
-        !Array.isArray(saved.quaternion) || saved.quaternion.length !== 4 ||
-        ![...saved.position, ...saved.quaternion].every(Number.isFinite) ||
-        Math.abs(Math.hypot(...saved.quaternion) - 1) > 0.00001) return;
+  const lensReady = readPlaceBaseline().then((frame) => {
+    if (!frame || frame.id !== "before" || frame.stage !== "before") return false;
+    if (frame.site && (frame.site.x !== SITE.x || frame.site.z !== SITE.z || frame.site.size !== SITE.size)) return false;
+    const saved = frame.camera;
+    if (saved?.aspect !== camera2.aspect || !(saved.fov > 0 && saved.fov < 179) || !Array.isArray(saved.position) || saved.position.length !== 3 || !Array.isArray(saved.quaternion) || saved.quaternion.length !== 4 || ![...saved.position, ...saved.quaternion].every(Number.isFinite) || Math.abs(Math.hypot(...saved.quaternion) - 1) > 1e-5) return;
     camera2.position.fromArray(saved.position);
     camera2.quaternion.fromArray(saved.quaternion);
     camera2.fov = saved.fov;
     camera2.updateProjectionMatrix();
-  }).catch(() => {});
-
+    return !!frame.site && typeof frame.image === "string" && frame.image.startsWith("data:image/") && frame.image.length > 32;
+  }).catch(() => false);
   const completed = /* @__PURE__ */ new Set();
   let busy = false, retryAt = 0, pending = Promise.resolve(), available = true;
   const snapshot = () => ({ available, completed: [...completed], busy });
@@ -31727,7 +31877,7 @@ function createPlaceRecorder(renderer2, scene2, surface2, habitat2, tier2, state
     fill.position.set(1800, -600, -2200);
     frame.add(light, light.target, fill);
     
-    const previous = renderer2.getRenderTarget(), auto = renderer2.shadowMap.autoUpdate;
+    const previous = renderer2.getRenderTarget(), auto = renderer2.shadowMap.autoUpdate, previousShadowUpdate = renderer2.shadowMap.needsUpdate;
     const buffer = new Uint8Array(width * height * 4);
     try {
       renderer2.shadowMap.autoUpdate = true;
@@ -31743,7 +31893,7 @@ function createPlaceRecorder(renderer2, scene2, surface2, habitat2, tier2, state
       );
       renderer2.setRenderTarget(previous);
       renderer2.shadowMap.autoUpdate = auto;
-      renderer2.shadowMap.needsUpdate = true;
+      renderer2.shadowMap.needsUpdate = previousShadowUpdate;
       await readback;
       const canvas = document.createElement("canvas");
       canvas.width = width;
@@ -31791,7 +31941,7 @@ function createPlaceRecorder(renderer2, scene2, surface2, habitat2, tier2, state
       if (renderer2.getRenderTarget() === target2) {
         renderer2.setRenderTarget(previous);
         renderer2.shadowMap.autoUpdate = auto;
-        renderer2.shadowMap.needsUpdate = true;
+        renderer2.shadowMap.needsUpdate = previousShadowUpdate;
       }
       target2.dispose();
       light.shadow.map?.dispose();
@@ -31808,6 +31958,10 @@ function createPlaceRecorder(renderer2, scene2, surface2, habitat2, tier2, state
     busy = true;
     pending = (async () => {
       try {
+        if (stage === "before" && await lensReady) {
+          completed.add(id);
+          return;
+        }
         const record = await capture(stage, id);
         await writeExhibitionRecord(record);
         available = true;
@@ -31826,7 +31980,7 @@ function createPlaceRecorder(renderer2, scene2, surface2, habitat2, tier2, state
     update: update2,
     async captureBefore() {
       try {
-        await writeExhibitionRecord(await capture("before", "before"));
+        if (!await lensReady) await writeExhibitionRecord(await capture("before", "before"));
         available = true;
         completed.add("before");
         return true;
@@ -51956,11 +52110,12 @@ TF-NAV-01 / AU \xB7 X +1.2846 \xB7 Y \u22120.0821 \xB7 Z +0.4368
     }
   } else if (state.phase === "decision" || state.phase === "complete") {
     decision.hidden = false;
+    const landscape = eligible && state.phase === "decision";
     if (!decisionCopy.childElementCount) {
       const title = document.createElement("h1");
       title.textContent = eligible ? "\uC81C\uD55C\uC801 \uC815\uCC29\uC744 \uC2DC\uC791\uD55C\uB2E4" : "\uB124 \uBC88\uC9F8 \uD6C4\uBCF4\uC9C0\uC758 \uAD00\uCE21\uC744 \uB9C8\uCCE4\uC2B5\uB2C8\uB2E4";
       const p = document.createElement("p");
-      p.textContent = eligible ? "\uC55E\uC120 \uD0D0\uC0AC \uAE30\uB85D\uC744 \uBC14\uD0D5\uC73C\uB85C \uB124 \uBC88\uC9F8 \uD589\uC131\uC5D0\uC11C \uC81C\uD55C\uC801 \uC815\uCC29\uC744 \uC2DC\uC791\uD569\uB2C8\uB2E4. \uBC00\uD3D0\uD615 \uC0DD\uBA85\uC720\uC9C0 \uC124\uBE44\uB97C \uAC16\uCD94\uB418, \uB3D9\uCABD \uC9C0\uCE35\uC740 \uBCF4\uC874\uD569\uB2C8\uB2E4. \uB300\uAE30 \uD658\uACBD\uACFC \uC0DD\uBB3C\uD559\uC801 \uC870\uAC74, \uC7A5\uAE30 \uC548\uC815\uC131\uC740 \uCD94\uAC00 \uC870\uC0AC\uD569\uB2C8\uB2E4." : "\uC774\uC8FC \uACB0\uC815\uC5D0\uB294 \uC55E\uC120 \uC138 \uD589\uC131\uC758 \uD0D0\uC0AC \uAE30\uB85D\uC774 \uD544\uC694\uD569\uB2C8\uB2E4. \uC9C0\uAE08 \uAD00\uCE21\uD55C \uC790\uB8CC\uB294 FIELD ARCHIVE\uC5D0 \uBCF4\uAD00\uB429\uB2C8\uB2E4.";
+      p.textContent = eligible ? "\uC774\uACF3\uC5D0 \uBC00\uD3D0\uD615 \uC0DD\uBA85\uC720\uC9C0 \uC124\uBE44\uB97C \uB461\uB2C8\uB2E4." : "\uC774\uC8FC \uACB0\uC815\uC5D0\uB294 \uC55E\uC120 \uC138 \uD589\uC131\uC758 \uD0D0\uC0AC \uAE30\uB85D\uC774 \uD544\uC694\uD569\uB2C8\uB2E4. \uC9C0\uAE08 \uAD00\uCE21\uD55C \uC790\uB8CC\uB294 FIELD ARCHIVE\uC5D0 \uBCF4\uAD00\uB429\uB2C8\uB2E4.";
       decisionCopy.append(title, p);
       if (!eligible || state.phase === "complete") {
         const a = document.createElement("a");
@@ -51968,6 +52123,13 @@ TF-NAV-01 / AU \xB7 X +1.2846 \xB7 Y \u22120.0821 \xB7 Z +0.4368
         a.href = state.phase === "complete" && post ? POST_PHASES[post.phase].file : "index.html";
         a.textContent = state.phase === "complete" ? "\uC774\uC8FC \uC5EC\uC815 \uACC4\uC18D\uD558\uAE30" : "\uD0D0\uC0AC \uC2DC\uC791 \uD654\uBA74";
         decisionCopy.append(a);
+      }
+    }
+    if (landscape) {
+      const view = state.phaseTime < 5.4 ? "site" : state.phaseTime < 10.8 ? "pan" : "strata";
+      if (decision.dataset.view !== view) {
+        decision.dataset.view = view;
+        if (view === "strata") decisionCopy.querySelector("p").textContent = "\uB3D9\uCABD \uC9C0\uCE35\uC740 \uBCF4\uC874\uD569\uB2C8\uB2E4.";
       }
     }
     if (state.phase === "decision" && state.phaseTime >= 15) go();
@@ -52025,6 +52187,19 @@ function render(dt = 0, vehicleStateReady = false) {
       departure
     );
   }
+  if (state.phase === "decision" && eligible) {
+    const rise = MathUtils.smootherstep(state.phaseTime, 0, 3.8);
+    const pan = MathUtils.smootherstep(state.phaseTime, 5.4, 10.8);
+    const siteX = (INTERVENTION.minX + INTERVENTION.maxX) / 2;
+    const siteZ = (INTERVENTION.minZ + INTERVENTION.maxZ) / 2;
+    const cameraX = siteX - 84, cameraZ = siteZ - 120;
+    offset.lerp(departureCamera.set(cameraX, surface.heightAt(cameraX, cameraZ) + 66, cameraZ), rise);
+    const eastX = PRESERVE_X + 400;
+    departureTarget.set(siteX, surface.heightAt(siteX, siteZ) + 3, siteZ);
+    departureTarget.lerp(bayTarget.set(eastX, surface.heightAt(eastX, siteZ) + 26, siteZ), pan);
+    target.lerp(departureTarget, rise);
+  }
+
   if (state.phase === "egress" || state.phase === "dock") {
     const fromHatch = Math.abs(position.z - (landing.z - 0.58));
     const proximity = 1 - MathUtils.smootherstep(fromHatch, 11, 17);
@@ -52141,6 +52316,7 @@ async function prepareVehicles() {
   }
 }
 try {
+  const canyonLighting = loadCanyonLighting(tier);
   const vehicles = await prepareVehicles();
   rover = vehicles.rover;
   lander = vehicles.lander;
@@ -52168,7 +52344,7 @@ try {
     3e4
   );
   scene.add(new HemisphereLight(12111079, 4278871, 0.38));
-  surface = createSurface(scene, tier);
+  surface = createSurface(scene, tier, await takeCanyonLighting(canyonLighting, tier));
   initialCamera.set(-1420, surface.heightAt(-1420, 2780) + 175, 2780);
   initialTarget.set(-1400, surface.heightAt(-1400, 3300) + 125, 3300);
   frameRidge = createRidgeFrame(surface.heightAt);

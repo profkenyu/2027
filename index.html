@@ -1057,7 +1057,71 @@
       dialog.mission-warp::backdrop { background:transparent; }
       .mission-warp canvas { position:absolute; inset:0; display:block; width:100%; height:100%; }
     </style>
-  </head>
+  <style id="navigation-layout">
+/* Shared by the online pages and the offline editions. */
+:root {
+  --link-gap: 16px;
+  --link-inset: 24px;
+}
+
+@media (max-width: 640px) {
+  :root {
+    --link-gap: 12px;
+    --link-inset: 16px;
+  }
+}
+
+#opening-links {
+  position: fixed;
+  z-index: 120;
+  left: max(var(--link-inset), env(safe-area-inset-left));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: baseline;
+  gap: var(--link-gap);
+}
+
+#opening-links > a {
+  position: static;
+  color: #b8c3cb;
+  text-decoration: none;
+}
+#opening-links > a:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+html body :is(#opening-links > a, #journey-links #vehicle-preview-link,
+  #ti-ending-archive, footer nav a, footer nav #replay,
+  .preview-actions a, .topbar a, a.bottom[data-return],
+  .archive-index a, .archive-overview a, .visitor-vehicle-index a):not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0;
+  font: 400 12px/1.4 Arial, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  letter-spacing: .06em;
+  text-align: center;
+  white-space: nowrap;
+}
+
+html body :is(footer nav.series-nav, footer nav.series, footer nav:has(#vehicle-preview-link),
+  .preview-actions, .archive-index, .archive-overview, .visitor-vehicle-index) {
+  column-gap: var(--link-gap);
+  align-items: center;
+}
+html body footer nav:is(.series-nav, .series) {
+  justify-content: flex-end;
+}
+
+/* Match both RETURN links to the content edge on wide preview screens. */
+body[data-return-base] .topbar {
+  padding-inline: max(var(--pad), calc((100% - 1320px) / 2 + var(--pad)));
+}
+</style>
+</head>
   <body
     ><img
       hidden
@@ -19646,6 +19710,22 @@ function resumeWarp() {
   flight.frame = requestAnimationFrame(drawWarp);
 }
 
+// Warm the destination's classic script without running its terrain or shaders here.
+function prefetchPlanetEngine(target) {
+  const connection = navigator.connection;
+  if (!/^https?:$/.test(target.protocol) || navigator.onLine === false ||
+      connection?.saveData || ["slow-2g", "2g"].includes(connection?.effectiveType)) return;
+  if (document.getElementById("warp-engine-hint")) return;
+
+  const hint = document.createElement("link");
+  hint.id = "warp-engine-hint";
+  hint.rel = hint.relList.supports("prefetch") ? "prefetch" : "preload";
+  hint.as = "script";
+  hint.fetchPriority = "low";
+  hint.href = new URL("planet-engine.js?v=20261124-ground-lod", target).href;
+  document.head.append(hint);
+}
+
 function beginWarp(target) {
   const dialog = document.createElement("dialog");
   dialog.className = "mission-warp";
@@ -19661,6 +19741,7 @@ function beginWarp(target) {
   flight = { dialog, renderer: new WarpTransition(canvas, tier), target, elapsedMs: 0,
              lastFrame: null, frame: 0, navigating: false };
   resumeWarp();
+  prefetchPlanetEngine(target);
 }
 
 function start(fresh = false) {
@@ -19870,20 +19951,20 @@ animejs/dist/modules/index.js:
 */
 
 </script>
-    <a
+    <nav id="opening-links" aria-label="전시 안내">
+      <a id="opening-archive-link" href="field-archive.html?from=index.html" aria-label="독립 작품 7점과 탐사 기록 보기">작품 목록 · 탐사 기록</a>
+      <a
       id="vehicle-preview-link"
       href="preview.html?from=index.html"
       aria-label="로버 · 탐사선 · 이주선 외장 보기"
       >PREVIEW</a
-    ><script id="visitor-navigation">
+    ></nav><script id="visitor-navigation">
       (function enhanceVisitorNavigation() {
         const run = () => {
           if (document.documentElement.dataset.visitorNavigation) return;
           document.documentElement.dataset.visitorNavigation = "1";
           const style = document.createElement("style");
           style.textContent = `
-#opening-archive-link{position:fixed;left:28px;bottom:calc(max(16px,env(safe-area-inset-bottom)) + 8px);z-index:120;display:inline-flex;align-items:center;min-height:44px;color:#b8c3cb;font:var(--site-nav-size,10px)/1.4 Arial,sans-serif;letter-spacing:.12em;text-decoration:none}
-body:has(#opening-archive-link) #vehicle-preview-link{left:160px;right:auto}
 #opening-archive-link:hover,#opening-archive-link:focus-visible{text-decoration:underline;text-underline-offset:4px;outline:none}
 .archive-index.visitor-persistent{position:fixed;z-index:19;left:0;right:0;top:var(--visitor-header,56px);margin:0;flex-wrap:nowrap;overflow-x:auto;background:var(--paper,#fbfbfa);padding:0 var(--pad,16px);gap:0 22px;scrollbar-width:none}
 .archive-index.visitor-persistent a{flex:none;white-space:nowrap}
@@ -19898,7 +19979,7 @@ body .visitor-vehicle-index a{flex:none;white-space:nowrap}
 `;
           document.head.append(style);
           const path = location.pathname;
-          if (document.querySelector("#ti-prologue") && document.querySelector("#ti-start")) {
+          if (!document.getElementById("opening-links") && document.querySelector("#ti-prologue") && document.querySelector("#ti-start")) {
             const a = document.createElement("a");
             a.id = "opening-archive-link";
             a.href = path.includes("/works/opening/")
