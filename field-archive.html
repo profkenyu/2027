@@ -634,6 +634,22 @@
         font-size: 14px;
         color: #626b6f;
       }
+      #surface-observation {
+        max-width: 960px;
+        margin: 28px 0;
+      }
+      .surface-observation-photos {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+        gap: 18px;
+        margin-top: 12px;
+      }
+      .surface-observation-photos figure:only-child {
+        max-width: 480px;
+      }
+      .surface-observation-photos figcaption {
+        margin-top: 8px;
+      }
       .place-comparison {
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -692,9 +708,9 @@
       }
       .place-archive img {
         display: block;
-        width: 100%;
+        width: auto;
         height: auto;
-        max-width: 640px;
+        max-width: min(100%, 960px);
       }
       .place-archive details {
         margin: 14px 0;
@@ -1772,7 +1788,14 @@ body[data-return-base] .topbar {
           const values = [...c.position, ...c.quaternion, c.fov, c.aspect, p.x, p.z, p.size];
           return values.every(Number.isFinite) ? values.map((v) => v.toFixed(6)).join("/") : null;
         }
-        function matchingSequence(records) {
+        function matchingView(records) {
+          const before = records.find((record) => record.stage === "before");
+          if (before) {
+            const key = cameraKey(before);
+            if (!key) return [before];
+            return records.filter((record) =>
+              record === before || (record.seconds > before.seconds && cameraKey(record) === key));
+          }
           const groups = new Map();
           for (const record of records) {
             const key = cameraKey(record);
@@ -1780,8 +1803,10 @@ body[data-return-base] .topbar {
             if (!groups.has(key)) groups.set(key, []);
             groups.get(key).push(record);
           }
-          const sameView = [...groups.values()].sort((a, b) => b.length - a.length)[0] ?? [];
-          const chronological = sameView
+          return [...groups.values()].sort((a, b) => b.length - a.length)[0] ?? records.slice(0, 1);
+        }
+        function matchingSequence(records) {
+          const chronological = matchingView(records)
             .sort((a, b) => a.seconds - b.seconds)
             .filter((r, i, a) => i === 0 || r.seconds !== a[i - 1].seconds);
           if (chronological.length <= 8) return chronological;
@@ -1835,6 +1860,7 @@ body[data-return-base] .topbar {
           const viewport = document.createElement("button");
           viewport.type = "button";
           viewport.className = "place-revisit-view";
+          viewport.style.maxWidth = Math.min(latest.naturalWidth, previous.naturalWidth) + "px";
           viewport.setAttribute("aria-label", "누르는 동안 이곳의 개입 이전 모습 보기");
           viewport.setAttribute("aria-pressed", "false");
           latest.alt = "설비 가동 이후 촬영한 분지";
@@ -1906,6 +1932,7 @@ body[data-return-base] .topbar {
           figure.setAttribute("aria-label", "같은 구도로 촬영한 장소의 변화");
           const viewport = document.createElement("div");
           viewport.className = "place-sequence-view";
+          viewport.style.maxWidth = Math.min(...frames.map(frame => frame.width > 0 ? frame.width : 640)) + "px";
           const images = [new Image(), new Image()];
           for (const img of images) {
             img.width = 640;
@@ -2037,13 +2064,77 @@ body[data-return-base] .topbar {
         }
         var imageOK = (v) =>
           typeof v === "string" &&
-          v.length < 3e5 &&
+          v.length < 4000000 &&
           /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(v);
         var el = (tag, text) => {
           const n = document.createElement(tag);
           if (text !== void 0) n.textContent = text;
           return n;
         };
+        function matchingSurfaceObservation(records) {
+          const observed = (r, stage) => r.stage === stage && r.id === stage &&
+            r.viewpoint === "equipment-ground-v1" && Number.isFinite(r.seconds) && r.seconds >= 0 &&
+            Number.isFinite(r.surface?.x) && Number.isFinite(r.surface?.z) &&
+            Number.isFinite(r.surface?.liquid) && r.surface.liquid >= 0;
+          const wet = records.find((r) => observed(r, "surface-wet"));
+          const lens = wet && cameraKey(wet);
+          if (!lens) return [];
+          const dry = records.find((r) => observed(r, "surface-dry") &&
+            r.surface.wetAt === wet.seconds && r.seconds > wet.seconds &&
+            r.surface.x === wet.surface.x && r.surface.z === wet.surface.z && cameraKey(r) === lens);
+          return dry ? [wet, dry] : [wet];
+        }
+        async function surfaceObservation(records) {
+          const observations = matchingSurfaceObservation(records);
+          if (!observations.length) return null;
+          const photos = await Promise.all(observations.map(async (r) => {
+            const img = new Image();
+            const label = r.stage === "surface-wet" ? "물기가 생긴 지표" : "마른 지표";
+            img.alt = `설비 주변의 같은 지점에서 촬영한 ${label}`;
+            img.decoding = "async";
+            img.src = r.image;
+            try {
+              await img.decode();
+            } catch {
+              return null;
+            }
+            const figure = el("figure");
+            figure.dataset.stage = r.stage;
+            const tenths = Math.round(r.seconds * 10);
+            const minutes = Math.floor(tenths / 600);
+            const seconds = ((tenths % 600) / 10).toFixed(1);
+            figure.append(img, el("figcaption",
+              `${label} · 분지 시간 ${minutes}분 ${seconds}초 · 액체 물 ${r.surface.liquid.toFixed(3)} kg/m²`));
+            return figure;
+          }));
+          if (!photos[0]) return null;
+          const group = el("section");
+          group.id = "surface-observation";
+          const heading = el("h3", "설비 주변 지표의 변화");
+          heading.id = "surface-observation-title";
+          group.setAttribute("aria-labelledby", heading.id);
+          const images = el("div");
+          images.className = "surface-observation-photos";
+          images.append(...photos.filter(Boolean));
+          group.append(heading, images);
+          return group;
+        }
+        function appendVehicleRecords(section, records) {
+          const vehicles = records.filter((r) => imageOK(r?.image));
+          if (!vehicles.length) return;
+          const details = el("details");
+          details.append(el("summary", `이 기기에 남은 기체 기록 ${vehicles.length}건`));
+          for (const r of vehicles) {
+            const figure = el("figure");
+            const img = el("img");
+            img.src = r.image;
+            img.alt = `${r.kind} · ${r.context}`;
+            img.loading = "lazy";
+            figure.append(img, el("figcaption", `${r.status?.role || r.kind} · ${r.context}`));
+            details.append(figure);
+          }
+          section.append(details);
+        }
         async function mountPlaceArchive(parent) {
           const section = el("section");
           section.className = "place-archive";
@@ -2051,40 +2142,44 @@ body[data-return-base] .topbar {
           section.append(el("h2", "PLACE HISTORY · 장소의 변화 기록"));
           const note = el(
             "p",
-            "같은 좌표·화각으로 기록한 조작 전, 설비 가동, 이후 경과. 기록은 이 주소와 브라우저에 남습니다.",
+            "개입 전부터 설비 가동 이후까지 촬영한 분지 기록입니다. 기록은 이 주소와 브라우저에 남습니다."
           );
           section.append(note);
           parent.prepend(section);
           try {
             const data = await readExhibition();
-            const frames = data.frames
-              .filter((r) => imageOK(r.image) && Number.isFinite(r.seconds))
-              .sort((a, b) => a.seconds - b.seconds);
+            const records = data.frames.filter((r) => imageOK(r.image) && Number.isFinite(r.seconds)).sort((a, b) => a.seconds - b.seconds);
+            const frames = records.filter((r) => r.stage === "before" || r.stage === "intervention" || r.stage === "aftermath");
+            const surface = await surfaceObservation(records);
+            if (frames.length || surface) document.body.classList.add("has-place-history");
             if (!frames.length) {
-              section.append(
-                el("p", "아직 장소의 변화 기록이 없습니다. 도착 이후 실제 상태를 촬영합니다."),
-              );
+              section.append(surface || el("p", "아직 장소의 변화 기록이 없습니다. 도착 이후 실제 상태를 촬영합니다."));
+              appendVehicleRecords(section, data.vehicles);
+              section.dataset.records = "0";
               return;
             }
-            document.body.classList.add("has-place-history");
-            if (!(await mountRecordComparison(section, frames)))
-              mountRecordSequence(section, frames);
+            const view = matchingView(frames);
+            const before = view.find((r) => r.stage === "before");
+            if (before?.viewpoint === "east-ridge-v1")
+              note.textContent = "네 번째 행성의 설비 예정지와 동쪽 능선을 같은 위치와 화각에서 기록합니다. 기록은 이 주소와 브라우저에 남습니다.";
+            if (!await mountRecordComparison(section, view))
+              mountRecordSequence(section, view);
+            if (surface) section.append(surface);
             const grid = el("div");
             grid.className = "place-comparison";
-            const before = frames.find((r) => r.stage === "before"),
-              intervention = frames.find((r) => r.stage === "intervention");
-            const aftermath = frames.filter((r) => r.stage === "aftermath");
+            const intervention = view.find((r) => r.stage === "intervention");
+            const aftermath = view.filter((r) => r.stage === "aftermath");
             for (const [label, r] of [
               ["개입 이전", before],
               ["설비 가동", intervention],
-              ["이후 경과", aftermath.at(-1)],
+              ["이후 경과", aftermath.at(-1)]
             ]) {
               const figure = el("figure");
               figure.append(el("h3", label));
               if (r) {
                 const img = el("img");
                 img.src = r.image;
-                img.alt = `${label} · 동일 분지 관찰 구도`;
+                img.alt = `${label} · 분지 현장 기록`;
                 img.loading = "lazy";
                 img.width = 640;
                 img.height = 400;
@@ -2092,17 +2187,19 @@ body[data-return-base] .topbar {
                 figure.append(
                   el(
                     "figcaption",
-                    `${r.status} · 경과 시간 ${Math.floor(r.seconds / 60)}분 ${Math.floor(r.seconds % 60)}초`,
-                  ),
+                    `${r.status} · 경과 시간 ${Math.floor(r.seconds / 60)}분 ${Math.floor(r.seconds % 60)}초`
+                  )
                 );
-                const stats = el(
-                  "p",
-                  `물 저장량 ${r.resources.stored.toFixed(1)} kg · 축전지 충전율 ${Math.round(r.resources.reserve * 100)}%`,
-                );
-                figure.append(stats);
+                const stats = [];
+                if (Number.isFinite(r.resources?.stored)) stats.push(`물 저장량 ${r.resources.stored.toFixed(1)} kg`);
+                if (Number.isFinite(r.resources?.reserve)) stats.push(`축전지 충전율 ${Math.round(r.resources.reserve * 100)}%`);
+                if (stats.length) figure.append(el("p", stats.join(" · ")));
               } else
                 figure.append(
-                  el("p", "아직 촬영되지 않았습니다. 이전 상태를 추정해 채우지 않습니다."),
+                  el(
+                    "p",
+                    "이 구도에서 촬영한 기록이 아직 없습니다."
+                  )
                 );
               grid.append(figure);
             }
@@ -2110,30 +2207,30 @@ body[data-return-base] .topbar {
             const last = frames.at(-1);
             const regions = el(
               "p",
-              "개입이 적은 경계 지역과 물 회수 설비 주변을 함께 기록합니다. 설비의 대기 상태는 고장이 아닙니다. 여기서 다루는 것은 밀폐된 거주 시설의 운전 조건이며, 행성 전체의 거주 가능성을 뜻하지 않습니다.",
+              "개입이 적은 경계 지역과 물 회수 설비 주변을 함께 기록합니다. 설비의 대기 상태는 고장이 아닙니다. 여기서 다루는 것은 밀폐된 거주 시설의 운전 조건이며, 행성 전체의 거주 가능성을 뜻하지 않습니다."
             );
             section.append(regions);
-            if (last.resources?.operation?.source === "mission-record") {
-              const operation = last.resources.operation;
+            const operation = last.resources?.operation;
+            if (operation?.source === "mission-record" && [operation.heatCost, operation.pumpCost, operation.recoveryRate, operation.stableSeconds].every(Number.isFinite)) {
               const detail = el("details");
               detail.append(el("summary", "탐사 기록과 설비 운전"));
               detail.append(
                 el(
                   "p",
-                  "행성 1의 재료 기록, 행성 2의 수화광물 신호, 행성 3의 Si·Fe·Ti·Mg 원료 기록을 종합했습니다. 행성 4에서는 H·O·C·N·P·S 자원을 확인하고 함대에 항법 좌표를 송신했습니다. 지원 탐사선과 화물착륙선이 지정 구역에 설비를 설치하고, 무인 시험 가동을 마친 뒤 유인 착륙선이 진입합니다. 광물 식별 결과, 수분 관측 신호, 세 지점의 지질 비교 기록으로 운전 조건을 정했습니다. 탐사 자료와 설비 설정의 대응 관계는 작품의 가정이며 실제 설비의 성능 예측값은 아닙니다.",
-                ),
+                  "행성 1의 재료 기록, 행성 2의 수화광물 신호, 행성 3의 Si·Fe·Ti·Mg 원료 기록을 종합했습니다. 행성 4에서는 H·O·C·N·P·S 자원을 확인하고 함대에 항법 좌표를 송신했습니다. 지원 탐사선과 화물착륙선이 지정 구역에 설비를 설치하고, 무인 시험 가동을 마친 뒤 유인 착륙선이 진입합니다. 광물 식별 결과, 수분 관측 신호, 세 지점의 지질 비교 기록으로 운전 조건을 정했습니다. 탐사 자료와 설비 설정의 대응 관계는 작품의 가정이며 실제 설비의 성능 예측값은 아닙니다."
+                )
               );
               detail.append(
                 el(
                   "p",
-                  `기준 운전 대비 가열기 소비 전력 ${Math.round(operation.heatCost * 100)}% · 회수 펌프 소비 전력 ${Math.round(operation.pumpCost * 100)}% · 최대 회수 유량 ${Math.round(operation.recoveryRate * 100)}%`,
-                ),
+                  `기준 운전 대비 가열기 소비 전력 ${Math.round(operation.heatCost * 100)}% · 회수 펌프 소비 전력 ${Math.round(operation.pumpCost * 100)}% · 최대 회수 유량 ${Math.round(operation.recoveryRate * 100)}%`
+                )
               );
               detail.append(
                 el(
                   "p",
-                  `물 저장량·축전지 충전율·온도가 설정 범위에서 ${operation.stableSeconds.toFixed(1)}초 이상 유지되면 안정 운전 단계로 전환합니다.`,
-                ),
+                  `물 저장량·축전지 충전율·온도가 설정 범위에서 ${operation.stableSeconds.toFixed(1)}초 이상 유지되면 안정 운전 단계로 전환합니다.`
+                )
               );
               section.append(detail);
             }
@@ -2144,62 +2241,41 @@ body[data-return-base] .topbar {
               row.append(el("summary", `${r.status} · ${r.seconds.toFixed(1)}초`));
               const img = el("img");
               img.src = r.image;
-              img.alt = "같은 좌표의 기록";
+              img.alt = `${r.status} · 분지 현장 기록`;
               img.loading = "lazy";
               img.width = 640;
               img.height = 400;
               row.append(img);
-              for (const zone of r.regions)
+              for (const zone of Array.isArray(r.regions) ? r.regions : []) {
+                if (!Number.isFinite(zone?.ice) || !Number.isFinite(zone.liquid)) continue;
                 row.append(
                   el(
                     "p",
-                    `${zone.side < 0 ? "왼쪽" : zone.side > 0 ? "오른쪽" : "중앙"} ${zone.zone} · 얼음 ${zone.ice.toFixed(3)} / 액체 물 ${zone.liquid.toFixed(3)} kg/m²${Number.isFinite(zone.deposited) && Number.isFinite(zone.eroded) ? ` · 퇴적 ${zone.deposited.toFixed(4)} / 침식 ${zone.eroded.toFixed(4)} kg/m²` : ""}`,
-                  ),
+                    `${zone.side < 0 ? "왼쪽" : zone.side > 0 ? "오른쪽" : "중앙"} ${zone.zone} · 얼음 ${zone.ice.toFixed(3)} / 액체 물 ${zone.liquid.toFixed(3)} kg/m²${Number.isFinite(zone.deposited) && Number.isFinite(zone.eroded) ? ` · 퇴적 ${zone.deposited.toFixed(4)} / 침식 ${zone.eroded.toFixed(4)} kg/m²` : ""}`
+                  )
                 );
+              }
               history2.append(row);
             }
             section.append(history2);
-            const vehicles = data.vehicles;
-            if (vehicles.length) {
-              const details = el("details");
-              details.append(el("summary", `이 기기에 남은 기체 기록 ${vehicles.length}건`));
-              for (const r of vehicles) {
-                if (!imageOK(r.image)) continue;
-                const figure = el("figure"),
-                  img = el("img");
-                img.src = r.image;
-                img.alt = `${r.kind} · ${r.context}`;
-                img.loading = "lazy";
-                figure.append(img, el("figcaption", `${r.status.role || r.kind} · ${r.context}`));
-                details.append(figure);
-              }
-              section.append(details);
-            }
+            appendVehicleRecords(section, data.vehicles);
             section.append(
               el(
                 "p",
-                "최초 조작 전·가동 기록과 최근 32개 경과를 보관합니다. 브라우저 데이터 삭제 시 지워지며, 다른 기기와 자동 공유되지 않습니다.",
-              ),
+                "최초 조작 전·가동 기록과 최근 32개 경과를 보관합니다. 브라우저 데이터 삭제 시 지워지며, 다른 기기와 자동 공유되지 않습니다."
+              )
             );
             section.dataset.records = String(frames.length);
             section.dataset.latest = String(last.seconds);
           } catch {
-            note.textContent =
-              "이 브라우저에서 장기 기록 저장소를 열 수 없습니다. 현재 화면을 열어 둔 동안에는 탐사 기록이 유지됩니다.";
+            note.textContent = "이 브라우저에서 장기 기록 저장소를 열 수 없습니다. 현재 화면을 열어 둔 동안에는 탐사 기록이 유지됩니다.";
             section.dataset.storage = "unavailable";
           } finally {
             if (location.hash === "#place-history") {
               requestAnimationFrame(() => {
-                const header = document.querySelector(".site-header"),
-                  navigation = document.querySelector(".archive-index");
-                const inset =
-                  (header?.getBoundingClientRect().height ?? 0) +
-                  (navigation?.getBoundingClientRect().height ?? 0) +
-                  20;
-                window.scrollTo({
-                  top: Math.max(0, section.getBoundingClientRect().top + scrollY - inset),
-                  behavior: "instant",
-                });
+                const header = document.querySelector(".site-header"), navigation = document.querySelector(".archive-index");
+                const inset = (header?.getBoundingClientRect().height ?? 0) + (navigation?.getBoundingClientRect().height ?? 0) + 20;
+                window.scrollTo({ top: Math.max(0, section.getBoundingClientRect().top + scrollY - inset), behavior: "instant" });
               });
             }
           }

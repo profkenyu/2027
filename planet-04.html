@@ -31392,6 +31392,30 @@ var smooth2 = (x) => {
   x = MathUtils.clamp(x, 0, 1);
   return x * x * x * (10 + x * (-15 + x * 6));
 };
+// One terrestrial landmark and one settlement footprint determine the gaze.
+// Analytic terrain heights pin the lens across all three mesh resolutions.
+function createEastRidgeObservation() {
+  const camera = new PerspectiveCamera(97, 1.6, 0.5, 80000);
+  const eye = camera.position.set(-1560, groundHeight(-1560, 3040) + 45, 3040);
+  const site = new Vector3(-1400, groundHeight(-1400, 3300) + 6, 3300);
+  const crest = new Vector3(-720, groundHeight(-720, 3300) + 8, 3300);
+  const direction = site.sub(eye).normalize().lerp(crest.sub(eye).normalize(), 0.465).normalize();
+  camera.lookAt(direction.add(eye));
+  return camera;
+}
+
+function frameEastRidge(camera, reference, weight, surface) {
+  if (weight <= 0) return;
+  camera.position.lerp(reference.position, weight);
+  camera.position.y = Math.max(camera.position.y, surface.heightAt(camera.position.x, camera.position.z) + 6);
+  camera.quaternion.slerp(reference.quaternion, weight);
+  // Both landmarks fit in the central 0.85:1 crop on a narrow screen.
+  const span = Math.tan(MathUtils.degToRad(reference.fov / 2));
+  const fov = MathUtils.radToDeg(2 * Math.atan(span * Math.max(1, 0.85 / camera.aspect)));
+  camera.fov = MathUtils.lerp(camera.fov, fov, weight);
+  camera.updateProjectionMatrix();
+}
+
 function createBasinObservation() {
   const camera = new PerspectiveCamera(42, 1.6, 0.5, 80000);
   const target = new Vector3(-1370, groundHeight(-1370, 3292) + 16, 3292);
@@ -31400,14 +31424,20 @@ function createBasinObservation() {
   return { camera, target };
 }
 
-async function readPlaceBaseline() {
+async function readPlaceBaselineContext() {
   const db = await openExhibition();
   return new Promise((resolve, reject) => {
-    const request = db.transaction("frames").objectStore("frames").get("before");
-    request.onsuccess = () => resolve(request.result ?? null);
-    request.onerror = () => reject(request.error);
+    const tx = db.transaction(["frames", "world"], "readonly");
+    const before = tx.objectStore("frames").get("before");
+    const world = tx.objectStore("world").getKey("basin");
+    tx.oncomplete = () => resolve({ frame: before.result, hasWorld: world.result !== undefined });
+    tx.onerror = tx.onabort = () => reject(tx.error || new Error("Place baseline unavailable"));
   });
 }
+async function readPlaceBaseline() {
+  return (await readPlaceBaselineContext()).frame ?? null;
+}
+
 function createHabitatWorld(scene2, surface2, tier2, checkpoint, options = {}) {
   const model = createBasinModel(groundHeight, checkpoint, options);
   const arrays = [
@@ -31814,19 +31844,22 @@ function regions(model) {
   });
 }
 function createPlaceRecorder(renderer2, scene2, surface2, habitat2, tier2, state2) {
-  const { camera: camera2 } = createBasinObservation();
+  const archiveCamera = createEastRidgeObservation();
+  let viewpoint = "east-ridge-v1", baselineLocked = true;
   // A continuing installation keeps the lens of its original, irreplaceable photograph.
-  const lensReady = readPlaceBaseline().then((frame) => {
+  const lensReady = readPlaceBaselineContext().then(({ frame, hasWorld }) => {
+    baselineLocked = !!frame || hasWorld;
     if (!frame || frame.id !== "before" || frame.stage !== "before") return false;
     if (frame.site && (frame.site.x !== SITE.x || frame.site.z !== SITE.z || frame.site.size !== SITE.size)) return false;
     const saved = frame.camera;
-    if (saved?.aspect !== camera2.aspect || !(saved.fov > 0 && saved.fov < 179) || !Array.isArray(saved.position) || saved.position.length !== 3 || !Array.isArray(saved.quaternion) || saved.quaternion.length !== 4 || ![...saved.position, ...saved.quaternion].every(Number.isFinite) || Math.abs(Math.hypot(...saved.quaternion) - 1) > 1e-5) return;
-    camera2.position.fromArray(saved.position);
-    camera2.quaternion.fromArray(saved.quaternion);
-    camera2.fov = saved.fov;
-    camera2.updateProjectionMatrix();
+    if (saved?.aspect !== archiveCamera.aspect || !(saved.fov > 0 && saved.fov < 179) || !Array.isArray(saved.position) || saved.position.length !== 3 || !Array.isArray(saved.quaternion) || saved.quaternion.length !== 4 || ![...saved.position, ...saved.quaternion].every(Number.isFinite) || Math.abs(Math.hypot(...saved.quaternion) - 1) > 1e-5) return;
+    viewpoint = frame.viewpoint === "east-ridge-v1" ? frame.viewpoint : null;
+    archiveCamera.position.fromArray(saved.position);
+    archiveCamera.quaternion.fromArray(saved.quaternion);
+    archiveCamera.fov = saved.fov;
+    archiveCamera.updateProjectionMatrix();
     return !!frame.site && typeof frame.image === "string" && frame.image.startsWith("data:image/") && frame.image.length > 32;
-  }).catch(() => false);
+  }).catch(() => { available = false; return false; });
   const completed = /* @__PURE__ */ new Set();
   let busy = false, retryAt = 0, pending = Promise.resolve(), available = true;
   const snapshot = () => ({ available, completed: [...completed], busy });
@@ -31840,7 +31873,7 @@ function createPlaceRecorder(renderer2, scene2, surface2, habitat2, tier2, state
   }
   async function capture(stage, id) {
     await lensReady;
-    const width = tier2 === "low" ? 384 : 640, height = width * 5 / 8;
+    const width = tier2 === "low" ? 960 : tier2 === "high" ? 1920 : 1440, height = width * 5 / 8;
     const s = habitat2.snapshot(), capturedRegions = regions(habitat2.model);
     const target2 = new WebGLRenderTarget(width, height);
     target2.texture.colorSpace = SRGBColorSpace;
@@ -31882,7 +31915,7 @@ function createPlaceRecorder(renderer2, scene2, surface2, habitat2, tier2, state
     try {
       renderer2.shadowMap.autoUpdate = true;
       renderer2.setRenderTarget(target2);
-      renderer2.render(frame, camera2);
+      renderer2.render(frame, archiveCamera);
       const readback = renderer2.readRenderTargetPixelsAsync(
         target2,
         0,
@@ -31908,7 +31941,7 @@ function createPlaceRecorder(renderer2, scene2, surface2, habitat2, tier2, state
           y * width * 4
         );
       ctx.putImageData(image2, 0, 0);
-      const imageURL = await encodeFrame(canvas, 0.77);
+      const imageURL = await encodeFrame(canvas, 0.91);
       return {
         id,
         stage,
@@ -31919,10 +31952,11 @@ function createPlaceRecorder(renderer2, scene2, surface2, habitat2, tier2, state
         tier: tier2,
         capturedAt: (/* @__PURE__ */ new Date()).toISOString(),
         site: { ...SITE },
+        ...(viewpoint ? { viewpoint } : {}),
         camera: {
-          position: camera2.position.toArray(),
-          quaternion: camera2.quaternion.toArray(),
-          fov: camera2.fov, aspect: camera2.aspect
+          position: archiveCamera.position.toArray(),
+          quaternion: archiveCamera.quaternion.toArray(),
+          fov: archiveCamera.fov, aspect: archiveCamera.aspect
         },
         status: stage === "before" ? "\uAC1C\uC785 \uC774\uC804" : !s.heatPower && !s.pumpPower ? "\uC124\uBE44 \uB300\uAE30" : s.eventAt === null ? "\uCD08\uAE30 \uAC00\uB3D9" : "\uC548\uC815 \uC6B4\uC804",
         resources: {
@@ -31952,15 +31986,16 @@ function createPlaceRecorder(renderer2, scene2, surface2, habitat2, tier2, state
       return;
     const s = habitat2.model.state;
     const stage = s.time < 64 ? "before" : s.eventAt !== null && s.time >= s.eventAt + 60 ? "aftermath" : "intervention";
+    if (stage === "before" && (state2.phase !== "arrival" || s.time > 0 || state2.placeInherited || state2.installation?.existing || state2.installation?.elapsed >= 142)) return;
     if (stage === "intervention" && s.time < 64.2) return;
     const id = stage === "aftermath" ? `aftermath:${Math.floor((s.time - s.eventAt - 60) / 300)}` : stage;
     if (completed.has(id)) return;
     busy = true;
     pending = (async () => {
       try {
-        if (stage === "before" && await lensReady) {
-          completed.add(id);
-          return;
+        if (stage === "before") {
+          if (await lensReady) { completed.add(id); return; }
+          if (baselineLocked) { retryAt = 64; return; }
         }
         const record = await capture(stage, id);
         await writeExhibitionRecord(record);
@@ -31980,7 +32015,10 @@ function createPlaceRecorder(renderer2, scene2, surface2, habitat2, tier2, state
     update: update2,
     async captureBefore() {
       try {
-        if (!await lensReady) await writeExhibitionRecord(await capture("before", "before"));
+        if (!await lensReady) {
+          if (baselineLocked) return false;
+          await writeExhibitionRecord(await capture("before", "before"));
+        }
         available = true;
         completed.add("before");
         return true;
@@ -51782,6 +51820,7 @@ let frameRidge;
 var cameraTarget = new Vector3();
 var lightOffset = new Vector3(-1400, 2600, 1700).normalize().multiplyScalar(220);
 var departureCamera = new Vector3();
+var eastRidgeCamera = createEastRidgeObservation();
 var departureTarget = new Vector3();
 var initialCamera = new Vector3();
 var initialTarget = new Vector3();
@@ -51856,7 +51895,7 @@ async function go() {
   if (leaving) return;
   leaving = true;
   await Promise.allSettled([...captureJobs, vehicleRecorder.flush()]);
-  const policy = settlementDecision(state.observations);
+  const policy = eligible ? settlementDecision(state.observations) : null;
   if (eligible)
     beginPostMission(
       state.seed,
@@ -51867,13 +51906,13 @@ async function go() {
     );
   archive.setMission("candidate", {
     status: eligible ? "limited-settlement" : "candidate-survey-complete",
-    decision: eligible ? policy : null,
+    decision: policy,
     observations: [...state.observations]
   });
   state.phase = "complete";
   persist();
-  leaving = true;
   audio.pause();
+  if (!eligible) return;
   const url = new URL("migration.html", location.href);
   for (const k of ["quality", "full", "terminal"])
     if (params.has(k)) url.searchParams.set(k, params.get(k));
@@ -51997,6 +52036,33 @@ function captureMissing() {
   const next = CANDIDATE_STATIONS.find((s) => !state.observations.includes(s.id));
   return next;
 }
+function updateDecision() {
+  decision.hidden = false;
+  const landscape = eligible && state.phase === "decision";
+  if (!decisionCopy.childElementCount) {
+    const title = document.createElement("h1");
+    title.textContent = eligible ? "\uC81C\uD55C\uC801 \uC815\uCC29\uC744 \uC2DC\uC791\uD55C\uB2E4" : "\uB124 \uBC88\uC9F8 \uD6C4\uBCF4\uC9C0\uC758 \uAD00\uCE21\uC744 \uB9C8\uCCE4\uC2B5\uB2C8\uB2E4";
+    const p = document.createElement("p");
+    p.textContent = eligible ? "\uC774\uACF3\uC5D0 \uBC00\uD3D0\uD615 \uC0DD\uBA85\uC720\uC9C0 \uC124\uBE44\uB97C \uB461\uB2C8\uB2E4." : "\uC774\uC8FC \uACB0\uC815\uC5D0\uB294 \uC55E\uC120 \uC138 \uD589\uC131\uC758 \uD0D0\uC0AC \uAE30\uB85D\uC774 \uD544\uC694\uD569\uB2C8\uB2E4. \uC9C0\uAE08 \uAD00\uCE21\uD55C \uC790\uB8CC\uB294 FIELD ARCHIVE\uC5D0 \uBCF4\uAD00\uB429\uB2C8\uB2E4.";
+    decisionCopy.append(title, p);
+    if (!eligible || state.phase === "complete") {
+      const a = document.createElement("a");
+      const post = eligible && state.phase === "complete" ? readPostMission() : null;
+      const resume = post && post.seed === state.seed;
+      a.href = resume ? POST_PHASES[post.phase].file : "index.html";
+      a.textContent = resume ? "\uC774\uC8FC \uC5EC\uC815 \uACC4\uC18D\uD558\uAE30" : "\uD0D0\uC0AC \uC2DC\uC791 \uD654\uBA74";
+      decisionCopy.append(a);
+    }
+  }
+  if (landscape) {
+    const view = state.phaseTime < 5.4 ? "site" : state.phaseTime < 10.8 ? "pan" : "strata";
+    if (decision.dataset.view !== view) {
+      decision.dataset.view = view;
+      if (view === "strata") decisionCopy.querySelector("p").textContent = "\uB3D9\uCABD \uC9C0\uCE35\uC740 \uBCF4\uC874\uD569\uB2C8\uB2E4.";
+    }
+  }
+  if (state.phase === "decision" && state.phaseTime >= 15) go();
+}
 function update(dt, draw = true) {
   state.seconds += dt;
   state.phaseTime += dt;
@@ -52109,30 +52175,7 @@ TF-NAV-01 / AU \xB7 X +1.2846 \xB7 Y \u22120.0821 \xB7 Z +0.4368
       setPhase("decision");
     }
   } else if (state.phase === "decision" || state.phase === "complete") {
-    decision.hidden = false;
-    const landscape = eligible && state.phase === "decision";
-    if (!decisionCopy.childElementCount) {
-      const title = document.createElement("h1");
-      title.textContent = eligible ? "\uC81C\uD55C\uC801 \uC815\uCC29\uC744 \uC2DC\uC791\uD55C\uB2E4" : "\uB124 \uBC88\uC9F8 \uD6C4\uBCF4\uC9C0\uC758 \uAD00\uCE21\uC744 \uB9C8\uCCE4\uC2B5\uB2C8\uB2E4";
-      const p = document.createElement("p");
-      p.textContent = eligible ? "\uC774\uACF3\uC5D0 \uBC00\uD3D0\uD615 \uC0DD\uBA85\uC720\uC9C0 \uC124\uBE44\uB97C \uB461\uB2C8\uB2E4." : "\uC774\uC8FC \uACB0\uC815\uC5D0\uB294 \uC55E\uC120 \uC138 \uD589\uC131\uC758 \uD0D0\uC0AC \uAE30\uB85D\uC774 \uD544\uC694\uD569\uB2C8\uB2E4. \uC9C0\uAE08 \uAD00\uCE21\uD55C \uC790\uB8CC\uB294 FIELD ARCHIVE\uC5D0 \uBCF4\uAD00\uB429\uB2C8\uB2E4.";
-      decisionCopy.append(title, p);
-      if (!eligible || state.phase === "complete") {
-        const a = document.createElement("a");
-        const post = readPostMission();
-        a.href = state.phase === "complete" && post ? POST_PHASES[post.phase].file : "index.html";
-        a.textContent = state.phase === "complete" ? "\uC774\uC8FC \uC5EC\uC815 \uACC4\uC18D\uD558\uAE30" : "\uD0D0\uC0AC \uC2DC\uC791 \uD654\uBA74";
-        decisionCopy.append(a);
-      }
-    }
-    if (landscape) {
-      const view = state.phaseTime < 5.4 ? "site" : state.phaseTime < 10.8 ? "pan" : "strata";
-      if (decision.dataset.view !== view) {
-        decision.dataset.view = view;
-        if (view === "strata") decisionCopy.querySelector("p").textContent = "\uB3D9\uCABD \uC9C0\uCE35\uC740 \uBCF4\uC874\uD569\uB2C8\uB2E4.";
-      }
-    }
-    if (state.phase === "decision" && state.phaseTime >= 15) go();
+    updateDecision();
   }
   if (surveyPhases.has(state.phase)) navigation.constrain(position);
   position.x = MathUtils.clamp(position.x, -1550, PRESERVE_X - 6);
@@ -52189,14 +52232,11 @@ function render(dt = 0, vehicleStateReady = false) {
   }
   if (state.phase === "decision" && eligible) {
     const rise = MathUtils.smootherstep(state.phaseTime, 0, 3.8);
-    const pan = MathUtils.smootherstep(state.phaseTime, 5.4, 10.8);
     const siteX = (INTERVENTION.minX + INTERVENTION.maxX) / 2;
     const siteZ = (INTERVENTION.minZ + INTERVENTION.maxZ) / 2;
     const cameraX = siteX - 84, cameraZ = siteZ - 120;
     offset.lerp(departureCamera.set(cameraX, surface.heightAt(cameraX, cameraZ) + 66, cameraZ), rise);
-    const eastX = PRESERVE_X + 400;
     departureTarget.set(siteX, surface.heightAt(siteX, siteZ) + 3, siteZ);
-    departureTarget.lerp(bayTarget.set(eastX, surface.heightAt(eastX, siteZ) + 26, siteZ), pan);
     target.lerp(departureTarget, rise);
   }
 
@@ -52222,7 +52262,10 @@ function render(dt = 0, vehicleStateReady = false) {
     initialTarget.set(landing.x, lander.group.position.y + 3, landing.z);
   }
   const first = initialCamera, look = initialTarget;
-  if (p < 1) {
+  if (state.phase === "decision" && eligible && state.phaseTime >= 3.8) {
+    camera.position.copy(offset);
+    cameraTarget.copy(target);
+  } else if (p < 1) {
     offset.lerpVectors(first, offset, p);
     target.lerpVectors(look, target, p);
     camera.position.copy(offset);
@@ -52237,9 +52280,18 @@ function render(dt = 0, vehicleStateReady = false) {
   );
   camera.lookAt(cameraTarget);
   const surveyLens = innerWidth < 700 ? 54 : 46;
-  if (camera.fov !== surveyLens) {
+  // The distant sky dome must enclose the entire decision frame, including its centre.
+  const ridgeDecision = state.phase === "decision" && eligible;
+  const near = ridgeDecision ? eastRidgeCamera.near : 0.1;
+  const far = ridgeDecision ? eastRidgeCamera.far : 30000;
+  if (camera.fov !== surveyLens || camera.near !== near || camera.far !== far) {
+    camera.near = near;
+    camera.far = far;
     camera.fov = surveyLens;
     camera.updateProjectionMatrix();
+  }
+  if (ridgeDecision) {
+    frameEastRidge(camera, eastRidgeCamera, MathUtils.smootherstep(state.phaseTime, 5.4, 10.8), surface);
   }
   if (state.phase === "landing" && state.phaseTime < 12) {
     habitat.frame(camera, 1 - MathUtils.smoothstep(state.phaseTime, limbEntry ? 7.3 : 4.5, 12), cameraTarget);
@@ -52526,7 +52578,10 @@ try {
         calls: renderer.info.render.calls
       },
       site: { x: -1400, z: 3300 },
-      camera: camera.position.toArray()
+      camera: camera.position.toArray(),
+      cameraQuaternion: camera.quaternion.toArray(),
+      cameraFov: camera.fov,
+      cameraAspect: camera.aspect
     }),
     complete,
     flushArchive: () => Promise.allSettled([...captureJobs, vehicleRecorder.flush()]),

@@ -36706,23 +36706,142 @@ function regions(model) {
     };
   });
 }
+// Fixed ground observation: a reached wet/dry pair.
+async function readSurfacePair() {
+  const db = await openExhibition();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("frames", "readonly"), frames = tx.objectStore("frames");
+    const wet = frames.get("surface-wet"), dry = frames.getKey("surface-dry");
+    tx.oncomplete = () => resolve({ wet: wet.result, dry: dry.result !== void 0 });
+    tx.onerror = tx.onabort = () => reject(tx.error || new Error("Surface observations unavailable"));
+  });
+}
+async function writeSurfaceExposure(record) {
+  const wetStage = record.id === "surface-wet";
+  if (!wetStage && record.id !== "surface-dry") throw new Error("Unknown surface exposure");
+  const db = await openExhibition();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("frames", "readwrite"), frames = tx.objectStore("frames");
+    const wet = frames.get("surface-wet"), dry = frames.getKey("surface-dry");
+    let pair;
+    dry.onsuccess = () => {
+      pair = { wet: wet.result, dry: dry.result !== void 0 };
+      if (pair.dry) return;
+      if (wetStage && !pair.wet) {
+        frames.add(record);
+        pair.wet = record;
+      } else if (!wetStage && pair.wet && record.seconds > pair.wet.seconds && record.surface.wetAt === pair.wet.seconds && record.surface.wetCapturedAt === pair.wet.capturedAt) {
+        frames.add(record);
+        pair.dry = true;
+      }
+    };
+    tx.oncomplete = () => resolve(pair);
+    tx.onerror = tx.onabort = () => reject(tx.error || new Error("Surface exposure not saved"));
+  });
+}
+var groundColumn = 31;
+var groundRow = 33;
+var groundCell = groundRow * GRID + groundColumn;
+var SURFACE_SPOT = Object.freeze({
+  x: SITE.x + (groundColumn / (GRID - 1) - 0.5) * SITE.size,
+  z: SITE.z + (groundRow / (GRID - 1) - 0.5) * SITE.size
+});
+var groundViewpoint = "equipment-ground-v1";
+function surfaceStage(model, wet) {
+  if (!model.equipped || model.state.time < 64) return null;
+  const liquid = model.liquid[groundCell], total = model.fields.water[groundCell];
+  if (!Number.isFinite(liquid) || !Number.isFinite(total)) return null;
+  const ice = Math.max(0, total - liquid);
+  if (!wet) return liquid >= 0.065 && ice <= 0.012 ? "surface-wet" : null;
+  if (wet.stage !== "surface-wet" || !Number.isFinite(wet.seconds) || !Number.isFinite(wet.surface?.liquid) || wet.surface.liquid < 0.065 || wet.viewpoint !== groundViewpoint || wet.surface.x !== SURFACE_SPOT.x || wet.surface?.z !== SURFACE_SPOT.z || model.state.time <= wet.seconds || model.wetHistory[groundCell] + 1e-8 < wet.surface.liquid) return null;
+  return liquid <= 3e-3 && total <= 0.012 ? "surface-dry" : null;
+}
+function groundCamera() {
+  const { x, z } = SURFACE_SPOT;
+  const camera2 = new PerspectiveCamera(47, 1.6, 0.5, 8e4);
+  camera2.position.set(x + 14, groundHeight(x + 14, z + 14) + 21, z + 14);
+  camera2.lookAt(x - 1, groundHeight(x - 1, z) + 1, z);
+  return camera2;
+}
+function createSurfaceObserver(model, capture) {
+  const camera2 = groundCamera();
+  let pair, busy = false, lastStep = -1, retryAt = 0, available = true;
+  let pending = Promise.resolve();
+  function update() {
+    if (busy || pair?.dry || performance.now() < retryAt) return;
+    if (!pair) {
+      busy = true;
+      pending = readSurfacePair().then((result) => {
+        pair = result;
+        available = true;
+      }).catch(retry).finally(() => {
+        busy = false;
+      });
+      return;
+    }
+    if (model.state.steps === lastStep) return;
+    lastStep = model.state.steps;
+    const stage = surfaceStage(model, pair.wet);
+    if (!stage) return;
+    const surface = {
+      ...SURFACE_SPOT,
+      liquid: model.liquid[groundCell],
+      ice: Math.max(0, model.fields.water[groundCell] - model.liquid[groundCell]),
+      ...pair.wet ? { wetAt: pair.wet.seconds, wetCapturedAt: pair.wet.capturedAt } : {}
+    };
+    busy = true;
+    pending = capture(stage, stage, { camera: camera2, viewpoint: groundViewpoint, surface }).then(writeSurfaceExposure).then((result) => {
+      pair = result;
+      available = true;
+    }).catch(retry).finally(() => {
+      busy = false;
+    });
+  }
+  function retry() {
+    available = false;
+    retryAt = performance.now() + 1e4;
+    lastStep = -1;
+  }
+  update();
+  return {
+    update,
+    async flush() {
+      await pending;
+      update();
+      await pending;
+    },
+    snapshot: () => ({ available, wet: !!pair?.wet, dry: !!pair?.dry, busy })
+  };
+}
+
 function createPlaceRecorder(renderer2, scene2, surface, habitat2, tier2, state2) {
-  const { camera: camera2 } = createBasinObservation();
-  // A continuing installation keeps the lens of its original, irreplaceable photograph.
-  const lensReady = readPlaceBaseline().then((frame) => {
+  const completed = /* @__PURE__ */ new Set();
+  const camera2 = createEastRidgeObservation();
+  let viewpoint = "east-ridge-v1", baselineLocked = true;
+  const lensReady = readPlaceBaselineContext().then(({ frame, hasWorld }) => {
+    baselineLocked = !!frame || hasWorld;
     if (!frame || frame.id !== "before" || frame.stage !== "before") return false;
     if (frame.site && (frame.site.x !== SITE.x || frame.site.z !== SITE.z || frame.site.size !== SITE.size)) return false;
     const saved = frame.camera;
     if (saved?.aspect !== camera2.aspect || !(saved.fov > 0 && saved.fov < 179) || !Array.isArray(saved.position) || saved.position.length !== 3 || !Array.isArray(saved.quaternion) || saved.quaternion.length !== 4 || ![...saved.position, ...saved.quaternion].every(Number.isFinite) || Math.abs(Math.hypot(...saved.quaternion) - 1) > 1e-5) return;
+    viewpoint = frame.viewpoint === "east-ridge-v1" ? frame.viewpoint : null;
     camera2.position.fromArray(saved.position);
     camera2.quaternion.fromArray(saved.quaternion);
     camera2.fov = saved.fov;
     camera2.updateProjectionMatrix();
     return !!frame.site && typeof frame.image === "string" && frame.image.startsWith("data:image/") && frame.image.length > 32;
-  }).catch(() => false);
-  const completed = /* @__PURE__ */ new Set();
+  }).catch(() => {
+    available = false;
+    return false;
+  });
   let busy = false, retryAt = 0, pending = Promise.resolve(), available = true;
-  const snapshot = () => ({ available, completed: [...completed], busy });
+  const observer = habitat2.model.equipped && ["arrival", "terraform", "ending"].includes(state2.phase) ? createSurfaceObserver(habitat2.model, capture) : null;
+  const snapshot = () => ({
+    available,
+    completed: [...completed],
+    busy,
+    ...observer ? { surface: observer.snapshot() } : {}
+  });
   async function durable() {
     try {
       return await writeWorld({ ...state2, basin: habitat2.save() });
@@ -36731,9 +36850,11 @@ function createPlaceRecorder(renderer2, scene2, surface, habitat2, tier2, state2
       return false;
     }
   }
-  async function capture(stage, id) {
-    await lensReady;
-    const width = tier2 === "low" ? 384 : 640, height = width * 5 / 8;
+  async function capture(stage, id, observation = null) {
+    if (!observation) await lensReady;
+    const lens = observation?.camera ?? camera2;
+    const lensName = observation?.viewpoint ?? viewpoint;
+    const width = tier2 === "low" ? 960 : tier2 === "high" ? 1920 : 1440, height = width * 5 / 8;
     const s = habitat2.snapshot(), capturedRegions = regions(habitat2.model);
     const target2 = new WebGLRenderTarget(width, height);
     target2.texture.colorSpace = SRGBColorSpace;
@@ -36769,13 +36890,13 @@ function createPlaceRecorder(renderer2, scene2, surface, habitat2, tier2, state2
     const fill = new DirectionalLight(10337247, 0.22);
     fill.position.set(1800, -600, -2200);
     frame.add(light, light.target, fill);
-    
     const previous = renderer2.getRenderTarget(), auto = renderer2.shadowMap.autoUpdate, previousShadowUpdate = renderer2.shadowMap.needsUpdate;
     const buffer = new Uint8Array(width * height * 4);
     try {
       renderer2.shadowMap.autoUpdate = true;
       renderer2.setRenderTarget(target2);
-      renderer2.render(frame, camera2);
+      if (observation) habitat2.drawObservedSurface(() => renderer2.render(frame, lens));
+      else renderer2.render(frame, lens);
       const readback = renderer2.readRenderTargetPixelsAsync(
         target2,
         0,
@@ -36801,7 +36922,7 @@ function createPlaceRecorder(renderer2, scene2, surface, habitat2, tier2, state2
           y * width * 4
         );
       ctx.putImageData(image, 0, 0);
-      const imageURL = await encodeFrame(canvas, 0.77);
+      const imageURL = await encodeFrame(canvas, 0.91);
       return {
         id,
         stage,
@@ -36812,12 +36933,15 @@ function createPlaceRecorder(renderer2, scene2, surface, habitat2, tier2, state2
         tier: tier2,
         capturedAt: (/* @__PURE__ */ new Date()).toISOString(),
         site: { ...SITE },
+        ...lensName ? { viewpoint: lensName } : {},
+        ...observation ? { surface: observation.surface } : {},
         camera: {
-          position: camera2.position.toArray(),
-          quaternion: camera2.quaternion.toArray(),
-          fov: camera2.fov, aspect: camera2.aspect
+          position: lens.position.toArray(),
+          quaternion: lens.quaternion.toArray(),
+          fov: lens.fov,
+          aspect: lens.aspect
         },
-        status: stage === "before" ? "\uAC1C\uC785 \uC774\uC804" : !s.heatPower && !s.pumpPower ? "\uC124\uBE44 \uB300\uAE30" : s.eventAt === null ? "\uCD08\uAE30 \uAC00\uB3D9" : "\uC548\uC815 \uC6B4\uC804",
+        status: observation ? stage === "surface-wet" ? "물기가 생긴 지표" : "마른 지표" : stage === "before" ? "개입 이전" : !s.heatPower && !s.pumpPower ? "설비 대기" : s.eventAt === null ? "초기 가동" : "안정 운전",
         resources: {
           stored: s.storedKilograms,
           reserve: s.reserve,
@@ -36841,19 +36965,27 @@ function createPlaceRecorder(renderer2, scene2, surface, habitat2, tier2, state2
     }
   }
   function update() {
+    observer?.update();
     if (busy || !habitat2.model.equipped || habitat2.model.state.time < retryAt)
       return;
     const s = habitat2.model.state;
     const stage = s.time < 64 ? "before" : s.eventAt !== null && s.time >= s.eventAt + 60 ? "aftermath" : "intervention";
+    if (stage === "before" && (state2.phase !== "arrival" || s.time > 0 || state2.placeInherited || state2.installation?.existing || state2.installation?.elapsed >= 142)) return;
     if (stage === "intervention" && s.time < 64.2) return;
     const id = stage === "aftermath" ? `aftermath:${Math.floor((s.time - s.eventAt - 60) / 300)}` : stage;
     if (completed.has(id)) return;
     busy = true;
     pending = (async () => {
       try {
-        if (stage === "before" && await lensReady) {
-          completed.add(id);
-          return;
+        if (stage === "before") {
+          if (await lensReady) {
+            completed.add(id);
+            return;
+          }
+          if (baselineLocked) {
+            retryAt = 64;
+            return;
+          }
         }
         const record = await capture(stage, id);
         await writeExhibitionRecord(record);
@@ -36873,7 +37005,10 @@ function createPlaceRecorder(renderer2, scene2, surface, habitat2, tier2, state2
     update,
     async captureBefore() {
       try {
-        if (!await lensReady) await writeExhibitionRecord(await capture("before", "before"));
+        if (!await lensReady) {
+          if (baselineLocked) return false;
+          await writeExhibitionRecord(await capture("before", "before"));
+        }
         available = true;
         completed.add("before");
         return true;
@@ -36884,7 +37019,7 @@ function createPlaceRecorder(renderer2, scene2, surface, habitat2, tier2, state2
     },
     persist: durable,
     flush: async () => {
-      await pending;
+      await Promise.all([pending, observer?.flush()]);
       return durable();
     },
     snapshot
@@ -62441,6 +62576,30 @@ var smooth5 = (x) => {
   x = MathUtils.clamp(x, 0, 1);
   return x * x * x * (10 + x * (-15 + x * 6));
 };
+// One terrestrial landmark and one settlement footprint determine the gaze.
+// Analytic terrain heights pin the lens across all three mesh resolutions.
+function createEastRidgeObservation() {
+  const camera = new PerspectiveCamera(97, 1.6, 0.5, 80000);
+  const eye = camera.position.set(-1560, groundHeight(-1560, 3040) + 45, 3040);
+  const site = new Vector3(-1400, groundHeight(-1400, 3300) + 6, 3300);
+  const crest = new Vector3(-720, groundHeight(-720, 3300) + 8, 3300);
+  const direction = site.sub(eye).normalize().lerp(crest.sub(eye).normalize(), 0.465).normalize();
+  camera.lookAt(direction.add(eye));
+  return camera;
+}
+
+function frameEastRidge(camera, reference, weight, surface) {
+  if (weight <= 0) return;
+  camera.position.lerp(reference.position, weight);
+  camera.position.y = Math.max(camera.position.y, surface.heightAt(camera.position.x, camera.position.z) + 6);
+  camera.quaternion.slerp(reference.quaternion, weight);
+  // Both landmarks fit in the central 0.85:1 crop on a narrow screen.
+  const span = Math.tan(MathUtils.degToRad(reference.fov / 2));
+  const fov = MathUtils.radToDeg(2 * Math.atan(span * Math.max(1, 0.85 / camera.aspect)));
+  camera.fov = MathUtils.lerp(camera.fov, fov, weight);
+  camera.updateProjectionMatrix();
+}
+
 function createBasinObservation() {
   const camera = new PerspectiveCamera(42, 1.6, 0.5, 80000);
   const target = new Vector3(-1370, groundHeight(-1370, 3292) + 16, 3292);
@@ -62449,14 +62608,20 @@ function createBasinObservation() {
   return { camera, target };
 }
 
-async function readPlaceBaseline() {
+async function readPlaceBaselineContext() {
   const db = await openExhibition();
   return new Promise((resolve, reject) => {
-    const request = db.transaction("frames").objectStore("frames").get("before");
-    request.onsuccess = () => resolve(request.result ?? null);
-    request.onerror = () => reject(request.error);
+    const tx = db.transaction(["frames", "world"], "readonly");
+    const before = tx.objectStore("frames").get("before");
+    const world = tx.objectStore("world").getKey("basin");
+    tx.oncomplete = () => resolve({ frame: before.result, hasWorld: world.result !== undefined });
+    tx.onerror = tx.onabort = () => reject(tx.error || new Error("Place baseline unavailable"));
   });
 }
+async function readPlaceBaseline() {
+  return (await readPlaceBaselineContext()).frame ?? null;
+}
+
 function createHabitatWorld(scene2, surface, tier2, checkpoint, options = {}) {
   const model = createBasinModel(groundHeight, checkpoint, options);
   const arrays = [
@@ -62672,7 +62837,7 @@ function createHabitatWorld(scene2, surface, tier2, checkpoint, options = {}) {
   ctx.font = "500 58px monospace";
   ctx.fillText("TR / HAB-01", 12, 65);
   ctx.font = "24px monospace";
-  ctx.fillText("SEALED HABITAT \xB7 SERVICE 01", 12, 108);
+  ctx.fillText("SEALED HABITAT · SERVICE 01", 12, 108);
   const label = new Mesh(
     new PlaneGeometry(7, 1.75),
     new MeshStandardMaterial({
@@ -62687,22 +62852,22 @@ function createHabitatWorld(scene2, surface, tier2, checkpoint, options = {}) {
   label.position.set(-1408, surface.heightAt(-1408, 3278) + 5, 3265.7);
   group.updateMatrixWorld(true);
   payloads[0].group.attach(label);
-    // Survey stakes belong to the ground in all three views, including the archive.
   const posts = new InstancedMesh(
     new CylinderGeometry(0.28, 1.25, 3.4, 4),
-    new MeshStandardMaterial({color: 0x565d5d, metalness: 0.14, roughness: 0.8}),
-    4,
+    new MeshStandardMaterial({ color: 5659997, metalness: 0.14, roughness: 0.8 }),
+    4
   );
   posts.name = "preservation-survey-stakes";
   for (const [index, z] of [3220, 3260, 3300, 3340].entries()) {
     posts.setMatrixAt(index, new Matrix4().makeTranslation(
-      PRESERVE_X, surface.heightAt(PRESERVE_X, z) + 1.7, z,
+      PRESERVE_X,
+      surface.heightAt(PRESERVE_X, z) + 1.7,
+      z
     ));
   }
   surface.group.add(posts);
   const observation = createBasinObservation();
   const look = new Vector3();
-
   let tick3 = -1, slot = 0, clock = model.state.time;
   function upload() {
     slot = 1 - slot;
@@ -62731,27 +62896,36 @@ function createHabitatWorld(scene2, surface, tier2, checkpoint, options = {}) {
     light.emissiveIntensity = time < 64 ? 0 : 0.14 * Math.min(1, (time - 64) / 18);
     gauge.scale.y = 0.08 + Math.min(1, model.state.stored / 65) * 0.92;
   }
-    function frame(camera, blend = 1, liveTarget = null) {
+  function frame(camera2, blend = 1, liveTarget = null) {
     const p = smooth5(blend);
     if (p <= 0) return;
     const reference = observation.camera;
     if (liveTarget) look.copy(liveTarget);
-    else camera.getWorldDirection(look)
-      .multiplyScalar(camera.position.distanceTo(observation.target)).add(camera.position);
-    camera.position.lerp(reference.position, p);
-    camera.position.y = Math.max(camera.position.y,
-      surface.heightAt(camera.position.x, camera.position.z) + 6);
-    camera.lookAt(look.lerp(observation.target, p));
-    // Preserve the horizontal survey extent on narrow displays.
+    else camera2.getWorldDirection(look).multiplyScalar(camera2.position.distanceTo(observation.target)).add(camera2.position);
+    camera2.position.lerp(reference.position, p);
+    camera2.position.y = Math.max(
+      camera2.position.y,
+      surface.heightAt(camera2.position.x, camera2.position.z) + 6
+    );
+    camera2.lookAt(look.lerp(observation.target, p));
     const vertical = Math.tan(MathUtils.degToRad(reference.fov * 0.5));
-    const fov = 2 * MathUtils.radToDeg(Math.atan(vertical * Math.max(1, reference.aspect / camera.aspect)));
-    camera.fov = MathUtils.lerp(camera.fov, fov, p);
-    camera.updateProjectionMatrix();
+    const fov2 = 2 * MathUtils.radToDeg(Math.atan(vertical * Math.max(1, reference.aspect / camera2.aspect)));
+    camera2.fov = MathUtils.lerp(camera2.fov, fov2, p);
+    camera2.updateProjectionMatrix();
   }
-return {
+  return {
     model,
     update,
     frame,
+    drawObservedSurface(draw) {
+      const previous = uniforms.basinMix.value;
+      uniforms.basinMix.value = 1;
+      try {
+        draw();
+      } finally {
+        uniforms.basinMix.value = previous;
+      }
+    },
     save: model.save,
     snapshot: model.snapshot,
     group,

@@ -309,8 +309,149 @@ body[data-return-base] .topbar {
       </nav>
     </footer>
 
-    <script id="transit-runtime" src="assets/transit-runtime/runtime-4b25e67f1025d1ac.js"></script>
+    <script type="application/json" id="transit-runtime" data-src="assets/transit-runtime/runtime-4b25e67f1025d1ac.js"></script>
+    <script id="passage-entry">(() => {
+  // exhibition-source/engine/core/planet-state.js
+  var TRANSFER_KEY = "beyond-known:transfer:v1";
+  function storage() {
+    try {
+      return globalThis.sessionStorage;
+    } catch {
+      return null;
+    }
+  }
+  function read(key) {
+    try {
+      return JSON.parse(storage()?.getItem(key) || "null");
+    } catch {
+      return null;
+    }
+  }
+  function write(key, value) {
+    try {
+      storage()?.setItem(key, JSON.stringify(value));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  function validEnvironment(p) {
+    return p && Number.isFinite(p.temperature) && p.temperature >= 100 && p.temperature <= 500 && Number.isFinite(p.radiation) && p.radiation >= 0 && p.radiation <= 1 && Number.isFinite(p.energy) && p.energy >= 0 && p.energy <= 1 && Number.isFinite(p.elapsed) && p.elapsed >= 0 && Number.isFinite(p.terrainHeight) && Number.isFinite(p.water) && p.water >= 0 && p.water <= 1;
+  }
+  function readTransfer() {
+    const t = read(TRANSFER_KEY);
+    return t?.version === 1 && (t.source === "terra" && t.target === "desert" || t.source === "desert" && t.target === "granite" || t.source === "granite" && t.target === "candidate") && ["flight", "arrival"].includes(t.stage) && /^[0-9a-f]{6}$/i.test(t.seed) && Number.isFinite(t.elapsed) && t.elapsed >= 0 && t.elapsed <= 64 && validEnvironment(t.environment) ? t : null;
+  }
+  function saveTransfer(t) {
+    if (t && validEnvironment(t.environment)) write(TRANSFER_KEY, t);
+  }
+
+  // exhibition-source/works/space/passage-replay.js
+  var DURATION = 64;
+  function createPassageEntry() {
+    const passage = Number(document.body.dataset.passage || 1);
+    const sources = ["terra", "desert", "granite"];
+    const source = sources[passage - 1];
+    const previous = readTransfer();
+    const transfer = previous?.source === source ? previous : null;
+    const localPage = (file) => location.pathname.includes("/works/space/") ? "../terra_incognita/" + file : file;
+    document.getElementById("return").href = localPage("index.html");
+    const destination = new URL(localPage("planet-0" + (passage + 1) + ".html"), location.href);
+    if (passage === 3) destination.searchParams.set("entry", "limb");
+    const options = new URLSearchParams(location.search);
+    for (const key2 of ["quality", "full", "terminal"]) {
+      if (options.has(key2)) destination.searchParams.set(key2, options.get(key2));
+    }
+    const button = document.getElementById("passage-skip");
+    const key = "btk:completed-passage:" + passage;
+    let seen = false;
+    if (button) {
+      try {
+        seen = localStorage.getItem(key) === "1";
+      } catch {
+      }
+    }
+    let leaving = false;
+    function arrive() {
+      if (leaving) return;
+      leaving = true;
+      if (transfer) {
+        transfer.stage = "arrival";
+        transfer.elapsed = DURATION;
+        saveTransfer(transfer);
+      }
+      entry.onLeave?.();
+      location.assign(destination.href);
+    }
+    function markViewed() {
+      if (button) {
+        try {
+          localStorage.setItem(key, "1");
+        } catch {
+        }
+      }
+    }
+    const ready = new Promise((resolve) => {
+      let timeout;
+      function start(event) {
+        if (event?.target?.closest?.("a, #passage-skip")) return;
+        clearTimeout(timeout);
+        document.removeEventListener("pointerdown", start, true);
+        document.removeEventListener("keydown", start, true);
+        if (leaving) {
+          resolve(false);
+          return;
+        }
+        const runtime = document.getElementById("transit-runtime")?.dataset.src;
+        if (!runtime) {
+          resolve(true);
+          return;
+        }
+        const script = document.createElement("script");
+        script.onload = script.onerror = () => resolve(!leaving);
+        script.src = runtime;
+        document.head.append(script);
+      }
+      if (seen) {
+        button.hidden = false;
+        button.addEventListener("click", arrive);
+        document.addEventListener("pointerdown", start, true);
+        document.addEventListener("keydown", start, true);
+        timeout = setTimeout(start, 500);
+      } else {
+        start();
+      }
+    });
+    const entry = {
+      passage,
+      source,
+      transfer,
+      ready,
+      arrive,
+      markViewed,
+      get leaving() {
+        return leaving;
+      },
+      onLeave: null,
+      persist(elapsed) {
+        if (transfer?.stage === "flight") {
+          transfer.elapsed = elapsed;
+          saveTransfer(transfer);
+        }
+      }
+    };
+    addEventListener("pageshow", (event) => {
+      if (leaving && event.persisted) location.replace(destination.href);
+    });
+    return entry;
+  }
+
+  // exhibition-source/works/space/passage-entry.js
+  window.BTKPassage = createPassageEntry();
+})();
+</script>
     <script type="module">
+if (await window.BTKPassage.ready && !window.BTKPassage.leaving) {
 if (!window.BTKTransitLibraries) {
   document.getElementById("loading").hidden = true;
   const error = document.getElementById("error");
@@ -2834,7 +2975,6 @@ function createVesselAudio({ phase, duration, onState = () => {}, inspect = fals
           thrust: 1 - easeEdit((t2 - 8) / 4) + easeEdit((t2 - 48) / 4),
         };
       }
-      var TRANSFER_KEY = "beyond-known:transfer:v1";
       var clamp5 = (x, a, b) => Math.max(a, Math.min(b, x)),
         defaults = {
           terra: { temperature: 246, radiation: 0.32 },
@@ -2842,27 +2982,6 @@ function createVesselAudio({ phase, duration, onState = () => {}, inspect = fals
           granite: { temperature: 233, radiation: 0.21 },
           candidate: { temperature: 226, radiation: 0.27 },
         };
-      function storage() {
-        try {
-          return globalThis.sessionStorage;
-        } catch {
-          return null;
-        }
-      }
-      function read(key) {
-        try {
-          return JSON.parse(storage()?.getItem(key) || "null");
-        } catch {
-          return null;
-        }
-      }
-      function write(key, value) {
-        try {
-          return (storage()?.setItem(key, JSON.stringify(value)), !0);
-        } catch {
-          return !1;
-        }
-      }
       function validEnvironment(p) {
         return (
           p &&
@@ -2894,24 +3013,6 @@ function createVesselAudio({ phase, duration, onState = () => {}, inspect = fals
           provenance: "authored environmental estimate",
         };
       }
-      function readTransfer() {
-        let t2 = read(TRANSFER_KEY);
-        return t2?.version === 1 &&
-          ((t2.source === "terra" && t2.target === "desert") ||
-            (t2.source === "desert" && t2.target === "granite") ||
-            (t2.source === "granite" && t2.target === "candidate")) &&
-          ["flight", "arrival"].includes(t2.stage) &&
-          /^[0-9a-f]{6}$/i.test(t2.seed) &&
-          Number.isFinite(t2.elapsed) &&
-          t2.elapsed >= 0 &&
-          t2.elapsed <= 64 &&
-          validEnvironment(t2.environment)
-          ? t2
-          : null;
-      }
-      function saveTransfer(t2) {
-        t2 && validEnvironment(t2.environment) && write(TRANSFER_KEY, t2);
-      }
       function flightResponse(environment) {
         let e = validEnvironment(environment) ? environment : baseline(),
           thermal = clamp5((e.temperature - 210) / 65, 0, 1);
@@ -2925,10 +3026,10 @@ function createVesselAudio({ phase, duration, onState = () => {}, inspect = fals
       }
       var params = new URLSearchParams(location.search),
         test = params.has("test"),
-        passage = Number(document.body.dataset.passage || 1),
-        source = passage === 3 ? "granite" : passage === 2 ? "desert" : "terra",
-        destination =
-          passage === 3 ? "planet-04.html" : passage === 2 ? "planet-03.html" : "planet-02.html",
+        route = window.BTKPassage,
+        passage = route.passage,
+        source = route.source,
+        arrive = route.arrive,
         cuts = passage === 2 ? [26, 44] : CUTS,
         tier = performanceTier(params),
         quality = {
@@ -2936,8 +3037,7 @@ function createVesselAudio({ phase, duration, onState = () => {}, inspect = fals
           mid: { dpr: 1.25, shadow: 1024 },
           low: { dpr: 0.9, shadow: 512 },
         }[tier],
-        savedTransfer = readTransfer(),
-        transfer = savedTransfer?.source === source ? savedTransfer : null,
+        transfer = route.transfer,
         response = flightResponse(transfer?.environment ?? baseline(source)),
         veil = document.getElementById("veil"),
         sound = document.getElementById("sound");
@@ -2964,51 +3064,15 @@ function createVesselAudio({ phase, duration, onState = () => {}, inspect = fals
         recovery,
         t = test ? 0 : transfer?.stage === "flight" ? Math.min(transfer.elapsed, DURATION) : 0,
         paused = !1,
-        leaving = !1,
         lastSave = t,
         dpr = Math.min(devicePixelRatio, quality.dpr),
         veilOpacity = -1,
         pacer = new FramePacer(tier, dpr, (value) => {
           ((dpr = value), renderer.setPixelRatio(value));
         }),
-        shadowBudget,
-        targetPath = (file) =>
-          location.pathname.includes("/works/space/") ? "../terra_incognita/" + file : file;
-      document.getElementById("return").href = targetPath("index.html");
-// Each gallery station controls its own playback and omits the online button.
-function installPassageReplay(button, passage, arrive) {
-  if (!button) return () => {};
-  const key = "btk:completed-passage:" + passage;
-  try {
-    if (localStorage.getItem(key) === "1") {
-      button.hidden = false;
-      button.addEventListener("click", arrive);
-    }
-  } catch {
-    // A visitor with browser storage disabled still sees the normal passage.
-  }
-  return () => {
-    try {
-      localStorage.setItem(key, "1");
-    } catch {}
-  };
-}
-
-const markPassageViewed = installPassageReplay(document.getElementById("passage-skip"), passage, arrive);
-      function persist() {
-        transfer && transfer.stage === "flight" && ((transfer.elapsed = t), saveTransfer(transfer));
-      }
-      function arrive() {
-        if (leaving) return;
-        ((leaving = !0),
-          audio.pause(),
-          transfer &&
-            ((transfer.stage = "arrival"), (transfer.elapsed = DURATION), saveTransfer(transfer)));
-        let url = new URL(targetPath(destination), location.href);
-        for (let key of ["quality", "full", "terminal"])
-          params.has(key) && url.searchParams.set(key, params.get(key));
-        location.assign(url.href);
-      }
+        shadowBudget;
+      route.onLeave = () => audio.pause();
+      function persist() { route.persist(t); }
       function render(seconds) {
         ((t = MathUtils.clamp(seconds, 0, DURATION)),
           pose(camera, surveyor.group, t, passage),
@@ -3043,19 +3107,13 @@ const markPassageViewed = installPassageReplay(document.getElementById("passage-
         ((paused = !0), persist(), audio.pause());
       }
       function resume() {
-        if (leaving) {
-          let url = new URL(targetPath(destination), location.href);
-          for (let key of ["quality", "full", "terminal"])
-            params.has(key) && url.searchParams.set(key, params.get(key));
-          location.replace(url.href);
-          return;
-        }
+        if (route.leaving) return;
         recovery?.lost || ((paused = !1), pacer.reset(), audio.resume());
       }
       function tick(now2) {
         if (
           (requestAnimationFrame(tick),
-          paused || document.hidden || leaving || test || recovery?.lost)
+          paused || document.hidden || route.leaving || test || recovery?.lost)
         ) {
           pacer.reset();
           return;
@@ -3064,10 +3122,11 @@ const markPassageViewed = installPassageReplay(document.getElementById("passage-
         dt !== null &&
           (render(t + dt),
           t - lastSave >= 2 && ((lastSave = t), persist()),
-          t >= DURATION && (markPassageViewed(), arrive()));
+          t >= DURATION && (route.markViewed(), arrive()));
       }
       try {
         let modelAsset = await prepareSceneModel("transit", tier);
+        if (!route.leaving) {
         ((renderer = new WebGLRenderer({
           antialias: !0,
           powerPreference: tier === "low" ? "low-power" : "high-performance",
@@ -3150,6 +3209,7 @@ const markPassageViewed = installPassageReplay(document.getElementById("passage-
           ),
           (recovery = installContextRecovery(renderer, pause)),
           requestAnimationFrame(tick));
+        }
       } catch (error2) {
         document.getElementById("loading").hidden = !0;
         let box = document.getElementById("error");
@@ -3175,6 +3235,7 @@ tone/build/esm/core/Tone.js:
    * @copyright 2014-2024 Yotam Mann
    *)
 */
+    }
     </script>
   </body>
 </html>

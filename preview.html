@@ -362,18 +362,19 @@ body[data-return-base] .topbar {
       const destination = new URL(base + page, location.href);
       function previousSceneURL() {
         const isPreview = url => url.origin === location.origin && url.pathname === location.pathname;
+        // History retains the archive section, which the HTTP referrer omits.
+        const navigation = window.navigation;
+        if (navigation?.currentEntry) {
+          const entries = navigation.entries();
+          for (let i = navigation.currentEntry.index - 1; i >= 0; i--) {
+            if (!entries[i].url) break;
+            const previous = new URL(entries[i].url);
+            if (!isPreview(previous)) return previous;
+          }
+        }
         if (document.referrer) {
           const ref = new URL(document.referrer);
           if (!isPreview(ref)) return ref;
-        }
-        // Local-file navigation can omit the referrer; ignore this page's section entries.
-        const navigation = window.navigation;
-        if (!navigation?.currentEntry) return null;
-        const entries = navigation.entries();
-        for (let i = navigation.currentEntry.index - 1; i >= 0; i--) {
-          if (!entries[i].url) break;
-          const previous = new URL(entries[i].url);
-          if (!isPreview(previous)) return previous;
         }
         return null;
       }
@@ -383,6 +384,16 @@ body[data-return-base] .topbar {
         sameEntry = !!ref && ref.protocol === destination.protocol &&
           ref.origin === destination.origin && ref.pathname === destination.pathname;
         if (sameEntry) {
+          if (page === "field-archive.html") {
+            const from = ref.searchParams.get("from");
+            const archiveEntries = [
+              "index.html", "observe/fold.html", "observe/frame_drag.html", "observe/echo.html",
+              "observe/occlusion.html", "voyage/transfer.html", "voyage/delay.html", "voyage/abyss.html"
+            ];
+            const origin = from === "voyage/echo.html" ? "observe/echo.html" : from;
+            if (archiveEntries.includes(origin)) destination.searchParams.set("from", origin);
+            destination.hash = ref.hash;
+          }
           const quality = ref.searchParams.get("quality");
           if (["low", "mid", "high"].includes(quality)) destination.searchParams.set("quality", quality);
           for (const name of ["full", "terminal"]) {
