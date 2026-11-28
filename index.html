@@ -19761,7 +19761,7 @@ function start(fresh = false) {
   );
   if (fresh || !post && !checkpoint && !transfer && !candidate)
     target.searchParams.set("fresh", "1");
-  for (const key2 of ["quality", "terminal", "full", "test"])
+  for (const key2 of ["quality", "recordQuality", "recordMetrics", "terminal", "full", "test"])
     if (params.has(key2)) target.searchParams.set(key2, params.get(key2));
   if (fresh || !(post || checkpoint || transfer || candidate)) {
     beginWarp(target);

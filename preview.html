@@ -396,7 +396,7 @@ body[data-return-base] .topbar {
           }
           const quality = ref.searchParams.get("quality");
           if (["low", "mid", "high"].includes(quality)) destination.searchParams.set("quality", quality);
-          for (const name of ["full", "terminal"]) {
+          for (const name of ["recordQuality", "recordMetrics", "full", "terminal"]) {
             if (ref.searchParams.has(name)) destination.searchParams.set(name, ref.searchParams.get(name));
           }
           if (ref.searchParams.get("exhibition") === "projector") destination.searchParams.set("exhibition", "projector");

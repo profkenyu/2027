@@ -359,7 +359,7 @@ body[data-return-base] .topbar {
     const destination = new URL(localPage("planet-0" + (passage + 1) + ".html"), location.href);
     if (passage === 3) destination.searchParams.set("entry", "limb");
     const options = new URLSearchParams(location.search);
-    for (const key2 of ["quality", "full", "terminal"]) {
+    for (const key2 of ["quality", "recordQuality", "recordMetrics", "full", "terminal"]) {
       if (options.has(key2)) destination.searchParams.set(key2, options.get(key2));
     }
     const button = document.getElementById("passage-skip");

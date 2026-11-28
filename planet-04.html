@@ -31424,19 +31424,8 @@ function createBasinObservation() {
   return { camera, target };
 }
 
-async function readPlaceBaselineContext() {
-  const db = await openExhibition();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(["frames", "world"], "readonly");
-    const before = tx.objectStore("frames").get("before");
-    const world = tx.objectStore("world").getKey("basin");
-    tx.oncomplete = () => resolve({ frame: before.result, hasWorld: world.result !== undefined });
-    tx.onerror = tx.onabort = () => reject(tx.error || new Error("Place baseline unavailable"));
-  });
-}
-async function readPlaceBaseline() {
-  return (await readPlaceBaselineContext()).frame ?? null;
-}
+
+
 
 function createHabitatWorld(scene2, surface2, tier2, checkpoint, options = {}) {
   const model = createBasinModel(groundHeight, checkpoint, options);
@@ -31733,6 +31722,28 @@ return {
     model,
     update: update2,
     frame,
+    freezeObservedSurface() {
+      // Keep the completed physics step even if the GPU is busy with another exposure.
+      // Only an accepted observation copies this small field. Live steps use their usual buffers.
+      const pixels = arrays[slot].slice(), intensity = light.emissiveIntensity;
+      return (draw) => {
+        const captured = new DataTexture(pixels, GRID, GRID, RGBAFormat, FloatType);
+        captured.minFilter = captured.magFilter = LinearFilter;
+        captured.needsUpdate = true;
+        const current = uniforms.basinCurrent.value, previous = uniforms.basinPrevious.value;
+        const mix = uniforms.basinMix.value, liveIntensity = light.emissiveIntensity;
+        uniforms.basinCurrent.value = uniforms.basinPrevious.value = captured;
+        uniforms.basinMix.value = 1;
+        light.emissiveIntensity = intensity;
+        try { return draw(); } finally {
+          light.emissiveIntensity = liveIntensity;
+          uniforms.basinCurrent.value = current;
+          uniforms.basinPrevious.value = previous;
+          uniforms.basinMix.value = mix;
+          captured.dispose();
+        }
+      };
+    },
     save: model.save,
     snapshot: model.snapshot,
     group,
@@ -31748,293 +31759,844 @@ function validInstallation(s) {
 }
 
 // works/shared/exhibition-store.js
-var EXHIBITION_DB = "beyond-known-place-v1";
-var connection;
-function openExhibition() {
-  if (connection) return connection;
-  connection = new Promise((resolve, reject) => {
-    const request = indexedDB.open(EXHIBITION_DB, 1);
-    request.onupgradeneeded = () => {
-      for (const name of ["world", "frames", "vehicles"])
-        request.result.createObjectStore(name, { keyPath: "id" });
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-    request.onblocked = () => reject(new Error("Installation storage is blocked"));
-  }).catch((error2) => {
-    connection = null;
-    throw error2;
+
+// Place recording: generated from the same modules as the authoring edition.
+var placeRecordBindings;
+function placeRecordsForScene() {
+  if (!placeRecordBindings) {
+    const placeDependencies = { WebGLRenderTarget, Scene, Color, FogExp2, HemisphereLight, DirectionalLight, Vector3, SRGBColorSpace, PerspectiveCamera, validInstallation, POST_PHASES, SITE, GRID, createBasinModel, createEastRidgeObservation, groundHeight };
+var bundledPlaceRecords = (() => {
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+  // <stdin>
+  var stdin_exports = {};
+  __export(stdin_exports, {
+    createPlaceRecorder: () => createPlaceRecorder,
+    createRecordStatus: () => createRecordStatus,
+    openExhibition: () => openExhibition,
+    placeRenderTier: () => placeRenderTier,
+    readPlaceBaseline: () => readPlaceBaseline,
+    readPlaceBaselineContext: () => readPlaceBaselineContext,
+    recordQuality: () => recordQuality,
+    writeExhibitionRecord: () => writeExhibitionRecord,
+    writeWorld: () => writeWorld
   });
-  return connection;
-}
-async function writeWorld(state2) {
-  if (!state2.basin?.equipment) return false;
-  const db = await openExhibition();
-  return new Promise((resolve, reject) => {
+
+  // works/shared/surface-exposure.js
+  function isSurfaceMoisture(stage, liquid, ice) {
+    if (!Number.isFinite(liquid) || !Number.isFinite(ice) || liquid < 0 || ice < 0) return false;
+    if (stage === "surface-wet") return liquid >= 0.065 && ice <= 0.012;
+    if (stage === "surface-dry") return liquid <= 3e-3 && liquid + ice <= 0.012;
+    return false;
+  }
+  function exactView(record) {
+    const c = record.camera, site = record.site;
+    if (!site || !(c?.aspect > 0) || !(c.fov > 0 && c.fov < 180) || !Array.isArray(c.position) || c.position.length !== 3 || !Array.isArray(c.quaternion) || c.quaternion.length !== 4) return null;
+    const values = [...c.position, ...c.quaternion, c.fov, c.aspect, site.x, site.z, site.size];
+    return values.every(Number.isFinite) ? values.join("/") : null;
+  }
+  function matchingSurfaceObservation(records) {
+    const observed = (r, stage) => r?.stage === stage && r.id === stage && r.viewpoint === "equipment-ground-v1" && Number.isFinite(r.seconds) && r.seconds >= 64 && Number.isFinite(r.surface?.x) && Number.isFinite(r.surface?.z) && isSurfaceMoisture(stage, r.surface.liquid, r.surface.ice);
+    const wet = records.find((r) => observed(r, "surface-wet"));
+    const lens = wet && exactView(wet);
+    if (!lens) return [];
+    const dry = records.find((r) => observed(r, "surface-dry") && typeof wet.capturedAt === "string" && Number.isFinite(Date.parse(wet.capturedAt)) && r.surface.wetCapturedAt === wet.capturedAt && r.surface.wetAt === wet.seconds && r.seconds > wet.seconds && r.surface.x === wet.surface.x && r.surface.z === wet.surface.z && exactView(r) === lens);
+    return dry ? [wet, dry] : [wet];
+  }
+
+  // works/shared/exhibition-store.js
+  var EXHIBITION_DB = "beyond-known-place-v1";
+  var META = "record-meta";
+  var AFTERMATH_INDEX = "stage-seconds";
+  var connection;
+  var blocked = false;
+  function isRecordImage(image) {
+    return typeof Blob !== "undefined" && image instanceof Blob && image.type === "image/jpeg" && image.size > 0 || typeof image === "string" && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(image);
+  }
+  function recordMetadata(collection, record) {
+    const { image, ...fields } = record;
+    return {
+      collection,
+      id: record.id,
+      revision: crypto.randomUUID?.() ?? String(Math.random()),
+      data: { ...fields, hasImage: isRecordImage(image) }
+    };
+  }
+  function openExhibition() {
+    if (blocked) return Promise.reject(new Error("Installation storage is blocked by an older tab"));
+    if (connection) return connection;
+    let request;
+    try {
+      request = indexedDB.open(EXHIBITION_DB, 2);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    connection = new Promise((resolve, reject) => {
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        const tx = request.transaction;
+        for (const name of ["world", "frames", "vehicles"]) {
+          if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: "id" });
+        }
+        tx.objectStore("frames").createIndex(AFTERMATH_INDEX, ["stage", "seconds"]);
+        const meta = db.createObjectStore(META, { keyPath: ["collection", "id"] });
+        for (const name of ["frames", "vehicles"]) {
+          const scan = tx.objectStore(name).openCursor();
+          scan.onsuccess = () => {
+            const cursor = scan.result;
+            if (!cursor) return;
+            meta.put(recordMetadata(name, cursor.value));
+            cursor.continue();
+          };
+        }
+      };
+      request.onblocked = () => {
+        blocked = true;
+        reject(new Error("Installation storage is blocked by an older tab"));
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        blocked = false;
+        connection = Promise.resolve(db);
+        const release = () => {
+          db.close();
+          connection = void 0;
+        };
+        db.onversionchange = release;
+        db.onclose = () => {
+          connection = void 0;
+        };
+        resolve(db);
+      };
+      request.onerror = () => {
+        blocked = false;
+        connection = void 0;
+        reject(request.error);
+      };
+    });
+    return connection;
+  }
+  function complete(tx, result) {
+    return new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve(result());
+      tx.onabort = () => reject(tx.error || new Error("Storage transaction aborted"));
+    });
+  }
+  async function readPlaceBaselineContext({ metadataOnly = false } = {}) {
+    const db = await openExhibition();
+    const collection = metadataOnly ? META : "frames";
+    const tx = db.transaction(metadataOnly ? [META, "frames", "world"] : ["frames", "world"]);
+    const before = tx.objectStore(collection).get(metadataOnly ? ["frames", "before"] : "before");
+    const world = tx.objectStore("world").getKey("basin");
+    const ids = metadataOnly ? tx.objectStore("frames").getAllKeys() : null;
+    return complete(tx, () => ({
+      frame: metadataOnly ? before.result?.data : before.result,
+      hasWorld: world.result !== void 0,
+      ...ids ? { frameIds: ids.result } : {}
+    }));
+  }
+  async function readPlaceBaseline() {
+    return (await readPlaceBaselineContext()).frame ?? null;
+  }
+  async function readSurfacePair() {
+    const db = await openExhibition();
+    const tx = db.transaction(META), meta = tx.objectStore(META);
+    const wet = meta.get(["frames", "surface-wet"]);
+    const dry = meta.getKey(["frames", "surface-dry"]);
+    return complete(tx, () => ({ wet: wet.result?.data, dry: dry.result !== void 0 }));
+  }
+  function comparePlaceProgress(a, b) {
+    const clock = (value) => Number.isFinite(value) ? value : -1;
+    return clock(a?.basin?.state?.time) - clock(b?.basin?.state?.time) || clock(a?.installation?.elapsed) - clock(b?.installation?.elapsed);
+  }
+  function worldRecord(state) {
+    return {
+      id: "basin",
+      version: 1,
+      basin: state.basin,
+      ...state.installation ? { installation: { ...state.installation } } : {},
+      seed: state.seed,
+      evidence: state.evidence,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+  }
+  async function writeWorld(state) {
+    if (!state?.basin?.equipment || !Number.isFinite(state.basin.state?.time)) return false;
+    const db = await openExhibition();
     const tx = db.transaction("world", "readwrite"), store = tx.objectStore("world");
-    let written = false;
     const req = store.get("basin");
+    let written = false;
     req.onsuccess = () => {
-      if ((req.result?.basin?.state?.time ?? -1) > state2.basin.state.time)
-        return;
-      const previous = req.result?.installation;
-      if (previous && (!state2.installation || previous.elapsed > state2.installation.elapsed)) return;
-      store.put({
-        id: "basin",
-        version: 1,
-        basin: state2.basin,
-        ...state2.installation ? { installation: { ...state2.installation } } : {},
-        seed: state2.seed,
-        evidence: state2.evidence,
-        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-      });
+      if (comparePlaceProgress(state, req.result) < 0) return;
+      store.put(worldRecord(state));
       written = true;
     };
-    tx.oncomplete = () => resolve(written);
-    tx.onerror = tx.onabort = () => reject(tx.error || new Error("World write aborted"));
-  });
-}
-async function writeExhibitionRecord(record, kind = "frames") {
-  if (!["frames", "vehicles"].includes(kind))
-    throw new Error("Unknown record store");
-  const db = await openExhibition();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(kind, "readwrite"), store = tx.objectStore(kind);
-    if (kind === "frames") {
-      const req = store.get(record.id);
-      req.onsuccess = () => {
-        if (!req.result) store.put(record);
-        const all = store.getAll();
-        all.onsuccess = () => {
-          const old = all.result.filter((r) => r.stage === "aftermath").sort((a, b) => b.seconds - a.seconds);
-          for (const r of old.slice(32)) store.delete(r.id);
-        };
-      };
-    } else store.put(record);
-    tx.oncomplete = () => resolve(true);
-    tx.onerror = tx.onabort = () => reject(tx.error || new Error("Record write aborted"));
-  });
-}
-
-// works/first_dawn/habitat/record.js
-function regions(model) {
-  return [-1, 0, 1].map((zone) => {
-    let ice = 0, liquid = 0, trace = 0, deposited = 0, eroded = 0, count = 0;
-    for (let j = 0; j < GRID; j++)
-      for (let i = 0; i < GRID; i++) {
-        if (Math.floor(i / (GRID / 3)) - 1 !== zone) continue;
-        const k = j * GRID + i;
-        ice += model.fields.water[k] - model.liquid[k];
-        liquid += model.liquid[k];
-        trace += model.fields.trace[k];
-        const delta = model.fields.sediment[k] - model.sedimentOrigin[k];
-        deposited += Math.max(0, delta);
-        eroded += Math.max(0, -delta);
-        count++;
+    return complete(tx, () => written);
+  }
+  function trimAftermath(frames, meta) {
+    const range = IDBKeyRange.bound(["aftermath", 0], ["aftermath", Infinity]);
+    const request = frames.index(AFTERMATH_INDEX).openKeyCursor(range, "prev");
+    let count = 0;
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      if (++count > 32) {
+        frames.delete(cursor.primaryKey);
+        meta.delete(["frames", cursor.primaryKey]);
       }
-    return {
-      zone: zone === 0 ? "\uD68C\uC218 \uC124\uBE44 \uC8FC\uBCC0" : "\uC124\uCE58 \uAD6C\uC5ED \uC8FC\uBCC0\uC758 \uACBD\uACC4 \uC9C0\uC5ED",
-      side: zone,
-      ice: ice / count,
-      liquid: liquid / count,
-      trace: trace / count,
-      deposited: deposited / count,
-      eroded: eroded / count
+      cursor.continue();
     };
-  });
-}
-function createPlaceRecorder(renderer2, scene2, surface2, habitat2, tier2, state2) {
-  const archiveCamera = createEastRidgeObservation();
-  let viewpoint = "east-ridge-v1", baselineLocked = true;
-  // A continuing installation keeps the lens of its original, irreplaceable photograph.
-  const lensReady = readPlaceBaselineContext().then(({ frame, hasWorld }) => {
-    baselineLocked = !!frame || hasWorld;
-    if (!frame || frame.id !== "before" || frame.stage !== "before") return false;
-    if (frame.site && (frame.site.x !== SITE.x || frame.site.z !== SITE.z || frame.site.size !== SITE.size)) return false;
-    const saved = frame.camera;
-    if (saved?.aspect !== archiveCamera.aspect || !(saved.fov > 0 && saved.fov < 179) || !Array.isArray(saved.position) || saved.position.length !== 3 || !Array.isArray(saved.quaternion) || saved.quaternion.length !== 4 || ![...saved.position, ...saved.quaternion].every(Number.isFinite) || Math.abs(Math.hypot(...saved.quaternion) - 1) > 1e-5) return;
-    viewpoint = frame.viewpoint === "east-ridge-v1" ? frame.viewpoint : null;
-    archiveCamera.position.fromArray(saved.position);
-    archiveCamera.quaternion.fromArray(saved.quaternion);
-    archiveCamera.fov = saved.fov;
-    archiveCamera.updateProjectionMatrix();
-    return !!frame.site && typeof frame.image === "string" && frame.image.startsWith("data:image/") && frame.image.length > 32;
-  }).catch(() => { available = false; return false; });
-  const completed = /* @__PURE__ */ new Set();
-  let busy = false, retryAt = 0, pending = Promise.resolve(), available = true;
-  const snapshot = () => ({ available, completed: [...completed], busy });
-  async function durable() {
-    try {
-      return await writeWorld({ ...state2, basin: habitat2.save() });
-    } catch {
-      available = false;
-      return false;
-    }
   }
-  async function capture(stage, id) {
-    await lensReady;
-    const width = tier2 === "low" ? 960 : tier2 === "high" ? 1920 : 1440, height = width * 5 / 8;
-    const s = habitat2.snapshot(), capturedRegions = regions(habitat2.model);
-    const target2 = new WebGLRenderTarget(width, height);
-    target2.texture.colorSpace = SRGBColorSpace;
-    const frame = new Scene();
-    frame.background = new Color(197895);
-    frame.environment = scene2.environment;
-    frame.environmentIntensity = 0.55;
-    frame.fog = new FogExp2(7489080, 75e-6);
-    const terrain = surface2.group.clone(true), equipment = habitat2.group.clone(true);
-    terrain.visible = true;
-    equipment.visible = stage !== "before" && habitat2.model.equipped;
-    frame.add(
-      terrain,
-      equipment,
-      new HemisphereLight(12111079, 4278871, 0.16)
-    );
-    const light = new DirectionalLight(14806271, 2.45);
-    light.target.position.set(SITE.x, surface2.heightAt(SITE.x, SITE.z), SITE.z);
-    light.position.copy(light.target.position).add(new Vector3(-1400, 2600, 1700));
-    light.castShadow = true;
-    light.shadow.mapSize.setScalar(tier2 === "low" ? 256 : 1024);
-    Object.assign(light.shadow.camera, {
-      left: -1e3,
-      right: 1e3,
-      top: 1e3,
-      bottom: -1e3,
-      near: 100,
-      far: 9e3
-    });
-    const shadowTexel = 2e3 / light.shadow.mapSize.x;
-    light.shadow.bias = -shadowTexel * 1.2 / 8900;
-    light.shadow.normalBias = shadowTexel * 1.5;
-    const fill = new DirectionalLight(10337247, 0.22);
-    fill.position.set(1800, -600, -2200);
-    frame.add(light, light.target, fill);
-    
-    const previous = renderer2.getRenderTarget(), auto = renderer2.shadowMap.autoUpdate, previousShadowUpdate = renderer2.shadowMap.needsUpdate;
-    const buffer = new Uint8Array(width * height * 4);
-    try {
-      renderer2.shadowMap.autoUpdate = true;
-      renderer2.setRenderTarget(target2);
-      renderer2.render(frame, archiveCamera);
-      const readback = renderer2.readRenderTargetPixelsAsync(
-        target2,
-        0,
-        0,
-        width,
-        height,
-        buffer
-      );
-      renderer2.setRenderTarget(previous);
-      renderer2.shadowMap.autoUpdate = auto;
-      renderer2.shadowMap.needsUpdate = previousShadowUpdate;
-      await readback;
-      const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext("2d"), image2 = ctx.createImageData(width, height);
-      for (let y = 0; y < height; y++)
-        image2.data.set(
-          buffer.subarray(
-            (height - 1 - y) * width * 4,
-            (height - y) * width * 4
-          ),
-          y * width * 4
-        );
-      ctx.putImageData(image2, 0, 0);
-      const imageURL = await encodeFrame(canvas, 0.91);
-      return {
-        id,
-        stage,
-        seconds: s.time,
-        image: imageURL,
-        width,
-        height,
-        tier: tier2,
-        capturedAt: (/* @__PURE__ */ new Date()).toISOString(),
-        site: { ...SITE },
-        ...(viewpoint ? { viewpoint } : {}),
-        camera: {
-          position: archiveCamera.position.toArray(),
-          quaternion: archiveCamera.quaternion.toArray(),
-          fov: archiveCamera.fov, aspect: archiveCamera.aspect
-        },
-        status: stage === "before" ? "\uAC1C\uC785 \uC774\uC804" : !s.heatPower && !s.pumpPower ? "\uC124\uBE44 \uB300\uAE30" : s.eventAt === null ? "\uCD08\uAE30 \uAC00\uB3D9" : "\uC548\uC815 \uC6B4\uC804",
-        resources: {
-          stored: s.storedKilograms,
-          reserve: s.reserve,
-          heatPower: s.heatPower,
-          pumpPower: s.pumpPower,
-          eventAt: s.eventAt,
-          changed: s.changed,
-          operation: s.operation,
-          surfaceChange: s.surfaceChange
-        },
-        regions: capturedRegions
+  function writeCapture(record, kind, checkpoint, surface) {
+    if (!record || typeof record.id !== "string" || !record.id || !isRecordImage(record.image))
+      throw new Error("Invalid recorded photograph");
+    if (kind === "frames" && (!Number.isFinite(record.seconds) || record.seconds < 0))
+      throw new Error("Invalid exposure time");
+    if (checkpoint && (!checkpoint.basin?.equipment || !Number.isFinite(checkpoint.basin.state?.time)))
+      throw new Error("Invalid capture checkpoint");
+    return openExhibition().then((db) => {
+      const withWorld = checkpoint || kind === "frames" && record.id === "before";
+      const tx = db.transaction(withWorld ? [kind, META, "world"] : [kind, META], "readwrite");
+      const collection = tx.objectStore(kind), meta = tx.objectStore(META);
+      const existing = collection.getKey(record.id);
+      const wet = surface ? meta.get(["frames", "surface-wet"]) : null;
+      const dry = surface ? meta.getKey(["frames", "surface-dry"]) : null;
+      const world = withWorld ? tx.objectStore("world").get("basin") : null;
+      const lastRequest = world || dry || existing;
+      let result = true;
+      lastRequest.onsuccess = () => {
+        if (surface) result = { wet: wet.result?.data, dry: dry.result !== void 0 };
+        if (kind === "frames" && existing.result !== void 0) return;
+        if (record.id === "before" && world?.result) {
+          result = false;
+          return;
+        }
+        if (surface) {
+          const wetStage = record.id === "surface-wet";
+          const pair = matchingSurfaceObservation(wetStage ? [record] : [result.wet, record]);
+          if (result.dry || pair.length !== (wetStage ? 1 : 2)) return;
+        }
+        if (kind === "frames") collection.add(record);
+        else collection.put(record);
+        const row = recordMetadata(kind, record);
+        meta.put(row);
+        if (checkpoint && comparePlaceProgress(checkpoint, world.result) >= 0)
+          tx.objectStore("world").put(worldRecord(checkpoint));
+        if (kind === "frames" && record.stage === "aftermath") trimAftermath(collection, meta);
+        if (surface) {
+          if (record.id === "surface-wet") result.wet = row.data;
+          else result.dry = true;
+        }
       };
-    } finally {
-      if (renderer2.getRenderTarget() === target2) {
-        renderer2.setRenderTarget(previous);
-        renderer2.shadowMap.autoUpdate = auto;
-        renderer2.shadowMap.needsUpdate = previousShadowUpdate;
+      return complete(tx, () => result);
+    });
+  }
+  async function writeSurfaceExposure(record, checkpoint) {
+    if (!["surface-wet", "surface-dry"].includes(record?.id) || record.stage !== record.id)
+      throw new Error("Unknown surface exposure");
+    return writeCapture(record, "frames", checkpoint, true);
+  }
+  async function writeExhibitionRecord(record, kind = "frames", checkpoint) {
+    if (kind !== "frames" && kind !== "vehicles") throw new Error("Unknown record store");
+    if (kind === "frames" && (record?.id === "surface-wet" || record?.id === "surface-dry"))
+      throw new Error("Use the linked surface exposure writer");
+    return writeCapture(record, kind, checkpoint, false);
+  }
+
+  // current-scene:../installation.js
+  var validInstallation = placeDependencies.validInstallation;
+
+  // current-scene:../../shared/post-mission-state.js
+  var POST_PHASES = placeDependencies.POST_PHASES;
+
+  // works/shared/frame-capture.js
+  function backgroundTurn() {
+    if (globalThis.scheduler?.postTask)
+      return scheduler.postTask(() => {
+      }, { priority: "background" });
+    return new Promise((resolve) => {
+      if (globalThis.requestIdleCallback)
+        requestIdleCallback(resolve, { timeout: 700 });
+      else setTimeout(resolve, 0);
+    });
+  }
+  async function encodeFrame(canvas, quality = 0.7) {
+    await backgroundTurn();
+    const blob = await new Promise((resolve, reject) => {
+      canvas.toBlob(
+        (value) => value ? resolve(value) : reject(new Error("Capture encoding failed")),
+        "image/jpeg",
+        quality
+      );
+    });
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  // current-scene:three
+  var WebGLRenderTarget = placeDependencies.WebGLRenderTarget;
+  var Scene = placeDependencies.Scene;
+  var Color = placeDependencies.Color;
+  var FogExp2 = placeDependencies.FogExp2;
+  var HemisphereLight = placeDependencies.HemisphereLight;
+  var DirectionalLight = placeDependencies.DirectionalLight;
+  var Vector3 = placeDependencies.Vector3;
+  var SRGBColorSpace = placeDependencies.SRGBColorSpace;
+  var PerspectiveCamera = placeDependencies.PerspectiveCamera;
+
+  // current-scene:./model.js
+  var SITE = placeDependencies.SITE;
+  var GRID = placeDependencies.GRID;
+  var createBasinModel = placeDependencies.createBasinModel;
+
+  // current-scene:./observation.js
+  var createEastRidgeObservation = placeDependencies.createEastRidgeObservation;
+
+  // works/first_dawn/habitat/capture-queue.js
+  function createCaptureQueue() {
+    let tail = Promise.resolve(), count = 0;
+    return {
+      run(task) {
+        count++;
+        const result = tail.then(task).finally(() => {
+          count--;
+        });
+        tail = result.catch(() => {
+        });
+        return result;
+      },
+      get busy() {
+        return count > 0;
+      },
+      flush() {
+        return tail;
       }
-      target2.dispose();
-      light.shadow.map?.dispose();
+    };
+  }
+
+  // current-scene:../surface.js
+  var groundHeight = placeDependencies.groundHeight;
+
+  // works/first_dawn/habitat/surface-observation.js
+  var groundColumn = 31;
+  var groundRow = 33;
+  var groundCell = groundRow * GRID + groundColumn;
+  var SURFACE_SPOT = Object.freeze({
+    x: SITE.x + (groundColumn / (GRID - 1) - 0.5) * SITE.size,
+    z: SITE.z + (groundRow / (GRID - 1) - 0.5) * SITE.size
+  });
+  var groundViewpoint = "equipment-ground-v1";
+  function surfaceStage(model, wet) {
+    if (!model.equipped || model.state.time < 64) return null;
+    const liquid = model.liquid[groundCell], total = model.fields.water[groundCell];
+    if (!Number.isFinite(liquid) || !Number.isFinite(total)) return null;
+    const ice = Math.max(0, total - liquid);
+    if (!wet) return isSurfaceMoisture("surface-wet", liquid, ice) ? "surface-wet" : null;
+    if (wet.stage !== "surface-wet" || !Number.isFinite(wet.seconds) || !isSurfaceMoisture("surface-wet", wet.surface?.liquid, wet.surface?.ice) || !Number.isFinite(Date.parse(wet.capturedAt)) || wet.viewpoint !== groundViewpoint || wet.surface.x !== SURFACE_SPOT.x || wet.surface?.z !== SURFACE_SPOT.z || model.state.time <= wet.seconds || model.wetHistory[groundCell] + 1e-8 < wet.surface.liquid) return null;
+    return isSurfaceMoisture("surface-dry", liquid, ice) ? "surface-dry" : null;
+  }
+  function groundCamera(lens) {
+    const { x, z } = SURFACE_SPOT;
+    const camera = new PerspectiveCamera(47, 1.6, 0.5, 8e4);
+    if (lens) {
+      camera.position.fromArray(lens.position);
+      camera.quaternion.fromArray(lens.quaternion);
+      camera.fov = lens.fov;
+      camera.aspect = lens.aspect;
+      camera.updateProjectionMatrix();
+      return camera;
     }
+    camera.position.set(x + 14, groundHeight(x + 14, z + 14) + 21, z + 14);
+    camera.lookAt(x - 1, groundHeight(x - 1, z) + 1, z);
+    return camera;
   }
-  function update2() {
-    if (busy || !habitat2.model.equipped || habitat2.model.state.time < retryAt)
-      return;
-    const s = habitat2.model.state;
-    const stage = s.time < 64 ? "before" : s.eventAt !== null && s.time >= s.eventAt + 60 ? "aftermath" : "intervention";
-    if (stage === "before" && (state2.phase !== "arrival" || s.time > 0 || state2.placeInherited || state2.installation?.existing || state2.installation?.elapsed >= 142)) return;
-    if (stage === "intervention" && s.time < 64.2) return;
-    const id = stage === "aftermath" ? `aftermath:${Math.floor((s.time - s.eventAt - 60) / 300)}` : stage;
-    if (completed.has(id)) return;
-    busy = true;
-    pending = (async () => {
-      try {
-        if (stage === "before") {
-          if (await lensReady) { completed.add(id); return; }
-          if (baselineLocked) { retryAt = 64; return; }
-        }
-        const record = await capture(stage, id);
-        await writeExhibitionRecord(record);
-        available = true;
-        await durable();
-        completed.add(id);
-        retryAt = 0;
-      } catch {
-        available = false;
-        retryAt = s.time + 10;
-      } finally {
-        busy = false;
+  function createSurfaceObserver(model, prepare, report) {
+    let pair, savedObservation, pending = null, lastStep = -1, retryAt = 0, available = true;
+    function retry(error) {
+      available = false;
+      report(error);
+      retryAt = performance.now() + 1e4;
+      lastStep = -1;
+    }
+    function commit(result) {
+      pair = result;
+      available = true;
+      savedObservation = null;
+      report(null);
+    }
+    function update() {
+      if (pending || pair?.dry || performance.now() < retryAt) return;
+      if (!pair) {
+        pending = readSurfacePair().then(commit).catch(retry).finally(() => {
+          pending = null;
+        });
+        return;
       }
-    })();
-  }
-  return {
-    update: update2,
-    async captureBefore() {
-      try {
-        if (!await lensReady) {
-          if (baselineLocked) return false;
-          await writeExhibitionRecord(await capture("before", "before"));
+      if (!savedObservation) {
+        if (model.state.steps === lastStep) return;
+        lastStep = model.state.steps;
+        const stage = surfaceStage(model, pair.wet);
+        if (!stage) return;
+        if (pair.wet && !matchingSurfaceObservation([pair.wet]).length) return;
+        const surface = {
+          ...SURFACE_SPOT,
+          liquid: model.liquid[groundCell],
+          ice: Math.max(0, model.fields.water[groundCell] - model.liquid[groundCell]),
+          ...pair.wet ? { wetAt: pair.wet.seconds, wetCapturedAt: pair.wet.capturedAt } : {}
+        };
+        try {
+          const camera = groundCamera(pair.wet?.camera);
+          savedObservation = prepare(stage, stage, { camera, viewpoint: groundViewpoint, surface });
+        } catch (error) {
+          retry(error);
+          return;
         }
-        available = true;
-        completed.add("before");
-        return true;
-      } catch {
-        available = false;
+      }
+      pending = savedObservation().then(commit).catch(retry).finally(() => {
+        pending = null;
+      });
+    }
+    update();
+    return {
+      update,
+      async flush() {
+        await pending;
+        update();
+        await pending;
+      },
+      snapshot: () => ({ available, wet: !!pair?.wet, dry: !!pair?.dry, busy: !!pending })
+    };
+  }
+
+  // works/first_dawn/habitat/record.js
+  function regions(model) {
+    return [-1, 0, 1].map((zone) => {
+      let ice = 0, liquid = 0, trace = 0, deposited = 0, eroded = 0, count = 0;
+      for (let j = 0; j < GRID; j++)
+        for (let i = 0; i < GRID; i++) {
+          if (Math.floor(i / (GRID / 3)) - 1 !== zone) continue;
+          const k = j * GRID + i;
+          ice += model.fields.water[k] - model.liquid[k];
+          liquid += model.liquid[k];
+          trace += model.fields.trace[k];
+          const delta = model.fields.sediment[k] - model.sedimentOrigin[k];
+          deposited += Math.max(0, delta);
+          eroded += Math.max(0, -delta);
+          count++;
+        }
+      return {
+        zone: zone === 0 ? "회수 설비 주변" : "설치 구역 주변의 경계 지역",
+        side: zone,
+        ice: ice / count,
+        liquid: liquid / count,
+        trace: trace / count,
+        deposited: deposited / count,
+        eroded: eroded / count
+      };
+    });
+  }
+  function createPlaceRecorder(renderer, scene, surface, habitat, tier, state, { recordTier = tier, onStatus } = {}) {
+    const completed = /* @__PURE__ */ new Set(), failed = /* @__PURE__ */ new Map(), queue = createCaptureQueue();
+    const camera = createEastRidgeObservation();
+    const width = recordTier === "low" ? 960 : recordTier === "high" ? 1920 : 1440;
+    const height = width * 5 / 8;
+    const params = new URLSearchParams(globalThis.location?.search);
+    const measure = params.has("test") || params.has("recordMetrics");
+    let viewpoint = "east-ridge-v1", baselineRead, status, latestTiming = null;
+    let wideJob, pendingWide, retryAt = 0, beforeUnavailable = false;
+    function report(part, error) {
+      if (!error) failed.delete(part);
+      else {
+        const code = error.name === "QuotaExceededError" ? "quota" : error.name === "WebGLContextLostError" ? "context" : error.name === "PlaceCaptureError" ? "capture" : "storage";
+        failed.set(part, code);
+      }
+      const next = ["context", "quota", "storage", "capture"].find((code) => [...failed.values()].includes(code)) ?? null;
+      if (next !== status) {
+        status = next;
+        onStatus?.(status);
+      }
+    }
+    function readLens() {
+      if (baselineRead) return baselineRead;
+      baselineRead = readPlaceBaselineContext({ metadataOnly: true }).then(({ frame, hasWorld, frameIds }) => {
+        for (const id of frameIds) {
+          if (id === "intervention" || /^aftermath:\d+$/.test(id)) completed.add(id);
+        }
+        const saved = frame?.camera;
+        if (frame?.id === "before" && frame.stage === "before" && (!frame.site || frame.site.x === SITE.x && frame.site.z === SITE.z && frame.site.size === SITE.size) && saved?.aspect === camera.aspect && saved.fov > 0 && saved.fov < 179 && Array.isArray(saved.position) && saved.position.length === 3 && Array.isArray(saved.quaternion) && saved.quaternion.length === 4 && [...saved.position, ...saved.quaternion].every(Number.isFinite) && Math.abs(Math.hypot(...saved.quaternion) - 1) <= 1e-5) {
+          viewpoint = frame.viewpoint === "east-ridge-v1" ? frame.viewpoint : null;
+          camera.position.fromArray(saved.position);
+          camera.quaternion.fromArray(saved.quaternion);
+          camera.fov = saved.fov;
+          camera.updateProjectionMatrix();
+        }
+        return { present: frame?.hasImage === true, locked: !!frame || hasWorld };
+      }).catch((error) => {
+        baselineRead = null;
+        throw error;
+      });
+      return baselineRead;
+    }
+    function checkpoint() {
+      if (!habitat.model.equipped) return null;
+      return {
+        seed: state.seed,
+        evidence: state.evidence,
+        basin: habitat.save(),
+        ...state.installation ? { installation: { ...state.installation } } : {}
+      };
+    }
+    async function durable() {
+      try {
+        if (wideJob?.id === "before" && pendingWide) await pendingWide;
+        const saved = checkpoint();
+        if (!saved) return false;
+        const written = await writeWorld(saved);
+        report("world", null);
+        return written;
+      } catch (error) {
+        report("world", error);
         return false;
       }
-    },
-    persist: durable,
-    flush: async () => {
-      await pending;
-      return durable();
-    },
-    snapshot
+    }
+    function checkContext() {
+      if (renderer.getContext().isContextLost())
+        throw new DOMException("GPU context lost during place exposure", "WebGLContextLostError");
+    }
+    async function expose(stage, id, observation, sample) {
+      checkContext();
+      const lens = observation?.camera ?? camera;
+      const lensName = observation?.viewpoint ?? viewpoint;
+      const { s, capturedAt, capturedRegions, terrain, equipment } = sample;
+      const target = new WebGLRenderTarget(width, height);
+      target.texture.colorSpace = SRGBColorSpace;
+      const frame = new Scene();
+      frame.background = new Color(197895);
+      frame.environment = sample.environment;
+      frame.environmentIntensity = 0.55;
+      frame.fog = new FogExp2(7489080, 75e-6);
+      frame.add(
+        terrain,
+        equipment,
+        new HemisphereLight(12111079, 4278871, 0.16)
+      );
+      const light = new DirectionalLight(14806271, 2.45);
+      light.target.position.set(SITE.x, surface.heightAt(SITE.x, SITE.z), SITE.z);
+      light.position.copy(light.target.position).add(new Vector3(-1400, 2600, 1700));
+      light.castShadow = true;
+      light.shadow.mapSize.setScalar(tier === "low" ? 256 : 1024);
+      Object.assign(light.shadow.camera, {
+        left: -1e3,
+        right: 1e3,
+        top: 1e3,
+        bottom: -1e3,
+        near: 100,
+        far: 9e3
+      });
+      const shadowTexel = 2e3 / light.shadow.mapSize.x;
+      light.shadow.bias = -shadowTexel * 1.2 / 8900;
+      light.shadow.normalBias = shadowTexel * 1.5;
+      const fill = new DirectionalLight(10337247, 0.22);
+      fill.position.set(1800, -600, -2200);
+      frame.add(light, light.target, fill);
+      const previous = renderer.getRenderTarget(), auto = renderer.shadowMap.autoUpdate, previousShadowUpdate = renderer.shadowMap.needsUpdate;
+      const buffer = new Uint8Array(width * height * 4);
+      try {
+        let readback;
+        try {
+          renderer.shadowMap.autoUpdate = true;
+          renderer.setRenderTarget(target);
+          sample.drawSurface(() => renderer.render(frame, lens));
+          readback = renderer.readRenderTargetPixelsAsync(target, 0, 0, width, height, buffer);
+        } finally {
+          renderer.setRenderTarget(previous);
+          renderer.shadowMap.autoUpdate = auto;
+          renderer.shadowMap.needsUpdate = previousShadowUpdate;
+        }
+        await readback;
+        checkContext();
+        const stride = width * 4, row = new Uint8Array(stride);
+        for (let y = 0; y < height / 2; y++) {
+          const first = y * stride, last = (height - 1 - y) * stride;
+          row.set(buffer.subarray(first, first + stride));
+          buffer.copyWithin(first, last, last + stride);
+          buffer.set(row, last);
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        ctx.putImageData(new ImageData(new Uint8ClampedArray(buffer.buffer), width, height), 0, 0);
+        let imageURL;
+        try {
+          imageURL = await encodeFrame(canvas, 0.91);
+        } finally {
+          canvas.width = canvas.height = 0;
+        }
+        return {
+          id,
+          stage,
+          seconds: s.time,
+          image: imageURL,
+          width,
+          height,
+          tier: recordTier,
+          capturedAt,
+          site: { ...SITE },
+          ...lensName ? { viewpoint: lensName } : {},
+          ...observation ? { surface: observation.surface } : {},
+          camera: {
+            position: lens.position.toArray(),
+            quaternion: lens.quaternion.toArray(),
+            fov: lens.fov,
+            aspect: lens.aspect
+          },
+          status: observation ? stage === "surface-wet" ? "물기가 생긴 지표" : "마른 지표" : stage === "before" ? "개입 이전" : !s.heatPower && !s.pumpPower ? "설비 대기" : s.eventAt === null ? "초기 가동" : "안정 운전",
+          resources: {
+            stored: s.storedKilograms,
+            reserve: s.reserve,
+            heatPower: s.heatPower,
+            pumpPower: s.pumpPower,
+            eventAt: s.eventAt,
+            changed: s.changed,
+            operation: s.operation,
+            surfaceChange: s.surfaceChange
+          },
+          regions: capturedRegions
+        };
+      } finally {
+        target.dispose();
+        light.shadow.dispose();
+        frame.traverse((node) => {
+          if (node.isInstancedMesh) node.dispose();
+        });
+      }
+    }
+    function prepare(stage, id, observation) {
+      const world = checkpoint();
+      let sample = {
+        s: habitat.snapshot(),
+        capturedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        capturedRegions: regions(habitat.model),
+        environment: scene.environment,
+        terrain: surface.group.clone(true),
+        equipment: habitat.group.clone(true),
+        drawSurface: habitat.freezeObservedSurface()
+      };
+      sample.terrain.visible = true;
+      sample.equipment.visible = stage !== "before" && habitat.model.equipped;
+      let record, captureMs;
+      return () => queue.run(async () => {
+        if (!observation) {
+          const baseline = await readLens();
+          if (stage === "before" && baseline.locked) return baseline.present;
+          if (completed.has(id)) return true;
+        }
+        if (!record) {
+          const start2 = performance.now();
+          try {
+            record = await expose(stage, id, observation, sample);
+          } catch (error) {
+            checkContext();
+            throw Object.assign(new Error("Place image capture failed", { cause: error }), { name: "PlaceCaptureError" });
+          }
+          captureMs = performance.now() - start2;
+          sample = null;
+        }
+        const start = performance.now();
+        const result = observation ? await writeSurfaceExposure(record, world) : await writeExhibitionRecord(record, "frames", world);
+        latestTiming = { stage, captureMs, writeMs: performance.now() - start };
+        if (measure) window.dispatchEvent(new CustomEvent("place-record-saved", { detail: latestTiming }));
+        return result;
+      });
+    }
+    const observer = habitat.model.equipped && ["arrival", "terraform", "ending"].includes(state.phase) ? createSurfaceObserver(habitat.model, prepare, (error) => report("surface", error)) : null;
+    function writeWide(stage, id) {
+      if (pendingWide) return pendingWide;
+      try {
+        wideJob ??= { id, run: prepare(stage, id) };
+      } catch (error) {
+        report("wide", error);
+        retryAt = performance.now() + 1e4;
+        return Promise.resolve(false);
+      }
+      const job = wideJob;
+      pendingWide = job.run().then((result) => {
+        if (job.id === "before" && !result) beforeUnavailable = true;
+        else completed.add(job.id);
+        wideJob = null;
+        retryAt = 0;
+        report("wide", null);
+        return !!result;
+      }).catch((error) => {
+        report("wide", error);
+        retryAt = performance.now() + 1e4;
+        return false;
+      }).finally(() => {
+        pendingWide = null;
+      });
+      return pendingWide;
+    }
+    function pristine() {
+      return habitat.model.state.time === 0 && !state.baselineClosed && !state.placeInherited && !state.installation?.existing && !(state.installation?.elapsed >= 142);
+    }
+    function update() {
+      observer?.update();
+      if (pendingWide || performance.now() < retryAt || !habitat.model.equipped) return;
+      if (wideJob) {
+        writeWide();
+        return;
+      }
+      const s = habitat.model.state;
+      const stage = s.time < 64 ? "before" : s.eventAt !== null && s.time >= s.eventAt + 60 ? "aftermath" : "intervention";
+      if (stage === "before" && (beforeUnavailable || state.phase !== "arrival" || !pristine())) return;
+      if (stage === "intervention" && s.time < 64.2) return;
+      const id = stage === "aftermath" ? `aftermath:${Math.floor((s.time - s.eventAt - 60) / 300)}` : stage;
+      if (!completed.has(id)) writeWide(stage, id);
+    }
+    return {
+      update,
+      async captureBefore() {
+        if (completed.has("before")) return true;
+        if (beforeUnavailable || !pristine() || performance.now() < retryAt) return false;
+        return writeWide("before", "before");
+      },
+      persist: durable,
+      async flush() {
+        await Promise.all([pendingWide, observer?.flush()]);
+        await queue.flush();
+        return durable();
+      },
+      snapshot: () => ({
+        available: status == null,
+        status: status ?? null,
+        completed: [...completed],
+        busy: !!pendingWide || queue.busy,
+        latestTiming,
+        recordTier,
+        ...observer ? { surface: observer.snapshot() } : {}
+      })
+    };
+  }
+
+  // works/shared/performance-policy.js
+  function performanceTier(params = new URLSearchParams(globalThis.location?.search || ""), device = globalThis.navigator || {}, viewport = globalThis) {
+    const forced = params.get("quality");
+    if (["high", "mid", "low"].includes(forced)) return forced;
+    if (params.has("terminal") || forced === "critical") return "low";
+    if (params.has("full")) return "high";
+    const coarse = viewport.matchMedia?.("(any-pointer: coarse)").matches;
+    const mobile = /Android|iPhone|iPad|iPod/i.test(device.userAgent || "") || device.maxTouchPoints > 0 && coarse;
+    if (mobile || (viewport.innerWidth || 1024) < 700) return "low";
+    return (device.hardwareConcurrency || 4) >= 8 && (device.deviceMemory ?? 8) >= 8 ? "high" : "mid";
+  }
+  function placeRenderTier(params = new URLSearchParams(globalThis.location?.search || ""), device = globalThis.navigator || {}, viewport = globalThis) {
+    const requested = params.get("quality");
+    if (["low", "mid", "high"].includes(requested)) return requested;
+    if (/Macintosh/i.test(device.userAgent || "") && device.maxTouchPoints > 1) return "low";
+    const automatic = new URLSearchParams(params);
+    automatic.delete("full");
+    return performanceTier(automatic, device, viewport) === "low" ? "low" : "mid";
+  }
+  function recordQuality(sceneTier, params) {
+    const requested = params.get("recordQuality");
+    return ["low", "mid", "high"].includes(requested) ? requested : sceneTier;
+  }
+
+  // works/first_dawn/habitat/record-status.js
+  var notices = {
+    quota: "저장 공간이 부족해 새 기록을 보관하지 못했습니다. 기존 기록을 내보낸 뒤 기기의 여유 공간을 확인해 주세요.",
+    storage: "장소 기록을 저장할 수 없습니다. 브라우저의 저장 권한과 여유 공간을 확인해 주세요.",
+    capture: "현장 사진을 저장하지 못했습니다. 관측 조건이 맞으면 촬영을 다시 시도합니다.",
+    context: "그래픽 연결이 끊겨 현장 촬영을 일시 중지했습니다.",
+    session: "이 탭의 진행 위치를 저장하지 못했습니다. 브라우저의 저장 권한과 여유 공간을 확인해 주세요.",
+    world: "장기 저장소의 체크포인트에서 관측을 재개했습니다.",
+    tab: "이 탭에 남은 체크포인트에서 관측을 재개했습니다.",
+    reset: "이전 진행 위치를 복구할 수 없어 현재 장면을 처음부터 엽니다."
   };
+  function createRecordStatus(recovery) {
+    let capture = recovery.available ? null : "storage", session = null;
+    let resume = recovery.recovered ? recovery.source === "world" ? "world" : recovery.source === "session" ? "tab" : "reset" : null;
+    let node;
+    function display() {
+      const code = capture || session || resume;
+      if (!code) {
+        if (node) node.hidden = true;
+        return;
+      }
+      if (!node) {
+        node = document.createElement("p");
+        node.id = "place-record-status";
+        node.setAttribute("role", "status");
+        node.style.cssText = "position:fixed;z-index:12;left:max(18px,env(safe-area-inset-left));bottom:calc(68px + env(safe-area-inset-bottom));max-width:min(38ch,82vw);margin:0;padding:8px 12px;background:rgba(3,9,12,.85);color:#e4eeee;font:13px/1.6 system-ui;pointer-events:none";
+        document.body.append(node);
+      }
+      if (node.dataset.status !== code) {
+        node.dataset.status = code;
+        node.textContent = notices[code];
+      }
+      node.hidden = false;
+    }
+    display();
+    if (resume) setTimeout(() => {
+      resume = null;
+      display();
+    }, 7e3);
+    return {
+      recorder(code) {
+        capture = code;
+        display();
+      },
+      session(saved) {
+        session = saved ? null : "session";
+        display();
+      }
+    };
+  }
+  return __toCommonJS(stdin_exports);
+})();
+
+    placeRecordBindings = bundledPlaceRecords;
+  }
+  return placeRecordBindings;
 }
+function openExhibition(...args) {return placeRecordsForScene().openExhibition(...args);}
+function readPlaceBaselineContext(...args) {return placeRecordsForScene().readPlaceBaselineContext(...args);}
+function readPlaceBaseline(...args) {return placeRecordsForScene().readPlaceBaseline(...args);}
+function writeWorld(...args) {return placeRecordsForScene().writeWorld(...args);}
+function writeExhibitionRecord(...args) {return placeRecordsForScene().writeExhibitionRecord(...args);}
+function createPlaceRecorder(...args) {return placeRecordsForScene().createPlaceRecorder(...args);}
+function placeRenderTier(...args) {return placeRecordsForScene().placeRenderTier(...args);}
+function recordQuality(...args) {return placeRecordsForScene().recordQuality(...args);}
+function createRecordStatus(...args) {return placeRecordsForScene().createRecordStatus(...args);}
+
+
+
+
+
+// works/first_dawn/habitat/record.js
+
+
 
 // works/candidate/model-manifest.js
 var CANDIDATE_MODEL_ASSETS = Object.freeze({
@@ -33491,7 +34053,7 @@ function readPostMission() {
       s.phase = "terraform";
       s.elapsed -= POST_PHASES.arrival.duration;
     }
-    if (s?.version !== 1 || !Object.hasOwn(POST_PHASES, s.phase) || !Number.isFinite(s.elapsed) || s.elapsed < 0 || [s.basinOrigin, s.endingOrigin].some(
+    if (s?.version !== 1 || !Object.hasOwn(POST_PHASES, s.phase) || !Number.isFinite(s.elapsed) || s.elapsed < 0 || [s.basinOrigin, s.basinSceneElapsed, s.endingOrigin].some(
       (t) => t !== void 0 && (!Number.isFinite(t) || t < 0)
     ) || !POST_PHASES[s.phase].openEnded && s.elapsed > POST_PHASES[s.phase].duration)
       return null;
@@ -51719,7 +52281,7 @@ function installJourneyControls(audio2, button) {
 // works/candidate/main.js
 var params = new URLSearchParams(location.search);
 var test = params.has("test");
-var tier = performanceTier(params);
+var tier = placeRenderTier(params);
 var quality = {
   high: { dpr: 1.65, shadow: 2048 },
   mid: { dpr: 1.25, shadow: 1024 },
@@ -51914,7 +52476,7 @@ async function go() {
   audio.pause();
   if (!eligible) return;
   const url = new URL("migration.html", location.href);
-  for (const k of ["quality", "full", "terminal"])
+  for (const k of ["quality", "recordQuality", "recordMetrics", "full", "terminal"])
     if (params.has(k)) url.searchParams.set(k, params.get(k));
   location.assign(url.href);
 }
@@ -52443,7 +53005,7 @@ try {
   
   recorder = createPlaceRecorder(renderer, scene, surface, habitat, tier, {
     seed: state.seed
-  });
+  }, { recordTier: recordQuality(tier, params), onStatus: createRecordStatus({available: true}).recorder });
   await recorder.captureBefore();
   try {
     sessionStorage.setItem("terra-incognita:last-planet", "planet-04.html");

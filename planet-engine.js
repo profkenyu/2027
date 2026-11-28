@@ -50944,49 +50944,220 @@ var<${access}> ${name} : ${structName};`;
         reader.readAsDataURL(blob));
     });
   }
-  var EXHIBITION_DB = "beyond-known-place-v1",
-    connection;
-  function openExhibition() {
-    return (
-      connection ||
-      ((connection = new Promise((resolve, reject) => {
-        let request = indexedDB.open(EXHIBITION_DB, 1);
-        ((request.onupgradeneeded = () => {
-          for (let name of ["world", "frames", "vehicles"])
-            request.result.createObjectStore(name, { keyPath: "id" });
-        }),
-          (request.onsuccess = () => resolve(request.result)),
-          (request.onerror = () => reject(request.error)),
-          (request.onblocked = () => reject(new Error("Installation storage is blocked"))));
-      }).catch((error2) => {
-        throw ((connection = null), error2);
-      })),
-      connection)
-    );
+  
+// Place recording: generated from the same modules as the authoring edition.
+var bundledPlaceRecords = (() => {
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+  // <stdin>
+  var stdin_exports = {};
+  __export(stdin_exports, {
+    openExhibition: () => openExhibition,
+    writeExhibitionRecord: () => writeExhibitionRecord
+  });
+
+  // works/shared/surface-exposure.js
+  function isSurfaceMoisture(stage, liquid, ice) {
+    if (!Number.isFinite(liquid) || !Number.isFinite(ice) || liquid < 0 || ice < 0) return false;
+    if (stage === "surface-wet") return liquid >= 0.065 && ice <= 0.012;
+    if (stage === "surface-dry") return liquid <= 3e-3 && liquid + ice <= 0.012;
+    return false;
   }
-  async function writeExhibitionRecord(record, kind = "frames") {
-    if (!["frames", "vehicles"].includes(kind)) throw new Error("Unknown record store");
-    let db = await openExhibition();
-    return new Promise((resolve, reject) => {
-      let tx = db.transaction(kind, "readwrite"),
-        store = tx.objectStore(kind);
-      if (kind === "frames") {
-        let req = store.get(record.id);
-        req.onsuccess = () => {
-          req.result || store.put(record);
-          let all3 = store.getAll();
-          all3.onsuccess = () => {
-            let old = all3.result
-              .filter((r) => r.stage === "aftermath")
-              .sort((a, b) => b.seconds - a.seconds);
-            for (let r of old.slice(32)) store.delete(r.id);
+  function exactView(record) {
+    const c = record.camera, site = record.site;
+    if (!site || !(c?.aspect > 0) || !(c.fov > 0 && c.fov < 180) || !Array.isArray(c.position) || c.position.length !== 3 || !Array.isArray(c.quaternion) || c.quaternion.length !== 4) return null;
+    const values = [...c.position, ...c.quaternion, c.fov, c.aspect, site.x, site.z, site.size];
+    return values.every(Number.isFinite) ? values.join("/") : null;
+  }
+  function matchingSurfaceObservation(records) {
+    const observed = (r, stage) => r?.stage === stage && r.id === stage && r.viewpoint === "equipment-ground-v1" && Number.isFinite(r.seconds) && r.seconds >= 64 && Number.isFinite(r.surface?.x) && Number.isFinite(r.surface?.z) && isSurfaceMoisture(stage, r.surface.liquid, r.surface.ice);
+    const wet = records.find((r) => observed(r, "surface-wet"));
+    const lens = wet && exactView(wet);
+    if (!lens) return [];
+    const dry = records.find((r) => observed(r, "surface-dry") && typeof wet.capturedAt === "string" && Number.isFinite(Date.parse(wet.capturedAt)) && r.surface.wetCapturedAt === wet.capturedAt && r.surface.wetAt === wet.seconds && r.seconds > wet.seconds && r.surface.x === wet.surface.x && r.surface.z === wet.surface.z && exactView(r) === lens);
+    return dry ? [wet, dry] : [wet];
+  }
+
+  // works/shared/exhibition-store.js
+  var EXHIBITION_DB = "beyond-known-place-v1";
+  var META = "record-meta";
+  var AFTERMATH_INDEX = "stage-seconds";
+  var connection;
+  var blocked = false;
+  function isRecordImage(image) {
+    return typeof Blob !== "undefined" && image instanceof Blob && image.type === "image/jpeg" && image.size > 0 || typeof image === "string" && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(image);
+  }
+  function recordMetadata(collection, record) {
+    const { image, ...fields } = record;
+    return {
+      collection,
+      id: record.id,
+      revision: crypto.randomUUID?.() ?? String(Math.random()),
+      data: { ...fields, hasImage: isRecordImage(image) }
+    };
+  }
+  function openExhibition() {
+    if (blocked) return Promise.reject(new Error("Installation storage is blocked by an older tab"));
+    if (connection) return connection;
+    let request;
+    try {
+      request = indexedDB.open(EXHIBITION_DB, 2);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    connection = new Promise((resolve, reject) => {
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        const tx = request.transaction;
+        for (const name of ["world", "frames", "vehicles"]) {
+          if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: "id" });
+        }
+        tx.objectStore("frames").createIndex(AFTERMATH_INDEX, ["stage", "seconds"]);
+        const meta = db.createObjectStore(META, { keyPath: ["collection", "id"] });
+        for (const name of ["frames", "vehicles"]) {
+          const scan = tx.objectStore(name).openCursor();
+          scan.onsuccess = () => {
+            const cursor = scan.result;
+            if (!cursor) return;
+            meta.put(recordMetadata(name, cursor.value));
+            cursor.continue();
           };
+        }
+      };
+      request.onblocked = () => {
+        blocked = true;
+        reject(new Error("Installation storage is blocked by an older tab"));
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        blocked = false;
+        connection = Promise.resolve(db);
+        const release = () => {
+          db.close();
+          connection = void 0;
         };
-      } else store.put(record);
-      ((tx.oncomplete = () => resolve(!0)),
-        (tx.onerror = tx.onabort = () => reject(tx.error || new Error("Record write aborted"))));
+        db.onversionchange = release;
+        db.onclose = () => {
+          connection = void 0;
+        };
+        resolve(db);
+      };
+      request.onerror = () => {
+        blocked = false;
+        connection = void 0;
+        reject(request.error);
+      };
+    });
+    return connection;
+  }
+  function complete(tx, result) {
+    return new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve(result());
+      tx.onabort = () => reject(tx.error || new Error("Storage transaction aborted"));
     });
   }
+  function comparePlaceProgress(a, b) {
+    const clock = (value) => Number.isFinite(value) ? value : -1;
+    return clock(a?.basin?.state?.time) - clock(b?.basin?.state?.time) || clock(a?.installation?.elapsed) - clock(b?.installation?.elapsed);
+  }
+  function worldRecord(state) {
+    return {
+      id: "basin",
+      version: 1,
+      basin: state.basin,
+      ...state.installation ? { installation: { ...state.installation } } : {},
+      seed: state.seed,
+      evidence: state.evidence,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+  }
+  function trimAftermath(frames, meta) {
+    const range = IDBKeyRange.bound(["aftermath", 0], ["aftermath", Infinity]);
+    const request = frames.index(AFTERMATH_INDEX).openKeyCursor(range, "prev");
+    let count = 0;
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      if (++count > 32) {
+        frames.delete(cursor.primaryKey);
+        meta.delete(["frames", cursor.primaryKey]);
+      }
+      cursor.continue();
+    };
+  }
+  function writeCapture(record, kind, checkpoint, surface) {
+    if (!record || typeof record.id !== "string" || !record.id || !isRecordImage(record.image))
+      throw new Error("Invalid recorded photograph");
+    if (kind === "frames" && (!Number.isFinite(record.seconds) || record.seconds < 0))
+      throw new Error("Invalid exposure time");
+    if (checkpoint && (!checkpoint.basin?.equipment || !Number.isFinite(checkpoint.basin.state?.time)))
+      throw new Error("Invalid capture checkpoint");
+    return openExhibition().then((db) => {
+      const withWorld = checkpoint || kind === "frames" && record.id === "before";
+      const tx = db.transaction(withWorld ? [kind, META, "world"] : [kind, META], "readwrite");
+      const collection = tx.objectStore(kind), meta = tx.objectStore(META);
+      const existing = collection.getKey(record.id);
+      const wet = surface ? meta.get(["frames", "surface-wet"]) : null;
+      const dry = surface ? meta.getKey(["frames", "surface-dry"]) : null;
+      const world = withWorld ? tx.objectStore("world").get("basin") : null;
+      const lastRequest = world || dry || existing;
+      let result = true;
+      lastRequest.onsuccess = () => {
+        if (surface) result = { wet: wet.result?.data, dry: dry.result !== void 0 };
+        if (kind === "frames" && existing.result !== void 0) return;
+        if (record.id === "before" && world?.result) {
+          result = false;
+          return;
+        }
+        if (surface) {
+          const wetStage = record.id === "surface-wet";
+          const pair = matchingSurfaceObservation(wetStage ? [record] : [result.wet, record]);
+          if (result.dry || pair.length !== (wetStage ? 1 : 2)) return;
+        }
+        if (kind === "frames") collection.add(record);
+        else collection.put(record);
+        const row = recordMetadata(kind, record);
+        meta.put(row);
+        if (checkpoint && comparePlaceProgress(checkpoint, world.result) >= 0)
+          tx.objectStore("world").put(worldRecord(checkpoint));
+        if (kind === "frames" && record.stage === "aftermath") trimAftermath(collection, meta);
+        if (surface) {
+          if (record.id === "surface-wet") result.wet = row.data;
+          else result.dry = true;
+        }
+      };
+      return complete(tx, () => result);
+    });
+  }
+  async function writeExhibitionRecord(record, kind = "frames", checkpoint) {
+    if (kind !== "frames" && kind !== "vehicles") throw new Error("Unknown record store");
+    if (kind === "frames" && (record?.id === "surface-wet" || record?.id === "surface-dry"))
+      throw new Error("Use the linked surface exposure writer");
+    return writeCapture(record, kind, checkpoint, false);
+  }
+  return __toCommonJS(stdin_exports);
+})();
+
+var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
+
+  
+  
   var VEHICLE_ARCHIVE_KEY = "terra-incognita:vehicle-archive:v1",
     kinds = new Set(["rover", "surveyor", "fleet"]),
     contexts = new Set(["terra", "desert", "granite", "candidate", "migration", "arrival"]);
@@ -70363,6 +70534,14 @@ body.ti-voyage #ti-transfer-trigger {
             now2,
           )));
     }
+    function transferDestination(transfer) {
+      const next = new URL(transferPage(transfer), location.href);
+      const options = new URLSearchParams(location.search);
+      for (const key of ["quality", "recordQuality", "recordMetrics", "full", "terminal"]) {
+        if (options.has(key)) next.searchParams.set(key, options.get(key));
+      }
+      return next;
+    }
     function departToCandidate() {
       (clearCheckpoint(),
         missionMemory.persist(),
@@ -70379,12 +70558,8 @@ body.ti-voyage #ti-transfer-trigger {
           planetState.departure(world, power.charge),
           "granite",
           "candidate",
-        ),
-        next = new URL(transferPage(transit), location.href);
-      for (let key3 of ["quality", "full", "terminal"])
-        new URLSearchParams(location.search).has(key3) &&
-          next.searchParams.set(key3, new URLSearchParams(location.search).get(key3));
-      location.assign(next.href);
+        );
+      location.assign(transferDestination(transit).href);
     }
     function observerMayDrive() {
       return (
@@ -70811,7 +70986,7 @@ body.ti-voyage #ti-transfer-trigger {
       window.addEventListener("pageshow", (event) => {
         if (event.persisted && voyage.phase === "departing") {
           let transfer = readTransfer();
-          transfer && location.replace(new URL(transferPage(transfer), location.href));
+          transfer && location.replace(transferDestination(transfer).href);
         }
       }),
       entryCheckpoint?.world === entryPlanet)
