@@ -50320,47 +50320,90 @@ var<${access}> ${name} : ${structName};`;
     workgroupId2 = TSL.workgroupId,
     workingToColorSpace2 = TSL.workingToColorSpace,
     xor2 = TSL.xor;
-  var inverse3 = uniform2(new Matrix4()),
+  var inverseBay = uniform2(new Matrix4()),
     enabled = uniform2(0),
-    closed = uniform2(0);
+    inverseRamp = uniform2(new Matrix4()),
+    plateMin = uniform2(new Vector3()),
+    plateMax = uniform2(new Vector3()),
+    leafStep = uniform2(new Vector3()),
+    plateCount = uniform2(0, "int");
   function updateLampOcclusion(lander) {
-    ((enabled.value = lander.group.visible && lander.parts[5].state !== "wire" ? 1 : 0),
-      (closed.value = lander.dock.progress < 0.5 ? 1 : 0),
-      enabled.value &&
-        (lander.group.updateWorldMatrix(!0, !1),
-        inverse3.value.copy(lander.group.matrixWorld).invert()));
+    if (
+      ((enabled.value = lander.group.visible && lander.parts[5].state !== "wire" ? 1 : 0),
+      !enabled.value)
+    )
+      return;
+    (lander.rampPivot.updateWorldMatrix(!0, !1),
+      inverseBay.value.copy(lander.group.matrixWorld).invert(),
+      inverseRamp.value.copy(lander.rampPivot.matrixWorld).invert());
+    let plate = lander.ramp;
+    plate.geometry.boundingBox || plate.geometry.computeBoundingBox();
+    let bounds = plate.geometry.boundingBox;
+    if (
+      (plateMin.value.copy(bounds.min).multiply(plate.scale).add(plate.position),
+      plateMax.value.copy(bounds.max).multiply(plate.scale).add(plate.position),
+      (plateCount.value = 0),
+      !!plate.visible)
+    ) {
+      plateCount.value = 1;
+      for (let leaf of lander.rampLeaves) {
+        if (!leaf.visible || !leaf.children[0].visible) break;
+        (plateCount.value === 1 && leafStep.value.copy(leaf.position), plateCount.value++);
+      }
+    }
+  }
+  function inverseDirection(delta) {
+    return step2(0, delta)
+      .mul(2)
+      .sub(1)
+      .div(max2(abs2(delta), vec32(1e-8)))
+      .toVar();
+  }
+  function crossesBox(origin, invDir, lo, hi) {
+    let t0 = lo.sub(origin).mul(invDir),
+      t1 = hi.sub(origin).mul(invDir),
+      near = min2(t0, t1),
+      far = max2(t0, t1),
+      enter = max2(max2(near.x, near.y), max2(near.z, 0));
+    return min2(min2(far.x, far.y), min2(far.z, 1)).greaterThan(enter);
   }
   var lampVisibility = Fn2(([origin, destination]) => {
     let visibility = float2(1).toVar();
     return (
       If2(enabled.greaterThan(0.5), () => {
-        let a = inverse3.mul(vec42(origin, 1)).xyz.toVar(),
-          delta = inverse3.mul(vec42(destination, 1)).xyz.toVar().sub(a).toVar(),
-          safe = step2(0, delta)
-            .mul(2)
-            .sub(1)
-            .mul(max2(abs2(delta), vec32(1e-6))),
-          block = (lo, hi, gate = float2(1)) => {
-            let t0 = vec32(...lo)
-                .sub(a)
-                .div(safe),
-              t1 = vec32(...hi)
-                .sub(a)
-                .div(safe),
-              near = min2(t0, t1),
-              far = max2(t0, t1),
-              enter = max2(max2(near.x, near.y), max2(near.z, 0.001)),
-              leave = min2(min2(far.x, far.y), min2(far.z, 0.999));
-            If2(leave.greaterThan(enter).and(gate.greaterThan(0.5)), () => {
-              visibility.assign(0);
-            });
-          };
-        (block([-1.63, 1.94, -3.88], [1.63, 2.04, 0.9]),
-          block([-1.63, 2.04, -3.84], [-1.53, 4.98, 0.94]),
-          block([1.53, 2.04, -3.84], [1.63, 4.98, 0.94]),
-          block([-1.63, 4.9, -3.84], [1.63, 5, 0.94]),
-          block([-1.59, 2.04, 0.84], [1.59, 4.98, 0.96]),
-          block([-1.57, 2.04, -3.9], [1.57, 4.78, -3.76], closed));
+        let a = inverseBay.mul(vec42(origin, 1)).xyz.toVar(),
+          b = inverseBay.mul(vec42(destination, 1)).xyz,
+          invDir = inverseDirection(b.sub(a)),
+          wall = (lo, hi) => crossesBox(a, invDir, vec32(...lo), vec32(...hi)),
+          bayHit = wall([-1.63, 1.94, -3.88], [1.63, 2.04, 0.9])
+            .or(wall([-1.63, 2.04, -3.84], [-1.53, 4.98, 0.94]))
+            .or(wall([1.53, 2.04, -3.84], [1.63, 4.98, 0.94]))
+            .or(wall([-1.63, 4.9, -3.84], [1.63, 5, 0.94]))
+            .or(wall([-1.59, 2.04, 0.84], [1.59, 4.98, 0.96]));
+        If2(bayHit, () => {
+          visibility.assign(0);
+        }).ElseIf(plateCount.greaterThan(0), () => {
+          let start = inverseRamp.mul(vec42(origin, 1)).xyz.toVar(),
+            end = inverseRamp.mul(vec42(destination, 1)).xyz,
+            inv = inverseDirection(end.sub(start)),
+            last = leafStep.mul(float2(plateCount.sub(1))).toVar();
+          If2(
+            crossesBox(
+              start,
+              inv,
+              plateMin.add(min2(last, vec32(0))),
+              plateMax.add(max2(last, vec32(0))),
+            ),
+            () => {
+              Loop2({ start: 0, end: plateCount, type: "int" }, ({ i }) => {
+                let relative = start.sub(leafStep.mul(float2(i)));
+                If2(crossesBox(relative, inv, plateMin, plateMax), () => {
+                  (visibility.assign(0), Break2());
+                });
+              });
+            },
+          );
+        });
       }),
       visibility
     );
@@ -65507,7 +65550,7 @@ body.ti-voyage #ti-transfer-trigger {
     let geometry = new ExtrudeGeometry(shape, { depth: height, bevelEnabled: !1, steps: 1 });
     return (geometry.rotateX(Math.PI / 2), geometry.translate(0, height / 2, 0), geometry);
   }
-  function shaded(rgb, sheen3 = 0.08, gloss = 26, profile = null) {
+  function shaded(rgb, sheen3 = 0.08, gloss = 26, profile = null, receivesHeadlights = !1) {
     let C = cfg(),
       L = normalize3(vec32(...C.sun)),
       mat = new MeshBasicNodeMaterial(),
@@ -65551,9 +65594,12 @@ body.ti-voyage #ti-transfer-trigger {
           fog3 = float2(1).sub(exp3(positionView2.length().mul(-C.atmosphere.fogDensity))),
           landingFill = surface
             .mul(landingContactLight(positionWorld2, n))
-            .mul(vec32(0.92, 0.91, 0.83));
+            .mul(vec32(0.92, 0.91, 0.83)),
+          lighting = receivesHeadlights
+            ? lit.add(headlight(positionWorld2.add(n.mul(0.004)), n).mul(surface))
+            : lit;
         return vec42(
-          mix2(lit.add(landingFill), vec32(...C.color.horizon), smoothstep3(0, 1, fog3)),
+          mix2(lighting.add(landingFill), vec32(...C.color.horizon), smoothstep3(0, 1, fog3)),
           1,
         );
       })()),
@@ -66314,8 +66360,9 @@ body.ti-voyage #ti-transfer-trigger {
         this.group.add(this.rampPivot));
       let rampLength = 2.74,
         rampGeometry = new BoxGeometry(3.14, 0.12, rampLength);
-      (rampGeometry.translate(0, 0, -rampLength * 0.5),
-        (this.ramp = new Mesh(rampGeometry, graphite)),
+      rampGeometry.translate(0, 0, -rampLength * 0.5);
+      let rampMaterial = shaded([0.042, 0.052, 0.062], 0.055, 30, null, !0);
+      ((this.ramp = new Mesh(rampGeometry, rampMaterial)),
         (this.ramp.position.y = -0.06),
         this.rampPivot.add(this.ramp));
       let rampRibA = new Mesh(new BoxGeometry(0.1, 0.13, rampLength), metal);
