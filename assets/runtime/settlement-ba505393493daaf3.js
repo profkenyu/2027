@@ -623,7 +623,8 @@ function createInstallation(T, {
     m.position.set(x, y, z);
     parent.add(m);
   }
-  function probe(name, x, z) {
+  function probe(registration, role, x, z) {
+    const name = registration + " / " + role;
     const ground = heightAt(x, z);
     const placeholder = new T.Group();
     placeholder.name = name;
@@ -633,6 +634,7 @@ function createInstallation(T, {
       if (result.group !== placeholder) return;
       const rig = surveyor.cloneLandingRig?.({ x, z, ground, heightAt });
       const g = rig?.group ?? surveyor.group.clone(true);
+      registerLanderClone(g, registration);
       g.position.set(x, ground, z);
       rig?.setLandingContact(0, 1100);
       g.rotation.set(0, 0, 0);
@@ -646,8 +648,8 @@ function createInstallation(T, {
     }
     return result;
   }
-  const b = probe("TR-Q1 B / POWER", -1422, 3160), c = probe("TR-Q1 C / ASSEMBLY", -1360, 3170);
-  const crew = probe("CREW TRANSFER / H-01", -1360, 3442);
+  const b = probe("TR-Q2", "POWER", -1422, 3160), c = probe("TR-Q3", "ASSEMBLY", -1360, 3170);
+  const crew = probe("H-01", "CREW TRANSFER", -1360, 3442);
   const cargo = new T.Group();
   cargo.name = "X04-X05-cargo-descent-platform";
   root.add(cargo);
@@ -1862,7 +1864,7 @@ function createInstallation(T, {
       caption = "";
     } else if (t < 168) {
       stage = "support-landing";
-      caption = "\uC9C0\uC6D0 \uD0D0\uC0AC\uC120 B \xB7 C \uCC29\uB959";
+      caption = "\uC9C0\uC6D0 \uD0D0\uC0AC\uC120 TR-Q2 \xB7 TR-Q3 \uCC29\uB959";
     } else if (t < CARGO_TOUCHDOWN) {
       stage = "cargo-landing";
       caption = "X04 \xB7 X05 \uD654\uBB3C \uD558\uAC15";
@@ -2012,7 +2014,8 @@ function createInstallation(T, {
           target: p.home.toArray()
         })),
         supportCount: 2,
-        totalSurveyors: 3,
+        siteSurveyors: 3,
+        totalSurveyors: 4,
         largeCargoSeparate: true,
         installed: placements.filter(
           (p) => p.group.position.distanceTo(p.home) < 1e-3
@@ -34490,9 +34493,12 @@ var words = [
   "W-L",
   "W-R",
   "TAIL / 06",
-  "HABITAT / SERVICE"
+  "HABITAT / SERVICE",
+  "TR-Q2",
+  "TR-Q3",
+  "H-01"
 ];
-var ROW = 30;
+var ROW = 28;
 var ATLAS_HEIGHT = 2048;
 var atlases = /* @__PURE__ */ new Map();
 function paint(tier2) {
@@ -34816,6 +34822,23 @@ function markSurveyor(parent, targets, tier2 = "mid") {
     );
   return b.finish();
 }
+function registerLanderClone(group, registration) {
+  const original = "TR-Q1";
+  const marking = group.children.find(child => child.userData.labels?.includes(original));
+  if (!marking) return;
+  const sourceRow = words.length + words.indexOf(original);
+  const shift = (words.indexOf(registration) - words.indexOf(original)) * ROW / ATLAS_HEIGHT;
+  const geometry = marking.geometry.clone();
+  const uv = geometry.attributes.uv;
+  for (let i = 0; i < uv.count; i += 3) {
+    // All three vertices belong to one stencil. Use the centre to exclude shared row edges.
+    const centreY = (uv.getY(i) + uv.getY(i + 1) + uv.getY(i + 2)) / 3;
+    if (Math.floor((1 - centreY) * ATLAS_HEIGHT / ROW) !== sourceRow) continue;
+    for (let j = i; j < i + 3; j++) uv.setY(j, uv.getY(j) - shift);
+  }
+  marking.geometry = geometry;
+  marking.userData.labels = marking.userData.labels.map(text => text === original ? registration : text);
+}
 function markSurveyorEngine(parent, targets, tier2 = "mid") {
   const b = markingBatch(parent, tier2);
   for (const side of [-1, 1])
@@ -34873,6 +34896,20 @@ function markRover(chassis, targets, tier2, width, length) {
 }
 
 // works/candidate/model-decoder.js
+// Decode the packed, little-endian arrays without allocating one JS array entry per byte.
+function decodeModelBytes(encoded) {
+  if (typeof Uint8Array.fromBase64 === "function") return Uint8Array.fromBase64(encoded);
+  const binary = atob(encoded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function unpackModelValues(packed, divisor) {
+  const values = new Float32Array(packed.length);
+  for (let i = 0; i < packed.length; i++) values[i] = packed[i] / divisor;
+  return values;
+}
 function decodeVehicle(models, kind, tier2) {
   const site = models[tier2].site;
   const rollAxis = new Vector3(0, 0, 1), rollRotation = new Quaternion();
@@ -34882,22 +34919,15 @@ function decodeVehicle(models, kind, tier2) {
   const wheelRest = [];
   let lastDistance = 0, lastHeading = null;
   for (const b of models[tier2][kind]) {
-    const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-    const p = new Int16Array(bytes(b.p).buffer), n = new Int8Array(bytes(b.n).buffer);
+    const p = new Int16Array(decodeModelBytes(b.p).buffer), n = new Int8Array(decodeModelBytes(b.n).buffer);
     const g = new BufferGeometry();
     g.setAttribute(
       "position",
-      new Float32BufferAttribute(
-        Float32Array.from(p, (v) => v / 2e3),
-        3
-      )
+      new BufferAttribute(unpackModelValues(p, 2e3), 3)
     );
     g.setAttribute(
       "normal",
-      new Float32BufferAttribute(
-        Float32Array.from(n, (v) => v / 127),
-        3
-      )
+      new BufferAttribute(unpackModelValues(n, 127), 3)
     );
     const m = new Mesh(
       aerospaceUV(g, 0.85),
@@ -37140,7 +37170,7 @@ async function loadCanyonLighting(tier2) {
       document.head.append(tag);
     });
     if (!encoded) return null;
-    const compressed = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
+    const compressed = decodeModelBytes(encoded);
     const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"));
     const buffer = await new Response(stream).arrayBuffer();
     if (buffer.byteLength !== item.vertices * 5) return null;

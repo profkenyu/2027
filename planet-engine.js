@@ -67294,6 +67294,8 @@ body.ti-voyage #ti-transfer-trigger {
     return -BH.M / rc + (BH.L2 * 0.5) / (rc * rc) - (BH.M * BH.L2) / (rc * rc * rc);
   }
   function heightCPU(x, z) {
+    if (graniteMix === 1) return graniteHeightCPU(x, z);
+    if (worldMix === 1) return desertHeightCPU(x, z);
     let wa = fbm2(x * T2.warpFreq + T2.warpOffA, z * T2.warpFreq + T2.warpOffA, T2.warpOct) - 0.5,
       wb = fbm2(x * T2.warpFreq + T2.warpOffB, z * T2.warpFreq + T2.warpOffB, T2.warpOct) - 0.5,
       qx = x + wa * T2.warpAmp,
@@ -67327,11 +67329,8 @@ body.ti-voyage #ti-transfer-trigger {
       core = macro + spine + rubble + shelf - basin + grit + well + lamina,
       dunes =
         (fbm2(x * 0.0087 + 71.3, z * 0.0087 + 71.3, 3) - 0.5) * 2.4 +
-        (fbm2(x * 0.021 + 14.8, z * 0.021 + 14.8, 2) - 0.5) * 0.55,
-      terra = core * (1 - outer) + dunes * outer,
-      desert = desertHeightCPU(x, z),
-      granite = graniteHeightCPU(x, z);
-    return (terra * (1 - worldMix) + desert * worldMix) * (1 - graniteMix) + granite * graniteMix;
+        (fbm2(x * 0.021 + 14.8, z * 0.021 + 14.8, 2) - 0.5) * 0.55;
+    return core * (1 - outer) + dunes * outer;
   }
   var solarAccessCPU = (x, z) =>
     (1 - smoothstep4(700, 800, Math.hypot(x, z))) * (1 - worldMix - graniteMix) +
@@ -67493,7 +67492,7 @@ body.ti-voyage #ti-transfer-trigger {
         .mul(exposure)
         .mul(0.38);
     },
-    heightGPU = Fn2(([p]) => {
+    terraHeightGPU = (p) => {
       let wa = fbm(p.mul(T2.warpFreq).add(T2.warpOffA), T2.warpOct).sub(0.5),
         wb = fbm(p.mul(T2.warpFreq).add(T2.warpOffB), T2.warpOct).sub(0.5),
         q = p.add(vec22(wa, wb).mul(T2.warpAmp)).toVar(),
@@ -67525,10 +67524,19 @@ body.ti-voyage #ti-transfer-trigger {
         dunes = fbm(p.mul(0.0087).add(71.3), 3)
           .sub(0.5)
           .mul(2.4)
-          .add(fbm(p.mul(0.021).add(14.8), 2).sub(0.5).mul(0.55)),
-        desert = desertGPU(p),
-        granite = graniteGPU(p);
-      return mix2(mix2(mix2(core, dunes, outer), desert, uWorldMix), granite, uWorldGranite);
+          .add(fbm(p.mul(0.021).add(14.8), 2).sub(0.5).mul(0.55));
+      return mix2(core, dunes, outer);
+    },
+    heightGPU = Fn2(([p]) => {
+      const height = float2(0).toVar();
+      If2(uWorldGranite.greaterThan(0.5), () => {
+        height.assign(graniteGPU(p));
+      }).ElseIf(uWorldMix.greaterThan(0.5), () => {
+        height.assign(desertGPU(p));
+      }).Else(() => {
+        height.assign(terraHeightGPU(p));
+      });
+      return height;
     });
   var potential = (p) => {
       let r = max2(length2(p), float2(0.001)),

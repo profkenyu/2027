@@ -1752,9 +1752,21 @@ vHullPosition=position;`,
         let merged = mergeGeometries([geometry, bevel]);
         return (geometry.dispose(), bevel.dispose(), merged.computeBoundingSphere(), merged);
       }
-      function bytes(base64) {
-        return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-      }
+// Decode the packed, little-endian arrays without allocating one JS array entry per byte.
+function decodeModelBytes(encoded) {
+  if (typeof Uint8Array.fromBase64 === "function") return Uint8Array.fromBase64(encoded);
+  const binary = atob(encoded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function unpackModelValues(packed, divisor) {
+  const values = new Float32Array(packed.length);
+  for (let i = 0; i < packed.length; i++) values[i] = packed[i] / divisor;
+  return values;
+}
+
       var exposureAt = (t2, passage2 = 1) =>
         Math.min(1, Math.max(0, ((passage2 - 1) * 64 + t2) / 128));
       function transitValveAge(t, index) { return t - (index === 0 ? 40 : 47.6); }
@@ -1873,22 +1885,16 @@ function createSurveyor(tier2, passage2 = 1, batches) {
         let group = new Group();
         group.name = "survey-lander-flight";
         for (let batch of batches) {
-          let positions = new Int16Array(bytes(batch.p).buffer),
-            normals = new Int8Array(bytes(batch.n).buffer),
+          let positions = new Int16Array(decodeModelBytes(batch.p).buffer),
+            normals = new Int8Array(decodeModelBytes(batch.n).buffer),
             geometry = new BufferGeometry();
           (geometry.setAttribute(
             "position",
-            new Float32BufferAttribute(
-              Float32Array.from(positions, (v) => v / 2e3),
-              3,
-            ),
+            new BufferAttribute(unpackModelValues(positions, 2e3), 3),
           ),
             geometry.setAttribute(
               "normal",
-              new Float32BufferAttribute(
-                Float32Array.from(normals, (v) => v / 127),
-                3,
-              ),
+              new BufferAttribute(unpackModelValues(normals, 127), 3),
             ),
             geometry.computeBoundingSphere());
           let material = sourceMaterial(batch, tier2);

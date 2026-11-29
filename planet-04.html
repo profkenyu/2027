@@ -30411,7 +30411,7 @@ async function loadCanyonLighting(tier2) {
       document.head.append(tag);
     });
     if (!encoded) return null;
-    const compressed = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
+    const compressed = decodeModelBytes(encoded);
     const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"));
     const buffer = await new Response(stream).arrayBuffer();
     if (buffer.byteLength !== item.vertices * 5) return null;
@@ -33347,6 +33347,20 @@ function coatBasinFrontWheel(mesh, wheelRadius) {
   mesh.material.roughness = Math.max(0.38, mesh.material.roughness * 0.9);
 }
 
+// Decode the packed, little-endian arrays without allocating one JS array entry per byte.
+function decodeModelBytes(encoded) {
+  if (typeof Uint8Array.fromBase64 === "function") return Uint8Array.fromBase64(encoded);
+  const binary = atob(encoded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function unpackModelValues(packed, divisor) {
+  const values = new Float32Array(packed.length);
+  for (let i = 0; i < packed.length; i++) values[i] = packed[i] / divisor;
+  return values;
+}
 function decodeVehicle(models, kind, tier2) {
   const site = models[tier2].site;
   const rollAxis = new Vector3(0, 0, 1), rollRotation = new Quaternion();
@@ -33357,22 +33371,15 @@ function decodeVehicle(models, kind, tier2) {
   const wheelRest = [];
   let lastDistance = 0, lastHeading = null;
   for (const b of models[tier2][kind]) {
-    const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-    const p = new Int16Array(bytes(b.p).buffer), n = new Int8Array(bytes(b.n).buffer);
+    const p = new Int16Array(decodeModelBytes(b.p).buffer), n = new Int8Array(decodeModelBytes(b.n).buffer);
     const g = new BufferGeometry();
     g.setAttribute(
       "position",
-      new Float32BufferAttribute(
-        Float32Array.from(p, (v) => v / 2e3),
-        3
-      )
+      new BufferAttribute(unpackModelValues(p, 2e3), 3)
     );
     g.setAttribute(
       "normal",
-      new Float32BufferAttribute(
-        Float32Array.from(n, (v) => v / 127),
-        3
-      )
+      new BufferAttribute(unpackModelValues(n, 127), 3)
     );
     const m = new Mesh(
       aerospaceUV(g, 0.85),
