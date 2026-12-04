@@ -31226,16 +31226,16 @@ function restoreRingWearCoordinates(ark) {
       var SCENE_MODEL_ASSETS = Object.freeze({
         opening: {
           high: {
-            file: "high-b963f9e0b42fc8a2.json",
-            bytes: 1486085,
+            file: "high-925cf85d5153bdf9.json",
+            bytes: 1487645,
           },
           mid: {
-            file: "mid-ca319f15eb51911e.json",
-            bytes: 1486084,
+            file: "mid-9ebd8f52e3c0a387.json",
+            bytes: 1487644,
           },
           low: {
-            file: "low-8a4263185f8343d0.json",
-            bytes: 995400,
+            file: "low-89dca2b918e15fe3.json",
+            bytes: 996480,
           },
         },
         transit: {
@@ -33158,6 +33158,19 @@ float terrainLuma=dot(gl_FragColor.rgb,vec3(.2126,.7152,.0722));gl_FragColor.rgb
               Math.exp(-Math.pow((d - 1.22) / 0.28, 2)) *
               (0.65 + 0.35 * canyonNoise(x / 34, z / 37, 307));
           surface += r * (-depthRatio * bowl + 0.085 * rim + 0.018 * ejecta);
+        }
+        // A shallow alluvial terrace crosses the basin floor at the cargo site.
+        // Its outer bank joins the existing relief and drains along the basin.
+        if (x > -1520 && x < -1310 && z > 3392 && z < 3690) {
+          const dx = (x + 1391) / 82, dz = (z - 3524) / 111;
+          const edge = dx ** 4 + dz ** 4;
+          const bank = 1 - MathUtils.smoothstep(edge, 1, 5);
+          const shelfWeight = bank * MathUtils.smoothstep(-1310 - x, 0, 17) *
+            MathUtils.smoothstep(z, 3392, 3458);
+          const west = Math.max(0, -1418 - x);
+          const shelf = -1683 + (z - 3492) * 0.005 - (x + 1350) * 0.008 +
+            0.0013 * west * west + 0.18 * canyonNoise(x / 69, z / 81, 463);
+          surface += 0.98 * shelfWeight * (shelf - surface);
         }
         return surface;
       }
@@ -35133,7 +35146,7 @@ function shipMaterial(kind, tier2, options = {}) {
               [.75,flange-2.2,0xb1aaa0],[.84,flange-1.4,0xa6a095],[.85,flange+.35,0x776f68]]));
             const inside = [[.50,depth,0x47413d],[.478,depth*.82,0x59524d],
               [.49,depth*.65,0x665c53],[.60,depth*.45,0x72645b],
-              [.81,depth*.20,0x8b7868],[.924,depth*.04,0xac9280],[.936,0,0xb5a28f]];
+              [.81,depth*.20,0x746b65],[.877,depth*.115,0x83756c],[.878,depth*.104,0x514c49],[.891,depth*.093,0x97867a],[.924,depth*.04,0xac9280],[.936,0,0xb5a28f]];
             liners.push(turn(inside));
             const rear = new CircleGeometry(radius*.505,sectors);
             rear.rotateY(Math.PI);
@@ -37175,7 +37188,7 @@ function shipMaterial(kind, tier2, options = {}) {
             [5.7,0,0xaba99e], [6.25,4,0xc2c3be], [6.15,10,0xada99d],
             [7.7,19,0xb4aca3], [9.6,26.8,0x93817c], [11.65,32.15,0x9a8573],
             [11.8,32.8,0xc6b9a5], [11.55,33,0xd2c9b4], [10.65,32.8,0xb5a88c],
-            [10.4,31.8,0x544f50], [8.15,24,0x403b3a], [5.9,15,0x474341],
+            [10.4,31.8,0x695e58], [9.65,29.5,0x7d6e63], [9.54,29.0,0x474342], [8.15,24,0x403b3a], [5.9,15,0x403c3a],
             [3.85,6,0x312f2d], [3.85,0,0x302e2d], [5.7,0,0x6b6763],
           ];
           const assistBell = new LatheGeometry(
@@ -58428,6 +58441,35 @@ return createVesselAudio;
       }
       
 
+// Small closed offsets from the exhibition flight path. Each manoeuvre ends
+// at its original position and speed before a camera cut.
+const trimWindows = [[12, 24, 8], [102.4, 110.6, 4]];
+function fleetTrimTravel(t) {
+  for (const [start, end, distance] of trimWindows) {
+    if (t > start && t < end)
+      return distance * Math.sin(Math.PI * (t - start) / (end - start)) ** 6;
+  }
+  return 0;
+}
+function fleetTrimDrive(t) {
+  for (const [start, end, distance] of trimWindows) {
+    if (t <= start || t >= end) continue;
+    const duration = end - start;
+    const s = Math.sin(Math.PI * (t - start) / duration) ** 2;
+    // Second derivative of the actual offset. Only forward acceleration can
+    // illuminate aft outlets; the negative lobe leaves these valves closed.
+    const acceleration = 6 * Math.PI ** 2 * distance / duration ** 2 * s ** 2 * (5 - 6*s);
+    return Math.min(1, Math.max(0, acceleration / 1.8));
+  }
+  return 0;
+}
+function arrivalMainDrive(t) {
+  // arrivalApproachTravel raises speed over the first 6 elapsed flight units.
+  // Its positive acceleration is proportional to u²(1-u)², then zero.
+  const u = (t - 82) / 7.5;
+  return u > 0 && u < 1 ? 16 * u*u * (1-u)*(1-u) : 0;
+}
+
 // The display integrates light along an approximate optical chord. A dense
 // central jet fades into a wider, thinner envelope as its area increases.
 const plumeFlow = `
@@ -58436,11 +58478,11 @@ const plumeFlow = `
   uniform float engineClock;
   vec2 gasState(float t, float seed, float density) {
     float drive = mix(engineDrive, wakeDrive, smoothstep(0.0, 0.65, t));
-    float heat = exp(-3.8 * t / (0.86 + 0.72 * drive));
+    float heat = exp(-4.4 * t / (0.68 + 0.72 * drive));
     float wake = smoothstep(0.01, 0.32, t);
     float flow = 1.0 + wake * (0.052 * sin(8.0*t - 1.4*engineClock + seed)
                            + 0.024 * sin(15.0*t - 2.3*engineClock + seed*1.7));
-    return vec2(heat, density * flow * (0.70 + 0.76*drive));
+    return vec2(heat, density * flow * drive * smoothstep(0.0, 0.12, drive));
   }
 `;
 const plumeRadiance = `
@@ -58547,10 +58589,9 @@ function mobilePlumeMaterial(clock, brightness, colorGradient, engineDrive = { v
     );
   };
   material.customProgramCacheKey = () =>
-    `mobile-plume-v3-${brightness}-${colorGradient}`;
+    `mobile-plume-throttle-v4-${brightness}-${colorGradient}`;
   return material;
 }
-
 
 // Emission-envelope approximation, not a plasma/combustion simulation. A smooth
 // shell stands in for the integrated glow of rarefied gas; no smoke or shock rings.
@@ -58600,100 +58641,101 @@ function installVoyageEngineGlow(
     brightness = 1,
     plumeBrightness = brightness,
     colorGradient = true,
+    driveAt = fleetTrimDrive,
   } = {},
 ) {
   const segments = { low: 20, mid: 28, high: 40 }[tier];
   const axial = { low: 5, mid: 8, high: 10 }[tier];
-  const flowUniforms = {
-    engineClock: { value: 0 },
-    engineDrive: { value: propulsionLoad(0) },
-    wakeDrive: { value: propulsionLoad(0) },
-  };
-  function coreMaterial(rectangular) {
-    const material = new MeshBasicMaterial({
+  const engineClock = { value: 0 };
+  const banks = [];
+  function makeMaterials(flowUniforms, rectangular) {
+    function coreMaterial() {
+      const material = new MeshBasicMaterial({
+        transparent: true,
+        opacity: 0.88,
+        depthWrite: false,
+        toneMapped: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -2,
+      });
+      material.onBeforeCompile = (shader) => {
+        shader.uniforms.engineDrive = flowUniforms.throatHeat;
+        shader.vertexShader = "varying vec2 vEngineUV;\n" + shader.vertexShader;
+        shader.vertexShader = shader.vertexShader.replace(
+          "#include <begin_vertex>",
+          "#include <begin_vertex>\nvEngineUV=uv;",
+        );
+        shader.fragmentShader =
+          "uniform float engineDrive; varying vec2 vEngineUV;\n" + shader.fragmentShader;
+        shader.fragmentShader = shader.fragmentShader.replace(
+          "#include <color_fragment>",
+          `
+          #include <color_fragment>
+          vec2 q=abs((vEngineUV-.5)*2.0);
+          float radius=${rectangular ? "pow(pow(q.x,6.0)+pow(q.y,6.0),1.0/6.0)" : "length(q)"};
+          float hot=exp(-5.5*radius*radius / (.87+.58*engineDrive));
+          diffuseColor.rgb=mix(vec3(.19,.34,.43),vec3(.84,.93,1.0),hot)*${brightness.toFixed(3)};
+          diffuseColor.a*=engineDrive*(.28+.72*hot)*(1.0-smoothstep(.42,1.0,radius));
+        `,
+        );
+      };
+      material.customProgramCacheKey = () =>
+        `recessed-engine-core-v5-${rectangular}-${brightness}`;
+      return material;
+    }
+    const core = coreMaterial();
+    if (tier === "low") {
+      const emissionMaterial = mobilePlumeMaterial(engineClock, plumeBrightness, colorGradient,
+        flowUniforms.engineDrive, flowUniforms.wakeDrive);
+      return { core, emissionMaterial };
+    }
+    const plume = new MeshBasicMaterial({
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.18,
       depthWrite: false,
+      side: FrontSide,
+      blending: AdditiveBlending,
       toneMapped: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -2,
     });
-    material.onBeforeCompile = (shader) => {
-      shader.uniforms.engineDrive = flowUniforms.engineDrive;
-      shader.vertexShader = "varying vec2 vEngineUV;\n" + shader.vertexShader;
+    plume.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, flowUniforms);
+      shader.vertexShader =
+        `attribute float engineSeed;
+        varying vec2 vEngineUV; varying vec3 vPlumeNormal; varying vec3 vPlumeView;
+        varying float vEngineSeed;\n` + shader.vertexShader;
       shader.vertexShader = shader.vertexShader.replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\nvEngineUV=uv;",
+        "#include <begin_vertex>\nvEngineUV=uv;vEngineSeed=engineSeed;",
+      );
+      shader.vertexShader = shader.vertexShader.replace(
+        "#include <project_vertex>",
+        "#include <project_vertex>\nvec3 radialNormal = normal;\n#ifdef USE_INSTANCING\nmat3 axes = mat3(instanceMatrix);\nradialNormal = axes * (radialNormal / vec3(dot(axes[0],axes[0]), dot(axes[1],axes[1]), dot(axes[2],axes[2])));\n#endif\nvPlumeNormal=normalize(normalMatrix*radialNormal);vPlumeView=-mvPosition.xyz;",
       );
       shader.fragmentShader =
-        "uniform float engineDrive; varying vec2 vEngineUV;\n" + shader.fragmentShader;
+        plumeFlow + plumeRadiance + `\nvarying vec2 vEngineUV;
+        varying vec3 vPlumeNormal; varying vec3 vPlumeView; varying float vEngineSeed;\n` +
+        shader.fragmentShader;
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <color_fragment>",
         `
         #include <color_fragment>
-        vec2 q=abs((vEngineUV-.5)*2.0);
-        float radius=${rectangular ? "pow(pow(q.x,6.0)+pow(q.y,6.0),1.0/6.0)" : "length(q)"};
-        float hot=exp(-5.5*radius*radius / (.87+.58*engineDrive));
-        diffuseColor.rgb=mix(vec3(.19,.34,.43),vec3(.84,.93,1.0),hot)*${brightness.toFixed(3)};
-        diffuseColor.a*=(.72+.30*engineDrive)*(1.0-smoothstep(.42,1.0,radius));
+        float t=clamp(1.0-vEngineUV.y,0.0,1.0);
+        float facing=abs(dot(normalize(vPlumeNormal),normalize(vPlumeView)));
+        float density=pow(1.-t,1.35)*exp(-${tailFalloff.toFixed(3)}*t)/(1.+1.7*t);
+        vec4 light=jetColumn(facing*facing, gasState(t, vEngineSeed, density));
+        diffuseColor.rgb=${colorGradient ? "light.rgb" : "vec3(.48,.61,.69)"}*${plumeBrightness.toFixed(3)};
+        diffuseColor.a*=light.a;
       `,
       );
     };
-    material.customProgramCacheKey = () =>
-      `recessed-engine-core-v4-${rectangular}-${brightness}`;
-    return material;
+    plume.customProgramCacheKey = () =>
+      `soft-engine-envelope-v4-${tailFalloff}-${plumeBrightness}-${colorGradient}`;
+    return { core, emissionMaterial: plume };
   }
-  const core = coreMaterial(false),
-    rectCore = coreMaterial(true);
-  const plume = new MeshBasicMaterial({
-    transparent: true,
-    opacity: 0.18,
-    depthWrite: false,
-    side: FrontSide,
-    blending: AdditiveBlending,
-    toneMapped: false,
-  });
-  plume.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, flowUniforms);
-    shader.vertexShader =
-      `attribute float engineSeed;
-      varying vec2 vEngineUV; varying vec3 vPlumeNormal; varying vec3 vPlumeView;
-      varying float vEngineSeed;\n` + shader.vertexShader;
-    shader.vertexShader = shader.vertexShader.replace(
-      "#include <begin_vertex>",
-      "#include <begin_vertex>\nvEngineUV=uv;vEngineSeed=engineSeed;",
-    );
-    shader.vertexShader = shader.vertexShader.replace(
-      "#include <project_vertex>",
-      "#include <project_vertex>\nvec3 radialNormal = normal;\n#ifdef USE_INSTANCING\nmat3 axes = mat3(instanceMatrix);\nradialNormal = axes * (radialNormal / vec3(dot(axes[0],axes[0]), dot(axes[1],axes[1]), dot(axes[2],axes[2])));\n#endif\nvPlumeNormal=normalize(normalMatrix*radialNormal);vPlumeView=-mvPosition.xyz;",
-    );
-    shader.fragmentShader =
-      plumeFlow + plumeRadiance + `\nvarying vec2 vEngineUV;
-      varying vec3 vPlumeNormal; varying vec3 vPlumeView; varying float vEngineSeed;\n` +
-      shader.fragmentShader;
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <color_fragment>",
-      `
-      #include <color_fragment>
-      float t=clamp(1.0-vEngineUV.y,0.0,1.0);
-      float facing=abs(dot(normalize(vPlumeNormal),normalize(vPlumeView)));
-      float density=pow(1.-t,1.35)*exp(-${tailFalloff.toFixed(3)}*t)/(1.+1.7*t);
-      vec4 light=jetColumn(facing*facing, gasState(t, vEngineSeed, density));
-      diffuseColor.rgb=${colorGradient ? "light.rgb" : "vec3(.48,.61,.69)"}*${plumeBrightness.toFixed(3)};
-      diffuseColor.a*=light.a;
-    `,
-    );
-  };
-  plume.customProgramCacheKey = () =>
-    `soft-engine-envelope-v3-${tailFalloff}-${plumeBrightness}-${colorGradient}`;
-  const emissionMaterial =
-    tier === "low"
-      ? mobilePlumeMaterial(flowUniforms.engineClock, plumeBrightness, colorGradient,
-          flowUniforms.engineDrive, flowUniforms.wakeDrive)
-      : plume;
   let nozzles = 0;
   fleet.forEach((ship, shipIndex) => {
+    const flow = { engineClock, engineDrive: { value: 0 }, wakeDrive: { value: 0 }, throatHeat: { value: 0 } };
     ship.traverse((part) => {
       if (
         part.isMesh &&
@@ -58708,6 +58750,7 @@ function installVoyageEngineGlow(
     for (const rectangular of [false, true]) {
       const group = outlets.filter(outlet => (outlet.sides === 4) === rectangular);
       if (!group.length) continue;
+      const { core, emissionMaterial } = makeMaterials(flow, rectangular);
       const opening = new ShapeGeometry(
         outletShape(1, 1, rectangular ? 4 : segments), segments / 4,
       );
@@ -58721,7 +58764,7 @@ function installVoyageEngineGlow(
       const seeds = Float32Array.from(group, outlet =>
         shipIndex * 1.37 + outlets.indexOf(outlet) * .61);
       envelope.setAttribute("engineSeed", new InstancedBufferAttribute(seeds, 1));
-      const discs = new InstancedMesh(opening, rectangular ? rectCore : core, group.length);
+      const discs = new InstancedMesh(opening, core, group.length);
       const jets = new InstancedMesh(envelope, emissionMaterial, group.length);
       discs.name = "voyage-engine-core";
       jets.name = "voyage-engine-plume";
@@ -58736,7 +58779,7 @@ function installVoyageEngineGlow(
         pose.scale.set((outlet.coreWidth ?? width) * scale, (outlet.coreHeight ?? height) * scale, 1);
         pose.updateMatrix();
         discs.setMatrixAt(i, pose.matrix);
-        const length = Math.min(radius * lengthScale, outlet.maxPlumeLength ?? Infinity);
+        const length = Math.min(radius * lengthScale, outlet.maxPlumeLength ?? radius * 12);
         pose.rotation.y = 0;
         pose.position.set(x, y, exit - length / 2);
         pose.scale.set(width, height, length);
@@ -58749,6 +58792,7 @@ function installVoyageEngineGlow(
       });
       jets.boundingSphere = bounds.getBoundingSphere(new Sphere());
       ship.add(discs, jets);
+      banks.push({ discs, jets, flow, shipIndex });
       nozzles += group.length;
     }
   });
@@ -58765,9 +58809,16 @@ function installVoyageEngineGlow(
     plumeBrightness,
     colorGradient,
     update(seconds) {
-      flowUniforms.engineClock.value = seconds;
-      flowUniforms.engineDrive.value = propulsionLoad(seconds);
-      flowUniforms.wakeDrive.value = propulsionLoad(seconds - 0.70);
+      engineClock.value = seconds;
+      for (const { discs, jets, flow, shipIndex } of banks) {
+        const drive = driveAt(seconds, shipIndex);
+        const wake = driveAt(seconds - 0.42, shipIndex);
+        flow.engineDrive.value = drive;
+        flow.wakeDrive.value = wake;
+        flow.throatHeat.value = Math.max(drive, wake * 0.17);
+        discs.visible = flow.throatHeat.value > 0.0001;
+        jets.visible = Math.max(drive, wake) > 0.0001;
+      }
     },
   };
 }
@@ -59424,7 +59475,7 @@ leadShadowUniform.value = phase2 === "migration" ? 1 : 0;
               : 40 + ((migrationTime - 23) * 28) / 52;
         const sceneTime = Math.min(timelineTime, 108);
         const flightTime = voyageClock(seconds) * 2;
-        const travel = migrationFormationTravel(seconds);
+        const travel = migrationFormationTravel(seconds) + fleetTrimTravel(seconds);
         const advanceX = MIGRATION_FORWARD_X * travel;
         const advanceZ = MIGRATION_FORWARD_Z * travel;
         const attitudeTime = migration ? seconds : -1;
@@ -59734,7 +59785,7 @@ leadShadowUniform.value = phase2 === "migration" ? 1 : 0;
                   plumeBrightness: 1.38,
                   colorGradient: !0,
                 }
-              : { lengthScale: 7.5, plumeBrightness: 1.2 },
+              : { lengthScale: 7.5, plumeBrightness: 1.2, driveAt: arrivalMainDrive },
           )),
           phase === "arrival" &&
             (arrivalLight = createArrivalLight(

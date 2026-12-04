@@ -52540,29 +52540,31 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
       for (let i = 0; i < this.max; i++) this.pos[i * 3 + 1] = -1e6;
       ((this.carry = 0), (this.points.geometry.attributes.position.needsUpdate = !0));
     }
-    landingBurst(source, intensity = 1) {
-      let D3 = cfg().dust,
-        count = Math.min(this.max, Math.round((this.max < 180 ? 72 : 126) * intensity));
-      for (let n = 0; n < count; n++) {
-        let i = this.cursor++ % this.max,
-          p = i * 3,
-          seed = i + this.cursor * 1.618 + n * 7.31,
-          a = (seed * 2.399963229728653) % (Math.PI * 2),
-          radius = 0.5 + ((((Math.sin(seed * 12.9898) * 43758.5453) % 1) + 1) % 1) * 1.9,
-          speed = 3 + ((((Math.sin(seed * 4.17) * 15731.743) % 1) + 1) % 1) * 6;
-        ((this.pos[p] = source.x + Math.cos(a) * radius),
-          (this.pos[p + 1] = this.heightAt(this.pos[p], source.z + Math.sin(a) * radius) + 0.045),
-          (this.pos[p + 2] = source.z + Math.sin(a) * radius),
-          (this.vel[p] = Math.cos(a) * speed),
-          (this.vel[p + 1] = 0.2 + ((((Math.sin(seed * 8.31) * 9631.417) % 1) + 1) % 1) * 1),
-          (this.vel[p + 2] = Math.sin(a) * speed),
-          (this.life[i] = Math.min(
-            D3.life,
-            0.15 + ((((Math.sin(seed * 3.73) * 7919.123) % 1) + 1) % 1) * 0.55,
-          )));
-      }
-      this.points.geometry.attributes.position.needsUpdate = !0;
+  landingBurst(source, intensity = 1) {
+    const D = cfg().dust;
+    const count = Math.min(this.max, Math.round(Math.min(126, this.max / 4) * intensity));
+    const jitter = value => value - Math.floor(value);
+    for (let n = 0; n < count; n++) {
+      const i = this.cursor++ % this.max, p = i * 3;
+      const seed = this.cursor * .61803398875;
+      // Sample roughly in proportion to exit area: the central engine displaces
+      // most of the grains; the four peripheral streams retain separate sources.
+      const selector = jitter(seed);
+      const index = selector < .70 ? 0 : 1 + Math.min(3, Math.floor((selector - .70) / .075));
+      const port = source.outlets?.[index] ?? source;
+      const angle = jitter(this.cursor * .754877666) * Math.PI * 2;
+      const rx = Math.cos(angle), rz = Math.sin(angle);
+      const radius = (port.radius ?? .7) * (.48 + 1.3 * jitter(seed * 7.31));
+      const x = port.x + rx * radius, z = port.z + rz * radius;
+      const outwardX = rx + (port.x - source.x) * .48, outwardZ = rz + (port.z - source.z) * .48;
+      const strength = (3.1 + 4.9 * jitter(seed * 4.17)) / Math.hypot(outwardX, outwardZ);
+      this.pos[p] = x; this.pos[p + 1] = this.heightAt(x, z) + .045; this.pos[p + 2] = z;
+      this.vel[p] = outwardX * strength; this.vel[p + 2] = outwardZ * strength;
+      this.vel[p + 1] = .19 + jitter(seed * 8.31) * .85;
+      this.life[i] = Math.min(D.life, .22 + .46 * jitter(seed * 3.73));
     }
+    if (count) this.points.geometry.attributes.position.needsUpdate = true;
+  }
     update(dt, probe) {
       let D3 = cfg().dust,
         rate =
@@ -52574,7 +52576,7 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
       if (((this.carry -= count), count && probe.wheelContacts?.length))
         for (let n = 0; n < count; n++) {
           let source = probe.wheelContacts[this.cursor % probe.wheelContacts.length];
-          this.emit(source, probe.heading, probe.speed, probe.slam);
+          this.emit(source, probe.heading + (probe.signedSpeed < 0 ? Math.PI : 0), probe.speed, probe.slam);
         }
       let changed = !1;
       for (let i = 0; i < this.max; i++) {
@@ -59302,7 +59304,6 @@ body.ti-voyage #ti-transfer-trigger {
         (this.swapped = !1),
         (this.swapPending = !1),
         (this.egressPlaced = !1),
-        (this.landingRegolith = !1),
         (this.liftReleased = !1),
         (this.foldCued = !1),
         (this.nextExhaustDustAt = 0),
@@ -59349,7 +59350,6 @@ body.ti-voyage #ti-transfer-trigger {
           (this.swapped = !1),
           (this.swapPending = !1),
           (this.egressPlaced = !1),
-          (this.landingRegolith = !1),
           (this.liftReleased = !1),
           (this.foldCued = !1),
           (this.nextExhaustDustAt = 0),
@@ -59510,14 +59510,6 @@ body.ti-voyage #ti-transfer-trigger {
           ),
           this.lander.setLegFold(1 - smooth4((p - 0.42) / 0.5)),
           this.lander.setLandingContact?.(altitude),
-          !this.landingRegolith &&
-            altitude <= 2.7 &&
-            ((this.landingRegolith = !0),
-            this.onLandingDust?.(
-              { x: this.lander.group.position.x, y: this.baseY, z: this.lander.group.position.z },
-              now2,
-              this.destination,
-            )),
           elapsed >= descentMs &&
             ((this.lander.group.position.y = this.baseY),
             this.lander.setLegFold(0),
@@ -59635,17 +59627,20 @@ body.ti-voyage #ti-transfer-trigger {
           ? (this.phase === "deploy" || this.phase === "egress") && (this.rover.group.visible = !0)
           : (this.rover.group.visible = !1));
     }
-    _engineThrust(intensity, altitude, now2) {
-      (this.lander.setFlightThrust?.(intensity, altitude, this.baseY),
-        !(intensity < 0.05 || altitude > 7 || now2 < this.nextExhaustDustAt) &&
-          ((this.nextExhaustDustAt = now2 + 120),
-          this.onLandingDust?.(
-            { x: this.lander.group.position.x, y: this.baseY, z: this.lander.group.position.z },
-            now2,
-            this.destination,
-            (1 - altitude / 7) * intensity * 0.16,
-          )));
-    }
+  _engineThrust(intensity, altitude, now) {
+    this.lander.setFlightThrust?.(intensity, altitude, this.baseY);
+    if (intensity < .05 || altitude > 8 || now < this.nextExhaustDustAt) return;
+    const outlets = this.lander.exhaust?.outlets;
+    const position = this.lander.group.position;
+    const gap = Math.max(0, position.y - (outlets?.[0].y ?? this.baseY));
+    const load = 1 - smooth4(gap / 7);
+    if (load <= 0) return;
+    const surface = this.phase === "lift" ? this.departureProfile.key : this.arrivalProfile.key;
+    const looseFraction = surface === "desert" ? 1 : surface === "granite" ? .41 : .72;
+    this.nextExhaustDustAt = now + 120;
+    this.onLandingDust?.({ x: position.x, y: this.baseY, z: position.z, outlets },
+      now, this.destination, load * intensity * looseFraction * .25);
+  }
     reset() {
       (this.ambient?.setFlightEdit?.(1),
         this.passage?.finish(),
@@ -61983,6 +61978,20 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
           (this.camera.fov = 23));
       }
       lowSide(now2) {
+    if (this.lander.site?.ramp) {
+      // Frame the actual P01 carry-in from the first wheel at the toe to the
+      // rear of the bay. Narrow screens need more lateral stand-off.
+      const toe = this.lander.dock.entryZ - 2.4;
+      const bay = 3;
+      const middle = (toe + bay) * .5;
+      const halfWidth = (bay - toe) * .5 + 1;
+      const side = Math.max(12, halfWidth / (Math.tan(21 * Math.PI / 180) * Math.max(1, this.camera.aspect)));
+      this.lander.dockingPoint(middle - side * .44, side, Math.max(2.2, side * .14), this._camera);
+      this._camera.y = Math.max(this._camera.y, this.heightAt(this._camera.x, this._camera.z) + .42);
+      this.lander.dockingPoint(middle, 0, 2.0, this._aim);
+      this.camera.fov = 42;
+      return;
+    }
         (this._camera.copy(this.lander.dockingPoint(-11.5, 9, 2, this._camera)),
           (this._camera.y = Math.max(
             this._camera.y,
@@ -63663,6 +63672,7 @@ function finishPackedRamp(mesh, tier) {
             .transformDirection(this.chassis.matrixWorld)),
         {
           speed: Math.abs(this.speed),
+          signedSpeed: this.speed,
           ground: this.deckY - D.wheelR - D.clearance,
           lamps: this.lamps,
           radius: this.radius,
@@ -64834,92 +64844,117 @@ function finishPackedRamp(mesh, tier) {
       let t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
       return t * t * (3 - 2 * t);
     };
-  var LANDER_NOZZLES = Object.freeze([
-      [0, 0, 2],
-      [-1.45, -1.25, 0.65],
-      [1.45, -1.25, 0.65],
-      [-1.45, 1.25, 0.65],
-      [1.45, 1.25, 0.65],
-    ]),
-    LanderExhaust = class {
+  var LANDER_NOZZLES = Object.freeze([[0, 0, 2], [-1.45, -1.25, .65], [1.45, -1.25, .65], [-1.45, 1.25, .65], [1.45, 1.25, .65]]);
+var LANDER_EXIT_Y = .45;
+
+var LanderExhaust = (() => {
+const { Fn, float, vec3, vec4, uniform, attribute, varying, mix, smoothstep, exp, positionGeometry, modelWorldMatrixInverse, cameraPosition } = TSL;
+return class LanderExhaust {
   constructor() {
-    let { tier } = cfg(),
-      slices = { high: 48, mid: 40, low: 32 }[tier] ?? 40,
-      count = slices * LANDER_NOZZLES.length,
-      origins = new Float32Array(count * 3),
-      phases = new Float32Array(count),
-      widths = new Float32Array(count);
-    for (let nozzle = 0; nozzle < LANDER_NOZZLES.length; nozzle++)
-      for (let slice = 0; slice < slices; slice++) {
-        let i = (nozzle * slices + slice) * 3;
-        ((widths[i / 3] = LANDER_NOZZLES[nozzle][2]),
-          origins.set([LANDER_NOZZLES[nozzle][0], 0.45, LANDER_NOZZLES[nozzle][1]], i),
-          (phases[i / 3] = (slice + nozzle * 0.17) / slices));
+    const steps = { low: 4, mid: 6, high: 8 }[cfg().tier];
+    const geometry = new InstancedBufferGeometry();
+    const box = new BoxGeometry(1, 1, 1);
+    geometry.copy(box);
+    box.dispose();
+    const mouths = LANDER_NOZZLES.flatMap(([x, z, width]) => [x, LANDER_EXIT_Y, z, .44 * width]);
+    geometry.setAttribute("surveyMouth", new InstancedBufferAttribute(new Float32Array(mouths), 4));
+    this.ground = new InstancedBufferAttribute(new Float32Array(LANDER_NOZZLES.length * 3), 3);
+    this.ground.setUsage(DynamicDrawUsage);
+    geometry.setAttribute("surveyGround", this.ground);
+    geometry.instanceCount = LANDER_NOZZLES.length;
+    this.outlets = LANDER_NOZZLES.map(([, , width]) => ({ x: 0, z: 0, y: 0, radius: .44 * width }));
+    this.terrainKey = null;
+    this.clock = uniform(0);
+    this.power = uniform(0);
+    this.bodyY = uniform(0);
+
+    // One bounded gas volume per opening. Integrate along the viewing ray,
+    // stopping at the exit plane and the local ground under that particular bell.
+    const mouth = attribute("surveyMouth", "vec4");
+    const floor = attribute("surveyGround", "vec3");
+    const radius = mouth.w, freeLength = radius.mul(this.power.mul(6.8).add(3.7));
+    const groundClearance = this.bodyY.add(mouth.y).sub(floor.x);
+    const length = freeLength.min(groundClearance.add(1.3).max(.04));
+    const halfWidth = radius.add(length.mul(.26));
+    const entry = vec3(positionGeometry.x.mul(halfWidth).mul(2),
+      positionGeometry.y.sub(.5).mul(length), positionGeometry.z.mul(halfWidth).mul(2));
+    const material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: true });
+    material.positionNode = mouth.xyz.add(entry);
+    const p0 = varying(entry), lip = varying(mouth), plane = varying(floor);
+    const limits = varying(vec3(halfWidth, length, freeLength));
+    material.colorNode = Fn(() => {
+      const eye = modelWorldMatrixInverse.mul(vec4(cameraPosition, 1)).xyz.sub(lip.xyz);
+      const ray = p0.sub(eye).normalize().toVar();
+      const farFace = mix(vec3(limits.x.negate(), limits.y.negate(), limits.x.negate()),
+        vec3(limits.x, 0, limits.x), ray.step(0));
+      // Avoid undefined face intersections for an exactly axial camera ray.
+      const sign = ray.step(0).mul(2).sub(1);
+      const t = farFace.sub(p0).div(ray.abs().max(.00001).mul(sign));
+      const stepSize = t.x.min(t.y).min(t.z).max(0).div(steps).toVar();
+      const column = float(0).toVar(), hotColumn = float(0).toVar();
+      for (let i = 0; i < steps; i++) {
+        const p = p0.add(ray.mul(stepSize.mul(i + .5))).toVar();
+        const travel = p.y.negate().max(0);
+        const axial = travel.div(lip.w);
+        const aperture = lip.w.add(travel.mul(.26));
+        const radial2 = p.xz.dot(p.xz).div(aperture.mul(aperture));
+        // A narrow hot interior, cool shear layer and dilution with area.
+        // Small convected variations are confined to the fading outer shear layer.
+        const shear = smoothstep(.26, .84, radial2).mul(smoothstep(.3, 2.5, axial));
+        const fluctuation = axial.mul(2.3).sub(this.clock.mul(8)).add(p.x.div(aperture).mul(2)).sin();
+        const edge = float(1).sub(smoothstep(.53, 1, radial2.add(fluctuation.mul(shear).mul(.08))));
+        const atGround = this.bodyY.add(lip.y).add(p.y).sub(plane.x.add(plane.y.mul(p.x)).add(plane.z.mul(p.z)));
+        const visible = smoothstep(.004, .095, atGround);
+        const taper = float(1).sub(smoothstep(.35, 1, travel.div(limits.z)));
+        const mass = exp(radial2.mul(-1.7)).mul(edge).mul(lip.w.div(aperture).pow(2))
+          .mul(taper).mul(visible).mul(stepSize).div(lip.w);
+        column.addAssign(mass);
+        hotColumn.addAssign(mass.mul(exp(axial.mul(-.70).sub(radial2.mul(1.8)))));
       }
-    ((this.clock = uniform2(0)),
-      (this.power = uniform2(0)),
-      (this.length = uniform2(7)),
-      (this.groundY = uniform2(0)),
-      (this.intensity = 0));
-    let origin = instancedBufferAttribute2(new InstancedBufferAttribute(origins, 3)),
-      phase = instancedBufferAttribute2(new InstancedBufferAttribute(phases, 1)),
-      width = instancedBufferAttribute2(new InstancedBufferAttribute(widths, 1)),
-      age = fract2(phase.add(this.clock.mul(1.04))),
-      travel = age.mul(this.length),
-      span = width.mul(0.38).add(travel.mul(0.2)),
-      spread = span.mul(0.17).mul(smoothstep3(0.06, 0.85, age)),
-      angle = age.mul(6.1).add(this.clock.mul(1.7)).add(origin.x).add(origin.z),
-      centre = origin.add(vec32(cos2(angle).mul(spread), travel.negate(), sin2(angle).mul(spread))),
-      size = span.mul(1.65).add(this.length.mul(2.2 / slices)),
-      material = new SpriteNodeMaterial({ transparent: !0, depthWrite: !1, depthTest: !0 });
-    ((material.positionNode = centre), (material.scaleNode = size));
-    let r2 = uv2().sub(0.5).mul(2).dot(uv2().sub(0.5).mul(2)),
-      distanceInMouths = varying2(travel.div(width)),
-      inner = exp3(distanceInMouths.mul(-2.4)).mul(exp3(r2.mul(-3.5))),
-      diffuse = vec32(0.3, 0.33, 0.34);
-    material.colorNode = mix2(diffuse, vec32(0.98, 0.86, 0.69), inner.mul(this.power));
-    let profile = exp3(r2.mul(-3.1)).mul(float2(1).sub(smoothstep3(0.68, 1, r2))),
-      life = varying2(float2(1).sub(smoothstep3(0.38, 1, age))),
-      centreY = modelWorldMatrix2.mul(centre).y,
-      rightY = cameraWorldMatrix2.element(0).y,
-      upY = cameraWorldMatrix2.element(1).y,
-      fragmentY = varying2(
-        centreY.add(positionGeometry2.x.mul(rightY).add(positionGeometry2.y.mul(upY)).mul(size)),
-      ),
-      groundFade = smoothstep3(this.groundY.add(0.015), this.groundY.add(0.17), fragmentY),
-      expansion = distanceInMouths.mul(0.76).add(1),
-      dilution = float2(1).div(expansion.mul(expansion));
-    material.opacityNode = profile
-      .mul(life)
-      .mul(groundFade)
-      .mul(dilution)
-      .mul(this.power)
-      .mul(inner.mul(1.32).add(0.24))
-      .mul(48 / slices);
-    let plane = new PlaneGeometry(1, 1),
-      geometry = new InstancedBufferGeometry().copy(plane);
-    (plane.dispose(),
-      (geometry.instanceCount = count),
-      (this.mesh = new Mesh(geometry, material)),
-      (this.mesh.name = "lander-engine-exhaust"),
-      (this.mesh.userData.matterPassage = !1),
-      (this.mesh.frustumCulled = !1),
-      (this.mesh.visible = !1));
+      const heat = hotColumn.div(column.max(.0001));
+      const alpha = float(1).sub(exp(column.mul(this.power).mul(-.82)));
+      return vec4(mix(vec3(.24, .31, .36), vec3(1.55, 1.27, .94), heat), alpha);
+    })();
+    this.mesh = new Mesh(geometry, material);
+    this.mesh.name = "lander-engine-exhaust";
+    this.mesh.userData.matterPassage = false;
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
   }
-  setPower(intensity, altitude = 0, groundY = 0) {
-    ((this.intensity = Math.max(0, Math.min(1, intensity))),
-      (this.power.value = this.intensity),
-      (this.length.value = Math.min(2.1 + 6.2 * this.intensity, Math.max(0.48, altitude + 0.6))),
-      (this.groundY.value = groundY),
-      (this.mesh.visible = this.intensity > 0.001));
+  setPower(intensity, altitude = 0, groundY = 0, body = null, heightAt = null) {
+    this.power.value = Math.max(0, Math.min(1, intensity));
+    this.mesh.visible = this.power.value > .001;
+    if (!this.mesh.visible) return;
+    this.bodyY.value = body ? body.position.y : groundY + altitude;
+    // Near the surface, five CPU height queries serve all fragments and dust
+    // release points. Vertical motion reuses the previous footprint.
+    const x = body?.position.x ?? 0, z = body?.position.z ?? 0, yaw = body?.rotation.y ?? 0;
+    const near = !!heightAt && altitude < 12;
+    const prior = this.terrainKey;
+    if (prior && x === prior.x && z === prior.z && yaw === prior.yaw && near === prior.near && groundY === prior.groundY) return;
+    this.terrainKey = { x, z, yaw, near, groundY };
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    for (let i = 0; i < this.outlets.length; i++) {
+      const [dx, dz] = LANDER_NOZZLES[i], port = this.outlets[i];
+      port.x = x + dx*c + dz*s;
+      port.z = z - dx*s + dz*c;
+      port.y = near ? heightAt(port.x, port.z) : groundY;
+    }
+    const [, a, b, c1, d] = this.outlets;
+    const dx = ((b.y - a.y) + (d.y - c1.y)) / (2 * 2.9);
+    const dz = ((c1.y - a.y) + (d.y - b.y)) / (2 * 2.5);
+    for (let i = 0; i < this.outlets.length; i++) this.ground.setXYZ(i, this.outlets[i].y, dx, dz);
+    this.ground.needsUpdate = true;
   }
-  update(now2) {
-    this.clock.value = now2 / 1e3;
+  update(now) {
+    if (this.mesh.visible) this.clock.value = now * .001;
   }
   dispose() {
-    (this.mesh.geometry.dispose(), this.mesh.material.dispose());
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
   }
-};
+}
+;})();
   function createFlightHardware(tier, materials = {}) {
     let group = new Group(),
       radiators = [],
@@ -65380,6 +65415,321 @@ function finishPackedRamp(mesh, tier) {
       range: range3,
     };
   }
+// The survey lander needs one continuous area for its feet, the two ramp
+// tracks and the rover's 28 m final alignment. Evaluate terrain in the seed's
+// world coordinates; the search does not change the terrain or survey stations.
+function findTerraLandingSite(
+  heightAt,
+  ox,
+  oz,
+  heading,
+  dock,
+  sampleSite,
+) {
+  const degrees = 180 / Math.PI,
+    maxRadius = 144,
+    padding = 46;
+  const half = maxRadius + padding,
+    stride = 2 * half + 1;
+  const heights = new Float64Array(stride * stride).fill(NaN);
+  const slopes = new Float32Array(heights.length).fill(NaN);
+  const indexAt = (x, z) =>
+    (Math.round(z) + half) * stride + Math.round(x) + half;
+  function cellHeight(index) {
+    if (Number.isNaN(heights[index]))
+      heights[index] = heightAt(
+        ox + (index % stride) - half,
+        oz + Math.floor(index / stride) - half,
+      );
+    return heights[index];
+  }
+  function cellSlope(index) {
+    if (Number.isNaN(slopes[index]))
+      slopes[index] =
+        Math.atan(
+          0.5 *
+            Math.hypot(
+              cellHeight(index + 1) - cellHeight(index - 1),
+              cellHeight(index + stride) - cellHeight(index - stride),
+            ),
+        ) * degrees;
+    return slopes[index];
+  }
+  const span = (a) => Math.max(...a) - Math.min(...a);
+  const toeLanes = [-dock.halfWidth, -0.69, 0, 0.69, dock.halfWidth];
+
+  // Screen many clearings cheaply before evaluating the actual mesh-height
+  // function at the selected feet, rail tips and wheel contact bands.
+  function coreAt(dx, dz) {
+    let xx = 0,
+      xh = 0,
+      zh = 0,
+      lo = Infinity,
+      hi = -Infinity;
+    for (const radius of [2.8, 6, 6.4])
+      for (let angle = 0; angle < Math.PI * 2 - 0.01; angle += Math.PI / 6) {
+        const x = radius * Math.cos(angle),
+          z = radius * Math.sin(angle),
+          v = cellHeight(indexAt(dx + x, dz + z));
+        lo = Math.min(lo, v);
+        hi = Math.max(hi, v);
+        xx += x * x;
+        xh += x * v;
+        zh += z * v;
+      }
+    const grade = Math.atan(Math.hypot(xh, zh) / xx) * degrees;
+    return { grade, lo, hi };
+  }
+  function rank(dx, dz, yaw, core) {
+    const si = Math.sin(yaw),
+      co = Math.cos(yaw);
+    const cell = (x, z) => indexAt(dx + x * co + z * si, dz - x * si + z * co);
+    const diagonal = 6 / Math.SQRT2;
+    const feet = [-diagonal, diagonal].flatMap((x) =>
+      [-diagonal, diagonal].map((z) => cellHeight(cell(x, z))),
+    );
+    let lo = Infinity,
+      hi = -Infinity,
+      pitch = 0;
+    for (let d = 0; d <= 27; d += 2)
+      for (const x of [-1.7, 0, 1.7]) {
+        const i = cell(x, -12 - d),
+          h = cellHeight(i);
+        if (d <= 12) {
+          lo = Math.min(lo, h);
+          hi = Math.max(hi, h);
+        }
+        pitch = Math.max(pitch, cellSlope(i) / (d <= 12 ? 13 : 16));
+      }
+    return Math.max(
+      core.grade / 2.5,
+      (core.hi - core.lo) / 1.3,
+      span(feet) / 0.55,
+      pitch,
+      (hi - lo) / 1.35,
+    );
+  }
+
+  function inspect(dx, dz, yaw, enforceLimits = true) {
+    const px = ox + dx,
+      pz = oz + dz,
+      si = Math.sin(yaw),
+      co = Math.cos(yaw);
+    const at = (x, z) => heightAt(px + x * co + z * si, pz - x * si + z * co);
+    const site = sampleSite(heightAt, px, pz, px - si, pz - co, true);
+    if (
+      enforceLimits &&
+      (site.slope > 2.5 || site.footRange > 0.55 || site.range > 1.3)
+    )
+      return null;
+    const stowedRun = dock.hatchZ - dock.toeZ;
+    // Select a real plate endpoint instead of accepting a high spot under just
+    // one curb. This is the same ramp solution subsequently used by place().
+    let ramp = null;
+    for (let run = stowedRun; run <= 14; run += 0.25) {
+      const toe = dock.hatchZ - run,
+        levels = toeLanes.map((x) => at(x, toe));
+      const cross = span(levels);
+      if (enforceLimits && cross > 0.105) continue;
+      // Lower nesting plates step down by 18 mm each. Solve their final
+      // running surface to the highest rail tip, without sinking the toe.
+      const toeY = Math.max(...levels) - site.y + 0.032;
+      let angle = Math.atan2(toeY - dock.floorY, run),
+        leaves = 1;
+      for (let correction = 0; correction < 2; correction++) {
+        leaves = Math.max(1, Math.ceil((run / Math.cos(angle) - 2.74) / 2.4));
+        angle = Math.atan2(
+          toeY - dock.floorY + (0.018 * leaves) / Math.cos(angle),
+          run,
+        );
+      }
+      if (enforceLimits && Math.abs(angle) > Math.PI / 12) continue;
+      let clearance = Infinity;
+      for (let d = 0.5; d < run; d += 0.5)
+        for (const lane of [-1.15, 0, 1.15]) {
+          const y =
+            site.y +
+            dock.floorY +
+            d * Math.tan(angle) -
+            (0.018 * leaves) / Math.cos(angle);
+          clearance = Math.min(clearance, y - at(lane, dock.hatchZ - d));
+        }
+      if (enforceLimits && clearance < 0.006) continue;
+      // If a future terrain has no qualifying clearing, preserve the best
+      // fully supported physical ramp in the normal rover operating area.
+      const deckRisk = Math.max(
+        cross / 0.105,
+        Math.abs(angle) / (Math.PI / 12),
+        1 + Math.max(0, 0.006 - clearance) * 10,
+      );
+      if (ramp && ramp.deckRisk <= deckRisk) continue;
+      ramp = {
+        entryZ: toe,
+        toeY,
+        openAngle: angle,
+        extension: run / Math.cos(angle) / stowedRun,
+        cross,
+        deckRisk,
+      };
+      if (enforceLimits) break;
+    }
+    if (!ramp) return null;
+    let apronMin = Infinity,
+      apronMax = -Infinity,
+      apronPeak = 0,
+      returnPeak = 0;
+    for (let d = 0; d <= 28; d++)
+      for (const lane of [-1.8, -0.69, 0, 0.69, 1.8]) {
+        const z = ramp.entryZ - d,
+          y = at(lane, z);
+        const slope =
+          Math.atan(
+            Math.hypot(
+              at(lane + 0.5, z) - at(lane - 0.5, z),
+              at(lane, z + 0.5) - at(lane, z - 0.5),
+            ),
+          ) * degrees;
+        if (enforceLimits && slope > (d <= 12 ? 12.6 : 15.6)) return null;
+        returnPeak = Math.max(returnPeak, slope);
+        if (d <= 12) {
+          apronMin = Math.min(apronMin, y);
+          apronMax = Math.max(apronMax, y);
+          apronPeak = Math.max(apronPeak, slope);
+          if (enforceLimits && apronMax - apronMin > 1.35) return null;
+        }
+      }
+    // Confirm the best preliminary candidate between whole-metre samples.
+    for (let d = 0; d <= 28; d += 0.5)
+      for (let lane = -1.8; lane < 1.81; lane += 0.45) {
+        const z = ramp.entryZ - d;
+        const slope =
+          Math.atan(
+            Math.hypot(
+              at(lane + 0.5, z) - at(lane - 0.5, z),
+              at(lane, z + 0.5) - at(lane, z - 0.5),
+            ),
+          ) * degrees;
+        if (enforceLimits && slope > (d <= 12 ? 13 : 16)) return null;
+      }
+    site.yaw = yaw;
+    site.ramp = {
+      entryZ: ramp.entryZ,
+      toeY: ramp.toeY,
+      openAngle: ramp.openAngle,
+      extension: ramp.extension,
+    };
+    const risk = Math.max(
+      ramp.deckRisk,
+      site.slope / 2.5,
+      site.footRange / 0.55,
+      site.range / 1.3,
+      ramp.cross / 0.105,
+      apronPeak / 13,
+      returnPeak / 16,
+      (apronMax - apronMin) / 1.35,
+    );
+    return { site, risk, distance: Math.hypot(dx, dz) };
+  }
+
+  const reserve = [];
+  let inner = 16;
+  for (const radius of [34, 68, 112, maxRadius]) {
+    const candidates = [];
+    for (let dx = -radius + (radius % 3); dx <= radius; dx += 3)
+      for (let dz = -radius + (radius % 3); dz <= radius; dz += 3) {
+        const distance = Math.hypot(dx, dz);
+        if (distance < inner || distance > radius) continue;
+        const core = coreAt(dx, dz);
+        if (core.grade > 3.4 || core.hi - core.lo > 1.55) continue;
+        const homeYaw = Math.atan2(dx, dz);
+        for (const turn of [
+          -1.45,
+          -0.9,
+          -0.45,
+          0,
+          0.45,
+          0.9,
+          1.45,
+          -2.05,
+          2.05,
+          -2.55,
+          2.55,
+          Math.PI,
+        ]) {
+          const yaw = homeYaw + turn;
+          const score =
+            rank(dx, dz, yaw, core) +
+            0.0008 * distance +
+            0.025 * (1 - Math.cos(homeYaw - heading));
+          candidates.push({ dx, dz, yaw, score });
+        }
+      }
+    candidates.sort((a, b) => a.score - b.score);
+
+    const firstPass = radius === 34 ? 90 : 50;
+    for (const candidate of candidates.slice(0, firstPass)) {
+      const result = inspect(candidate.dx, candidate.dz, candidate.yaw);
+      if (result) return result.site;
+    }
+    reserve.push(...candidates.slice(firstPass, firstPass + 350));
+    // Exhaust likely level strips inside the normal field before considering
+    // the final 144 m band. Refinement samples a new yaw and cell centre.
+    if (radius === 112) {
+      reserve.sort((a, b) => a.score - b.score);
+      for (const candidate of reserve.slice(0, 180)) {
+        const result = inspect(candidate.dx, candidate.dz, candidate.yaw);
+        if (result) return result.site;
+      }
+      for (const candidate of reserve.slice(0, 12)) {
+        for (const dx of [-1, 0, 1])
+          for (const dz of [-1, 0, 1])
+            for (const tilt of [-0.14, 0.14]) {
+              const result = inspect(
+                candidate.dx + dx,
+                candidate.dz + dz,
+                candidate.yaw + tilt,
+              );
+              if (result) return result.site;
+            }
+      }
+    }
+    inner = radius;
+  }
+  // A coarse ranking can reject a level strip that lies between cache
+  // samples. Revisit the runners-up before widening the rover's home area.
+  reserve.sort((a, b) => a.score - b.score);
+  for (const candidate of reserve) {
+    const result = inspect(candidate.dx, candidate.dz, candidate.yaw);
+    if (result) return result.site;
+  }
+  for (const candidate of reserve.slice(0, 130)) {
+    for (const dz of [-1, 0, 1])
+      for (const dx of [-1, 0, 1])
+        for (const tilt of [-0.15, 0, 0.15]) {
+          const result = inspect(
+            candidate.dx + dx,
+            candidate.dz + dz,
+            candidate.yaw + tilt,
+          );
+          if (result) return result.site;
+        }
+  }
+  // Preserve a finite physical solution on future terrain variants that
+  // contain no qualifying natural clearing. Pick the least severe fully
+  // measured alternative; old observations and the rover origin stay put.
+  let best = null;
+  const nearest = {
+    dx: 18 * Math.sin(heading),
+    dz: 18 * Math.cos(heading),
+    yaw: heading,
+  };
+  for (const candidate of [nearest, ...reserve.slice(0, 12)]) {
+    const result = inspect(candidate.dx, candidate.dz, candidate.yaw, false);
+    if (!best || result.risk < best.risk) best = result;
+  }
+  return best.site;
+}
+
   function findLandingSite(heightAt, x, z, heading) {
     let forwardX = -Math.sin(heading),
       forwardZ = -Math.cos(heading),
@@ -66025,35 +66375,45 @@ function finishPackedRamp(mesh, tier) {
           (box(5, dark, [0.11, 0.15, 0.035], [side * 1.73, y, -3.96]),
             box(5, metal, [0.055, 0.09, 0.045], [side * 1.73, y, -3.985]));
       }
-      for (let [x, z, width] of LANDER_NOZZLES) {
-        let bell = new LatheGeometry(
-          [
-            new Vector2(0.19, 0.53),
-            new Vector2(0.22, 0.32),
-            new Vector2(0.32, 0.09),
-            new Vector2(0.47, -0.13),
-            new Vector2(0.44, -0.16),
-            new Vector2(0.29, 0.07),
-            new Vector2(0.17, 0.3),
-            new Vector2(0.19, 0.53),
-          ],
-          tier === "high" ? 20 : tier === "mid" ? 14 : 10,
+    for (const [x, z, width] of LANDER_NOZZLES) {
+      const bell = new LatheGeometry(
+        [
+          new Vector2(0.19, 0.53),
+          new Vector2(0.22, 0.32),
+          new Vector2(0.32, 0.09),
+          new Vector2(0.47, -0.13),
+          new Vector2(0.44, -0.16),
+        ].reverse(),
+        tier === "high" ? 20 : tier === "mid" ? 14 : 10,
+      );
+      bell.scale(width, 1, width);
+      add3(0, metal, bell, [x, LANDER_EXIT_Y + .16, z]);
+      const liner = new LatheGeometry([
+        new Vector2(.44, -.16), new Vector2(.31, .02),
+        new Vector2(.22, .16), new Vector2(.17, .30),
+      ].reverse(), tier === "low" ? 10 : tier === "mid" ? 14 : 20);
+      liner.scale(width, 1, width);
+      add3(0, graphite, liner, [x, LANDER_EXIT_Y + .16, z]);
+      for (const [radius, y] of [
+        [0.225, 0.94],
+        [0.34, 0.69],
+      ]) {
+        const collar = new TorusGeometry(
+          radius * width,
+          0.018 * width,
+          5,
+          tier === "low" ? 12 : 20,
         );
-        (bell.scale(width, 1, width), add3(0, metal, bell, [x, 0.61, z]));
-        for (let [radius, y] of [
-          [0.225, 0.94],
-          [0.34, 0.69],
-        ]) {
-          let collar = new TorusGeometry(
-            radius * width,
-            0.018 * width,
-            5,
-            tier === "low" ? 12 : 20,
-          );
-          (collar.rotateX(Math.PI / 2), add3(0, metal, collar, [x, y, z]));
-        }
-        add3(0, dark, new CylinderGeometry(0.18 * width, 0.18 * width, 0.04, 10), [x, 0.92, z]);
+        collar.rotateX(Math.PI / 2);
+        add3(0, metal, collar, [x, y, z]);
       }
+      add3(
+        0,
+        dark,
+        new CylinderGeometry(0.263 * width, 0.263 * width, 0.018, tier === "low" ? 10 : 16),
+        [x, 0.688, z],
+      );
+    }
       for (let { part, material, geometries } of batches.values()) {
         let merged = new BufferGeometry();
         for (let name of ["position", "normal"]) {
@@ -66242,17 +66602,20 @@ function finishPackedRamp(mesh, tier) {
         registration
       );
     }
-    place(x, z, heading, visible = !0) {
-      let key3 = `${x.toFixed(3)}:${z.toFixed(3)}:${heading.toFixed(5)}`;
-      (!this.site || this.site.key !== key3) &&
-        (this.site = { ...findLandingSite(this.h, x, z, heading), key: key3 });
+    place(x, z, heading, visible = !0, selectSite = null) {
+      const key3 = `${x.toFixed(3)}:${z.toFixed(3)}:${heading.toFixed(5)}` + (selectSite ? ":survey" : "");
+      if (!this.site || this.site.key !== key3) {
+        const position = selectSite ? selectSite(this.h,x,z,heading,this.dock,sampleSite) : findLandingSite(this.h,x,z,heading);
+        this.site = {...position,key:key3};
+      }
       let { x: px2, z: pz2, y: baseY, yaw } = this.site;
       (this.group.position.set(px2, baseY, pz2), (this.group.rotation.y = yaw));
       let sin4 = Math.sin(yaw),
         cos4 = Math.cos(yaw),
         rampLength = this.dock.hatchZ - this.dock.toeZ,
         span = rampLength;
-      for (let i = 0; i < 80; i++, span += 0.25) {
+      if (this.site.ramp) Object.assign(this.dock,this.site.ramp);
+      else for (let i = 0; i < 80; i++, span += 0.25) {
         let z2 = this.dock.hatchZ - span,
           toeY = -1 / 0;
         for (let x2 of [-this.dock.halfWidth, 0, this.dock.halfWidth])
@@ -66360,7 +66723,7 @@ function finishPackedRamp(mesh, tier) {
       );
     }
     setFlightThrust(intensity = 0, altitude = 0, groundY = this.site?.y ?? 0) {
-      this.exhaust.setPower(intensity, altitude, groundY);
+      this.exhaust.setPower(intensity, altitude, groundY, this.group, this.h);
     }
     _poseLeg(leg, foot, compression = 0, fold = 0) {
       poseLandingLeg(leg, foot, compression, fold);
@@ -70484,7 +70847,7 @@ function candidateEvidence(missions = {}) {
       hud.set("backend", `WebGPU · without ${disabledSubsystems.join(", ")}`, !0);
     let START_HEADING = Math.atan2(BH.start[0], BH.start[1]);
     (rover.reset(BH.start[0], BH.start[1], START_HEADING),
-      lander.place(BH.start[0], BH.start[1], START_HEADING, !0),
+      lander.place(BH.start[0], BH.start[1], START_HEADING, !0, entryPlanet === "terra" ? findTerraLandingSite : null),
       surfaceTraces.stamp(lander, heightCPU),
       (rover.auto = !1),
       rover.setViewMode("rear"),
@@ -71928,7 +72291,7 @@ function beginCompletionTableau(now2) {
         rover.reset(BH.start[0], BH.start[1], START_HEADING),
         mobileControl.reset(),
         enterObserver(performance.now(), { resumeRoute: location.search.includes("embed") }),
-        lander.place(BH.start[0], BH.start[1], START_HEADING, !0),
+        lander.place(BH.start[0], BH.start[1], START_HEADING, !0, findTerraLandingSite),
         surfaceTraces.reset("terra"),
         surfaceTraces.stamp(lander, heightCPU),
         restoration.reset(),

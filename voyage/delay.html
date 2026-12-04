@@ -2995,8 +2995,28 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
             [-1.45, 1.25, 0.31],
             [1.45, 1.25, 0.31],
           ]) {
-            add(new CylinderGeometry(radius * 0.48, radius, 0.63, 8, 1, true), metal, x, 0.77, z);
-            add(new CylinderGeometry(radius * 0.48, radius * 0.48, 0.05, 8), dark, x, 1.07, z);
+            // Form the rim and the recessed bore as one continuous section. The
+            // underside views look into the dark liner even when the valve is closed.
+            const sectors = radius > 0.5 ? 20 : 12;
+            const revolved = (profile, material) => {
+              const vertices = [];
+              for (let i = 0; i < sectors; i++) {
+                const a = 2 * Math.PI * i / sectors, b = 2 * Math.PI * (i + 1) / sectors;
+                const point = ([r, y], angle) => [radius * r * Math.sin(angle), y, radius * r * Math.cos(angle)];
+                for (let j = 1; j < profile.length; j++) {
+                  const p = point(profile[j-1], a), q = point(profile[j-1], b);
+                  const r = point(profile[j], a), t = point(profile[j], b);
+                  vertices.push(...p, ...q, ...r, ...q, ...t, ...r);
+                }
+              }
+              const geometry = new BufferGeometry();
+              geometry.setAttribute("position", new BufferAttribute(new Float32Array(vertices), 3));
+              geometry.computeVertexNormals();
+              add(geometry, material, x, 0, z);
+            };
+            revolved([[.90,.455],[1,.455],[1,.488],[.96,.51],[.79,.595],[.53,.79],[.46,.88],[.48,1.085]], metal);
+            revolved([[.43,.83],[.51,.75],[.71,.60],[.90,.475],[.90,.455]], dark);
+            add(new CylinderGeometry(radius*.51, radius*.51, .014, sectors), dark, x, .754, z);
           }
           add(new CylinderGeometry(0.95, 1.13, 0.2, 8), metal, 0, 5.55, 0);
           rod([-0.56, 5.57, 0], [-0.56, 6.52, 0], 0.055);
@@ -4493,75 +4513,81 @@ return root;
           );
           scene.add(absence);
         }
-        // A small optically thin volume attached to a real nozzle mouth in hull space.
-        // Density falls as the jet opens. Its colour and emissivity are visual choices.
+        // The volume extends slightly into the bell so its bright core is occluded
+        // by the near lip. Length, colour and optical density are visual scales.
         let plumeBounds;
         function createSurveyorPlume(x, lipY, z, radius, length) {
           plumeBounds ??= new BoxGeometry(2, 1, 2);
+          const recess = .18 * radius;
+          const span = length + recess;
+          const halfWidth = 3.4 * radius;
           const material = new ShaderMaterial({
             uniforms: {
-              uPower: { value: 0 }, uGain: { value: 1 },
-              uRed: { value: 0 }, uSteps: { value: 6 },
+              uPower: { value: 0 }, uGain: { value: 1 }, uRed: { value: 0 },
+              uClock: { value: 0 }, uSteps: { value: 8 },
+              uRecess: { value: recess / span }, uAspect: { value: span / halfWidth },
             },
-            transparent: true,
-            blending: AdditiveBlending,
-            depthWrite: false,
+            transparent: true, blending: AdditiveBlending, depthWrite: false,
             vertexShader: `
               varying vec3 vSurface, vEye;
               void main() {
                 vSurface = position;
-                vec3 eye = -modelViewMatrix[3].xyz;
-                vec3 x = modelViewMatrix[0].xyz, y = modelViewMatrix[1].xyz, z = modelViewMatrix[2].xyz;
-                vEye = vec3(dot(eye,x)/dot(x,x), dot(eye,y)/dot(y,y), dot(eye,z)/dot(z,z));
+                vEye = inverse(modelViewMatrix)[3].xyz;
                 gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
               }`,
             fragmentShader: `
               varying vec3 vSurface, vEye;
-              uniform float uPower, uGain, uRed;
+              uniform float uPower, uGain, uRed, uClock, uRecess, uAspect;
               uniform int uSteps;
               void main() {
                 vec3 ray = normalize(vSurface - vEye);
                 vec3 extent = vec3(1., .5, 1.);
                 vec3 face = mix(-extent, extent, step(vec3(0.), ray));
-                vec3 travel = abs(face - vSurface) / max(abs(ray), vec3(.00001));
-                travel = mix(vec3(10000.), travel, step(vec3(.00001), abs(ray)));
-                float stride = min(travel.x, min(travel.y, travel.z)) / float(uSteps);
-                float reach = .34 + .66 * sqrt(uPower);
-                vec3 light = vec3(0.);
-                for (int i = 0; i < 8; ++i) {
+                vec3 exitT = abs(face - vSurface) / max(abs(ray), vec3(.00001));
+                exitT = mix(vec3(10000.), exitT, step(vec3(.00001), abs(ray)));
+                float stepSize = min(exitT.x, min(exitT.y, exitT.z)) / float(uSteps);
+                float opticalStep = stepSize * length(vec3(ray.x, ray.y*uAspect, ray.z));
+                float reach = .25 + .75*sqrt(uPower);
+                vec3 radiance = vec3(0.);
+                for (int i = 0; i < 12; ++i) {
                   if (i >= uSteps) break;
-                  vec3 p = vSurface + ray * ((float(i) + .5) * stride);
-                  float t = clamp((.5 - p.y) / reach, 0., 1.);
-                  float width = .34 + .56 * t;
-                  float radius2 = dot(p.xz, p.xz);
-                  float density = exp(-2.8 * radius2 / (width * width));
-                  density *= (.34 * .34) / (width * width);
-                  density *= (1. - smoothstep(.45, 1., t)) * (1. - smoothstep(.70, .97, radius2));
-                  vec3 colour = mix(vec3(.19,.24,.27), vec3(.73,.77,.76), exp(-7. * t));
-                  colour *= mix(vec3(1.), vec3(.82,.22,.075), uRed);
-                  light += colour * density;
+                  vec3 p = vSurface + ray * ((float(i) + .5) * stepSize);
+                  float d = max(0., .5 - p.y - uRecess);
+                  float axial = d / reach;
+                  float width = .267 + (.49 + .16*uPower)*d;
+                  vec2 centre = .018*d*vec2(sin(uClock*3.7 - 12.*d), cos(uClock*2.8 - 10.*d));
+                  float r2 = dot(p.xz-centre, p.xz-centre)/(width*width);
+                  float dilution = .267 / width;
+                  float tail = (1.-smoothstep(.58,1.,axial)) * exp(-2.3*axial);
+                  float gas = exp(-1.9*r2)*dilution*dilution*tail;
+                  float core = exp(-4.4*r2 - 13.*axial);
+                  radiance += (vec3(.28,.39,.47)*gas + vec3(1.,.81,.60)*core) * opticalStep;
                 }
-                float alpha = min(.82, stride * uPower * uGain * 1.7 * max(light.r, max(light.g,light.b)));
-                gl_FragColor = vec4(light / max(.00001, max(light.r, max(light.g,light.b))), alpha);
+                radiance *= uPower * uGain * mix(vec3(1.), vec3(.87,.27,.10), uRed);
+                float peak = max(radiance.r, max(radiance.g, radiance.b));
+                float alpha = 1. - exp(-1.85*peak);
+                if (alpha < .001) discard;
+                gl_FragColor = vec4(radiance / max(peak,.00001), alpha);
                 #include <tonemapping_fragment>
                 #include <colorspace_fragment>
               }`,
           });
           const mesh = new Mesh(plumeBounds, material);
           mesh.name = "TR-Q1 exhaust";
-          mesh.position.set(x, lipY - length * .5, z);
-          mesh.scale.set(radius * 2.4, length, radius * 2.4);
+          mesh.position.set(x, lipY + recess - span * .5, z);
+          mesh.scale.set(halfWidth, span, halfWidth);
           mesh.visible = false;
           return mesh;
         }
 
-        function setSurveyorPlume(mesh, power, gain, redness, tier) {
-          const uniforms = mesh.material.uniforms;
-          uniforms.uPower.value = power;
-          uniforms.uGain.value = gain;
-          uniforms.uRed.value = redness;
-          uniforms.uSteps.value = 4 + tier * 2;
-          mesh.visible = power * gain > .002;
+        function setSurveyorPlume(mesh, power, gain, redness, tier, emissionTime) {
+          const u = mesh.material.uniforms;
+          u.uPower.value = Math.max(0, Math.min(1, power));
+          u.uGain.value = Math.max(0, gain);
+          u.uRed.value = redness;
+          u.uClock.value = emissionTime;
+          u.uSteps.value = 6 + 3 * tier;
+          mesh.visible = u.uPower.value * u.uGain.value > .002;
         }
         function buildVessel() {
           vessel = createVessel();
@@ -4635,7 +4661,7 @@ return root;
             material.opacity = model.hasImage ? exposure : 0.64;
           }
           for (const plume of plumes) {
-            setSurveyorPlume(plume, image[5], exposure, redness, level);
+            setSurveyorPlume(plume, image[5], exposure, redness, level, image[1]);
           }
           const since = model.now - model.lastPacket[0];
           beacon.material.color.copy(warm);

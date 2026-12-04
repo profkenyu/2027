@@ -1920,8 +1920,28 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
             [-1.45, 1.25, 0.31],
             [1.45, 1.25, 0.31],
           ]) {
-            add(new CylinderGeometry(radius * 0.48, radius, 0.63, 8, 1, true), metal, x, 0.77, z);
-            add(new CylinderGeometry(radius * 0.48, radius * 0.48, 0.05, 8), dark, x, 1.07, z);
+            // Form the rim and the recessed bore as one continuous section. The
+            // underside views look into the dark liner even when the valve is closed.
+            const sectors = radius > 0.5 ? 20 : 12;
+            const revolved = (profile, material) => {
+              const vertices = [];
+              for (let i = 0; i < sectors; i++) {
+                const a = 2 * Math.PI * i / sectors, b = 2 * Math.PI * (i + 1) / sectors;
+                const point = ([r, y], angle) => [radius * r * Math.sin(angle), y, radius * r * Math.cos(angle)];
+                for (let j = 1; j < profile.length; j++) {
+                  const p = point(profile[j-1], a), q = point(profile[j-1], b);
+                  const r = point(profile[j], a), t = point(profile[j], b);
+                  vertices.push(...p, ...q, ...r, ...q, ...t, ...r);
+                }
+              }
+              const geometry = new BufferGeometry();
+              geometry.setAttribute("position", new BufferAttribute(new Float32Array(vertices), 3));
+              geometry.computeVertexNormals();
+              add(geometry, material, x, 0, z);
+            };
+            revolved([[.90,.455],[1,.455],[1,.488],[.96,.51],[.79,.595],[.53,.79],[.46,.88],[.48,1.085]], metal);
+            revolved([[.43,.83],[.51,.75],[.71,.60],[.90,.475],[.90,.455]], dark);
+            add(new CylinderGeometry(radius*.51, radius*.51, .014, sectors), dark, x, .754, z);
           }
           add(new CylinderGeometry(0.95, 1.13, 0.2, 8), metal, 0, 5.55, 0);
           rod([-0.56, 5.57, 0], [-0.56, 6.52, 0], 0.055);

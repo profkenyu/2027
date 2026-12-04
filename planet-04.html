@@ -29773,275 +29773,231 @@ var FramePacer = class {
   }
 };
 
-// works/candidate/descent-gas.js
-var NOZZLES = [
-  [0, 0, 2],
-  [-1.45, -1.25, 0.65],
-  [1.45, -1.25, 0.65],
-  [-1.45, 1.25, 0.65],
-  [1.45, 1.25, 0.65]
+// Local x, z, casting scale and exit elevation. The TR-Q packed bell opens
+// at 0.45, and its machined radius at that plane is 0.44 times its scale.
+const SURVEY_DESCENT_OUTLETS = [
+  [0, 0, 2, .45],
+  [-1.45, -1.25, .65, .45], [1.45, -1.25, .65, .45],
+  [-1.45, 1.25, .65, .45], [1.45, 1.25, .65, .45],
 ];
-var QUALITY = {
-  high: { slices: 36, dust: 96 },
-  mid: { slices: 26, dust: 64 },
-  low: { slices: 18, dust: 40 }
-};
-var EMISSION = { gasDensity: 3.5, dustDensity: 4.5 };
-var vertexShader = (
-  /* glsl */
-  `
-  attribute vec3 aOrigin;
-  attribute vec4 aSeed;
-  attribute vec3 aGround;
-  attribute float aKind;
-  uniform mat4 uLander;
-  uniform vec3 uSite;
-  uniform float uClock;
-  uniform float uGasPower;
-  uniform float uDustPower;
-  uniform float uLength;
-  uniform float uGasWeight;
-  uniform float uDustWeight;
-  varying vec2 vUv;
-  varying float vAlpha;
-  varying float vKind;
-  varying float vSeed;
-  varying float vPath;
-  varying float vAbove;
-  void main() {
-    vUv = uv;
-    vKind = aKind;
-    vSeed = aSeed.y;
-    if (aKind < 0.5) {
-      float age = fract(aSeed.x + uClock * (1.18 + aSeed.z * 0.16));
-      float travel = age * min(uLength, 2.5 + 9.0 * uGasPower);
-      vPath = travel / aSeed.w;
-      float radius = 0.38 * aSeed.w + travel * 0.20;
-      float spread = (0.18 + 0.64 * aSeed.z) * radius;
-      float angle = aSeed.y + age * 0.38;
-      vec3 local = aOrigin + vec3(cos(angle) * spread, -travel, sin(angle) * spread);
-      vec3 center = (uLander * vec4(local, 1.0)).xyz;
-      vec4 viewCenter = viewMatrix * vec4(center, 1.0);
-      vec2 billboard = position.xy * (1.18 * radius + travel * 0.11);
-      viewCenter.xy += billboard;
-      gl_Position = projectionMatrix * viewCenter;
-      vAbove = center.y + dot(viewMatrix[1].xy, billboard) - aGround.x;
-      float life = 1.0 - smoothstep(0.60, 1.0, age);
-      vAlpha = life * uGasPower * uGasWeight / (1.0 + vPath * 0.72);
-    } else {
-      vPath = 0.0;
-      vAbove = 1.0;
-      float age = fract(aSeed.x + uClock * 0.23);
-      // Fast initial entrainment eases into a wider, slower dust front.
-      float travel = (1.0 - exp(-age * 2.0)) / (1.0 - exp(-2.0));
-      float radius = 0.7 + travel * (9.6 + aSeed.z * 3.0);
-      vec2 direction = vec2(cos(aSeed.y), sin(aSeed.y));
-      float inner = mix(aGround.x, aGround.y, clamp(radius / 4.0, 0.0, 1.0));
-      float ground = mix(inner, aGround.z, clamp((radius - 4.0) / 12.0, 0.0, 1.0));
-      vec3 center = uSite + vec3(direction.x * radius, 0.0, direction.y * radius);
-      center.y = ground + 0.055 + sin(age * 3.14159265) * 0.14;
-      if (aSeed.w > 0.5) {
-        // Half of the existing instances lift into low, overlapping billows.
-        // Keep the spacecraft readable above the dust rather than filling the sky.
-        center.y += sin(age * 3.14159265) * (1.15 + aSeed.z * 1.0);
-        vec4 viewCenter = viewMatrix * vec4(center, 1.0);
-        float width = 2.2 + age * 5.0;
-        viewCenter.xy += position.xy * vec2(width, width * 0.64);
-        gl_Position = projectionMatrix * viewCenter;
-      } else {
-        vec2 tangent = vec2(-direction.y, direction.x);
-        vec2 sheetOffset = direction * position.x * (1.25 + age * 3.0)
-          + tangent * position.y * (0.9 + age * 2.2);
-        center.xz += sheetOffset;
-        gl_Position = projectionMatrix * viewMatrix * vec4(center, 1.0);
-      }
-      float life = smoothstep(0.0, 0.09, age) * (1.0 - smoothstep(0.45, 1.0, age));
-      vAlpha = life * uDustPower * uDustWeight;
+const FERRY_DESCENT_OUTLETS = [
+  [-1.54, -1.41, 1.08, .64], [1.54, -1.41, 1.08, .64],
+  [-1.54, 1.41, 1.08, .64], [1.54, 1.41, 1.08, .64],
+];
+
+// The thin inward-facing walls live in the same packed steel batches as
+// the exterior. Grade their vertices in place without recolouring other fittings.
+function coatSurveyNozzles(g, BufferAttributeType) {
+  const position = g.attributes.position, normal = g.attributes.normal;
+  let pigment;
+  for (let i = 0; i < position.count; i++) {
+    const y = position.getY(i);
+    if (y < .449 || y > 1.142) continue;
+    for (const [x, z, width, exit] of SURVEY_DESCENT_OUTLETS) {
+      const dx = position.getX(i) - x, dz = position.getZ(i) - z;
+      const r = Math.hypot(dx, dz);
+      if (r < .15 * width || r > .49 * width) continue;
+      const facing = (dx * normal.getX(i) + dz * normal.getZ(i)) / r;
+      if (facing >= -.15) continue;
+      if (!pigment) pigment = new Uint8Array(position.count * 3).fill(255);
+      const recess = Math.max(0, Math.min(1, (y - exit) / .43));
+      pigment[i*3] = 162 - 90 * recess;
+      pigment[i*3+1] = 143 - 77 * recess;
+      pigment[i*3+2] = 126 - 61 * recess;
+      break;
     }
   }
-`
-);
-var fragmentShader = (
-  /* glsl */
-  `
-  uniform vec3 uGasColor;
-  uniform vec3 uDustColor;
+  if (pigment) g.setAttribute("color", new BufferAttributeType(pigment, 3, true));
+  return !!pigment;
+}
+
+// One transparent batch contains the gas columns, recessed chamber faces and
+// soil lifted by their impingement. Gas travels down; only soil travels outward.
+const descentFlowTiers = {
+  low: { strips: 5, soil: 28 }, mid: { strips: 8, soil: 40 }, high: { strips: 12, soil: 64 },
+};
+const descentFlowVertex = /* glsl */ `
+  attribute vec4 flowOutlet;
+  attribute vec4 flowParticle;
+  attribute vec3 flowGround;
+  uniform mat4 uHull;
+  uniform vec3 uSite;
+  uniform float uClock, uGas, uSoil, uAfter, uLength;
+  varying float vKind, vPower, vTravel, vEdge, vAbove, vSeed;
   varying vec2 vUv;
-  varying float vAlpha;
-  varying float vKind;
-  varying float vSeed;
-  varying float vPath;
-  varying float vAbove;
   void main() {
-    vec2 p = (vUv - 0.5) * 2.0;
-    float r2 = dot(p, p);
-    float soft = exp(-3.9 * r2) * (1.0 - smoothstep(0.6, 1.0, r2));
-    float density = 0.86 + 0.14 * sin(p.x * 6.0 + p.y * 4.2 + vSeed);
-    float inner = exp(-2.4 * vPath - 3.5 * r2);
-    vec3 color = mix(uGasColor, uDustColor, vKind);
-    float alpha = soft * density * vAlpha;
-    if (vKind < 0.5) {
-      color = mix(uGasColor, vec3(0.98, 0.86, 0.69), inner);
-      alpha *= (0.9 + inner * 1.4) * smoothstep(0.015, 0.17, vAbove);
+    vUv = uv;
+    vKind = flowParticle.x;
+    vSeed = flowParticle.z;
+    vTravel = 0.;
+    vEdge = position.x * 2.;
+    vAbove = 1.;
+    if (vKind < 1.5) {
+      vec3 mouth = (uHull * vec4(flowOutlet.xyz,1.)).xyz;
+      float radius = .44 * flowOutlet.w;
+      if (vKind < .5) {
+        float fraction = flowParticle.y + uv.y * flowParticle.w;
+        float lengthNow = min(uLength * sqrt(flowOutlet.w), max(.0,mouth.y-flowGround.x));
+        float axial = fraction * lengthNow;
+        float expansion = radius + axial * (.095 + .028 * uGas);
+        vec4 center = viewMatrix * vec4(mouth - vec3(0.,axial,0.),1.);
+        vec3 down = mat3(viewMatrix) * vec3(0.,-1.,0.);
+        vec2 transverse = vec2(-down.y,down.x);
+        transverse = length(transverse) > .0001 ? normalize(transverse) : vec2(1.,0.);
+        vec2 offset = transverse * (vEdge * expansion);
+        center.xy += offset;
+        vTravel = axial / radius;
+        vAbove = mouth.y - axial + dot(viewMatrix[1].xy,offset) - flowGround.x;
+        vPower = uGas * (1. - smoothstep(.57,1.,fraction));
+        gl_Position = projectionMatrix * center;
+      } else {
+        vec3 local = flowOutlet.xyz + vec3(vEdge*.175*flowOutlet.w,.445,(uv.y-.5)*.35*flowOutlet.w);
+        gl_Position = projectionMatrix * viewMatrix * uHull * vec4(local,1.);
+        vPower = uGas;
+      }
+    } else {
+      // Once the valve closes the current cohort continues outward. No new
+      // sediment appears at the old impact point during the settling tail.
+      float rate = .25 + .045 * flowParticle.w;
+      float age = fract(flowParticle.y + (uClock-uAfter)*rate) + uAfter*rate;
+      float turn = flowParticle.z;
+      vec2 radial = vec2(cos(turn),sin(turn));
+      float reach = 6.4 + 3.4*flowParticle.w;
+      float progress = (1. - exp(-1.85*min(age,1.))) / .84276;
+      float distance = reach*progress;
+      float base = mix(flowGround.x,flowGround.y,min(distance/3.,1.));
+      base = mix(base,flowGround.z,clamp((distance-3.)/(reach-3.),0.,1.));
+      vec2 center = uSite.xz + flowOutlet.xz + radial*distance;
+      float lift = .055 + sin(min(1.,age)*3.14159)*(.18+.43*flowParticle.w);
+      float width = 1.0 + 3.8*progress;
+      vec4 view = viewMatrix * vec4(center.x,base+lift,center.y,1.);
+      vec2 bill = position.xy * vec2(width, width*(.19+.16*flowParticle.w));
+      view.xy += bill;
+      vAbove = lift + dot(viewMatrix[1].xy,bill);
+      gl_Position = projectionMatrix * view;
+      vPower = uSoil*smoothstep(.0,.12,age)*(1.-smoothstep(.48,1.,age));
     }
-    if (alpha < 0.001) discard;
-    gl_FragColor = vec4(color, alpha);
+  }
+`;
+const descentFlowFragment = /* glsl */ `
+  uniform float uClock, uSoilWeight;
+  uniform vec3 uDustColor;
+  varying float vKind, vPower, vTravel, vEdge, vAbove, vSeed;
+  varying vec2 vUv;
+  void main() {
+    vec2 p = 2.*vUv-1.;
+    float r2 = dot(p,p);
+    vec3 color;
+    float alpha;
+    if (vKind < .5) {
+      float chord = sqrt(max(0.,1.-vEdge*vEdge));
+      float shear = sin(vTravel*2.2-uClock*13.+vSeed) * sin(vTravel*1.05-uClock*8.6-vEdge*2.);
+      float core = exp(-vTravel*.68-2.7*vEdge*vEdge);
+      float mixing = (1.+.105*shear*smoothstep(.25,2.,vTravel)) / (1.+.31*vTravel);
+      alpha = vPower * chord * mixing * (.18 + .56*core) * smoothstep(.012,.17,vAbove);
+      color = mix(vec3(.35,.39,.39),vec3(1.,.80,.55), core);
+    } else if (vKind < 1.5) {
+      alpha = vPower*(1.-smoothstep(.66,1.,r2))*.85;
+      color = mix(vec3(.77,.34,.12),vec3(1.,.83,.57),exp(-2.*r2));
+    } else {
+      float veil = exp(-2.55*r2)*(1.-smoothstep(.55,1.,r2));
+      float breakup = .85+.15*sin(4.2*p.x+vSeed)*sin(4.9*p.y-vSeed);
+      alpha = vPower * uSoilWeight * veil * breakup * smoothstep(-.018,.085,vAbove);
+      color = uDustColor;
+    }
+    if (alpha < .001) discard;
+    gl_FragColor = vec4(color,alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
-`
-);
-function createDescentGas(scene2, landerGroup, heightAt, tier2 = "mid") {
-  const quality2 = QUALITY[tier2] ?? QUALITY.mid;
-  const count = quality2.slices * NOZZLES.length + quality2.dust;
-  const origins = new Float32Array(count * 3);
-  const seeds = new Float32Array(count * 4);
-  const grounds = new Float32Array(count * 3);
-  const kinds2 = new Float32Array(count);
-  landerGroup.updateWorldMatrix(true, false);
-  const site = new Vector3().setFromMatrixPosition(
-    landerGroup.matrixWorld
-  );
-  const origin = new Vector3();
-  const surfaceHeight = (x, z) => {
-    const height = heightAt(x, z);
-    return Number.isFinite(height) ? height : site.y;
-  };
-  site.y = surfaceHeight(site.x, site.z);
+`;
+
+function createDescentGas(scene, landerGroup, heightAt, tier = "mid", outlets = SURVEY_DESCENT_OUTLETS, landingSite = null) {
+  const quality = descentFlowTiers[tier] ?? descentFlowTiers.mid;
+  const gasCount = outlets.length * quality.strips;
+  const count = gasCount + outlets.length + quality.soil;
+  const geometry = new PlaneGeometry(1,1);
+  const outletData = new Float32Array(count*4), particleData = new Float32Array(count*4);
+  const groundData = new Float32Array(count*3);
+  landerGroup.updateWorldMatrix(true,false);
+  const site = new Vector3().setFromMatrixPosition(landerGroup.matrixWorld);
+  if (landingSite) site.set(landingSite.x,landingSite.ground,landingSite.z);
+  else site.y = heightAt(site.x,site.z);
   let cursor = 0;
-  for (let nozzle = 0; nozzle < NOZZLES.length; nozzle++) {
-    const [x, z, width] = NOZZLES[nozzle];
-    origin.set(x, 0.45, z).applyMatrix4(landerGroup.matrixWorld);
-    const ground = surfaceHeight(origin.x, origin.z);
-    for (let slice = 0; slice < quality2.slices; slice++, cursor++) {
-      origins.set([x, 0.45, z], cursor * 3);
-      seeds.set(
-        [
-          slice / quality2.slices,
-          slice * 2.3999632297 + nozzle * 1.7,
-          (slice * 17 + nozzle * 7) % 31 / 31,
-          width
-        ],
-        cursor * 4
-      );
-      grounds.set([ground, ground, ground], cursor * 3);
-    }
+  function record(outlet, kind, fraction, angle, width, near, mid, far) {
+    const [x,z,scale,y] = outlet;
+    outletData.set([x,y,z,scale],cursor*4);
+    particleData.set([kind,fraction,angle,width],cursor*4);
+    groundData.set([near,mid,far],cursor*3);
+    cursor++;
   }
-  for (let i = 0; i < quality2.dust; i++, cursor++) {
-    const angle = i * 2.3999632297;
-    const dx2 = Math.cos(angle), dz2 = Math.sin(angle);
-    seeds.set(
-      [i / quality2.dust, angle, i * 13 % 29 / 29, i % 2 === 0 ? 1 : 0],
-      cursor * 4
-    );
-    grounds.set(
-      [
-        site.y,
-        surfaceHeight(site.x + dx2 * 4, site.z + dz2 * 4),
-        surfaceHeight(site.x + dx2 * 16, site.z + dz2 * 16)
-      ],
-      cursor * 3
-    );
-    kinds2[cursor] = 1;
+  for (let i = 0; i < outlets.length; i++) {
+    const outlet = outlets[i], ground = heightAt(site.x+outlet[0],site.z+outlet[1]);
+    for (let band = 0; band < quality.strips; band++)
+      record(outlet,0,band/quality.strips,i*2.4,1/quality.strips,ground,ground,ground);
+    record(outlet,1,0,0,0,ground,ground,ground);
   }
-  const plane = new PlaneGeometry(1, 1);
-  const geometry = new InstancedBufferGeometry().copy(plane);
-  plane.dispose();
-  geometry.instanceCount = count;
-  geometry.setAttribute(
-    "aOrigin",
-    new InstancedBufferAttribute(origins, 3)
-  );
-  geometry.setAttribute("aSeed", new InstancedBufferAttribute(seeds, 4));
-  geometry.setAttribute(
-    "aGround",
-    new InstancedBufferAttribute(grounds, 3)
-  );
-  geometry.setAttribute("aKind", new InstancedBufferAttribute(kinds2, 1));
+  for (let i = 0; i < quality.soil; i++) {
+    const outlet = outlets[i%outlets.length], angle = i*2.39996323, spread = (i*13%29)/29;
+    const dx = Math.cos(angle), dz = Math.sin(angle), reach = 6.4+3.4*spread;
+    const x = site.x+outlet[0], z = site.z+outlet[1];
+    record(outlet,2,i/quality.soil,angle,spread,heightAt(x,z),
+      heightAt(x+dx*3,z+dz*3),heightAt(x+dx*reach,z+dz*reach));
+  }
+  geometry.setAttribute("flowOutlet",new InstancedBufferAttribute(outletData,4));
+  geometry.setAttribute("flowParticle",new InstancedBufferAttribute(particleData,4));
+  geometry.setAttribute("flowGround",new InstancedBufferAttribute(groundData,3));
   const uniforms = {
-    uLander: { value: new Matrix4() },
-    uSite: { value: site },
-    uClock: { value: 0 },
-    uGasPower: { value: 0 },
-    uDustPower: { value: 0 },
-    uLength: { value: 1.4 },
-    uGasWeight: {
-      value: 0.067 * 36 * EMISSION.gasDensity / quality2.slices
-    },
-    uDustWeight: {
-      value: 0.047 * 96 * EMISSION.dustDensity / quality2.dust
-    },
-    uGasColor: { value: new Color(10791593) },
-    uDustColor: { value: new Color(13158334) }
+    uClock:{value:0},uHull:{value:new Matrix4()},uSite:{value:site},
+    uGas:{value:0},uSoil:{value:0},uAfter:{value:0},uLength:{value:0},
+    uSoilWeight:{value:.31*64/quality.soil},uDustColor:{value:new Color(0xb6a493)},
   };
   const material = new ShaderMaterial({
-    uniforms,
-    vertexShader,
-    fragmentShader,
-    transparent: true,
-    depthWrite: false,
-    depthTest: true,
-    side: DoubleSide,
-    blending: NormalBlending,
-    toneMapped: true
+    uniforms,vertexShader:descentFlowVertex,fragmentShader:descentFlowFragment,
+    transparent:true,depthWrite:false,depthTest:true,side:DoubleSide,
   });
-  const mesh = new Mesh(geometry, material);
+  material.forceSinglePass = true;
+  const mesh = new InstancedMesh(geometry,material,count);
   mesh.name = "candidate-descent-gas";
   mesh.frustumCulled = false;
   mesh.visible = false;
   mesh.renderOrder = 3;
-  scene2.add(mesh);
+  scene.add(mesh);
   let currentPhase = "", currentAltitude = 0;
   return {
-    update(seconds, phase, phaseTime, altitude) {
-      const elapsed = Math.max(0, Number.isFinite(phaseTime) ? phaseTime : 0);
-      currentAltitude = Math.max(0, Number.isFinite(altitude) ? altitude : 0);
+    update(seconds,phase,phaseTime,altitude) {
+      const time = Math.max(0,phaseTime || 0);
+      currentAltitude = Math.max(0,altitude || 0);
       currentPhase = phase;
-      let gas = 0, dust = 0;
+      let gas = 0, soil = 0, after = 0;
       if (phase === "landing") {
-        const approach2 = 1 - MathUtils.smoothstep(currentAltitude, 4, 24);
-        const cutoff = 1 - MathUtils.smoothstep(elapsed, 15.65, 16);
-        gas = approach2 * cutoff * (0.42 + 0.58 * MathUtils.smoothstep(currentAltitude, 0, 3));
-        dust = approach2 * Math.exp(-currentAltitude * 0.32) * (0.78 + 0.22 * cutoff);
-      } else if (phase === "deploy" && elapsed < 5.5) {
-        dust = 0.78 * Math.exp(-elapsed * 0.82) * (1 - MathUtils.smoothstep(elapsed, 3.2, 5.5));
-      } else if (phase === "egress" && elapsed < 1.5) {
-        const sinceTouchdown = elapsed + 4;
-        dust = 0.78 * Math.exp(-sinceTouchdown * 0.82) * (1 - MathUtils.smoothstep(sinceTouchdown, 3.2, 5.5));
+        const upper = MathUtils.smoothstep(currentAltitude,0,6);
+        const braking = 1-MathUtils.smoothstep(currentAltitude,9,64);
+        const valve = 1-MathUtils.smoothstep(time,15.62,16);
+        gas = valve*(.34+.26*upper+.34*braking);
+        soil = Math.exp(-currentAltitude*.52)*(.72+.28*valve);
+      } else if (phase === "deploy" || phase === "egress") {
+        after = time + (phase === "egress" ? 4 : 0);
+        soil = .72*Math.exp(-after*.63)*(1-MathUtils.smoothstep(after,2.1,4));
       }
-      uniforms.uClock.value = Number.isFinite(seconds) ? seconds : 0;
-      uniforms.uGasPower.value = gas;
-      uniforms.uDustPower.value = dust;
-      uniforms.uLength.value = Math.min(
-        18,
-        Math.max(1.4, currentAltitude + 0.7)
-      );
-      mesh.visible = gas > 1e-3 || dust > 1e-3;
+      uniforms.uClock.value = seconds;
+      uniforms.uGas.value = gas;
+      uniforms.uSoil.value = soil;
+      uniforms.uAfter.value = after;
+      uniforms.uLength.value = 1.7+gas*7.6;
+      mesh.visible = gas > .001 || soil > .001;
       if (mesh.visible) {
-        landerGroup.updateWorldMatrix(true, false);
-        uniforms.uLander.value.copy(landerGroup.matrixWorld);
+        landerGroup.updateWorldMatrix(true,false);
+        uniforms.uHull.value.copy(landerGroup.matrixWorld);
       }
     },
     snapshot() {
-      return {
-        phase: currentPhase,
-        altitude: currentAltitude,
-        visible: mesh.visible,
-        gasPower: uniforms.uGasPower.value,
-        dustPower: uniforms.uDustPower.value,
-        gasDensityScale: EMISSION.gasDensity,
-        dustDensityScale: EMISSION.dustDensity,
-        gasInstances: quality2.slices * NOZZLES.length,
-        dustInstances: quality2.dust,
-        drawCalls: 1,
-        site: site.toArray()
-      };
+      return { phase:currentPhase,altitude:currentAltitude,visible:mesh.visible,
+        gasPower:uniforms.uGas.value,dustPower:uniforms.uSoil.value,
+        outlets:outlets.length,gasInstances:gasCount,dustInstances:quality.soil,
+        drawCalls:mesh.visible ? 1 : 0,site:site.toArray() };
     },
-    dispose() {
-      mesh.removeFromParent();
-      geometry.dispose();
-      material.dispose();
-    }
+    dispose() { mesh.removeFromParent();mesh.dispose();geometry.dispose();material.dispose(); },
   };
 }
 
@@ -30401,6 +30357,19 @@ function groundHeight(x, z) {
     const ejecta = Math.exp(-Math.pow((d - 1.22) / 0.28, 2)) * (0.65 + 0.35 * canyonNoise(x / 34, z / 37, 307));
     surface2 += r * (-depthRatio * bowl + 0.085 * rim + 0.018 * ejecta);
   }
+  // A shallow alluvial terrace crosses the basin floor at the cargo site.
+  // Its outer bank joins the existing relief and drains along the basin.
+  if (x > -1520 && x < -1310 && z > 3392 && z < 3690) {
+    const dx = (x + 1391) / 82, dz = (z - 3524) / 111;
+    const edge = dx ** 4 + dz ** 4;
+    const bank = 1 - MathUtils.smoothstep(edge, 1, 5);
+    const shelfWeight = bank * MathUtils.smoothstep(-1310 - x, 0, 17) *
+      MathUtils.smoothstep(z, 3392, 3458);
+    const west = Math.max(0, -1418 - x);
+    const shelf = -1683 + (z - 3492) * 0.005 - (x + 1350) * 0.008 +
+      0.0013 * west * west + 0.18 * canyonNoise(x / 69, z / 81, 463);
+    surface2 += 0.98 * shelfWeight * (shelf - surface2);
+  }
   return surface2;
 }
 function focusedAxis(t, nearLo, nearHi, a, b) {
@@ -30417,15 +30386,15 @@ function axisCell(axis2, value) {
 }
 var canyonLightFiles = {
   "low": {
-    "file": "low-b383e6572b04c832.js",
+    "file": "low-ceb84f2b1d185221.js",
     "vertices": 19881
   },
   "mid": {
-    "file": "mid-8b24440b7cef1b23.js",
+    "file": "mid-2d2cbbf55157d65a.js",
     "vertices": 48841
   },
   "high": {
-    "file": "high-6114c53ccce4dd09.js",
+    "file": "high-595405f066bd265e.js",
     "vertices": 103041
   }
 };
@@ -33693,6 +33662,8 @@ function decodeVehicle(models, kind, tier2) {
       coatSurveyWheel(m, wheelRadius, b.part < 2, b.rgb[0] > .20);
     if (kind === "rover" && b.part === -1 && b.profile === "white" && b.rgb[0] > .7)
       m.material.vertexColors = coatRoverCovers(g);
+    if (kind === "lander" && b.part === -1 && b.profile === "steel")
+      m.material.vertexColors = coatSurveyNozzles(g, BufferAttribute);
     if (kind === "lander" && b.part === -1 && b.profile === "white")
       m.material.vertexColors = coatSurveyPanels(g);
     if (kind === "lander" && b.part === 100 && !b.profile) finishPackedRamp(m, tier2);

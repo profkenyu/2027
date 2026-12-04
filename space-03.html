@@ -463,7 +463,7 @@ const { PCFShadowMap, DoubleSide, ACESFilmicToneMapping, EquirectangularReflecti
 
       // 2026-11-12: coupled attitude and planetary bounce.
       // Authored manoeuvre in exhibition units: accelerate, coast, counter-thrust.
-      // One clock drives yaw and the existing two jets; no rigid-body simulation.
+      // One clock drives yaw and the opposed thruster pairs; no rigid-body simulation.
       const btkTurnIntegral = (u) => u ** 4 * (2.5 + u * (-3 + u));
       function btkTransitYaw(t) {
         const elapsed = Math.max(0, Math.min(8, t - 40)),
@@ -485,16 +485,16 @@ const { PCFShadowMap, DoubleSide, ACESFilmicToneMapping, EquirectangularReflecti
       var SCENE_MODEL_ASSETS = Object.freeze({
         opening: {
           high: {
-            file: "high-b963f9e0b42fc8a2.json",
-            bytes: 1486085,
+            file: "high-925cf85d5153bdf9.json",
+            bytes: 1487645,
           },
           mid: {
-            file: "mid-ca319f15eb51911e.json",
-            bytes: 1486084,
+            file: "mid-9ebd8f52e3c0a387.json",
+            bytes: 1487644,
           },
           low: {
-            file: "low-8a4263185f8343d0.json",
-            bytes: 995400,
+            file: "low-89dca2b918e15fe3.json",
+            bytes: 996480,
           },
         },
         transit: {
@@ -1769,77 +1769,146 @@ function unpackModelValues(packed, divisor) {
 
       var exposureAt = (t2, passage2 = 1) =>
         Math.min(1, Math.max(0, ((passage2 - 1) * 64 + t2) / 128));
-      function transitValveAge(t, index) { return t - (index === 0 ? 40 : 47.6); }
+      function transitValveAge(t, index) {
+  return t - (index === 0 ? 40 : 47.6);
+}
+// Normalized second derivative of the integrated smootherstep in the motion curves.
+function transitFlow(age, duration) {
+  const u = age / duration;
+  return u > 1e-12 && u < 1 - 1e-12 ? 16 * u * u * (1 - u) * (1 - u) : 0;
+}
+// A revolved pressure sleeve, bell, rolled lip and recessed throat in one draw.
+function transitBell(radius, depth, seat, segments) {
+  const profile = [
+    [.70, -seat, .22], [.92, -depth * 1.05, .31], [.72, -depth * .90, .19],
+    [.59, -depth * .69, .25], [.74, -depth * .38, .39], [.99, -depth * .08, .48],
+    [1, -.006, .60], [.94, 0, .69], [.86, -.006, .45],
+    [.68, -depth * .36, .22], [.44, -depth * .74, .12], [.24, -depth, .042],
+    [.02, -depth * 1.01, .012],
+  ];
+  const positions = [], colors = [], indices = [];
+  for (const [r, y, shade] of profile) {
+    for (let i = 0; i < segments; i++) {
+      const angle = i * 2 * Math.PI / segments;
+      positions.push(radius*r*Math.cos(angle), y, radius*r*Math.sin(angle));
+      colors.push(shade * 1.03, shade, shade * .95);
+    }
+  }
+  for (let row = 1; row < profile.length; row++) {
+    for (let i = 0; i < segments; i++) {
+      const a = (row-1)*segments+i, b = (row-1)*segments+(i+1)%segments;
+      indices.push(a, a+segments, b, b, a+segments, b+segments);
+    }
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("color", new Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function transitGas(steps, radius, length) {
+  return new ShaderMaterial({
+    uniforms: {
+      age: {value: 0}, duration: {value: 1}, peak: {value: 1},
+      radius: {value: radius / length},
+    },
+    transparent: true, depthTest: true, depthWrite: false,
+    vertexShader: `
+      varying vec3 entryPoint, eye;
+      void main() {
+        entryPoint = position;
+        eye = inverse(modelViewMatrix)[3].xyz;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
+      }
+    `,
+    fragmentShader: `
+      varying vec3 entryPoint, eye;
+      uniform float age, duration, peak, radius;
+      void main() {
+        vec3 ray = normalize(entryPoint-eye);
+        vec3 face = mix(vec3(-.45,0.,-.45), vec3(.45,1.,.45), step(vec3(0.),ray));
+        vec3 signRay = step(vec3(0.),ray)*2.-1.;
+        vec3 exitAt = (face-entryPoint)/(signRay*max(abs(ray),vec3(.00001)));
+        float ds = max(0.,min(exitAt.x,min(exitAt.y,exitAt.z))) / float(${steps});
+        float column = 0., hot = 0.;
+        for (int i=0;i<${steps};i++) {
+          vec3 p = entryPoint+(float(i)+.5)*ds*ray;
+          float u = clamp((age-.055*p.y)/duration,0.,1.);
+          float mass = 16.*u*u*(1.-u)*(1.-u)*peak;
+          float width = radius + .26*p.y;
+          float radial = dot(p.xz,p.xz)/(width*width);
+          // Expanding cross-section spreads a given mass flow over a larger area.
+          float density = mass*exp(-2.4*radial)*pow(radius/width,2.) *
+            (1.-smoothstep(.40,1.,p.y))*ds;
+          column += density;
+          hot += density*exp(-7.*p.y-2.*radial);
+        }
+        float alpha = 1.-exp(-3.1*column/radius);
+        if (alpha < .002) discard;
+        gl_FragColor = vec4(mix(vec3(.37,.44,.49),vec3(.84,.85,.82),hot/max(column,.00001)),alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+}
+
 function createTransitExhaust(group, tier) {
-  const collar = new CylinderGeometry(0.096, 0.061, 0.56, tier === "low" ? 8 : 14, 1, true);
-  collar.translate(0, -0.28, 0);
+  const segments = {low: 10, mid: 16, high: 24}[tier];
+  const steps = {low: 4, mid: 6, high: 8}[tier];
   const metal = new MeshStandardMaterial({
-    color: 0x5b6064, roughness: 0.62, metalness: 0.64, side: DoubleSide,
+    vertexColors: true, metalness: .68, roughness: .47, side: DoubleSide,
   });
-  const volume = new BoxGeometry(0.72, 0.98, 0.72);
-  volume.translate(0, 0.49, 0);
-  const jets = [-1, 1].map(side => {
-    const port = new Mesh(collar, metal);
-    port.name = "survey-attitude-outlet";
-    // The collar crosses the sloped shoulder. Its entire lip clears the flight hull.
-    port.position.set(side * 3.39, 4.8, 1.8);
-    port.rotation.z = -side * Math.PI / 2;
-    group.add(port);
-    const gas = new ShaderMaterial({
-      uniforms: { valveAge: { value: -1 } },
-      transparent: true, depthTest: true, depthWrite: false,
-      vertexShader: `
-        varying vec3 localEntry;
-        varying vec3 localEye;
-        void main() {
-          localEntry = position;
-          localEye = inverse(modelViewMatrix)[3].xyz;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: `
-        uniform float valveAge;
-        varying vec3 localEntry;
-        varying vec3 localEye;
-        void main() {
-          vec3 ray = normalize(localEntry - localEye);
-          vec3 face = mix(vec3(-.36,0.,-.36), vec3(.36,.98,.36), step(vec3(0.), ray));
-          vec3 signRay = step(vec3(0.), ray)*2.-1.;
-          vec3 exitT = (face-localEntry)/(signRay*max(abs(ray),vec3(.00001)));
-          float stepLength = max(min(exitT.x, min(exitT.y,exitT.z)),0.) / 6.;
-          float depth = 0.;
-          float core = 0.;
-          for (int i=0; i<6; i++) {
-            vec3 p = localEntry + (float(i)+.5)*stepLength*ray;
-            float u = clamp((valveAge - p.y*.086)/.4,0.,1.);
-            float pulse = 16.*u*u*(1.-u)*(1.-u);
-            float width = .076 + .20*p.y;
-            float r2 = dot(p.xz,p.xz)/(width*width);
-            float column = exp(-2.1*r2) * pow(.076/width,2.) *
-              (1.-smoothstep(.45,.97,p.y)) * pulse * stepLength;
-            depth += column;
-            core += column*exp(-6.*p.y-r2);
-          }
-          float alpha = 1.-exp(-7.5*depth);
-          if (alpha < .001) discard;
-          gl_FragColor = vec4(mix(vec3(.47,.55,.61),vec3(.89,.91,.88),core/max(depth,.00001)), alpha);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }
-      `,
-    });
-    const jet = new Mesh(volume, gas);
-    jet.name = "survey-attitude-exhaust";
-    jet.visible = false;
-    port.add(jet);
-    return jet;
-  });
+  const volume = new BoxGeometry(.90, 1, .90);
+  volume.translate(0,.5,0);
+  const attitudeBell = transitBell(.123,.19,.72,segments);
+  const axialBell = transitBell(.23,.25,.88,segments);
+  const up = new Vector3(0,1,0), aim = new Vector3();
+  const inverse = group.quaternion.clone();
+  const outlets = [];
+  function outlet(x,y,z,side,axial,command) {
+    const shell = new Mesh(axial ? axialBell : attitudeBell, metal);
+    shell.name = axial ? "survey-transfer-outlet" : "survey-attitude-outlet";
+    shell.position.set(x,y,z);
+    const axis = axial ? [0,0,side] : [side,0,0];
+    shell.quaternion.setFromUnitVectors(up, aim.fromArray(axis));
+    group.add(shell);
+    const duration = axial ? (side===1 ? 8 : 12) : .4;
+    const peak = axial && side===-1 ? 8/12 : 1;
+    const length = axial ? 2.55 : 1.12;
+    const material = transitGas(steps, axial ? .20 : .103, length);
+    material.uniforms.duration.value = duration;
+    material.uniforms.peak.value = peak;
+    const gas = new Mesh(volume,material);
+    gas.name = axial ? "survey-transfer-exhaust" : "survey-attitude-exhaust";
+    gas.scale.setScalar(length);
+    gas.visible = false;
+    shell.add(gas);
+    outlets.push({shell,gas,side,axial,command,duration});
+  }
+  for (const side of [-1,1]) {
+    for (const end of [-1,1]) {
+      // The diagonally opposed nozzles form a yaw couple with zero net force.
+      outlet(side*4.09,4.35,end*1.62,side,false,side===end ? 1 : 0);
+      // Fore/aft pairs clear the closed ramp and the radiator sweep.
+      outlet(side*2.30,3.68,end*(end===1 ? 3.93 : 3.60),end,true,0);
+    }
+  }
   return t => {
-    jets.forEach((jet, i) => {
-      const age = transitValveAge(t, i);
-      jet.material.uniforms.valveAge.value = age;
-      jet.visible = age > 0 && age < 0.485;
-    });
+    inverse.copy(group.quaternion).invert();
+    for (const {shell,gas,side,axial,command,duration} of outlets) {
+      const age = axial ? t - (side===1 ? 0 : 52) : transitValveAge(t,command);
+      if (axial) {
+        // The flight attitude is independent of the transfer axis. Gimbal the
+        // opposed banks to the world-space velocity change, including at cutoff.
+        aim.set(0,0,side).applyQuaternion(inverse);
+        shell.quaternion.setFromUnitVectors(up,aim);
+      }
+      gas.visible = transitFlow(age,duration)>0;
+      if (gas.visible) gas.material.uniforms.age.value = age;
+    }
   };
 }
 
