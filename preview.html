@@ -38,8 +38,8 @@ a:hover, a:focus-visible { text-decoration: underline; text-underline-offset: 4p
 .topbar span { text-align: right; }
 main { max-width: 1320px; margin: auto; padding: 64px var(--pad) calc(80px + env(safe-area-inset-bottom)); }
 .intro { max-width: 820px; margin-bottom: 48px; }
-h1, h2 { font-weight: 400; font-size: 13.5px; line-height: 1.6; letter-spacing: .06em; margin: 0 0 8px; }
-p, h1, h2, dd { word-break: keep-all; overflow-wrap: anywhere; }
+h1, h2, h3 { font-weight: 400; font-size: 13.5px; line-height: 1.6; letter-spacing: .06em; margin: 0 0 8px; }
+p, h1, h2, h3, dd { word-break: keep-all; overflow-wrap: anywhere; }
 p { color: var(--dim); }
 .intro > p:not(.eyebrow), .role { font-size: 12.5px; line-height: 1.8; }
 .eyebrow { font-size: 10.5px; color: var(--dim); letter-spacing: .12em; margin: 0 0 12px; }
@@ -51,12 +51,34 @@ p { color: var(--dim); }
   gap: 18px 32px; align-items: start; margin-top: 56px; padding-top: 28px;
   border-top: 1px solid var(--line); scroll-margin-top: 18px;
 }
+#settlement-support { margin-top: 70px; }
+#settlement-heading { font-size: 17px; }
+#settlement-support > .vehicle:first-of-type { margin-top: 16px; }
 .vehicle header { grid-area: heading; }
 .role { margin: 0; }
-.views { grid-area: views; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.views.single { grid-template-columns: minmax(0, 1fr); max-width: 680px; }
-figure { min-width: 0; margin: 0; }
-img { display: block; width: 100%; height: auto; }
+.views {
+  --column-gap: 12px;
+  grid-area: views;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px var(--column-gap);
+}
+.views figure { min-width: 0; margin: 0; }
+.views img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 55 / 36;
+  object-fit: contain;
+  background: #030612;
+}
+@media (min-width: 641px) {
+  .views figure:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+    justify-self: center;
+    width: calc((100% - var(--column-gap)) / 2);
+  }
+}
 figcaption { padding: 7px 10px; font-size: 12.5px; line-height: 1.8; color: var(--dim); }
 dl { grid-area: details; display: grid; gap: 16px; max-width: 320px; margin: 0; font-size: 11.5px; }
 dt { color: var(--dim); }
@@ -69,9 +91,7 @@ footer { margin-top: 40px; color: var(--dim); font-size: 9px; letter-spacing: .1
   .vehicle { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: "heading" "views" "details"; }
   .vehicle header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 18px; align-items: baseline; }
   .vehicle .eyebrow { grid-column: 1/-1; }
-  .vehicle h2 { margin: 0; }
-  .vehicle .views { width: 92%; max-width: 860px; }
-  .vehicle .views.single { max-width: 640px; }
+  .vehicle h2, .vehicle h3 { margin: 0; }
   .vehicle dl { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: none; gap: 24px; }
 }
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
@@ -86,13 +106,14 @@ footer { margin-top: 40px; color: var(--dim); font-size: 9px; letter-spacing: .1
   main { padding-top: 36px; padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
   .topbar { padding-top: calc(8px + env(safe-area-inset-top)); padding-bottom: 8px; }
   .intro { margin-bottom: 28px; }
+  #settlement-support { margin-top: 44px; }
   .vehicle { margin-top: 36px; padding-top: 22px; }
   .vehicle header { grid-template-columns: minmax(0, 1fr); gap: 5px; }
-  .vehicle .views { max-width: 480px; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .views { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .vehicle dl { grid-template-columns: minmax(0, 1fr); gap: 16px; }
 }
 </style>
-<title>로버 · 탐사선 · 이주선 외장</title
+<title>탐사 · 이주 · 정착 기체 도감</title
     >
     
      <style id="navigation-layout">
@@ -165,161 +186,57 @@ body[data-return-base] .topbar {
       ><a data-return href="./index.html">RETURN</a
       ><span class="eyebrow" style="margin: 0">BEYOND THE KNOWN</span></nav
     ><main
-      ><section class="intro"
-        ><p class="eyebrow">VEHICLE PREVIEW</p><h1>로버 · 탐사선 · 이주선 외장</h1
-        ><p
-          >지표 탐사용 로버와 탐사선 네 대, 이주선 여섯 척의 외장과 역할을 살펴봅니다. 이주선은 네 가지 선체 설계를 사용합니다.</p
-        ><nav class="index" aria-label="기체 선택"
-          ><a href="#tr-r01">TR-R01</a><a href="#tr-q1">TR-Q1~TR-Q4</a><a href="#tr-x01">TR-X01</a
-          ><a href="#tr-x02">TR-X02</a><a href="#tr-x03">TR-X03</a><a href="#tr-x04">TR-X04</a
-          ><a href="#tr-x05">TR-X05</a><a href="#tr-x06">TR-X06</a></nav
-        ></section
-      ><article id="tr-r01" class="vehicle"
-        ><header><p class="eyebrow">TR-R01</p><h2>로버</h2><p class="role">지표 탐사</p></header
-        ><div class="views"><figure><img src="assets/preview/rover-overlay-145ed55941c3.webp" width="1400" height="1000" alt="TR-R01 6륜 로버 외장 · 와이어프레임 중첩" loading="eager" fetchpriority="high" decoding="async"><figcaption>외장 · 와이어프레임 중첩</figcaption></figure><figure><img src="assets/preview/rover-wire-1806a95912ac.webp" width="1400" height="1000" alt="TR-R01 6륜 로버 하부 설계도 · 와이어프레임" loading="eager" decoding="async"><figcaption>설계도 · 와이어프레임</figcaption></figure></div><dl
-          ><div
-            ><dt>역할</dt
-            ><dd
-              >행성 표면을 주행하며 지형과 물질을 관측하고, 탐사 기록을 탐사선에 전달합니다.</dd
-            ></div
-          ><div
-            ><dt>외장</dt
-            ><dd
-              >노면 충격을 줄이는 현가장치와 좌우 3개씩 배치한 광폭 금속 바퀴, 센서 지지대, 단열재, 정비용 외장 패널로
-              구성됩니다.</dd
-            ></div
-          ></dl
-        ></article
-      ><article id="tr-q1" class="vehicle"
-        ><header
-          ><p class="eyebrow">TR-Q1 · TR-Q2 · TR-Q3 · TR-Q4</p><h2>행성 간 탐사선 4대</h2
-          ><p class="role">행성 탐사 · 로버 운용 · 정착 지원</p></header
-        ><div class="views"><figure><img src="assets/preview/lander-overlay-06904ff5cc34.webp" width="1400" height="1000" alt="TR-Q1 탐사선 외장 · 와이어프레임 중첩" loading="lazy" decoding="async"><figcaption>TR-Q1 외장 · 와이어프레임 중첩</figcaption></figure><figure><img src="assets/preview/lander-wire-54c6c2697dfa.webp" width="1400" height="1000" alt="TR-Q1 탐사선 설계도 · 와이어프레임" loading="lazy" decoding="async"><figcaption>TR-Q1 설계도 · 와이어프레임</figcaption></figure></div><dl
-          ><div
-            ><dt>역할</dt
-            ><dd
-              >TR-Q1은 로버를 싣고 네 후보 행성을 탐사한다. 정착지에서는 TR-Q2가 전력을 중계하고 TR-Q3가 설비를 연결한다. TR-Q4는 예비용 탐사선이다.</dd
-            ></div
-          ><div
-            ><dt>외장</dt
-            ><dd
-              >밀폐된 동체에 로버 수납부, 로버 출입 경사로, 접이식 착륙장치와 하부 열차폐 구조를
-              배치했습니다.</dd
-            ></div
-          ></dl
-        ></article
-      ><article id="tr-x01" class="vehicle"
-        ><header
-          ><p class="eyebrow">TR-X01</p><h2>수송 모선</h2
-          ><p class="role">장비 · 대형 화물 수송</p></header
-        ><div class="views"><figure><img src="assets/preview/x01-front-836e8791d8d2.webp" width="1100" height="720" alt="TR-X01 수송 모선 전면 · 측면" loading="lazy" decoding="async"><figcaption>전면 · 측면</figcaption></figure><figure><img src="assets/preview/x01-rear-95174e6fc022.webp" width="1100" height="720" alt="TR-X01 수송 모선 후면 · 하부 정비 격실" loading="lazy" decoding="async"><figcaption>후면 · 하부 정비 격실</figcaption></figure></div><dl
-          ><div
-            ><dt>역할</dt
-            ><dd>정착에 필요한 대형 장비와 화물을 운반하는 모선으로 설정했습니다.</dd></div
-          ><div
-            ><dt>외장</dt
-            ><dd
-              >넓고 낮은 동체에 대형 화물함과 접이식 방열판을 갖춥니다. 무광 외장 패널에서는 빛이
-              넓게 퍼지고, 하부 정비 격실의 금속 레일에는 가는 반사광이 맺힙니다. 패널 이음부와
-              격실 안쪽에는 짙은 그림자가 드리웁니다.</dd
-            ></div
-          ></dl
-        ></article
-      ><article id="tr-x02" class="vehicle"
-        ><header
-          ><p class="eyebrow">TR-X02</p><h2>이주 수송선</h2
-          ><p class="role">인원 · 생활 물자 수송</p></header
-        ><div class="views"><figure><img src="assets/preview/x02-front-16c49c77243e.webp" width="1100" height="720" alt="TR-X02 이주 수송선 전면 · 측면" loading="lazy" decoding="async"><figcaption>전면 · 측면</figcaption></figure><figure><img src="assets/preview/x02-rear-0a7c48676709.webp" width="1100" height="720" alt="TR-X02 이주 수송선 후면 · 추진부" loading="lazy" decoding="async"><figcaption>후면 · 추진부</figcaption></figure></div><dl
-          ><div
-            ><dt>역할</dt
-            ><dd
-              >이주 인원과 초기 생활 물자를 운반합니다. 지상의 무인 시험 가동이 안정된 뒤 유인
-              착륙선으로 인원을 내려보내는 기체로 설정했습니다.</dd
-            ></div
-          ><div
-            ><dt>외장</dt
-            ><dd
-              >낮은 V형 조종부와 전면 유리, 분할 외장 패널, 상·하로 펼쳐졌다가 포개지는 날개가
-              특징입니다. 사각형 추진 노즐은 후면 선체와 일체를 이루며 얇은 금속 테두리와 내부
-              곡면으로 이어집니다.</dd
-            ></div
-          ></dl
-        ></article
-      ><article id="tr-x03" class="vehicle"
-        ><header
-          ><p class="eyebrow">TR-X03</p><h2>보급 수송선</h2
-          ><p class="role">예비 부품 · 소모품 수송</p></header
-        ><div class="views"><figure><img src="assets/preview/x03-front-b08d4d0a7618.webp" width="1100" height="720" alt="TR-X03 보급 수송선 전면 · 측면" loading="lazy" decoding="async"><figcaption>전면 · 측면</figcaption></figure><figure><img src="assets/preview/x03-rear-32398657f164.webp" width="1100" height="720" alt="TR-X03 보급 수송선 후면 · 추진부" loading="lazy" decoding="async"><figcaption>후면 · 추진부</figcaption></figure></div><dl
-          ><div
-            ><dt>역할</dt
-            ><dd
-              >장기 항해에 필요한 예비 부품과 소모품을 운반하는 보급 기체로 설정했습니다.</dd
-            ></div
-          ><div
-            ><dt>외장</dt
-            ><dd
-              >수송선 계열의 동체 상부에 밀폐형 예비 부품 보관함와 고정 레일, 잠금장치를
-              배치했습니다.</dd
-            ></div
-          ></dl
-        ></article
-      ><article id="tr-x04" class="vehicle"
-        ><header
-          ><p class="eyebrow">TR-X04</p><h2>거주 모듈 수송선</h2
-          ><p class="role">생활 공간 · 거주 설비 수송</p></header
-        ><div class="views"><figure><img src="assets/preview/x04-front-6266c6097a85.webp" width="1100" height="720" alt="TR-X04 거주 모듈 수송선 전면 · 측면" loading="lazy" decoding="async"><figcaption>전면 · 측면</figcaption></figure><figure><img src="assets/preview/x04-rear-e89ee575f5af.webp" width="1100" height="720" alt="TR-X04 거주 모듈 수송선 후면 · 추진부" loading="lazy" decoding="async"><figcaption>후면 · 추진부</figcaption></figure></div><dl
-          ><div
-            ><dt>역할</dt
-            ><dd
-              >밀폐형 거주 모듈을 운반합니다. 대형 모듈은 별도의 화물착륙선으로 내려보내고 지상
-              운반차가 설치 위치로 옮기는 구성입니다.</dd
-            ></div
-          ><div
-            ><dt>외장</dt
-            ><dd
-              >둥근 단면의 긴 캡슐형 동체와 분절된 외장으로 다른 수송선의 넓고 낮은 실루엣과
-              구분됩니다. 후면 단면에 맞춘 사각형 추진 노즐을 선체 안으로 넣어 배치했습니다.</dd
-            ></div
-          ></dl
-        ></article
-      ><article id="tr-x05" class="vehicle"
-        ><header
-          ><p class="eyebrow">TR-X05</p><h2>기반 설비 수송선</h2
-          ><p class="role">초기 정착 설비 수송</p></header
-        ><div class="views"><figure><img src="assets/preview/x05-front-1131a7288c4c.webp" width="1100" height="720" alt="TR-X05 기반 설비 수송선 전면 · 측면" loading="lazy" decoding="async"><figcaption>전면 · 측면</figcaption></figure><figure><img src="assets/preview/x05-rear-6177eeeeb2a1.webp" width="1100" height="720" alt="TR-X05 기반 설비 수송선 후면 · 추진부" loading="lazy" decoding="async"><figcaption>후면 · 추진부</figcaption></figure></div><dl
-          ><div
-            ><dt>역할</dt
-            ><dd
-              >초기 정착에 필요한 자원 회수 설비와 저수조, 하역 장비를 운반합니다. 지원 탐사선의
-              전력 중계·연결 장비와 함께 설치한 뒤 무인 시험 가동을 시작합니다.</dd
-            ></div
-          ><div
-            ><dt>외장</dt
-            ><dd
-              >모듈식 동체 위에 긴 밀폐형 정착 설비 모듈과 보호 외장, 운반 프레임을 배치했습니다.
-              접이식 방열판과 기체의 방향을 조절하는 소형 추력기를 갖춥니다.</dd
-            ></div
-          ></dl
-        ></article
-      ><article id="tr-x06" class="vehicle"
-        ><header
-          ><p class="eyebrow">TR-X06</p><h2>환형 이주선</h2
-          ><p class="role">장기 항해용 거주 공간</p></header
-        ><div class="views"><figure><img src="assets/preview/x06-front-wire-113c2ba4fdd3.webp" width="1100" height="720" alt="TR-X06 환형 이주선 전면 · 측면 / 와이어프레임" loading="lazy" decoding="async"><figcaption>전면 · 측면 / 와이어프레임</figcaption></figure><figure><img src="assets/preview/x06-rear-wire-e3ec27c147c1.webp" width="1100" height="720" alt="TR-X06 환형 이주선 후면 · 추진부 / 와이어프레임" loading="lazy" decoding="async"><figcaption>후면 · 추진부 / 와이어프레임</figcaption></figure></div><dl
-          ><div
-            ><dt>역할</dt
-            ><dd>함대에서 가장 큰 이주선으로, 장기 항해를 위한 거주 공간을 제공합니다.</dd></div
-          ><div
-            ><dt>외장</dt
-            ><dd
-              >동일한 크기의 두 거주 고리가 서로 반대 방향으로 160초마다 한 바퀴 회전합니다. 원형
-              단면의 지지관과 밀폐된 십자형 꼬리 구조를 갖추며, 긴 상부에는 자세 측정 센서, 짧은
-              좌우 끝에는 자세제어 추력기를 배치했습니다. 하부는 작은 정비 구획입니다. 꼬리 구조는
-              대기 중 양력을 만드는 날개가 아니라 장비와 추진기를 지지하는 구조로 설정했습니다.</dd
-            ></div
-          ></dl
-        ></article
-      ><section class="notes"
+      >
+<section class="intro"><p class="eyebrow">VEHICLE PREVIEW</p><h1>탐사 · 이주 · 정착 기체 도감</h1><p>로버 한 대, 탐사선 네 대, 이주선 여섯 척과 정착 지원 기체 세 종을 소개합니다. 정착 지원 기체는 네 번째 행성에서 모듈을 내리고 설치한 뒤 첫 정착 인원을 지상으로 데려옵니다.</p><nav class="index" aria-label="기체 선택"><a href="#tr-r01">TR-R01</a><a href="#tr-q1">TR-Q1~TR-Q4</a><a href="#tr-x01">TR-X01</a><a href="#tr-x02">TR-X02</a><a href="#tr-x03">TR-X03</a><a href="#tr-x04">TR-X04</a><a href="#tr-x05">TR-X05</a><a href="#tr-x06">TR-X06</a><a href="#ferry">H-01 FERRY</a><a href="#cradle">CRADLE</a><a href="#porter">PORTER</a></nav></section>
+<article id="tr-r01" class="vehicle"><header><p class="eyebrow">TR-R01</p><h2>로버</h2><p class="role">지표 탐사</p></header><div class="views">
+<figure><img src="assets/preview/rover-3dddbd58fab2.webp" width="1320" height="864" alt="마스트를 펼친 TR-R01 6륜 로버" loading="eager" fetchpriority="high" decoding="async"><figcaption>관측 마스트 · 6륜 차체</figcaption></figure>
+<figure><img src="assets/preview/rover-wire-62aef655a0ac.webp" width="1400" height="1000" alt="TR-R01 6륜 로버 하부 설계도 · 와이어프레임" loading="eager" decoding="async"><figcaption>설계도 · 와이어프레임</figcaption></figure></div><dl><div><dt>역할</dt><dd>후보 행성의 지표를 주행하며 경사와 광물 신호, 암반의 균열을 기록합니다. 관측 자료는 TR-Q1을 통해 다음 탐사에 전달합니다.</dd></div><div><dt>외장</dt><dd>좌우에 세 개씩 달린 광폭 금속 바퀴가 지형의 굴곡을 따릅니다. 지면에 닿는 돌기는 밝고, 바퀴 안쪽은 표면에 남은 고운 입자로 어둡게 보입니다. 지표를 관측할 때는 마스트를 펼쳐 카메라와 분광기를 돌리고, 차체의 기준판으로 빛의 반사 신호를 대조합니다.</dd></div></dl></article>
+
+<article id="tr-q1" class="vehicle"><header><p class="eyebrow">TR-Q1 · TR-Q2 · TR-Q3 · TR-Q4</p><h2>행성 간 탐사선 4대</h2><p class="role">행성 탐사 · 로버 운용 · 정착 지원</p></header><div class="views">
+<figure><img src="assets/preview/lander-23198e029e43.webp" width="1320" height="864" alt="경사판을 펼친 TR-Q1과 지표에 내려온 로버" loading="lazy" decoding="async"><figcaption>TR-Q1 · 로버 하차</figcaption></figure>
+<figure><img src="assets/preview/lander-wire-efb501a51a99.webp" width="1400" height="1000" alt="TR-Q1 탐사선 설계도 · 와이어프레임" loading="lazy" decoding="async"><figcaption>TR-Q1 설계도 · 와이어프레임</figcaption></figure>
+<figure><img src="assets/preview/tr-q2-bay-9a036586500d.webp" width="1320" height="864" alt="TR-Q2 작업실에 장착한 전력선을 감는 릴과 접속 단자" loading="lazy" decoding="async"><figcaption>TR-Q2 전력 중계 작업실</figcaption></figure>
+<figure><img src="assets/preview/tr-q3-bay-dcdf33b0349d.webp" width="1320" height="864" alt="TR-Q3 작업실 앞에 펼친 다관절 결합기" loading="lazy" decoding="async"><figcaption>TR-Q3 설비 연결 작업실</figcaption></figure>
+<figure><img src="assets/preview/tr-q4-bay-6d667d2d28e9.webp" width="1320" height="864" alt="TR-Q4의 닫힌 작업실과 예비 접속구 보호판" loading="lazy" decoding="async"><figcaption>TR-Q4 예비 탐사선</figcaption></figure></div><dl><div><dt>역할</dt><dd>TR-Q1은 로버를 싣고 네 후보 행성을 탐사한다. 정착지에서는 TR-Q2가 전력을 중계하고 TR-Q3가 설비를 연결한다. TR-Q4는 예비용 탐사선이다.</dd></div><div><dt>외장</dt><dd>네 대 모두 네 개의 착륙다리가 둥근 선체를 받칩니다. 밝은 외장판 사이로 회색 교체판이 보입니다. TR-Q1의 앞문은 로버가 드나드는 경사판으로 펼쳐집니다. TR-Q2의 측면 문이 열리면 전력선 릴과 단자가 드러납니다. TR-Q3은 관절을 펴서 작업실 앞의 결합기를 설비에 연결합니다. TR-Q4는 작업실을 닫은 채 대기합니다.</dd></div></dl></article>
+
+<article id="tr-x01" class="vehicle"><header><p class="eyebrow">TR-X01</p><h2>수송 모선</h2><p class="role">장비 · 대형 화물 수송</p></header><div class="views">
+<figure><img src="assets/preview/x01-front-b98f6a21222b.webp" width="1320" height="864" alt="TR-X01의 좁고 긴 선수와 선체 아래 두 레일에 고정된 화물 모듈" loading="lazy" decoding="async"><figcaption>전면 · 하부 화물 모듈</figcaption></figure>
+<figure><img src="assets/preview/x01-rear-6514814b789a.webp" width="1320" height="864" alt="TR-X01 하부의 정비 격실과 선미 양쪽에 3개씩 모인 주엔진 노즐" loading="lazy" decoding="async"><figcaption>후면 · 주엔진 노즐 6개</figcaption></figure></div><dl><div><dt>역할</dt><dd>정착에 필요한 대형 장비와 화물을 운반하는 모선입니다.</dd></div><div><dt>외장</dt><dd>선체 하부의 두 레일 사이에 대형 화물 모듈이 고정되어 있습니다. 점검판 두 장 사이로 비스듬한 이음선이 지나갑니다. 방열판은 선체 양쪽으로 펼쳐집니다. 선미 양쪽에는 큰 노즐 하나와 작은 노즐 두 개가 한 조로 놓여 있습니다.</dd></div></dl></article>
+
+<article id="tr-x02" class="vehicle"><header><p class="eyebrow">TR-X02</p><h2>이주 수송선</h2><p class="role">인원 · 생활 물자 수송</p></header><div class="views">
+<figure><img src="assets/preview/x02-front-7474106acbfd.webp" width="1320" height="864" alt="TR-X02 이주 수송선의 전면과 측면 접안구" loading="lazy" decoding="async"><figcaption>전면 · 측면 접안구</figcaption></figure>
+<figure><img src="assets/preview/x02-rear-9c974580123c.webp" width="1320" height="864" alt="TR-X02 선미에 좌우로 나란히 놓인 두 주엔진 노즐" loading="lazy" decoding="async"><figcaption>후면 · 주엔진 노즐 2개</figcaption></figure></div><dl><div><dt>역할</dt><dd>이주 인원과 생활 물자를 네 번째 행성의 궤도까지 운반합니다. 정착지에 전력이 공급되고 거주 모듈의 기밀과 생명유지 장치를 확인하면, 유인 착륙선 H-01이 첫 정착 인원을 지상으로 데려갑니다.</dd></div><div><dt>외장</dt><dd>낮은 조종부 둘레를 따라 관측창이 이어집니다. 측면의 원형 접안구 안쪽에는 H-01과 연결되는 기밀문이 있습니다. 선미에는 주엔진 노즐 두 개가 나란히 놓여 있습니다.</dd></div></dl></article>
+
+<article id="tr-x03" class="vehicle"><header><p class="eyebrow">TR-X03</p><h2>보급 수송선</h2><p class="role">예비 부품 · 소모품 수송</p></header><div class="views">
+<figure><img src="assets/preview/x03-front-44d2d49ee594.webp" width="1320" height="864" alt="TR-X03 갑판의 밀폐형 보급 상자와 고정 장치" loading="lazy" decoding="async"><figcaption>전면 · 보급 상자</figcaption></figure>
+<figure><img src="assets/preview/x03-rear-5795dd855e61.webp" width="1320" height="864" alt="TR-X03의 보급 상자 아래 선미를 가로지르는 네 개의 주엔진 노즐" loading="lazy" decoding="async"><figcaption>후면 · 한 줄로 놓인 노즐 4개</figcaption></figure></div><dl><div><dt>역할</dt><dd>장기 항해에 필요한 예비 부품과 소모품을 운반하는 보급 기체로 설정했습니다.</dd></div><div><dt>외장</dt><dd>동체 상부의 밀폐형 보급 상자는 하나씩 분리할 수 있습니다. 빈 자리에는 상자를 잡아 주는 레일과 고정 장치가 드러납니다. 선미에는 주엔진 노즐 네 개가 한 줄로 놓여 있습니다.</dd></div></dl></article>
+
+<article id="tr-x04" class="vehicle"><header><p class="eyebrow">TR-X04</p><h2>거주 모듈 수송선</h2><p class="role">생활 공간 · 거주 설비 수송</p></header><div class="views">
+<figure><img src="assets/preview/x04-front-7cffebf5fa6e.webp" width="1320" height="864" alt="TR-X04 오른쪽 화물실에 고정된 원통형 거주 모듈" loading="lazy" decoding="async"><figcaption>측면 · 거주 모듈</figcaption></figure>
+<figure><img src="assets/preview/x04-rear-d6e0dd5a9656.webp" width="1320" height="864" alt="TR-X04 선미의 큰 중앙 노즐과 양쪽의 작은 노즐" loading="lazy" decoding="async"><figcaption>후면 · 크기가 다른 노즐 3개</figcaption></figure></div><dl><div><dt>역할</dt><dd>밀폐형 거주 모듈을 네 번째 행성까지 운반합니다. 화물 착륙 플랫폼 CRADLE이 모듈을 지상에 내려놓으면 8륜 운반차 PORTER가 설치 지점으로 옮깁니다.</dd></div><div><dt>외장</dt><dd>선체 오른쪽의 열린 화물실에서 고정 고리 두 개가 원통형 거주 모듈을 받칩니다. 선미에는 큰 노즐을 가운데 두고 작은 노즐이 하나씩 놓여 있습니다.</dd></div></dl></article>
+
+<article id="tr-x05" class="vehicle"><header><p class="eyebrow">TR-X05</p><h2>기반 설비 수송선</h2><p class="role">초기 정착 설비 수송</p></header><div class="views">
+<figure><img src="assets/preview/x05-front-c0d4a81835df.webp" width="1320" height="864" alt="TR-X05 갑판에 실린 인양 프레임과 설비 받침대" loading="lazy" decoding="async"><figcaption>전면 · 인양 프레임</figcaption></figure>
+<figure><img src="assets/preview/x05-rear-061fb7ab4a65.webp" width="1320" height="864" alt="TR-X05 선미에 가로와 세로 두 개씩 놓인 네 개의 주엔진 노즐" loading="lazy" decoding="async"><figcaption>후면 · 두 줄로 놓인 노즐 4개</figcaption></figure></div><dl><div><dt>역할</dt><dd>회수 설비와 저수조, 하역 장비를 운반합니다. 네 번째 행성에서 TR-Q2가 전력을 공급하고 TR-Q3가 설비를 연결하면 무인 시험 가동을 시작합니다.</dd></div><div><dt>외장</dt><dd>갑판의 인양 프레임 아래에는 두 줄의 배관과 열교환기가 같은 받침대에 놓여 있습니다. 선미에는 주엔진 노즐이 위아래 두 개씩 놓여 있습니다.</dd></div></dl></article>
+
+<article id="tr-x06" class="vehicle"><header><p class="eyebrow">TR-X06</p><h2>환형 이주선</h2><p class="role">장기 항해용 거주 공간</p></header><div class="views">
+<figure><img src="assets/preview/x06-front-76366bf8946e.webp" width="1320" height="864" alt="TR-X06의 중앙 접안축과 같은 크기의 거주 고리 두 개" loading="lazy" decoding="async"><figcaption>전면 · 두 거주 고리</figcaption></figure>
+<figure><img src="assets/preview/x06-rear-4355472d7da1.webp" width="1320" height="864" alt="TR-X06 선미의 큰 중앙 노즐과 그 둘레에 원형으로 놓인 작은 노즐 여덟 개" loading="lazy" decoding="async"><figcaption>후면 · 중앙 노즐과 둘레의 노즐 8개</figcaption></figure></div><dl><div><dt>역할</dt><dd>함대에서 가장 큰 이주선으로, 장기 항해를 위한 거주 공간을 제공합니다.</dd></div><div><dt>외장</dt><dd>중앙 접안축과 기밀문은 정지해 있고, 같은 크기의 두 거주 고리는 서로 반대 방향으로 160초마다 한 바퀴 회전합니다. 각 고리의 표식이 고정축을 지나는 순간 두 고리의 움직임이 드러납니다. 선미에서는 큰 중앙 노즐 둘레에 작은 노즐 여덟 개가 원을 이룹니다.</dd></div></dl></article>
+
+<section id="settlement-support" aria-labelledby="settlement-heading"><h2 id="settlement-heading">정착 지원 기체</h2>
+<article id="ferry" class="vehicle"><header><p class="eyebrow">H-01 · CREW TRANSFER</p><h3>FERRY · 정착 인원 착륙선</h3><p class="role">첫 정착 인원 수송</p></header><div class="views">
+<figure><img src="assets/preview/h-01-egress-f7612ffc33ce.webp" width="1320" height="864" alt="H-01 FERRY가 착륙해 기밀문 앞에 계단을 펼친 모습" loading="lazy" decoding="async"><figcaption>착륙 자세 · 승하선 계단</figcaption></figure>
+<figure><img src="assets/preview/h-01-bay-9bac4ad3fd43.webp" width="1320" height="864" alt="기밀문과 9개의 발판, 계단 양쪽의 난간" loading="lazy" decoding="async"><figcaption>기밀문 · 접이식 난간</figcaption></figure></div><dl><div><dt>역할</dt><dd>네 번째 행성에서 전력을 공급하고 거주 모듈의 기밀과 생명유지 장치를 확인한 뒤, 궤도의 TR-X02에서 첫 정착 인원을 지상으로 데려옵니다.</dd></div><div><dt>외장</dt><dd>둥근 승무원실의 좁은 창 아래로 짙은 외장판이 이어집니다. 외장판 가장자리와 기밀문 둘레에는 작은 체결점이 보입니다. 착륙하면 기밀문 앞에 9단 계단이 내려오고 양쪽 난간이 펼쳐집니다.</dd></div></dl></article>
+
+<article id="cradle" class="vehicle"><header><p class="eyebrow">X04 / X05 · SURFACE CARGO</p><h3>CRADLE · 화물 착륙 플랫폼</h3><p class="role">정착 모듈 무인 착륙 · 하역</p></header><div class="views">
+<figure><img src="assets/preview/cargo-platform-99f28e260620.webp" width="1320" height="864" alt="CRADLE의 적재판에 고정된 정착 모듈과 네 모서리의 착륙발" loading="lazy" decoding="async"><figcaption>정착 모듈 적재 상태</figcaption></figure>
+<figure><img src="assets/preview/cargo-platform-rear-616ba2d95d2a.webp" width="1320" height="864" alt="하역 후 드러난 적재판과 그 위의 인양 장치" loading="lazy" decoding="async"><figcaption>하역 후 적재판 · 인양 장치</figcaption></figure></div><dl><div><dt>역할</dt><dd>TR-X04와 TR-X05가 운반한 거주 모듈과 설비를 네 번째 행성의 지표에 내립니다. 상부 인양 장치가 모듈을 지지하면 고정쇠가 열립니다. 이어 모듈을 들어 PORTER에 내립니다.</dd></div><div><dt>외장</dt><dd>네 모서리에서 바깥으로 기울어진 착륙발이 적재판을 받칩니다. 화물이 놓이는 자리마다 마찰판과 고정구가 있습니다. 두 기둥 사이의 인양 장치는 하역할 때 운반차 쪽으로 늘어나 모듈을 넘깁니다.</dd></div></dl></article>
+
+<article id="porter" class="vehicle"><header><p class="eyebrow">HEAVY MODULE TRANSPORTER</p><h3>PORTER · 8륜 모듈 운반차</h3><p class="role">정착 모듈 지상 운반 · 설치</p></header><div class="views">
+<figure><img src="assets/preview/module-carrier-f50fc40c584f.webp" width="1320" height="864" alt="거주 모듈을 두 프레임 사이에 실은 무인 8륜 운반차 PORTER" loading="lazy" decoding="async"><figcaption>거주 모듈 운반 자세</figcaption></figure>
+<figure><img src="assets/preview/module-carrier-rear-6d44dba799b5.webp" width="1320" height="864" alt="모듈을 내린 PORTER의 앞뒤 프레임과 차체 양쪽의 바퀴" loading="lazy" decoding="async"><figcaption>모듈 설치 후 차체 · 바퀴 구동부</figcaption></figure></div><dl><div><dt>역할</dt><dd>CRADLE에서 모듈을 인계받아 정착지의 설치 위치까지 옮기는 무인 차량입니다. 모듈을 내려놓은 뒤 다음 화물을 받으러 돌아갑니다.</dd></div><div><dt>외장</dt><dd>차체 앞쪽에는 비스듬한 관측창이 있고 양쪽에는 광폭 바퀴가 네 개씩 달려 있습니다. 짙은 타이어 안쪽으로 금속 림과 원형 허브가 드러납니다. 거주 모듈은 차체 앞뒤의 두 프레임 사이에 놓입니다.</dd></div></dl></article>
+</section>
+<section class="notes"
         ><p
           >이미지는 작품에 사용된 현재 모델을 별도의 조명과 시점에서 렌더링한 것입니다. 각 이미지에
           맞춰 배율을 조정했으므로 기체 사이의 실제 크기 비율을 나타내지는 않습니다.</p
@@ -522,7 +439,7 @@ body .visitor-vehicle-index a{flex:none;white-space:nowrap}
             if (Object.hasOwn(names, from)) {
               const apply = () => {
                 if (returnLink.getAttribute("href") !== from) returnLink.setAttribute("href", from);
-                const label = names[from] + "으로 돌아가기";
+                const label = names[from] + (from === "index.html" || from.endsWith("/occlusion.html") ? "으로 돌아가기" : "로 돌아가기");
                 returnLink.setAttribute("aria-label", label);
                 const small = returnLink.querySelector("small");
                 if (small && small.textContent !== label) small.textContent = label;

@@ -1094,7 +1094,7 @@ body[data-return-base] .topbar {
         </p>
         <p class="en">
           Humanity sends a robotic spacecraft to survey four candidate planets for future
-          settlement. The rover’s surface survey records inform the settlement decision.
+          settlement. The rover’s findings help determine whether people could settle on any of these planets.
         </p>
         <span class="mission"
           >Four-Planet Robotic Survey · Materials / Hydration / Geology<span id="ti-terminal-state"
@@ -14688,25 +14688,25 @@ body.ti-prologue-out #ti-opening-blueprints.bp-residual-title {
 }
 `;
 var ROVER_CALLOUTS = Object.freeze([
-  { name: "ARMOURED HULL", detail: "AVIONICS + SAMPLE VAULT" },
+  { name: "ARMOURED HULL", detail: "AVIONICS + SERVICE PANELS" },
   { name: "6-WHEEL LOAD PATH", detail: "FIXED LINKS + TELESCOPIC DAMPERS" },
   { name: "6 \xD7 12 SOLAR MATRIX", detail: "PRIMARY SURFACE POWER" },
-  { name: "8 MM OPTICAL MAST", detail: "WIDE-FIELD RANGE SURVEY" },
-  { name: "SAMPLE ARM", detail: "CONTACT + SPECTRAL READ" },
+  { name: "FOLDING SURVEY MAST", detail: "STEREO CAMERAS + SPECTROMETER" },
+  { name: "SURFACE IMAGING ARM", detail: "CLOSE-RANGE ROCK IMAGING" },
   { name: "LIDAR / SIGNAL", detail: "TERRAIN MAP + TELEMETRY" }
 ]);
 var LANDER_CALLOUTS = Object.freeze([
   { name: "FOUNDATION", detail: "TERRAIN DATUM + BAY FLOOR" },
-  { name: "LOAD PATHS", detail: "6 JOINTED LEGS + TERRAIN PADS" },
+  { name: "LOAD PATHS", detail: "4 JOINTED LEGS + TERRAIN PADS" },
   { name: "SERVICE / PRESSURE", detail: "THERMAL + PRESSURE SHELL" },
-  { name: "VISOR / BRIDGE / SIGNAL", detail: "CLEAR BAY + 4 WHEEL HOLD-DOWNS" }
+  { name: "ROVER BAY", detail: "ALIGNMENT MARKS + WHEEL CLAMPS" }
 ]);
-var SHIP_CALLOUTS = Object.freeze([
-  { name: "TWIN HABITAT RINGS", detail: "TWO ANNULAR HABITAT STRUCTURES" },
-  { name: "PRESSURE MODULES", detail: "LONG-DURATION HABITATION" },
-  { name: "THERMAL WINGS", detail: "DEPLOYABLE RADIATORS" },
-  { name: "PROPULSION", detail: "FOUR AFT NOZZLES" },
-  { name: "SERVICE STRUCTURE", detail: "KEEL + OBSERVATION BRIDGE" }
+var SHIP_CALLOUTS=Object.freeze([
+  {name:'TWIN HABITAT RINGS',detail:'COUNTER-ROTATING HABITATS'},
+  {name:'PRESSURE MODULES',detail:'6 FIXED VESSELS'},
+  {name:'CRUCIFORM TAIL',detail:'4 FIXED EQUIPMENT FINS'},
+  {name:'PROPULSION',detail:'1 MAIN + 8 AUXILIARY'},
+  {name:'SERVICE STRUCTURE',detail:'KEEL + DOCKING COLLAR'}
 ]);
 var ROVER_PARTS = ROVER_CALLOUTS.map((part) => part.name);
 var LANDER_PARTS = LANDER_CALLOUTS.map((part) => part.name);
@@ -14779,7 +14779,7 @@ var OpeningBlueprintSequence = class {
     this.parts = this.el.querySelector(".bp-parts");
     this.signal = this.el.querySelector(".bp-signal");
     this.resolution = this.el.querySelector(".bp-resolution");
-    renderDotMatrix(this.signal, "RVR/01", { label: "ROVER PLATE 01" });
+    renderDotMatrix(this.signal, "TR-R01", { label: "ROVER PLATE 01" });
     this._resize = () => this._size();
     addEventListener("resize", this._resize, { passive: true });
     addEventListener("ti-viewportresize", this._resize);
@@ -15003,10 +15003,10 @@ var OpeningBlueprintSequence = class {
       this.counter.textContent = "PLATE 03 / 03 \xB7 MIGRATION ARK";
       this.index.textContent = "TR-X06 / TWIN-RING MIGRATION ARK";
       this.title.textContent = "Migration Ark / Twin-Ring Study";
-      this.summary.textContent = "The twin-ring vessel encountered in the epilogue. An assembled reverse axonometric reveals the axial keel, pressure modules, radiators and propulsion. Conceptual architecture; artificial gravity is not simulated.";
-      this.metrics.innerHTML = [["Envelope", `${d2.x.toFixed(1)} W \xD7 ${d2.z.toFixed(1)} L \xD7 ${d2.y.toFixed(1)} H`], ["Scale", "Scene units / conceptual spacecraft"], ["Habitation", "2 rings / 10 pressure modules"], ["Thermal", "2 deployable radiator wings"], ["Propulsion", "4 aft nozzles"], ["Geometry", `${model2.meshes} meshes / ${model2.segments} lines`]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
+      this.summary.textContent = "The two habitat rings turn in opposite directions around a fixed docking spine. A single reference mark on each rim makes the rotation visible.";
+      this.metrics.innerHTML = [["Envelope", `${d2.x.toFixed(1)} W \xD7 ${d2.z.toFixed(1)} L \xD7 ${d2.y.toFixed(1)} H`], ["Scale", "Scene units / conceptual spacecraft"], ["Habitation", "2 rings / 6 fixed pressure vessels"], ["Aft structure", "4 fixed equipment fins"], ["Propulsion", "1 main nozzle + 8 auxiliary nozzles"], ["Geometry", `${model2.meshes} meshes / ${model2.segments} lines`]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
       this.parts.textContent = SHIP_CALLOUTS.map((p) => p.name).join(" \xB7 ");
-      renderDotMatrix(this.signal, "ARK/03", { label: "MIGRATION ARK PLATE 03" });
+      renderDotMatrix(this.signal, "TR-X06", { label: "MIGRATION ARK PLATE 03" });
       this.resolution.textContent = `${model2.sourceSegments.toLocaleString()} SOURCE EDGES \u2192 ${model2.segments.toLocaleString()} DISPLAY LINES`;
       return;
     }
@@ -15017,26 +15017,26 @@ var OpeningBlueprintSequence = class {
       ["Envelope", `${d.x.toFixed(2)} W \xD7 ${d.z.toFixed(2)} L \xD7 ${d.y.toFixed(2)} H m`],
       ["Contact", "6 wheels / widened treads"],
       ["Power", "6 \xD7 12 photovoltaic matrix"],
-      ["Optics", "Mast / 8 mm lens profile"],
-      ["Survey", "Sample arm / lidar cluster"],
+      ["Optics", "Stereo cameras / reflectance spectrometer"],
+      ["Survey", "Close-up imaging arm / calibration target"],
       ["Geometry", `${model.meshes} meshes / ${model.segments} lines`]
     ] : [
       ["Envelope", `${d.x.toFixed(2)} W \xD7 ${d.z.toFixed(2)} L \xD7 ${d.y.toFixed(2)} H m`],
       ["Service stage", "\xD8 6.10 m / faceted pressure hull"],
-      ["Load paths", "6 articulated / pad centres \xD8 11.10 m"],
+      ["Load paths", "4 articulated / pad centres \xD8 12.00 m"],
       ["Receiving bay", "3.02 W \xD7 4.58 D \xD7 2.82 H m"],
       ["Ramp", "3.14 W \xD7 4.90 L m"],
-      ["Restoration", `4 structural systems / ${model.segments} lines`]
+      ["Hull structure", `4 structural systems / ${model.segments} lines`]
     ];
     this.counter.textContent = rover ? `PLATE 01 / ${this.hasShip ? "03" : "02"} \xB7 ROVER` : `PLATE 02 / ${this.hasShip ? "03" : "02"} \xB7 LANDER`;
-    this.index.textContent = rover ? "SURFACE EXPLORATION ROVER / RVR\u201301" : "AUTONOMOUS LANDER / TR-Q1";
+    this.index.textContent = rover ? "SURFACE EXPLORATION ROVER / TR-R01" : "AUTONOMOUS LANDER / TR-Q1";
     this.title.textContent = rover ? "Rover Blueprint" : "Lander Blueprint";
-    this.summary.textContent = rover ? "Six terrain contacts, fixed suspension links, telescopic dampers and the hinged solar field are resolved from the current mission model." : "Six jointed legs, terrain pads and the clear transfer bay are resolved directly from the posed mission meshes; restoration state is unchanged.";
+    this.summary.textContent = rover ? "The six-wheel rover compares surface conditions across four candidate planets. Its mast unfolds to survey the ground and folds again before boarding." : "Four splayed landing legs support the segmented dome. A loading ramp and two alignment marks guide the rover into its bay.";
     this.metrics.innerHTML = rows.map(([term, value]) => `<div><dt>${term}</dt><dd>${value}</dd></div>`).join("");
     this.parts.textContent = (rover ? ROVER_PARTS : LANDER_PARTS).join(" \xB7 ");
     renderDotMatrix(
       this.signal,
-      rover ? "RVR/01" : "LDR/02",
+      rover ? "TR-R01" : "TR-Q1",
       { label: rover ? "ROVER PLATE 01" : "LANDER PLATE 02" }
     );
     this.resolution.textContent = `${model.sourceSegments.toLocaleString()} SOURCE EDGES \u2192 ${model.segments.toLocaleString()} DISPLAY LINES`;
@@ -15241,13 +15241,13 @@ function roverPart(object, root) {
   let node = object;
   let role = "";
   while (node && node !== root) {
-    role = `${role} ${node.userData?.designRole ?? ""} ${node.userData?.transferPart ?? ""}`;
+    role = `${role} ${node.name} ${node.userData?.designRole ?? ""} ${node.userData?.transferPart ?? ""}`;
     node = node.parent;
   }
   if (/wheel|suspension|pivot|coil/.test(role)) return 1;
-  if (/solar|panel|gimbal/.test(role)) return 2;
-  if (/sample-arm|sample tool/.test(role)) return 4;
-  if (/mast|camera|optical/.test(role)) return 3;
+  if (/surface-imaging-arm|sample-arm|sample tool/.test(role)) return 4;
+  if (/mast|camera|optical|calibration-target/.test(role)) return 3;
+  if (/solar|gimbal/.test(role)) return 2;
   if (/lidar|signal|communications|beacon|survey/.test(role)) return 5;
   return 0;
 }
@@ -18858,44 +18858,44 @@ var AnimeRituals = class {
 var SCENE_MODEL_ASSETS = Object.freeze({
   "opening": {
     "high": {
-      "file": "high-215e803546374e48.json",
-      "bytes": 1779315
+      "file": "high-b963f9e0b42fc8a2.json",
+      "bytes": 1486085
     },
     "mid": {
-      "file": "mid-4d5735227fcfc340.json",
-      "bytes": 1779314
+      "file": "mid-ca319f15eb51911e.json",
+      "bytes": 1486084
     },
     "low": {
-      "file": "low-01fac71641db2778.json",
-      "bytes": 1200790
+      "file": "low-8a4263185f8343d0.json",
+      "bytes": 995400
     }
   },
   "transit": {
     "high": {
-      "file": "high-0e3a563f96c21306.json",
-      "bytes": 1342521
+      "file": "high-c0b534690ef3749e.json",
+      "bytes": 862769
     },
     "mid": {
-      "file": "mid-bf1c9ee580decf65.json",
-      "bytes": 1213640
+      "file": "mid-579b068ec9ea19d9.json",
+      "bytes": 652959
     },
     "low": {
-      "file": "low-6cb8c5ddf470ecad.json",
-      "bytes": 650598
+      "file": "low-951a91503295e463.json",
+      "bytes": 404990
     }
   },
   "arrival": {
     "high": {
-      "file": "high-a88769b2ea4fd64a.json",
-      "bytes": 1389595
+      "file": "high-038cabd0fe405029.json",
+      "bytes": 908168
     },
     "mid": {
-      "file": "mid-82d7fe49c2141933.json",
-      "bytes": 1258533
+      "file": "mid-3de8906ba8d11b5f.json",
+      "bytes": 693159
     },
     "low": {
-      "file": "low-da447e3466450bbb.json",
-      "bytes": 697671
+      "file": "low-23954d0d953ab84a.json",
+      "bytes": 441729
     }
   }
 });
@@ -19110,9 +19110,8 @@ function validCheckpoint(value) {
   const memory = value.memory;
   if (memory?.version !== 3 || !Array.isArray(memory.samples) || memory.samples.length > 6 || memory.samples.some((sample) => !sample || typeof sample !== "object")) return false;
   if (memory.water && (!Array.isArray(memory.water.absorptionBandsMicron) || memory.water.absorptionBandsMicron.length > 8 || memory.water.absorptionBandsMicron.some((n) => !Number.isFinite(n)))) return false;
-  if (value.world === "granite" && (memory.samples.length !== 6 || memory.water?.confirmed !== true)) return false;
   const p = value.rover;
-  return /^[0-9a-f]{6}$/i.test(value.seed) && finite(value.savedAt, 0, 1e15) && !!p && finite(p.x, -2e4, 2e4) && finite(p.z, -2e4, 2e4) && finite(p.heading, -1e6, 1e6) && finite(value.charge, 1e-3, 1) && ["observer", "explorer"].includes(value.mode) && Array.isArray(value.selections) && value.selections.length === 6 && value.selections.every((n, i) => Number.isInteger(n) && (n === -1 || Math.floor(n / 3) === i)) && Number.isInteger(value.geological) && value.geological >= 0 && value.geological < 3 && !!memory;
+  return /^[0-9a-f]{6}$/i.test(value.seed) && finite(value.savedAt, 0, 1e15) && !!p && finite(p.x, -2e4, 2e4) && finite(p.z, -2e4, 2e4) && finite(p.heading, -1e6, 1e6) && finite(value.charge, 1e-3, 1) && ["observer", "explorer"].includes(value.mode) && Array.isArray(value.selections) && value.selections.length === 6 && value.selections.every((n, i) => Number.isInteger(n) && (n === -1 || Math.floor(n / 3) === i)) && Number.isInteger(value.geological) && value.geological >= 0 && value.geological <= 3 && !!memory;
 }
 function readCheckpoint(storage2 = session()) {
   try {
@@ -19304,7 +19303,34 @@ var CANDIDATE_STATIONS = Object.freeze([
     }
   }
 ]);
+function candidateEvidence(missions = {}) {
+  const survey = {};
+  const kinds = { terra: "surface-transect", desert: "spectral-comparison", granite: "bedrock-survey" };
+  for (const [body, kind] of Object.entries(kinds)) {
+    const entry = missions?.[body];
+    const rows = [];
+    if (entry?.kind === kind && Array.isArray(entry.observations)) {
+      for (const item of entry.observations) {
+        if (!item || typeof item.id !== "string" || !Number.isFinite(item.x) || !Number.isFinite(item.z) ||
+            rows.some((row) => row.id === item.id)) continue;
+        const row = { id: item.id, x: item.x, z: item.z };
+        if (typeof item.label === "string") row.label = item.label.slice(0, 140);
+        for (const key of ["slopeDeg", "roughnessM", "bandDepth"]) {
+          if (Number.isFinite(item[key])) row[key] = item[key];
+        }
+        rows.push(row);
+        if (rows.length === 3) break;
+      }
+    }
+    const selectedId = rows.some((row) => row.id === entry?.selectedId) ? entry.selectedId : null;
+    const finished = body === "desert" ? rows.length >= 2 : selectedId && rows.length >= (body === "terra" ? 2 : 3);
+    const status = finished && entry?.status === "observed" ? "observed" : rows.length ? "partial" : "unrecorded";
+    survey[body] = { kind, status, observations: rows, selectedId };
+  }
+  return { protocol: "surface-comparison", survey };
+}
 function previousSurveyReady(e) {
+  if (e?.protocol === "surface-comparison") return ["terra", "desert", "granite"].every((body) => e.survey?.[body]?.status === "observed");
   return !!e && Array.isArray(e.samples) && e.samples.length === 6 && e.water?.confirmed === true && e.geology?.complete === true && Array.isArray(e.geology?.records) && e.geology.records.length === 3;
 }
 function validDecision(d) {
@@ -19328,12 +19354,13 @@ function readCandidate(storage2) {
       "uplink",
       "decision",
       "complete"
-    ].includes(s.phase) || !Array.isArray(s.observations) || new Set(s.observations).size !== s.observations.length || ["uplink", "decision", "complete"].includes(s.phase) && s.observations.length !== 3 || s.previous && (!previousSurveyReady(s.previous) || !s.ledger?.ready || !previousSurveyReady({
+    ].includes(s.phase) || !Array.isArray(s.observations) || new Set(s.observations).size !== s.observations.length || ["uplink", "decision", "complete"].includes(s.phase) && s.observations.length !== 3 || s.previous && s.previous.protocol !== "surface-comparison" && (!previousSurveyReady(s.previous) || !s.ledger?.ready || !previousSurveyReady({
       samples: s.ledger.samples,
       water: s.ledger.water,
       geology: s.geology
     })) || s.observations.some((id) => !CANDIDATE_STATIONS.some((p) => p.id === id)))
       return null;
+    if (s.previous?.protocol === "surface-comparison") s.previous = candidateEvidence(s.previous.survey);
     if (s.surveyRevision !== SURVEY_REVISION) {
       Object.assign(s, {
         surveyRevision: SURVEY_REVISION,
@@ -19394,11 +19421,13 @@ function readPostMission() {
       s.phase = "terraform";
       s.elapsed -= POST_PHASES.arrival.duration;
     }
-    if (s?.version !== 1 || !Object.hasOwn(POST_PHASES, s.phase) || !Number.isFinite(s.elapsed) || s.elapsed < 0 || [s.basinOrigin, s.endingOrigin].some(
+    if (s?.version !== 1 || !Object.hasOwn(POST_PHASES, s.phase) || !Number.isFinite(s.elapsed) || s.elapsed < 0 || [s.basinOrigin, s.basinSceneElapsed, s.endingOrigin].some(
       (t) => t !== void 0 && (!Number.isFinite(t) || t < 0)
     ) || !POST_PHASES[s.phase].openEnded && s.elapsed > POST_PHASES[s.phase].duration)
       return null;
-    if (s.evidence && (!/^[0-9a-f]{6}$/i.test(s.seed) || !Number.isFinite(s.evidence.temperature) || !Number.isFinite(s.evidence.energy) || !Number.isFinite(s.evidence.radiation) || s.evidence.samples !== 6 || s.evidence.water !== true || s.evidence.nodes !== 3))
+    if (s.evidence && (!/^[0-9a-f]{6}$/i.test(s.seed) || !Number.isFinite(s.evidence.temperature) || !Number.isFinite(s.evidence.energy) || !Number.isFinite(s.evidence.radiation) || (s.evidence.surveyProtocol === "surface-comparison" ?
+          !validDecision(s.evidence.settlementDecision) :
+          (s.evidence.samples !== 6 || s.evidence.water !== true || s.evidence.nodes !== 3))))
       return null;
     if (s.evidence?.settlementDecision != null && !validDecision(s.evidence.settlementDecision))
       return null;
@@ -19679,7 +19708,7 @@ function prefetchPlanetEngine(target) {
   hint.rel = hint.relList.supports("prefetch") ? "prefetch" : "preload";
   hint.as = "script";
   hint.fetchPriority = "low";
-  hint.href = new URL("planet-engine.js?v=9ab2f2fd9ae2b800", target).href;
+  hint.href = new URL("planet-engine.js?v=613393feae39bf2e", target).href;
   document.head.append(hint);
 }
 
@@ -20017,7 +20046,7 @@ body .visitor-vehicle-index a{flex:none;white-space:nowrap}
             if (Object.hasOwn(names, from)) {
               const apply = () => {
                 if (returnLink.getAttribute("href") !== from) returnLink.setAttribute("href", from);
-                const label = names[from] + "으로 돌아가기";
+                const label = names[from] + (from === "index.html" || from.endsWith("/occlusion.html") ? "으로 돌아가기" : "로 돌아가기");
                 returnLink.setAttribute("aria-label", label);
                 const small = returnLink.querySelector("small");
                 if (small && small.textContent !== label) small.textContent = label;

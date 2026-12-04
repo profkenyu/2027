@@ -1,3 +1,110 @@
+// works/shared/survey-review.js
+// The flight program supplies field photographs and decides when a survey is complete.
+(() => {
+  let active = null;
+  let timer = null;
+
+  function close() {
+    if (!active) return;
+    clearTimeout(timer);
+    timer = null;
+    const dialog = active;
+    active = null;
+    dialog.close();
+    dialog.remove();
+  }
+
+  function choose({ title, detail, options, onSelect, autoId, autoDelay = 9000 }) {
+    if (active || !options?.length || typeof onSelect !== "function") return false;
+    if (!document.getElementById("btk-survey-review-style")) {
+      const style = document.createElement("style");
+      style.id = "btk-survey-review-style";
+      style.textContent = `
+        .survey-review {
+          box-sizing: border-box; width: min(52rem, calc(100vw - 1.5rem));
+          max-height: calc(100dvh - 1.5rem); margin: auto; padding: clamp(14px, 3vw, 28px);
+          color: #e1ebea; background: #101719; border: 1px solid #577076;
+          font: 400 14px/1.6 "Noto Sans KR", sans-serif; text-align: left;
+          overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y;
+        }
+        .survey-review::backdrop { background: rgb(1 5 6 / 53%); }
+        .survey-review h2 { font: inherit; font-size: clamp(17px, 2.6vw, 23px); margin: 0; }
+        .survey-review p { color: #becbc9; margin: .4em 0 1em; white-space: pre-line; }
+        .survey-review .survey-options { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 10rem),1fr)); gap: 9px; }
+        .survey-review button {
+          display: flex; flex-direction: column; gap: 5px; align-items: stretch; min-height: 48px;
+          padding: 8px; text-align: left; border: 1px solid #4c6265; background: #141f21;
+          font: inherit; letter-spacing: 0; text-transform: none; color: #e0edeb; cursor: pointer;
+        }
+        .survey-review button:is(:focus-visible,:hover) { outline: 2px solid #99d7dd; outline-offset: -2px; }
+        .survey-review button img { display: block; width: 100%; height: clamp(72px, 15vh, 132px); object-fit: contain; background: #0b1011; }
+        .survey-review button small { color: #b6c8ca; font-size: 12px; white-space: pre-line; }
+        @media (max-width: 420px) { .survey-review .survey-options { grid-template-columns: 1fr; } }
+      `;
+      document.head.append(style);
+    }
+    const dialog = document.createElement("dialog");
+    dialog.className = "survey-review";
+    dialog.setAttribute("aria-labelledby", "survey-review-title");
+    const heading = document.createElement("h2");
+    heading.id = "survey-review-title";
+    heading.textContent = title;
+    dialog.append(heading);
+    if (detail) {
+      const description = document.createElement("p");
+      description.id = "survey-review-instruction";
+      description.textContent = detail;
+      dialog.setAttribute("aria-describedby", description.id);
+      dialog.append(description);
+    }
+    const choices = document.createElement("div");
+    choices.className = "survey-options";
+    function select(id) {
+      if (active !== dialog) return;
+      close();
+      onSelect(id);
+    }
+    for (const option of options) {
+      const button = document.createElement("button");
+      button.type = "button";
+      if (typeof option.image === "string" && /^data:image\/(?:jpeg|png|webp);base64,/i.test(option.image)) {
+        const image = document.createElement("img");
+        image.src = option.image;
+        image.alt = option.label + " 관측 사진";
+        button.append(image);
+      }
+      const label = document.createElement("span");
+      label.textContent = option.label;
+      button.append(label);
+      if (option.detail) {
+        const caption = document.createElement("small");
+        caption.textContent = option.detail;
+        button.append(caption);
+      }
+      button.addEventListener("click", () => select(option.id));
+      choices.append(button);
+    }
+    dialog.append(choices);
+    // Keep Space/arrow key presses on the native controls while comparing sites.
+    for (const type of ["keydown", "keyup"]) {
+      dialog.addEventListener(type, event => {
+        if (event.key !== "=") event.stopPropagation();
+      });
+    }
+    dialog.addEventListener("cancel", event => event.preventDefault());
+    document.body.append(dialog);
+    active = dialog;
+    dialog.showModal();
+    if (autoId != null && options.some(option => option.id === autoId)) {
+      timer = setTimeout(() => select(autoId), autoDelay);
+    }
+    return true;
+  }
+
+  window.BTKSurveyReview = Object.freeze({ choose, close });
+  window.addEventListener("pagehide", close);
+})();
+
 (() => {
   var __defProp = Object.defineProperty;
   var __export = (target, all3) => {
@@ -50379,7 +50486,10 @@ var<${access}> ${name} : ${structName};`;
             .or(wall([-1.63, 2.04, -3.84], [-1.53, 4.98, 0.94]))
             .or(wall([1.53, 2.04, -3.84], [1.63, 4.98, 0.94]))
             .or(wall([-1.63, 4.9, -3.84], [1.63, 5, 0.94]))
-            .or(wall([-1.59, 2.04, 0.84], [1.59, 4.98, 0.96]));
+            .or(wall([-1.59, 2.04, 0.84], [1.59, 4.98, 0.96]))
+            .or(wall([-1.79, 2.02, -4.04], [-1.53, 4.94, -2.72]))
+            .or(wall([1.53, 2.02, -4.04], [1.79, 4.94, -2.72]))
+            .or(wall([-1.81, 4.88, -4.06], [1.81, 5.1, -2.7]));
         If2(bayHit, () => {
           visibility.assign(0);
         }).ElseIf(plateCount.greaterThan(0), () => {
@@ -50408,6 +50518,12 @@ var<${access}> ${name} : ${structName};`;
       visibility
     );
   });
+  var LANDING_MOUNTS = Object.freeze(
+      [45, 135, 225, 315].map((degrees3) =>
+        Object.freeze({ angle: (degrees3 * Math.PI) / 180, radius: 3.78 }),
+      ),
+    ),
+    FOOT_RADIUS = 6;
   function deviceTier() {
     return performanceTier();
   }
@@ -50599,7 +50715,7 @@ var<${access}> ${name} : ${structName};`;
   var ContactOcclusion = class {
     constructor() {
       let roverCount = ROVER_AXLES.length * 2,
-        contactCount = roverCount + 6;
+        contactCount = roverCount + LANDING_MOUNTS.length;
       ((this.roverCount = roverCount),
         (this.points = Array.from({ length: contactCount }, () => new Vector4())),
         (this.contacts = uniformArray2(this.points, "vec4")),
@@ -50692,7 +50808,7 @@ var<${access}> ${name} : ${structName};`;
           (this.strength = uniform2(0)),
           (this.plume = uniform2(0.075)),
           (this.contrast = uniform2(0.1)),
-          (this.feet = Array.from({ length: 6 }, () => new Vector4())),
+          (this.feet = Array.from({ length: LANDING_MOUNTS.length }, () => new Vector4())),
           (this.footNodes = uniformArray2(this.feet, "vec4")),
           (this.point = new Vector3()),
           (this.tracks = { ax: 0, az: 0, bx: 0, bz: 0, left: 0, right: 0, tau: 70 }),
@@ -50715,7 +50831,7 @@ var<${access}> ${name} : ${structName};`;
                   loose = float2(1).sub(smoothstep3(0.04, 0.32, slope)),
                   cleared = sweep.mul(this.plume).mul(loose).mul(grain2.mul(0.12).add(0.88)),
                   foot = float2(0).toVar();
-                for (let i = 0; i < 6; i++) {
+                for (let i = 0; i < LANDING_MOUNTS.length; i++) {
                   let f = this.footNodes.element(i),
                     q = position.xz.sub(f.xz),
                     patch = float2(1).sub(smoothstep3(0.12, 0.65, q.dot(q))),
@@ -50753,7 +50869,7 @@ var<${access}> ${name} : ${structName};`;
             Math.cos(lander.group.rotation.y),
             Math.sin(lander.group.rotation.y),
           ));
-        for (let i = 0; i < 6; i++) {
+        for (let i = 0; i < LANDING_MOUNTS.length; i++) {
           let pad = lander.legs[i]?.pad;
           pad &&
             (pad.getWorldPosition(this.point),
@@ -50888,7 +51004,7 @@ var<${access}> ${name} : ${structName};`;
     };
   var VEHICLE_HISTORY_KEY = "beyond-known:vehicle-history:v1",
     VEHICLE_ROLES = Object.freeze({
-      rover: "OBSERVATION / SAMPLE RETURN",
+      rover: "SURFACE OBSERVATION",
       surveyor: "TRANSPORT / SUPPLY",
       fleet: "HABITATION / CONTINUOUS LOAD",
     });
@@ -57576,10 +57692,10 @@ body.tx-active #fh-keys {
         ((mission.id = "fh-mission"),
           mission.setAttribute("aria-hidden", "true"),
           (mission.innerHTML =
-            '<span class="experience">AUTO</span><span class="body"><span class="body-code"></span><span class="body-label">SHEAR WORLD</span></span><span class="objective"><span class="objective-label">LANDER SHELL</span><span class="objective-code"></span></span><span class="systems">PWR — · COMMS LOCAL</span>'),
+            '<span class="experience">AUTO</span><span class="body"><span class="body-code"></span><span class="body-label">SHEAR WORLD</span></span><span class="objective"><span class="objective-label">지표 관측</span><span class="objective-code"></span></span><span class="systems">PWR — · COMMS LOCAL</span>'),
           document.body.appendChild(mission),
           renderDotMatrix(mission.querySelector(".body-code"), "P01", { label: "PLANET 01" }),
-          renderDotMatrix(mission.querySelector(".objective-code"), "0/5", { label: "0 / 5" }));
+          renderDotMatrix(mission.querySelector(".objective-code"), "0/2", { label: "0 / 2" }));
         let keys = document.createElement("div");
         ((keys.id = "fh-keys"),
           (keys.innerHTML =
@@ -58646,1038 +58762,6 @@ body.tx-active #fh-keys {
           (this.steer.disabled = blocked || missionHold || !released || !this.explorer));
     }
   };
-  var koreanLabels = (sample3, module, sign4) =>
-      Object.freeze({ sample: sample3, module, sign: sign4 }),
-    RESTORATION_ITEMS = Object.freeze([
-      Object.freeze({
-        at: 24,
-        kind: "structure",
-        structure: 0,
-        sample: "FE–NI ALLOY",
-        module: "FOUNDATION",
-        sign: "METALLIC REFLECTANCE",
-        ko: koreanLabels("철-니켈 합금", "하부 골격", "금속 반사 특성"),
-        color: 14189621,
-        form: "plates",
-        grammar: "shear-alignment",
-      }),
-      Object.freeze({
-        at: 58,
-        kind: "structure",
-        structure: 1,
-        sample: "SILICATE CERAMIC",
-        module: "LOAD PATHS",
-        sign: "SILICATE ABSORPTION FEATURE",
-        ko: koreanLabels("규산염 세라믹", "하중 전달부", "규산염 흡수대 분리"),
-        color: 13219211,
-        form: "prisms",
-        grammar: "spectral-split",
-      }),
-      Object.freeze({
-        at: 96,
-        kind: "structure",
-        structure: 2,
-        sample: "CARBON COMPOSITE",
-        module: "SERVICE / PRESSURE",
-        sign: "LOW REFLECTANCE",
-        ko: koreanLabels("탄소 복합재", "기밀 격실", "저반사율 탄소질 성분"),
-        color: 9414317,
-        form: "nodules",
-        grammar: "signal-absorption",
-      }),
-      Object.freeze({
-        at: 138,
-        kind: "structure",
-        structure: 3,
-        sample: "CONDUCTIVE LATTICE",
-        module: "TRANSFER / VISOR",
-        sign: "METALLIC REFLECTANCE PATTERN",
-        ko: koreanLabels("전도성 격자", "이송 장치·센서 보호창", "금속 격자 반사 특성"),
-        color: 14854475,
-        form: "lattice",
-        grammar: "phase-lock",
-      }),
-      Object.freeze({
-        at: 184,
-        kind: "raw",
-        raw: 0,
-        sample: "N₂ FEEDSTOCK",
-        module: "ATMOSPHERIC FEEDSTOCK",
-        sign: "RAMAN N₂ BAND",
-        ko: koreanLabels("분자 질소(N₂)", "질소계 원료", "N₂ 라만 산란대"),
-        gauge: "N₂",
-        color: 12175812,
-        form: "frost",
-        grammar: "molecular-dispersion",
-      }),
-      Object.freeze({
-        at: 234,
-        kind: "raw",
-        raw: 1,
-        sample: "ALCOHOL FEEDSTOCK · C₂H₅OH",
-        module: "CHEMICAL FEEDSTOCK",
-        sign: "C–O / O–H SPECTRUM",
-        ko: koreanLabels("에탄올(C₂H₅OH)", "유기 화학 원료", "C–O·O–H 진동 흡수대"),
-        gauge: "EtOH",
-        color: 16757276,
-        form: "crystals",
-        grammar: "dual-band",
-      }),
-    ]),
-    STRUCTURAL_MATERIAL_COUNT = 4,
-    RAW_MATERIAL_COUNT = 2,
-    clamp012 = (value) => Math.max(0, Math.min(1, value)),
-    DETECT_RADIUS = 12,
-    HOLD_RADIUS = 1.95,
-    SCAN_RADIUS = 2,
-    CANCEL_RADIUS = 2.85,
-    SCAN_SPEED = 0.12,
-    SCAN_MS = 3600,
-    EVENT_MS = 5400,
-    RAW_FILL_MS = 1600,
-    FIELD_SUBTRACTION_MS = 1800,
-    COMPLETION_GAUGE_START = 0.08,
-    COMPLETION_GAUGE_END = 0.58,
-    smoothstep5 = (value) => {
-      let p = clamp012(value);
-      return p * p * (3 - 2 * p);
-    },
-    hash6 = (n) => {
-      let x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-      return x - Math.floor(x);
-    };
-  function reflectiveMaterial(hex, roughness3 = 0.3) {
-    let base = uniform2(new Color(hex)),
-      material = new MeshBasicNodeMaterial();
-    return (
-      (material.userData.baseColor = base),
-      (material.colorNode = Fn2(() => {
-        let view = normalize3(cameraPosition2.sub(positionWorld2)),
-          n = normalize3(normalWorld2),
-          sun = normalize3(vec32(...cfg().sun)),
-          facing = abs2(dot2(n, view)),
-          incident = dot2(n, sun).max(0),
-          half = normalize3(sun.add(view)),
-          faceGlint = pow5(dot2(n, half).max(0), float2(32 + (1 - roughness3) * 44)),
-          edge = pow5(float2(1).sub(facing), 2.4).mul(incident),
-          colour = base
-            .mul(incident.mul(0.5).add(0.13))
-            .add(
-              vec32(0.76, 0.86, 0.94).mul(
-                edge.mul(0.4).add(faceGlint.mul(0.72 - roughness3 * 0.34)),
-              ),
-            );
-        return vec42(colour, 1);
-      })()),
-      material
-    );
-  }
-  function resourceGeometry(form) {
-    return form === "plates"
-      ? new BoxGeometry(0.34, 0.07, 0.24)
-      : form === "prisms"
-        ? new CylinderGeometry(0.1, 0.17, 0.46, 6)
-        : form === "lattice"
-          ? new TetrahedronGeometry(0.24, 0)
-          : form === "frost"
-            ? new OctahedronGeometry(0.2, 0)
-            : form === "crystals"
-              ? new ConeGeometry(0.16, 0.52, 5)
-              : new IcosahedronGeometry(0.18, 0);
-  }
-  var Restoration = class {
-    constructor(lander, heightAt = () => 0, sites = []) {
-      (installDotMatrixStyles(),
-        (this.lander = lander),
-        (this.heightAt = heightAt),
-        (this.siteData = sites),
-        (this.items = RESTORATION_ITEMS),
-        (this.count = 0),
-        (this.acquiredItems = new Uint8Array(this.items.length)),
-        (this.gaugeValues = new Float32Array(RAW_MATERIAL_COUNT)),
-        (this.gaugeDisplayValues = new Float32Array(RAW_MATERIAL_COUNT)),
-        (this.event = null),
-        (this.subtraction = null),
-        (this.acquisitions = []),
-        (this.holdUntil = 0),
-        (this.state = "approach"),
-        (this.lastDistance = 1 / 0),
-        (this.root = document.getElementById("ti-restoration")),
-        (this.progress = document.getElementById("ti-restoration-progress")),
-        (this.label = document.getElementById("ti-restoration-label")),
-        (this.cells = [...document.querySelectorAll("#ti-restoration-cells i")]),
-        (this.gaugeElements = [
-          ...document.querySelectorAll("#ti-raw-material-gauges .raw-material-gauge"),
-        ]),
-        (this.registrationPhase = document.getElementById("ti-registration-phase")),
-        (this.registrationSample = document.getElementById("ti-registration-sample")),
-        (this.registrationModule = document.getElementById("ti-registration-module")),
-        (this.registrationFixedCode = document.getElementById("ti-registration-fixed-code")),
-        renderDotMatrix(this.registrationFixedCode, "04/04", {
-          label: "외피 구조재 4종 고정 완료",
-        }),
-        (this.registrationReduced = matchMedia("(prefers-reduced-motion: reduce)").matches),
-        (this.registrationReadoutKey = ""),
-        this._buildRegistrationCells(),
-        (this.group = new Group()),
-        (this.group.visible = !0),
-        (this.siteGroup = new Group()),
-        this.group.add(this.siteGroup),
-        (this.sites = []),
-        this._buildSites(),
-        (this.sampleMaterial = reflectiveMaterial(16757276, 0.24)),
-        (this.sample = new Mesh(new BoxGeometry(0.55, 0.06, 0.24), this.sampleMaterial)),
-        this.sample.rotation.set(0.2, 0.42, 0.14),
-        (this.sample.visible = !1),
-        this.group.add(this.sample));
-      let ringPositions = [];
-      for (let i = 0; i <= 48; i++) {
-        let angle = (i / 48) * Math.PI * 2;
-        ringPositions.push(Math.cos(angle), 0, Math.sin(angle));
-      }
-      let ringGeometry = new BufferGeometry();
-      (ringGeometry.setAttribute("position", new Float32BufferAttribute(ringPositions, 3)),
-        (this.ringMaterial = new LineBasicMaterial({
-          color: 16757276,
-          transparent: !0,
-          opacity: 0.5,
-          depthWrite: !1,
-        })),
-        (this.ring = new Line(ringGeometry, this.ringMaterial)),
-        (this.ring.visible = !1),
-        this.group.add(this.ring),
-        (this.particleCount = 64),
-        (this.positions = new Float32Array(this.particleCount * 3)),
-        (this.origins = new Float32Array(this.particleCount * 3)),
-        (this.velocities = new Float32Array(this.particleCount * 3)));
-      let particleGeometry = new BufferGeometry(),
-        position = new BufferAttribute(this.positions, 3);
-      (position.setUsage(DynamicDrawUsage),
-        particleGeometry.setAttribute("position", position),
-        (this.particleMaterial = new PointsMaterial({
-          color: 16757276,
-          size: 0.055,
-          sizeAttenuation: !0,
-          transparent: !0,
-          opacity: 0.72,
-          depthWrite: !1,
-          blending: NormalBlending,
-        })),
-        (this.particles = new Points(particleGeometry, this.particleMaterial)),
-        (this.particles.visible = !1),
-        this.group.add(this.particles),
-        this.reset(0));
-    }
-    _buildSites() {
-      let ringGeometry = new RingGeometry(0.48, 0.5, 64),
-        shadowGeometry = new CircleGeometry(1.25, 40),
-        traceGeometry = new BufferGeometry();
-      traceGeometry.setAttribute(
-        "position",
-        new Float32BufferAttribute([-0.34, 0, 0, 0.34, 0, 0, 0, 0, -0.34, 0, 0, 0.34], 3),
-      );
-      for (let index = 0; index < this.siteData.length; index++) {
-        let data = this.siteData[index];
-        if (!data) continue;
-        let itemIndex = Math.max(
-            0,
-            Math.min(this.items.length - 1, Math.floor(data.item ?? index)),
-          ),
-          item = this.items[itemIndex],
-          root = new Group(),
-          matter = new Group(),
-          shards = [],
-          shardGeometry = resourceGeometry(item.form),
-          y = this.heightAt(data.x, data.z);
-        (root.position.set(data.x, y + 0.018, data.z),
-          (root.rotation.y = data.bearing ?? 0),
-          (root.userData.resource = {
-            item: itemIndex,
-            variant: data.variant ?? 0,
-            form: item.form,
-            grammar: item.grammar,
-          }),
-          root.add(matter));
-        let cool = new Mesh(
-          shadowGeometry,
-          new MeshBasicMaterial({
-            color: itemIndex === 4 ? 6984616 : 1516842,
-            transparent: !0,
-            opacity: itemIndex === 4 ? 0.18 : 0.07,
-            depthWrite: !1,
-          }),
-        );
-        ((cool.rotation.x = -Math.PI / 2),
-          cool.scale.set(1.25, 0.55 + hash6(index * 23) * 0.32, 1),
-          matter.add(cool));
-        let metal = reflectiveMaterial(
-          item.color,
-          itemIndex === 0 || itemIndex === 3 ? 0.16 : 0.34,
-        );
-        for (let j = 0; j < 7; j++) {
-          let a = hash6(index * 71 + j * 13) * Math.PI * 2,
-            r = 0.16 + hash6(index * 89 + j * 17) * 0.72,
-            shard = new Mesh(shardGeometry, metal);
-          shard.position.set(
-            Math.cos(a) * r,
-            0.06 + hash6(j * 31 + index) * 0.15,
-            Math.sin(a) * r * 0.62,
-          );
-          let variantScale = 0.9 + (data.variant ?? 0) * 0.12;
-          (shard.scale.set(
-            (0.45 + hash6(j * 37) * 1.2) * variantScale,
-            (0.16 + hash6(j * 41) * (item.form === "crystals" ? 1.1 : 0.42)) * variantScale,
-            (0.35 + hash6(j * 43) * 0.9) / variantScale,
-          ),
-            shard.rotation.set(hash6(j * 47) * 2, a, hash6(j * 53) * 2),
-            (shard.userData.basePosition = shard.position.clone()),
-            (shard.userData.baseRotation = shard.rotation.clone()),
-            matter.add(shard),
-            shards.push(shard));
-        }
-        let spectra = [];
-        for (let j = 0; j < 3; j++) {
-          let ring = new Mesh(
-            ringGeometry,
-            new MeshBasicMaterial({
-              color: [item.color, 9086392, 12588330][j],
-              transparent: !0,
-              opacity: 0.07 + (itemIndex === 1 || itemIndex === 5 ? 0.06 : 0),
-              depthWrite: !1,
-              blending: AdditiveBlending,
-            }),
-          );
-          ((ring.rotation.x = -Math.PI / 2),
-            ring.scale.setScalar(0.82 + j * 0.42),
-            (ring.position.y = 0.012 + j * 0.006),
-            matter.add(ring),
-            spectra.push(ring));
-        }
-        let count = 24 + itemIndex * 4 + (data.variant ?? 0) * 3,
-          positions = new Float32Array(count * 3);
-        for (let j = 0; j < count; j++) {
-          let a = hash6(index * 131 + j * 19) * Math.PI * 2,
-            r = 0.25 + hash6(index * 151 + j * 29) * 1.15;
-          ((positions[j * 3] = Math.cos(a) * r),
-            (positions[j * 3 + 1] =
-              0.04 + hash6(index * 173 + j * 31) * (itemIndex === 4 ? 0.75 : 0.3)),
-            (positions[j * 3 + 2] = Math.sin(a) * r * 0.7));
-        }
-        let pg = new BufferGeometry();
-        pg.setAttribute("position", new BufferAttribute(positions, 3));
-        let particles = new Points(
-          pg,
-          new PointsMaterial({
-            color: item.color,
-            size: itemIndex === 4 ? 0.042 : 0.026,
-            sizeAttenuation: !0,
-            transparent: !0,
-            opacity: itemIndex === 4 ? 0.42 : 0.18,
-            depthWrite: !1,
-          }),
-        );
-        matter.add(particles);
-        let traceMaterial = new LineBasicMaterial({
-            color: item.color,
-            transparent: !0,
-            opacity: 0,
-            depthWrite: !1,
-          }),
-          trace = new LineSegments(traceGeometry, traceMaterial);
-        ((trace.position.y = 0.035),
-          (trace.rotation.y = -(data.bearing ?? 0)),
-          (trace.visible = !1),
-          root.add(trace),
-          this.siteGroup.add(root),
-          this.sites.push({
-            root,
-            matter,
-            cool,
-            shards,
-            spectra,
-            particles,
-            trace,
-            data,
-            itemIndex,
-            acquired: !1,
-          }));
-      }
-    }
-    get complete() {
-      return this.count >= this.items.length;
-    }
-    get completion() {
-      return this.count / this.items.length;
-    }
-    get structuralCount() {
-      let count = 0;
-      for (let index = 0; index < STRUCTURAL_MATERIAL_COUNT; index++)
-        count += this.acquiredItems[index];
-      return count;
-    }
-    get structureComplete() {
-      return this.structuralCount >= STRUCTURAL_MATERIAL_COUNT;
-    }
-    get rawCount() {
-      let count = 0;
-      for (let index = STRUCTURAL_MATERIAL_COUNT; index < this.items.length; index++)
-        count += this.acquiredItems[index];
-      return count;
-    }
-    get rawMaterials() {
-      return this.items.slice(STRUCTURAL_MATERIAL_COUNT).map((item, index) => ({
-        code: item.gauge,
-        label: item.module,
-        sample: item.sample,
-        value: Number(this.gaugeValues[index] ?? 0),
-        acquired: !!this.acquiredItems[STRUCTURAL_MATERIAL_COUNT + index],
-      }));
-    }
-    get acquiredSites() {
-      return this.items
-        .map((_item, itemIndex) =>
-          this.sites.find((site) => site.itemIndex === itemIndex && site.acquired),
-        )
-        .filter(Boolean);
-    }
-    get subtractionProgress() {
-      return this.subtraction?.progress ?? (this.complete ? 1 : 0);
-    }
-    consumeAcquisitions() {
-      return this.acquisitions.splice(0);
-    }
-    get scanning() {
-      return !!this.event && !this.event.committed;
-    }
-    holding(now2) {
-      return !!this.event && now2 < this.holdUntil;
-    }
-    shouldHold(probe) {
-      if (this.complete || !probe) return !1;
-      let site = this._nearestAvailableSite(probe);
-      return !!site && Math.hypot(probe.x - site.data.x, probe.z - site.data.z) <= HOLD_RADIUS;
-    }
-    get target() {
-      let itemIndex = this.acquiredItems.findIndex((acquired) => !acquired);
-      return itemIndex < 0
-        ? null
-        : (this.sites.find((site) => site.itemIndex === itemIndex && site.data.primary)?.data ??
-            this.sites.find((site) => site.itemIndex === itemIndex)?.data ??
-            null);
-    }
-    get scanFocus() {
-      return this.event ? (this.sites[this.event.index]?.data ?? null) : null;
-    }
-    _nearestAvailableSite(probe) {
-      let nearest = null,
-        distance3 = 1 / 0;
-      for (let site of this.sites) {
-        if (this.acquiredItems[site.itemIndex]) continue;
-        let nextDistance = Math.hypot(probe.x - site.data.x, probe.z - site.data.z);
-        nextDistance >= distance3 || ((nearest = site), (distance3 = nextDistance));
-      }
-      return nearest;
-    }
-    snapshot() {
-      return {
-        count: this.count,
-        complete: this.complete,
-        state: this.state,
-        structure: {
-          count: this.structuralCount,
-          total: STRUCTURAL_MATERIAL_COUNT,
-          complete: this.structureComplete,
-        },
-        rawMaterials: {
-          count: this.rawCount,
-          total: RAW_MATERIAL_COUNT,
-          gauges: this.rawMaterials,
-        },
-        fieldSubtraction: {
-          active: !!this.subtraction && !this.subtraction.complete,
-          complete: !!this.subtraction?.complete,
-          progress: this.subtractionProgress,
-          traces: this.sites.reduce((count, site) => count + (site.acquired ? 1 : 0), 0),
-          potentials: this.subtraction?.complete
-            ? 0
-            : this.sites.reduce(
-                (count, site) =>
-                  count + (this.acquiredItems[site.itemIndex] && !site.acquired ? 1 : 0),
-                0,
-              ),
-          subtracted: this.subtraction?.complete
-            ? this.sites.reduce(
-                (count, site) =>
-                  count + (this.acquiredItems[site.itemIndex] && !site.acquired ? 1 : 0),
-                0,
-              )
-            : 0,
-        },
-        distance: this.lastDistance,
-        scanning: this.scanning,
-        registration: {
-          active: !!this.root?.classList.contains("registering"),
-          fixed: !!this.root?.classList.contains("registration-fixed"),
-          out: !!this.root?.classList.contains("registration-out"),
-          progress: Number(this.root?.style.getPropertyValue("--registration-progress") || 0),
-          registered: this.cells.reduce(
-            (sum, cell) => sum + (cell.classList.contains("registered") ? 1 : 0),
-            0,
-          ),
-          activeIndex: this.cells.findIndex((cell) =>
-            cell.classList.contains("registration-active"),
-          ),
-          phase: this.registrationPhase?.textContent ?? "",
-          sample: this.registrationSample?.textContent ?? "",
-          module: this.registrationModule?.textContent ?? "",
-          resources: this.rawMaterials.map((resource, index) => ({
-            ...resource,
-            displayedValue: Number(this.gaugeDisplayValues[index] ?? 0),
-          })),
-          reduced: this.registrationReduced,
-        },
-      };
-    }
-    _defaultStatusText() {
-      return this.complete
-        ? "착륙선 외피와 원료 확보 완료"
-        : this.structureComplete
-          ? `외피 구조재 고정 · 원료 ${this.rawCount} / ${RAW_MATERIAL_COUNT}`
-          : this.count
-            ? "현장 시료 식별 완료"
-            : "설계 상태 · 외피 구조재 4종과 원료 2종 필요";
-    }
-    _syncUi(message = "") {
-      this.progress &&
-        (this.progress.textContent = `외피 구조재 ${this.structuralCount} / ${STRUCTURAL_MATERIAL_COUNT} · 원료 ${this.rawCount} / ${RAW_MATERIAL_COUNT}`);
-      for (let i = 0; i < this.cells.length; i++)
-        this.cells[i].classList.toggle("on", !!this.acquiredItems[i]);
-      (this._syncGauges(),
-        this.label && (this.label.textContent = message || this._defaultStatusText()),
-        this.root?.classList.toggle("complete", this.complete));
-    }
-    _syncGauges(values = this.gaugeValues, completionCharge = false) {
-      this.gaugeElements.forEach((element, index) => {
-        const value = clamp012(values[index] ?? 0);
-        this.gaugeDisplayValues[index] = value;
-
-        const level = value.toFixed(3);
-        const percent = String(Math.round(value * 100));
-        const active =
-          completionCharge || (this.event?.item?.kind === "raw" && this.event.item.raw === index);
-
-        if (
-          element.style.getPropertyValue("--raw-material-level") !== level ||
-          element.style.getPropertyPriority("--raw-material-level")
-        ) {
-          element.style.setProperty("--raw-material-level", level);
-        }
-        element.classList.toggle("on", value >= 0.999);
-        element.classList.toggle("active", active);
-
-        const output = element.querySelector("small");
-        const formattedPercent = `${percent.padStart(3, "0")}%`;
-        if (output && output.textContent !== formattedPercent) {
-          output.textContent = formattedPercent;
-        }
-        const meter = element.querySelector('[role="meter"]');
-        if (meter && meter.getAttribute("aria-valuenow") !== percent) {
-          meter.setAttribute("aria-valuenow", percent);
-        }
-      });
-    }
-    _buildRegistrationCells() {
-      (this.cells.forEach((cell, index) => {
-        let item = this.items[index];
-        if (!item) return;
-        let number = document.createElement("b"),
-          sample3 = document.createElement("span"),
-          module = document.createElement("small");
-        ((number.textContent = String(index + 1).padStart(2, "0")),
-          (sample3.textContent = item.ko.sample),
-          (module.textContent = item.ko.module),
-          cell.replaceChildren(number, sample3, module),
-          cell.style.setProperty(
-            "--material-colour",
-            `#${item.color.toString(16).padStart(6, "0")}`,
-          ));
-      }),
-        this.gaugeElements.forEach((element3, index) => {
-          let item = this.items[STRUCTURAL_MATERIAL_COUNT + index];
-          if (!item) return;
-          let code3 = document.createElement("b"),
-            label3 = document.createElement("span"),
-            value = document.createElement("small"),
-            meter = document.createElement("i"),
-            fill = document.createElement("em");
-          ((code3.textContent = item.gauge),
-            (label3.textContent = item.ko.module),
-            (value.textContent = "000%"),
-            (meter.className = "raw-material-track"),
-            meter.setAttribute("role", "meter"),
-            meter.setAttribute("aria-label", `${item.gauge} ${item.ko.module}`),
-            meter.setAttribute("aria-valuemin", "0"),
-            meter.setAttribute("aria-valuemax", "100"),
-            meter.setAttribute("aria-valuenow", "0"),
-            meter.appendChild(fill),
-            element3.replaceChildren(code3, label3, value, meter),
-            element3.style.setProperty(
-              "--material-colour",
-              `#${item.color.toString(16).padStart(6, "0")}`,
-            ));
-        }),
-        this._syncGauges());
-    }
-    setCompletionRegistration(registration = null, timelineProgress = 0) {
-      if (!this.root) return;
-      if (!registration) {
-        (this.root.classList.remove("registering", "registration-fixed", "registration-out"),
-          this.root.style.removeProperty("--registration-progress"),
-          (this.registrationReadoutKey = ""));
-        for (let cell of this.cells)
-          (cell.classList.remove("registered", "registration-active"),
-            cell.style.removeProperty("--registration-weight"),
-            cell.style.removeProperty("--registration-opacity"));
-        this._syncGauges();
-        return;
-      }
-      let timeline = clamp012(timelineProgress),
-        completionGaugeLevel = smoothstep5(
-          (timeline - COMPLETION_GAUGE_START) / (COMPLETION_GAUGE_END - COMPLETION_GAUGE_START),
-        );
-      this._syncGauges(
-        new Array(RAW_MATERIAL_COUNT).fill(completionGaugeLevel),
-        completionGaugeLevel > 0 && completionGaugeLevel < 0.999,
-      );
-      let allSolid = this.lander.parts.every((part) => part.state === "solid"),
-        registered = this.registrationReduced ? this.cells.length : 0;
-      if (!this.registrationReduced)
-        for (let index = 0; index < registration.registered.length; index++)
-          registration.registered[index] && registered++;
-      let fixed = allSolid && (this.registrationReduced || registration.progress >= 0.7),
-        activeIndex =
-          this.registrationReduced || fixed
-            ? STRUCTURAL_MATERIAL_COUNT - 1
-            : Math.max(0, Math.min(STRUCTURAL_MATERIAL_COUNT - 1, registration.activeIndex));
-      (this.root.classList.add("registering"),
-        this.root.classList.toggle("registration-fixed", fixed),
-        this.root.classList.toggle("registration-out", timeline >= 0.82),
-        this.root.style.setProperty("--registration-progress", timeline.toFixed(4)),
-        this.cells.forEach((cell, index) => {
-          let isRegistered = this.registrationReduced || !!registration.registered[index];
-          (cell.classList.toggle("registered", isRegistered),
-            cell.classList.toggle("registration-active", !fixed && index === activeIndex));
-          let weight = this.registrationReduced ? 1 : Number(registration.weights[index] ?? 0);
-          (cell.style.setProperty("--registration-weight", weight.toFixed(3)),
-            cell.style.setProperty(
-              "--registration-opacity",
-              Math.min(0.13, weight * 0.13).toFixed(3),
-            ));
-        }));
-      let item = this.items[activeIndex],
-        key3 = fixed ? "fixed" : `${activeIndex}:${registered}`;
-      key3 !== this.registrationReadoutKey &&
-        ((this.registrationReadoutKey = key3),
-        fixed
-          ? (this.registrationPhase && (this.registrationPhase.textContent = "계획 04 → 확인 04"),
-            this.registrationSample && (this.registrationSample.textContent = "착륙선 외피 고정"),
-            this.registrationModule &&
-              (this.registrationModule.textContent =
-                "관측 완료 · 외피 구조재 4종 고정 · 원료 2종 적재"))
-          : (this.registrationPhase &&
-              (this.registrationPhase.textContent = `구성재 등록 · ${String(registered).padStart(2, "0")} / 04`),
-            this.registrationSample && (this.registrationSample.textContent = item.ko.sample),
-            this.registrationModule &&
-              (this.registrationModule.textContent = `${item.ko.sign} → ${item.ko.module}`)));
-    }
-    _beginFieldSubtraction(now2) {
-      this.subtraction = { t0: now2, progress: 0, complete: !1 };
-    }
-    _updateFieldSubtraction(now2) {
-      !this.subtraction ||
-        this.subtraction.complete ||
-        ((this.subtraction.progress = smoothstep5(
-          (now2 - this.subtraction.t0) / FIELD_SUBTRACTION_MS,
-        )),
-        (this.subtraction.complete = this.subtraction.progress >= 0.999));
-    }
-    _animateSiteGrammar(site, now2, index) {
-      let phase = now2 * 0.001 + index * 0.73,
-        pulse = 0.5 + Math.sin(phase * 1.1) * 0.5,
-        targetGain = site.data === this.target ? 1 : 0.55;
-      (site.matter.rotation.set(0, 0, 0),
-        site.matter.scale.setScalar(1),
-        site.particles.scale.setScalar(1),
-        (site.cool.material.opacity = site.itemIndex === 4 ? 0.18 : 0.07));
-      for (let i = 0; i < site.shards.length; i++) {
-        let shard = site.shards[i],
-          position = shard.userData.basePosition,
-          rotation = shard.userData.baseRotation;
-        (shard.position.copy(position), shard.rotation.copy(rotation));
-      }
-      if (
-        (site.spectra.forEach((ring, ringIndex) => {
-          (ring.scale.setScalar(0.82 + ringIndex * 0.42),
-            (ring.material.opacity = (ringIndex < 2 ? 0.055 : 0.032) * targetGain));
-        }),
-        (site.particles.material.opacity = (site.itemIndex === 4 ? 0.38 : 0.14) * targetGain),
-        site.itemIndex === 0)
-      ) {
-        let alignment = 0.58 + pulse * 0.3;
-        ((site.matter.scale.z = 0.72),
-          site.shards.forEach((shard, shardIndex) => {
-            let base = shard.userData.baseRotation;
-            ((shard.rotation.x = base.x * (1 - alignment)),
-              (shard.rotation.y = base.y * 0.16 + (shardIndex % 2 ? 0.035 : -0.035)),
-              (shard.rotation.z = base.z * (1 - alignment)));
-          }));
-      } else if (site.itemIndex === 1) {
-        let split3 = Math.sin(phase * 1.45) * 0.12;
-        (site.spectra.forEach((ring, ringIndex) => {
-          let base = 0.82 + ringIndex * 0.42;
-          (ring.scale.set(base * (1 + split3 * (ringIndex + 1)), base * (1 - split3), 1),
-            (ring.material.opacity = (0.075 + ringIndex * 0.025) * targetGain));
-        }),
-          site.shards.forEach((shard, shardIndex) => {
-            shard.position.y += (shardIndex % 2 ? 1 : -1) * split3 * 0.18;
-          }));
-      } else if (site.itemIndex === 2) {
-        let absorption = 0.9 - pulse * 0.1;
-        (site.matter.scale.setScalar(absorption),
-          site.spectra.forEach((ring) => {
-            ring.material.opacity = 0.012 * targetGain;
-          }),
-          (site.particles.material.opacity = 0.035 * targetGain),
-          site.shards.forEach((shard) => {
-            shard.position.y *= 0.68;
-          }));
-      } else if (site.itemIndex === 3) {
-        let locked = Math.floor(((phase * 0.42) % 1) * 4) * Math.PI * 0.5;
-        ((site.matter.rotation.y = locked * 0.08),
-          site.shards.forEach((shard, shardIndex) => {
-            ((shard.rotation.x =
-              Math.round(shard.userData.baseRotation.x / (Math.PI * 0.5)) * Math.PI * 0.5),
-              (shard.rotation.y = (shardIndex % 4) * Math.PI * 0.5),
-              (shard.rotation.z = 0));
-          }),
-          site.spectra.forEach((ring) => {
-            ring.material.opacity = (0.055 + pulse * 0.055) * targetGain;
-          }));
-      } else if (site.itemIndex === 4) {
-        let dispersion3 = (phase * 0.28) % 1;
-        (site.particles.scale.set(
-          0.72 + dispersion3 * 0.95,
-          0.8 + dispersion3 * 1.35,
-          0.72 + dispersion3 * 0.95,
-        ),
-          (site.particles.material.opacity = (1 - dispersion3) * 0.48 * targetGain),
-          site.shards.forEach((shard, shardIndex) => {
-            shard.position.y += Math.sin(phase * 1.25 + shardIndex) * 0.04 + dispersion3 * 0.05;
-          }));
-      } else
-        (site.spectra.forEach((ring, ringIndex) => {
-          let band =
-              ringIndex < 2
-                ? 0.5 + Math.sin(phase * (ringIndex ? 1.72 : 1.08) + ringIndex * 1.6) * 0.5
-                : 0,
-            base = 0.86 + ringIndex * 0.48;
-          (ring.scale.setScalar(base + band * 0.16),
-            (ring.material.opacity = (ringIndex < 2 ? 0.055 + band * 0.13 : 0.008) * targetGain));
-        }),
-          site.shards.forEach((shard, shardIndex) => {
-            shard.rotation.y += (shardIndex % 2 ? 1 : -1) * Math.sin(phase * 0.72) * 0.18;
-          }));
-    }
-    _syncSiteState(site, now2, index) {
-      this._animateSiteGrammar(site, now2, index);
-      let itemResolved = !!this.acquiredItems[site.itemIndex],
-        selected = itemResolved && site.acquired,
-        potential2 = itemResolved && !selected,
-        subtraction = this.subtractionProgress;
-      if (
-        ((site.trace.visible = selected),
-        (site.trace.material.opacity = selected ? 0.26 + subtraction * 0.22 : 0),
-        site.trace.scale.setScalar(0.86 + Math.sin(now2 * 7e-4 + index) * 0.035),
-        selected)
-      ) {
-        ((site.matter.visible = !1), (site.root.visible = !0));
-        return;
-      }
-      if (potential2) {
-        let remainder = this.complete ? 1 - subtraction : 1;
-        ((site.matter.visible = remainder > 0.001),
-          (site.root.visible = site.matter.visible),
-          site.matter.scale.multiplyScalar(
-            (0.24 + Math.sin(now2 * 8e-4 + index) * 0.015) * remainder,
-          ),
-          (site.cool.material.opacity *= 0.18 * remainder),
-          (site.particles.material.opacity *= 0.16 * remainder),
-          site.spectra.forEach((ring) => {
-            ring.material.opacity *= 0.22 * remainder;
-          }));
-        return;
-      }
-      ((site.matter.visible = !0), (site.root.visible = !0));
-    }
-    _seedParticles(index) {
-      for (let i = 0; i < this.particleCount; i++) {
-        let p = i * 3,
-          angle = hash6(index * 101 + i * 7) * Math.PI * 2,
-          radius = 0.12 + hash6(index * 137 + i * 11) * 0.52;
-        ((this.origins[p] = Math.cos(angle) * radius),
-          (this.origins[p + 1] = hash6(index * 149 + i * 13) * 0.18),
-          (this.origins[p + 2] = Math.sin(angle) * radius),
-          (this.velocities[p] = Math.cos(angle) * (0.1 + hash6(i * 17 + index) * 0.34)),
-          (this.velocities[p + 1] = 0.18 + hash6(i * 19 + index) * 0.56),
-          (this.velocities[p + 2] = Math.sin(angle) * (0.1 + hash6(i * 23 + index) * 0.34)));
-      }
-    }
-    _begin(v, now2, siteIndex) {
-      let site = this.sites[siteIndex],
-        item = this.items[site.itemIndex];
-      ((this.sampleBaseY = this.heightAt(site.data.x, site.data.z) + 0.24),
-        this.sample.position.set(site.data.x, this.sampleBaseY, site.data.z),
-        this.ring.position.set(
-          site.data.x,
-          this.heightAt(site.data.x, site.data.z) + 0.04,
-          site.data.z,
-        ),
-        this.particles.position.set(
-          site.data.x,
-          this.heightAt(site.data.x, site.data.z) + 0.04,
-          site.data.z,
-        ),
-        (this.sample.visible = !1),
-        (this.ring.visible = this.particles.visible = !0),
-        this.sampleMaterial.userData.baseColor.value.setHex(item.color),
-        this.ringMaterial.color.setHex(item.color),
-        this.particleMaterial.color.setHex(item.color),
-        this._seedParticles(siteIndex),
-        (this.event = {
-          index: siteIndex,
-          itemIndex: site.itemIndex,
-          item,
-          t0: now2,
-          committed: !1,
-        }),
-        (this.state = "scanning"),
-        (this.holdUntil = now2 + EVENT_MS),
-        this._syncUi(`분광 특성 검출 · ${item.ko.sign}`),
-        this.root?.classList.add("active"));
-    }
-    acquireAll(v, now2 = performance.now()) {
-      if (
-        this.complete ||
-        ((this.event = null),
-        (this.holdUntil = 0),
-        !this.lander.restorationComplete && !this.lander.restoreAll(now2))
-      )
-        return !1;
-      let forwardX = -Math.sin(v.heading),
-        forwardZ = -Math.cos(v.heading);
-      (this.sample.position.set(v.x + forwardX * 0.35, v.ground + 0.18, v.z + forwardZ * 0.35),
-        (this.sampleBaseY = this.sample.position.y),
-        this.ring.position.copy(this.sample.position),
-        (this.ring.position.y -= 0.12),
-        this.particles.position.copy(this.ring.position),
-        (this.sample.visible = !1),
-        (this.ring.visible = this.particles.visible = !0),
-        this.sampleMaterial.userData.baseColor.value.setHex(16757276),
-        this.ringMaterial.color.setHex(16757276),
-        this.particleMaterial.color.setHex(16757276),
-        this._seedParticles(this.items.length),
-        (this.event = {
-          index: 0,
-          itemIndex: 0,
-          item: {
-            sample: "4 STRUCTURES + 2 RAW MATERIALS",
-            ko: { sample: "외피 구조재 4종·원료 2종", module: "탐사 적재물" },
-            module: "MISSION LOADOUT",
-          },
-          t0: now2,
-          committed: !0,
-          all: !0,
-        }),
-        (this.count = this.items.length),
-        this.acquiredItems.fill(1));
-      for (let site of this.sites) site.acquired = !1;
-      for (let itemIndex = 0; itemIndex < this.items.length; itemIndex++) {
-        let primary =
-          this.sites.find((site) => site.itemIndex === itemIndex && site.data.primary) ??
-          this.sites.find((site) => site.itemIndex === itemIndex);
-        primary &&
-          ((primary.acquired = !0),
-          this.acquisitions.push({ itemIndex, siteIndex: this.sites.indexOf(primary), at: now2 }));
-      }
-      return (
-        this._beginFieldSubtraction(now2),
-        this.gaugeValues.fill(1),
-        (this.holdUntil = now2 + EVENT_MS),
-        (this.state = "acquired"),
-        (this.group.visible = !0),
-        this.root?.classList.add("active"),
-        this._syncUi("외피 구조재 4종·원료 2종 확보"),
-        !0
-      );
-    }
-    _animate(now2) {
-      let age = Math.max(0, (now2 - this.event.t0) / 1e3),
-        integration = clamp012(age / (SCAN_MS / 1e3)),
-        appear = clamp012(age / 0.44),
-        dissolve = 1 - clamp012((age - 4.25) / 0.95),
-        envelope = appear * dissolve;
-      ((this.sample.position.y =
-        this.sampleBaseY + Math.sin(age * 3.1) * 0.035 + clamp012(age / 1.1) * 0.18),
-        (this.sample.rotation.y += 0.018),
-        this.sample.scale.setScalar(0.72 + envelope * 0.52),
-        this.ring.scale.setScalar(0.42 + integration * 1.48),
-        (this.ringMaterial.opacity = envelope * (0.2 + integration * 0.38)),
-        (this.particleMaterial.opacity = envelope * (0.28 + integration * 0.44)));
-      for (let i = 0; i < this.particleCount; i++) {
-        let p = i * 3,
-          phase = (age + hash6(i * 31) * 0.58) % 1.25;
-        ((this.positions[p] = this.origins[p] + this.velocities[p] * phase),
-          (this.positions[p + 1] =
-            this.origins[p + 1] + this.velocities[p + 1] * phase - phase * phase * 0.17),
-          (this.positions[p + 2] = this.origins[p + 2] + this.velocities[p + 2] * phase));
-      }
-      this.particles.geometry.attributes.position.needsUpdate = !0;
-    }
-    update(v, now2, active = !0) {
-      if (((this.group.visible = active), !active)) return;
-      this._updateFieldSubtraction(now2);
-      for (let i = 0; i < this.sites.length; i++) this._syncSiteState(this.sites[i], now2, i);
-      if (!this.event) {
-        let site2 = this._nearestAvailableSite(v);
-        ((this.lastDistance = site2 ? Math.hypot(v.x - site2.data.x, v.z - site2.data.z) : 1 / 0),
-          this.complete
-            ? (this.state = "complete")
-            : site2 &&
-              ((this.state =
-                this.lastDistance <= SCAN_RADIUS
-                  ? "settling"
-                  : this.lastDistance <= DETECT_RADIUS
-                    ? "detected"
-                    : "approach"),
-              this.lastDistance <= SCAN_RADIUS && Math.abs(v.speed) <= SCAN_SPEED
-                ? this._begin(v, now2, this.sites.indexOf(site2))
-                : this.lastDistance <= HOLD_RADIUS &&
-                  this._syncUi(`시료 채취 거리 유지 · ${this.items[site2.itemIndex].ko.sign}`)));
-        return;
-      }
-      if (this.event.all) {
-        ((this.lastDistance = 0),
-          this._animate(now2),
-          now2 - this.event.t0 >= EVENT_MS &&
-            ((this.event = null),
-            (this.holdUntil = 0),
-            (this.state = "complete"),
-            (this.sample.visible = this.ring.visible = this.particles.visible = !1),
-            this.root?.classList.remove("active"),
-            this._syncUi("착륙선 외피 고정 · 원료 2종 적재 완료")));
-        return;
-      }
-      let site = this.sites[this.event.index];
-      if (
-        ((this.lastDistance = site ? Math.hypot(v.x - site.data.x, v.z - site.data.z) : 1 / 0),
-        !site || this.lastDistance > CANCEL_RADIUS || Math.abs(v.speed) > 0.18)
-      ) {
-        (this.event.committed &&
-          this.event.item.kind === "raw" &&
-          (this.gaugeValues[this.event.item.raw] = 1),
-          (this.event = null),
-          (this.holdUntil = 0),
-          this.root?.classList.remove("active"),
-          (this.state = "detected"),
-          (this.sample.visible = this.ring.visible = this.particles.visible = !1),
-          this._syncUi("분광 측정 중단 · 측정 지점에 다시 접근해 주세요"));
-        return;
-      }
-      if ((this._animate(now2), this.event.committed && this.event.item.kind === "raw")) {
-        let gaugeIndex = this.event.item.raw,
-          value = smoothstep5((now2 - this.event.committedAt) / RAW_FILL_MS);
-        value !== this.gaugeValues[gaugeIndex] &&
-          ((this.gaugeValues[gaugeIndex] = value), this._syncGauges());
-      }
-      let ageMs = now2 - this.event.t0;
-      if (
-        (!this.event.committed &&
-          ageMs >= SCAN_MS &&
-          (this.event.item.kind !== "structure" ||
-            this.lander.restorePart(this.event.item.structure, now2)) &&
-          ((this.event.committed = !0),
-          (this.event.committedAt = now2),
-          (this.state = "acquired"),
-          (this.acquiredItems[this.event.itemIndex] = 1),
-          this.count++,
-          (site.acquired = !0),
-          this.acquisitions.push({
-            itemIndex: this.event.itemIndex,
-            siteIndex: this.event.index,
-            at: now2,
-          }),
-          this.complete
-            ? (this._beginFieldSubtraction(now2),
-              this._syncUi("현장 시료 회수 완료 · 좌표 기록 6건 생성"))
-            : this._syncUi(`시료 채취 완료 · ${this.event.item.ko.sample}`)),
-        ageMs >= EVENT_MS)
-      ) {
-        let module = this.event.item.ko.module;
-        (this.event.item.kind === "raw" && (this.gaugeValues[this.event.item.raw] = 1),
-          (this.event = null),
-          (this.holdUntil = 0),
-          (this.state = this.complete ? "complete" : "approach"),
-          (this.sample.visible = this.ring.visible = this.particles.visible = !1),
-          this.root?.classList.remove("active"),
-          this._syncUi(
-            this.complete ? "현장 시료 회수 완료 · 좌표 기록 6건 생성" : `${module} · 적재 완료`,
-          ));
-      }
-    }
-    checkpoint() {
-      return Array.from(this.acquiredItems, (acquired, index) =>
-        acquired ? this.sites.findIndex((site) => site.itemIndex === index && site.acquired) : -1,
-      );
-    }
-    reset(level = 0, selections = null) {
-      ((this.count = Math.max(0, Math.min(this.items.length, Math.floor(level)))),
-        this.acquiredItems.fill(0));
-      for (let index = 0; index < this.count; index++) this.acquiredItems[index] = 1;
-      if (selections) {
-        for (let i = 0; i < this.items.length; i++)
-          this.acquiredItems[i] =
-            selections[i] >= 0 && this.sites[selections[i]]?.itemIndex === i ? 1 : 0;
-        this.count = this.acquiredItems.reduce((sum, n) => sum + n, 0);
-      }
-      for (let i = 0; i < this.gaugeValues.length; i++)
-        this.gaugeValues[i] = this.acquiredItems[STRUCTURAL_MATERIAL_COUNT + i] ? 1 : 0;
-      (this.gaugeDisplayValues.set(this.gaugeValues),
-        (this.event = null),
-        (this.subtraction = null),
-        (this.acquisitions.length = 0),
-        (this.holdUntil = 0),
-        (this.state = this.complete ? "complete" : "approach"),
-        (this.lastDistance = 1 / 0),
-        (this.group.visible = !0),
-        (this.sample.visible = this.ring.visible = this.particles.visible = !1),
-        this.root?.classList.remove("active"),
-        this.setCompletionRegistration(null),
-        this.lander.setRestorationLevel(
-          Array.from(this.acquiredItems).slice(0, STRUCTURAL_MATERIAL_COUNT),
-        ));
-      for (let site of this.sites)
-        ((site.acquired = !1), (site.root.visible = !this.acquiredItems[site.itemIndex]));
-      for (let itemIndex = 0; itemIndex < this.acquiredItems.length; itemIndex++) {
-        if (!this.acquiredItems[itemIndex]) continue;
-        let primary =
-          (selections ? this.sites[selections[itemIndex]] : null) ??
-          this.sites.find((site) => site.itemIndex === itemIndex && site.data.primary) ??
-          this.sites.find((site) => site.itemIndex === itemIndex);
-        primary && (primary.acquired = !0);
-      }
-      (this.complete && (this.subtraction = { t0: 0, progress: 1, complete: !0 }), this._syncUi());
-    }
-  };
   var clamp013 = (value) => Math.max(0, Math.min(1, value)),
     smooth3 = (value) => {
       let p = clamp013(value);
@@ -59826,31 +58910,32 @@ body.tx-active #fh-keys {
               Math.min(nearBay ? 0.24 : 0.47, remaining * 0.16) * Math.max(0, Math.cos(error2));
           this.rover.scriptedDrive = { throttle, steer };
           let aligned =
-              Math.abs(local2.x) < 0.06 &&
-              Math.abs(wrap(this.rover.heading - this.lander.group.rotation.y - Math.PI)) < 0.04,
-            contained = this.rover.contacts().every(({ x, z }) => {
-              let point = this.lander.dockingLocal(x, z),
-                sideClearance = cfg().vehicle.chassis.wheelW * 0.69 + 0.015;
-              return (
-                Math.abs(point.x) < this.lander.dock.halfWidth - sideClearance &&
-                point.z > this.lander.dock.hatchZ + 0.3 &&
-                point.z < this.lander.dock.backZ - 0.15
-              );
-            });
-          remaining < 0.06 &&
-            aligned &&
-            contained &&
-            Math.abs(this.rover.speed) < 0.06 &&
+            Math.abs(local2.x) < 0.06 &&
+            Math.abs(wrap(this.rover.heading - this.lander.group.rotation.y - Math.PI)) < 0.04;
+          if (remaining < 0.06 && aligned && Math.abs(this.rover.speed) < 0.06) {
+            let sideClearance = cfg().vehicle.chassis.wheelW * 0.69 + 0.015;
+            if (
+              !this.rover.contacts().every(({ x, z }) => {
+                let point = this.lander.dockingLocal(x, z);
+                return (
+                  Math.abs(point.x) < this.lander.dock.halfWidth - sideClearance &&
+                  point.z > this.lander.dock.hatchZ + 0.3 &&
+                  point.z < this.lander.dock.backZ - 0.15
+                );
+              })
+            )
+              return;
             ((this.rover.scriptedDrive = { throttle: 0, steer: 0 }),
-            (this.rover.stowedIn = this.lander),
-            (this.phase = "secure"),
-            (this.t0 = now2),
-            this.onCue?.("secure", now2));
+              (this.rover.stowedIn = this.lander),
+              (this.phase = "secure"),
+              (this.t0 = now2),
+              this.onCue?.("secure", now2));
+          }
           return;
         }
         if (this.phase === "secure") {
           ((this.rover.scriptedDrive = { throttle: 0, steer: 0 }),
-            this.lander.setDockLights(1 - smooth3(elapsed / 2500)));
+            this.lander.setDockLights(1 - smooth3((elapsed - 2100) / 500)));
           let local2 = this.lander.dockingLocal(this.rover.pos.x, this.rover.pos.z);
           (this.lander.setHoldDown(smooth3((elapsed - 600) / 1500), local2.z),
             elapsed >= 2700 &&
@@ -59871,8 +58956,7 @@ body.tx-active #fh-keys {
       afterRover() {
         !this.started ||
           this.phase === "compress-out" ||
-          ((this.phase === "closing" || this.phase === "docked") &&
-            (this.rover.group.visible = !1));
+          (this.phase === "docked" && (this.rover.group.visible = !1));
       }
       reset() {
         (this.effect.finish(),
@@ -60285,6 +59369,7 @@ body.ti-voyage #ti-transfer-trigger {
         (this.t0 = now2),
         (this.swapped = !0),
         (this.rover.stowedIn = this.lander),
+        this.lander.setHoldDown(1),
         this.lander.setLegFold(1),
         (this.lander.group.position.y = this.baseY + this.arrivalProfile.height),
         (this.group.visible = !1),
@@ -60384,6 +59469,7 @@ body.ti-voyage #ti-transfer-trigger {
             ((this.swapPending = !0),
             await this.onSwap?.(this.destination),
             (this.rover.stowedIn = this.lander),
+            this.lander.setHoldDown(1),
             (this.rover.surfaceOverride = this._surface),
             (this.swapped = !0),
             (this.swapPending = !1),
@@ -60460,23 +59546,21 @@ body.ti-voyage #ti-transfer-trigger {
         return;
       }
       if (this.phase === "deploy") {
-        if ((this.lander.setRamp(smooth4(elapsed / 2400)), elapsed >= 2400)) {
-          (this.lander.setRamp(1), (this.rover.surfaceOverride = this._surface));
-          let inside = this.lander.dockingPoint(-0.62, 0),
-            outside = this.lander.dockingPoint(
-              (this.lander.dock.entryZ ?? this.lander.dock.toeZ) - 2,
-              0,
-            ),
-            heading = Math.atan2(-(outside.x - inside.x), -(outside.z - inside.z));
+        if (!this.egressPlaced) {
+          let berth = this.lander.dockingPoint(-0.58, 0);
           ((this.rover.stowedIn = null),
-            this.rover.teleport(inside.x, inside.z, heading),
-            this.rover.update(0),
-            (this.rover.group.visible = !0),
-            (this.egressPlaced = !0),
+            (this.rover.surfaceOverride = this._surface),
+            this.rover.teleport(berth.x, berth.z, this.lander.group.rotation.y),
+            (this.rover.scriptedDrive = { throttle: 0, steer: 0 }),
+            (this.egressPlaced = !0));
+        }
+        (this.lander.setRamp(smooth4(elapsed / 2400)),
+          this.lander.setHoldDown(1 - smooth4((elapsed - 2400) / 550)),
+          elapsed >= 2950 &&
+            (this.lander.setRamp(1),
             (this.phase = "egress"),
             (this.t0 = now2),
-            this.onCue?.("egress", now2, this.destination));
-        }
+            this.onCue?.("egress", now2, this.destination)));
         return;
       }
       if (this.phase === "egress") {
@@ -60492,8 +59576,7 @@ body.ti-voyage #ti-transfer-trigger {
           throttle: local2.z < this.lander.dock.hatchZ ? 0.34 : 0.23,
           steer: Math.max(-0.34, Math.min(0.34, error2 * 1.7)),
         }),
-          (local2.z <= (this.lander.dock.entryZ ?? this.lander.dock.toeZ) - 1.2 ||
-            elapsed > 18e3) &&
+          local2.z <= (this.lander.dock.entryZ ?? this.lander.dock.toeZ) - 1.45 &&
             ((this.rover.scriptedDrive = { throttle: 0, steer: 0 }),
             (this.rover.surfaceOverride = null),
             (this.phase = "close"),
@@ -60548,11 +59631,9 @@ body.ti-voyage #ti-transfer-trigger {
       this.active &&
         (this.group.position.copy(this.camera.position),
         this.group.quaternion.identity(),
-        (!this.egressPlaced ||
-          ["hold", "fold", "lift", "transit", "descent", "settle", "deploy"].includes(
-            this.phase,
-          )) &&
-          (this.rover.group.visible = !1));
+        this.egressPlaced
+          ? (this.phase === "deploy" || this.phase === "egress") && (this.rover.group.visible = !0)
+          : (this.rover.group.visible = !1));
     }
     _engineThrust(intensity, altitude, now2) {
       (this.lander.setFlightThrust?.(intensity, altitude, this.baseY),
@@ -60599,223 +59680,269 @@ body.ti-voyage #ti-transfer-trigger {
     let radius = integrating ? site.scanRadius : Math.max(0, site.acquireRadius - 0.2);
     return Math.hypot(probe.x - site.x, probe.z - site.z) <= radius;
   }
-  var clamp015 = (value) => Math.max(0, Math.min(1, value)),
-    hash8 = (n) => {
-      let x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-      return x - Math.floor(x);
-    },
-    OBSERVATION_COUNT = 3,
-    OBSERVATION_GAP_MS = 900,
-    WaterMission = class {
-      constructor(heightAt, site, onConfirmed = null) {
-        ((this.heightAt = heightAt),
-          (this.site = site),
-          (this.onConfirmed = onConfirmed),
-          (this.state = "inactive"),
-          (this.event = null),
-          (this.confirmedAt = 0),
-          (this.observations = 0),
-          (this.integration = 0),
-          (this.lastDistance = 1 / 0),
-          (this.group = new Group()),
-          (this.group.visible = !1),
-          this.group.position.set(site.x, heightAt(site.x, site.z) + 0.025, site.z),
-          (this.group.rotation.y = site.bearing ?? 0));
-        let fragmentGeometry = new IcosahedronGeometry(0.21, 1),
-          fragmentMaterial = new MeshBasicMaterial({ color: 660762 });
-        for (let i = 0; i < 17; i++) {
-          let a = hash8(i * 17 + 2) * Math.PI * 2,
-            r = 0.18 + hash8(i * 23 + 5) * 1.62,
-            fragment = new Mesh(fragmentGeometry, fragmentMaterial);
-          (fragment.position.set(
-            Math.cos(a) * r,
-            0.025 + hash8(i * 31) * 0.08,
-            Math.sin(a) * r * 0.62,
-          ),
-            fragment.scale.set(
-              0.35 + hash8(i * 41) * 1.15,
-              0.12 + hash8(i * 43) * 0.26,
-              0.3 + hash8(i * 47) * 0.94,
-            ),
-            fragment.rotation.set(hash8(i * 53), a, hash8(i * 59)),
-            this.group.add(fragment));
+  const waterClamp01 = (value) => Math.max(0, Math.min(1, value));
+  const waterHash = (n) => {
+    const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+    return x - Math.floor(x);
+  };
+  const OBSERVATION_COUNT = 3;
+  const OBSERVATION_GAP_MS = 900;
+  // A simulated reflectance profile sampled at the stopped rover's coordinates.
+  const spectralWavelengths = Array.from({ length: 21 }, (_, i) => (10 + i) / 10);
+  function sampleYardangSpectrum(site, probe, heightAt, deposit) {
+    const { x, z } = probe;
+    const height = heightAt(x, z);
+    const slope = Math.hypot(heightAt(x + 1, z) - heightAt(x - 1, z),
+      heightAt(x, z + 1) - heightAt(x, z - 1)) / 2;
+    const distance = Math.hypot(x - deposit.x, z - deposit.z);
+    const radius = deposit.visual?.coreRadius || 7.5;
+    const strength = 0.035 + 0.27 * Math.exp(-0.5 * (distance / radius) ** 2);
+    const continuum = 0.48 + 0.08 * Math.tanh(height / 4) - 0.03 * Math.min(slope, 1);
+    const reflectance = spectralWavelengths.map(wave => {
+      const absorption = Math.exp(-0.5 * ((wave - 1.9) / 0.085) ** 2)
+        + 0.54 * Math.exp(-0.5 * ((wave - 1.4) / 0.07) ** 2)
+        + 0.86 * Math.exp(-0.5 * ((wave - 2.9) / 0.11) ** 2);
+      return Number(((continuum + (wave - 2) * 0.018) * (1 - strength * absorption)).toFixed(4));
+    });
+    const baseline = (reflectance[7] + reflectance[11]) / 2;
+    return { id: site.stationId, label: site.label, x: Number(x.toFixed(2)), z: Number(z.toFixed(2)),
+      elevation: Number(height.toFixed(3)), bandDepth: Number((1 - reflectance[9] / baseline).toFixed(4)),
+      reflectance };
+  }
+  class WaterMission {
+    constructor(heightAt, site, onConfirmed = null) {
+      this.heightAt = heightAt;
+      this.sites = [
+        { ...site, x: site.x + 36, z: site.z + 75, stationId: "P02-002", label: "RIDGE REFERENCE" },
+        { ...site, stationId: "P02-007", label: "WIND SHADOW" },
+      ];
+      this.readings = [];
+      this.site = this.sites[0];
+      this.onConfirmed = onConfirmed;
+      this.state = "inactive";
+      this.event = null;
+      this.confirmedAt = 0;
+      this.observations = 0;
+      this.integration = 0;
+      this.lastDistance = Infinity;
+      this.group = new Group();
+      this.group.visible = false;
+      this.group.position.set(site.x, heightAt(site.x, site.z) + 0.025, site.z);
+      this.group.rotation.y = site.bearing ?? 0;
+      const fragmentGeometry = new IcosahedronGeometry(0.21, 1);
+      const fragmentMaterial = new MeshBasicMaterial({ color: 660762 });
+      for (let i = 0; i < 17; i++) {
+        const a = waterHash(i * 17 + 2) * Math.PI * 2;
+        const r = 0.18 + waterHash(i * 23 + 5) * 1.62;
+        const fragment = new Mesh(fragmentGeometry, fragmentMaterial);
+        fragment.position.set(
+          Math.cos(a) * r,
+          0.025 + waterHash(i * 31) * 0.08,
+          Math.sin(a) * r * 0.62
+        );
+        fragment.scale.set(
+          0.35 + waterHash(i * 41) * 1.15,
+          0.12 + waterHash(i * 43) * 0.26,
+          0.3 + waterHash(i * 47) * 0.94
+        );
+        fragment.rotation.set(waterHash(i * 53), a, waterHash(i * 59));
+        this.group.add(fragment);
+      }
+      this.rings = [];
+      for (let i = 0; i < 3; i++) {
+        const ring = new Mesh(
+          new RingGeometry(0.8 + i * 0.39, 0.815 + i * 0.39, 96),
+          new MeshBasicMaterial({
+            color: [7315379, 11129301, 12588330][i],
+            transparent: true,
+            opacity: 0.025,
+            depthWrite: false,
+            blending: AdditiveBlending
+          })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.012 + i * 5e-3;
+        ring.scale.y = 0.68;
+        this.group.add(ring);
+        this.rings.push(ring);
+      }
+      this.particleCount = 72;
+      this.positions = new Float32Array(this.particleCount * 3);
+      this.origins = new Float32Array(this.particleCount * 3);
+      for (let i = 0; i < this.particleCount; i++) {
+        const p = i * 3, a = waterHash(i * 71 + 11) * Math.PI * 2;
+        const r = 0.22 + waterHash(i * 73 + 19) * 2.05;
+        this.origins[p] = Math.cos(a) * r;
+        this.origins[p + 1] = 0.04 + waterHash(i * 79 + 23) * 0.34;
+        this.origins[p + 2] = Math.sin(a) * r * 0.68;
+        this.positions[p] = this.origins[p];
+        this.positions[p + 1] = this.origins[p + 1];
+        this.positions[p + 2] = this.origins[p + 2];
+      }
+      const particleGeometry = new BufferGeometry();
+      const position = new BufferAttribute(this.positions, 3);
+      position.setUsage(DynamicDrawUsage);
+      particleGeometry.setAttribute("position", position);
+      this.particles = new Points(particleGeometry, new PointsMaterial({
+        color: 9354696,
+        size: 0.028,
+        sizeAttenuation: true,
+        transparent: true,
+        opacity: 0.16,
+        depthWrite: false
+      }));
+      this.group.add(this.particles);
+    }
+    get active() {
+      return this.state !== "inactive" && !this.complete;
+    }
+    get complete() {
+      return this.state === "confirmed" || this.state === "skipped";
+    }
+    get target() {
+      return this.active ? this.site : null;
+    }
+    get scanFocus() {
+      return this.event ? this.site : null;
+    }
+    snapshot() {
+      return { state: this.state, complete: this.complete, distance: this.lastDistance,
+        observations: this.observations, requiredObservations: OBSERVATION_COUNT,
+        siteId: this.site.stationId, readings: this.readings.slice(), sitesRequired: 2 };
+    }
+    aimAt(index) {
+      this.site = this.sites[index];
+      this.group.position.set(this.site.x, this.heightAt(this.site.x, this.site.z) + 0.025, this.site.z);
+      this.lastDistance = Infinity;
+      this.event = null;
+      this.integration = 0;
+      this.observations = 0;
+    }
+    restoreReadings(saved) {
+      // Only an unfinished two-site survey can have a resumable first measurement.
+      const reading = Array.isArray(saved) && saved.length === 1 && saved[0];
+      const first = this.sites[0];
+      if (!this.active || !reading || reading.id !== first.stationId ||
+          ![reading.x, reading.z, reading.elevation, reading.bandDepth].every(Number.isFinite) ||
+          Math.hypot(reading.x - first.x, reading.z - first.z) > first.scanRadius ||
+          !Array.isArray(reading.reflectance) || reading.reflectance.length !== spectralWavelengths.length ||
+          !reading.reflectance.every(n => Number.isFinite(n) && n >= 0 && n <= 1)) return false;
+      this.readings = [{ ...reading, label: first.label, reflectance: reading.reflectance.slice() }];
+      this.aimAt(1);
+      return true;
+    }
+    activate(now = performance.now()) {
+      this.readings = [];
+      this.aimAt(0);
+      this.observations = 0;
+      this.integration = 0;
+      this.state = "searching";
+      this.event = null;
+      this.confirmedAt = 0;
+      this.lastDistance = Infinity;
+      this.group.visible = true;
+      this.rings.forEach((ring) => {
+        ring.material.opacity = 0.025;
+      });
+      this.particles.material.opacity = 0.16;
+      this.startedAt = now;
+    }
+    reset() {
+      this.readings = [];
+      this.aimAt(0);
+      this.observations = 0;
+      this.integration = 0;
+      this.state = "inactive";
+      this.event = null;
+      this.confirmedAt = 0;
+      this.lastDistance = Infinity;
+      this.group.visible = false;
+    }
+    shouldHold(probe) {
+      if (!this.active || !probe) return false;
+      return scanHold(probe, this.site, !!this.event);
+    }
+    forceAcquire(now = performance.now()) {
+      if (!this.active) return false;
+      this.event = null;
+      this.state = "skipped";
+      this.confirmedAt = now;
+      this.group.visible = false;
+      this.onConfirmed?.(null, now);
+      return true;
+    }
+    _confirm(probe, now) {
+      if (!this.active) return;
+      const reading = sampleYardangSpectrum(this.site, probe, this.heightAt, this.sites[1]);
+      this.readings.push(reading);
+      if (this.readings.length < this.sites.length) {
+        this.aimAt(1);
+        this.state = "searching";
+        this.onConfirmed?.(reading, now);
+        return;
+      }
+      this.state = "confirmed";
+      this.observations = OBSERVATION_COUNT;
+      this.integration = 1;
+      this.confirmedAt = now;
+      this.event = null;
+      this.rings.forEach((ring, i) => {
+        ring.material.opacity = 0.12 - i * 0.018;
+      });
+      this.particles.material.opacity = 0.08;
+      this.onConfirmed?.(reading, now);
+    }
+    update(probe, now, worldActive = true) {
+      this.group.visible = worldActive && this.state !== "inactive" && this.state !== "skipped";
+      if (!this.group.visible) return;
+      const dx = probe.x - this.site.x, dz = probe.z - this.site.z;
+      this.lastDistance = Math.hypot(dx, dz);
+      const passMs = this.site.scanHoldMs / OBSERVATION_COUNT;
+      const elapsed = this.event ? Math.max(0, now - this.event.t0) : 0;
+      const pass = Math.min(OBSERVATION_COUNT - 1, Math.floor(elapsed / (passMs + OBSERVATION_GAP_MS)));
+      const passProgress = this.event ? waterClamp01((elapsed - pass * (passMs + OBSERVATION_GAP_MS)) / passMs) : 0;
+      if (this.complete) this.observations = OBSERVATION_COUNT;
+      else if (this.event) this.observations = pass + (passProgress >= 1 ? 1 : 0);
+      else this.observations = 0;
+
+      this.integration = this.complete ? 1 : (pass + passProgress) / OBSERVATION_COUNT;
+      this._updateVisuals(now * 1e-3, this.integration, pass, passProgress);
+
+      if (this.complete) return;
+      if (this.event) {
+        const totalScanMs = this.site.scanHoldMs + OBSERVATION_GAP_MS * (OBSERVATION_COUNT - 1);
+        if (this.lastDistance > this.site.scanRadius || Math.abs(probe.speed) > 0.12) {
+          this.integration = 0;
+          this.observations = 0;
+          this.event = null;
+          this.state = "searching";
+        } else if (elapsed >= totalScanMs) {
+          this._confirm(probe, now);
         }
-        this.rings = [];
-        for (let i = 0; i < 3; i++) {
-          let ring = new Mesh(
-            new RingGeometry(0.8 + i * 0.39, 0.815 + i * 0.39, 96),
-            new MeshBasicMaterial({
-              color: [7315379, 11129301, 12588330][i],
-              transparent: !0,
-              opacity: 0.025,
-              depthWrite: !1,
-              blending: AdditiveBlending,
-            }),
-          );
-          ((ring.rotation.x = -Math.PI / 2),
-            (ring.position.y = 0.012 + i * 0.005),
-            (ring.scale.y = 0.68),
-            this.group.add(ring),
-            this.rings.push(ring));
-        }
-        ((this.particleCount = 72),
-          (this.positions = new Float32Array(this.particleCount * 3)),
-          (this.origins = new Float32Array(this.particleCount * 3)));
-        for (let i = 0; i < this.particleCount; i++) {
-          let p = i * 3,
-            a = hash8(i * 71 + 11) * Math.PI * 2,
-            r = 0.22 + hash8(i * 73 + 19) * 2.05;
-          ((this.origins[p] = Math.cos(a) * r),
-            (this.origins[p + 1] = 0.04 + hash8(i * 79 + 23) * 0.34),
-            (this.origins[p + 2] = Math.sin(a) * r * 0.68),
-            (this.positions[p] = this.origins[p]),
-            (this.positions[p + 1] = this.origins[p + 1]),
-            (this.positions[p + 2] = this.origins[p + 2]));
-        }
-        let particleGeometry = new BufferGeometry(),
-          position = new BufferAttribute(this.positions, 3);
-        (position.setUsage(DynamicDrawUsage),
-          particleGeometry.setAttribute("position", position),
-          (this.particles = new Points(
-            particleGeometry,
-            new PointsMaterial({
-              color: 9354696,
-              size: 0.028,
-              sizeAttenuation: !0,
-              transparent: !0,
-              opacity: 0.16,
-              depthWrite: !1,
-            }),
-          )),
-          this.group.add(this.particles));
+        return;
       }
-      get active() {
-        return this.state !== "inactive" && this.state !== "confirmed";
+      if (this.lastDistance <= this.site.acquireRadius && Math.abs(probe.speed) <= 0.12) {
+        this.event = { t0: now };
+        this.state = "scanning";
       }
-      get complete() {
-        return this.state === "confirmed";
+    }
+
+    _updateVisuals(t, integration, pass, passProgress) {
+      for (let i = 0; i < this.particleCount; i++) {
+        const p = i * 3, phase = t * (0.28 + i % 7 * 0.017) + i * 1.73;
+        const density = 1 - integration * 0.27;
+        this.positions[p] = this.origins[p] * density;
+        this.positions[p + 1] = this.origins[p + 1] + Math.sin(phase) * (0.012 + integration * 0.035);
+        this.positions[p + 2] = this.origins[p + 2] * density;
       }
-      get target() {
-        return this.active ? this.site : null;
-      }
-      get scanFocus() {
-        return this.event ? this.site : null;
-      }
-      snapshot() {
-        return {
-          state: this.state,
-          complete: this.complete,
-          distance: this.lastDistance,
-          observations: this.observations,
-          requiredObservations: OBSERVATION_COUNT,
-        };
-      }
-      activate(now2 = performance.now()) {
-        ((this.observations = 0),
-          (this.integration = 0),
-          (this.state = "searching"),
-          (this.event = null),
-          (this.confirmedAt = 0),
-          (this.lastDistance = 1 / 0),
-          (this.group.visible = !0),
-          this.rings.forEach((ring) => {
-            ring.material.opacity = 0.025;
-          }),
-          (this.particles.material.opacity = 0.16),
-          (this.startedAt = now2));
-      }
-      reset() {
-        ((this.observations = 0),
-          (this.integration = 0),
-          (this.state = "inactive"),
-          (this.event = null),
-          (this.confirmedAt = 0),
-          (this.lastDistance = 1 / 0),
-          (this.group.visible = !1));
-      }
-      shouldHold(probe) {
-        return !this.active || !probe ? !1 : scanHold(probe, this.site, !!this.event);
-      }
-      forceAcquire(now2 = performance.now()) {
-        return this.active
-          ? ((this.event = { t0: now2 - this.site.scanHoldMs, forced: !0 }),
-            this._confirm(now2),
-            !0)
-          : !1;
-      }
-      _confirm(now2) {
-        this.complete ||
-          ((this.state = "confirmed"),
-          (this.observations = OBSERVATION_COUNT),
-          (this.integration = 1),
-          (this.confirmedAt = now2),
-          (this.event = null),
-          this.rings.forEach((ring, i) => {
-            ring.material.opacity = 0.12 - i * 0.018;
-          }),
-          (this.particles.material.opacity = 0.08),
-          this.onConfirmed?.(this.site, now2));
-      }
-      update(probe, now2, worldActive = !0) {
-        if (((this.group.visible = worldActive && this.state !== "inactive"), !this.group.visible))
-          return;
-        let dx = probe.x - this.site.x,
-          dz = probe.z - this.site.z;
-        this.lastDistance = Math.hypot(dx, dz);
-        let passMs = this.site.scanHoldMs / OBSERVATION_COUNT,
-          elapsed = this.event ? Math.max(0, now2 - this.event.t0) : 0,
-          pass3 = Math.min(
-            OBSERVATION_COUNT - 1,
-            Math.floor(elapsed / (passMs + OBSERVATION_GAP_MS)),
-          ),
-          passProgress = this.event
-            ? clamp015((elapsed - pass3 * (passMs + OBSERVATION_GAP_MS)) / passMs)
-            : 0;
-        if (
-          (this.complete
-            ? (this.observations = OBSERVATION_COUNT)
-            : this.event
-              ? (this.observations = pass3 + (passProgress >= 1 ? 1 : 0))
-              : (this.observations = 0),
-          (this.integration = this.complete ? 1 : (pass3 + passProgress) / OBSERVATION_COUNT),
-          this._updateVisuals(now2 * 0.001, this.integration, pass3, passProgress),
-          !this.complete)
-        ) {
-          if (this.event) {
-            let totalScanMs = this.site.scanHoldMs + OBSERVATION_GAP_MS * (OBSERVATION_COUNT - 1);
-            this.lastDistance > this.site.scanRadius || Math.abs(probe.speed) > 0.12
-              ? ((this.integration = 0),
-                (this.observations = 0),
-                (this.event = null),
-                (this.state = "searching"))
-              : elapsed >= totalScanMs && this._confirm(now2);
-            return;
-          }
-          this.lastDistance <= this.site.acquireRadius &&
-            Math.abs(probe.speed) <= 0.12 &&
-            ((this.event = { t0: now2 }), (this.state = "scanning"));
-        }
-      }
-      _updateVisuals(t, integration, pass3, passProgress) {
-        for (let i = 0; i < this.particleCount; i++) {
-          let p = i * 3,
-            phase = t * (0.28 + (i % 7) * 0.017) + i * 1.73,
-            density = 1 - integration * 0.27;
-          ((this.positions[p] = this.origins[p] * density),
-            (this.positions[p + 1] =
-              this.origins[p + 1] + Math.sin(phase) * (0.012 + integration * 0.035)),
-            (this.positions[p + 2] = this.origins[p + 2] * density));
-        }
-        ((this.particles.geometry.attributes.position.needsUpdate = !0),
-          this.rings.forEach((ring, i) => {
-            let stable = i < this.observations;
-            ((ring.material.opacity = stable
-              ? 0.09 - i * 0.012
-              : 0.015 + (this.event && i === pass3 ? passProgress * 0.07 : 0)),
-              ring.scale.set(stable ? 1 : 1 + Math.sin(t * 0.36 + i) * 0.012, 0.68, 1));
-          }));
-      }
-    };
+      this.particles.geometry.attributes.position.needsUpdate = true;
+      this.rings.forEach((ring, i) => {
+        const stable = i < this.observations;
+        ring.material.opacity = stable ? 0.09 - i * 0.012 : 0.015 + (this.event && i === pass ? passProgress * 0.07 : 0);
+        ring.scale.set(stable ? 1 : 1 + Math.sin(t * 0.36 + i) * 0.012, 0.68, 1);
+      });
+    }
+  }
   var DEFAULT_MEMORY_KEY = "terra-incognita:mission-memory:v3",
     JOURNEY = Object.freeze({
       maxStepSeconds: 0.1,
@@ -60977,9 +60104,9 @@ body.ti-voyage #ti-transfer-trigger {
         break;
     selected.sort((a, b) => a.radius - b.radius);
     let objectives = [
-      ["Si · 규소 함유 광물", "규산염 분석 · 구조재 원료 기록", ["Si"]],
-      ["Fe · Ti · 철·타이타늄 함유 광물", "산화물 분석 · 정련용 원료 기록", ["Fe", "Ti"]],
-      ["Mg · 마그네슘 함유 광물", "마그네슘 규산염 분석 · 합금 원료 기록", ["Mg"]],
+      ["암반 A · 규산염 신호", "균열의 연속 구간을 촬영합니다.", ["Si"]],
+      ["암반 B · 산화물 신호", "균열이 끊기는 곳을 촬영합니다.", ["Fe", "Ti"]],
+      ["암반 C · 마그네슘 규산염 신호", "노출된 균열을 따라 암반을 촬영합니다.", ["Mg"]],
     ];
     return selected.map((site, index) => ({
       ...site,
@@ -60988,12 +60115,41 @@ body.ti-voyage #ti-transfer-trigger {
       objective: objectives[index][0],
       instruction: objectives[index][1],
       elements: objectives[index][2],
-      resourceUse: "구조물 제조 원료 · 분리 및 정련 필요",
+      archiveId: ["P03-002", "P03-004", "P03-005"][index],
       acquireRadius: 4.2,
       scanRadius: 6.4,
       scanHoldMs: 4200,
     }));
   }
+function bedrockSurveyModel(surveys, start, heightAt, journey) {
+  const surface = surveys.terra?.kind === "surface-transect" ? surveys.terra : null;
+  const spectra = surveys.desert?.kind === "spectral-comparison" ? surveys.desert.observations ?? [] : [];
+  const selected = surface?.observations?.find(site => site.id === surface.selectedId);
+  const depths = spectra.map(site => site.bandDepth).filter(Number.isFinite);
+  const contrast = depths.length === 2 ? Math.abs(depths[1] - depths[0]) : null;
+  // Local generative coefficients. These are neither prior observations nor a water detection.
+  const model = {
+    id: "BODY03-BEDROCK-SURVEY",
+    start, journey: { ...journey },
+    source: { surfaceId: selected?.id ?? null, spectralSites: spectra.length, bandContrast: contrast },
+    materialField: Array.from({ length: 6 }, (_, i) => ({
+      angle: 0.21 + i * 0.19, wavelength: 18 + i * 2.15,
+      phase: i * 1.37, weight: 0.74 + 0.04 * i,
+    })),
+    water: { spectrumRingMicron: 1.9, thermalDeltaK: -12, particleDensity: 0.28 },
+  };
+  model.sites = chooseSites(model, start);
+  // Prior observations determine the transect order; the local field itself stays fixed.
+  for (const site of model.sites) {
+    const dx = (heightAt(site.x + 1, site.z) - heightAt(site.x - 1, site.z)) / 2;
+    const dz = (heightAt(site.x, site.z + 1) - heightAt(site.x, site.z - 1)) / 2;
+    site.slopeDeg = Math.atan(Math.hypot(dx, dz)) * 180 / Math.PI;
+    site.priority = (Number.isFinite(selected?.slopeDeg) ? Math.abs(site.slopeDeg - selected.slopeDeg) : 0)
+      + (contrast !== null ? (1 - Math.abs(site.reflectance - 0.5) * 2) * contrast * 12 : 0);
+  }
+  return model;
+}
+
   var MissionMemory = class {
     constructor(options = {}) {
       ((this.key = options.key ?? DEFAULT_MEMORY_KEY),
@@ -61056,6 +60212,7 @@ body.ti-voyage #ti-transfer-trigger {
       return parsed?.version !== 3 || !Array.isArray(parsed.samples)
         ? !1
         : ((this.data.samples = parsed.samples.slice(0, 6).map(cleanSample)),
+          (this.data.surface = readSurfaceSurvey(parsed.surface)),
           (this.data.water = cleanWater(parsed.water)),
           (this.journey = {
             distance: Math.max(0, Math.min(JOURNEY.maxDistance, finite(parsed.journey?.distance))),
@@ -61094,6 +60251,9 @@ body.ti-voyage #ti-transfer-trigger {
       return ((this.data.water = cleanWater(input)), this.persist(), this.snapshot());
     }
     composeBody03(options = {}) {
+      if (options.surveys) {
+        return bedrockSurveyModel(options.surveys, copyPoint(options.start ?? [120, 460]), options.heightAt, this.journey);
+      }
       if (!this.ready) return null;
       let start = copyPoint(options.start ?? { x: 120, z: 460 }),
         model = {
@@ -61121,6 +60281,7 @@ body.ti-voyage #ti-transfer-trigger {
         ready: this.ready,
         samplesReady: this.samplesReady,
         waterReady: this.waterReady,
+        surface: readSurfaceSurvey(this.data.surface),
         journey: this.journey ? { ...this.journey } : { distance: 0, dwell: 0, turn: 0 },
         samples: this.data.samples.map((sample3) => ({ ...sample3 })),
         water: this.data.water
@@ -61401,7 +60562,7 @@ body.ti-voyage #ti-transfer-trigger {
               .filter((item) => item && typeof item.id == "string")
               .map((item) => [item.id, clean(item)]),
           ).values(),
-        ].slice(0, 32);
+        ].slice(0, 39);
     for (let candidate of keys)
       try {
         let source = JSON.parse(storage4?.getItem(candidate) ?? "null");
@@ -61452,7 +60613,7 @@ body.ti-voyage #ti-transfer-trigger {
       return (
         record
           ? (record.data = archiveData(data))
-          : this.data.records.length < 32 &&
+          : this.data.records.length < 39 &&
             ((record = cleanRecord({
               ...station,
               data,
@@ -61471,11 +60632,38 @@ body.ti-voyage #ti-transfer-trigger {
     setTransmission(data) {
       return ((this.data.transmission = archiveData(data)), this.persist());
     }
+    preserveEarlierSite(station) {
+      const modernLabels = {
+        "P02-002": "RIDGE REFERENCE",
+        "P02-007": "WIND SHADOW",
+        "P03-002": "BEDROCK A / SILICATE SIGNATURE",
+        "P03-004": "BEDROCK B / OXIDE SIGNATURE",
+        "P03-005": "BEDROCK C / Mg-SILICATE SIGNATURE",
+      };
+      if (modernLabels[station.id] !== station.label) return false;
+      const record = this.data.records.find((entry) => entry.id === station.id);
+      if (!record || record.label === station.label) return false;
+      const historicalId = station.id + "-LEGACY";
+      if (this.data.records.some((entry) => entry.id === historicalId)) return false;
+      const previous = this.data.stations.find((entry) => entry.id === station.id);
+      // Keep the original photo, metadata and coordinate together before this ID is surveyed again.
+      record.id = historicalId;
+      if (previous) {
+        previous.id = historicalId;
+        previous.label = record.label;
+        previous.x = record.x;
+        previous.z = record.z;
+      } else {
+        this.data.stations.push(cleanStation({ ...record, order: station.order }));
+      }
+      return true;
+    }
     registerStations(stations = []) {
       let changed = !1;
       for (let source of stations) {
-        let station = cleanStation(source),
-          index = this.data.stations.findIndex((entry) => entry.id === station.id);
+        const station = cleanStation(source);
+        if (this.preserveEarlierSite(station)) changed = true;
+        const index = this.data.stations.findIndex((entry) => entry.id === station.id);
         if (index < 0) (this.data.stations.push(station), (changed = !0));
         else {
           if (
@@ -61490,7 +60678,7 @@ body.ti-voyage #ti-transfer-trigger {
       }
       return (
         this.data.stations.sort((a, b) => a.body.localeCompare(b.body) || a.order - b.order),
-        (this.data.stations = this.data.stations.slice(0, 32)),
+        (this.data.stations = this.data.stations.slice(0, 39)),
         changed && this.persist(),
         this.snapshot()
       );
@@ -61521,7 +60709,7 @@ body.ti-voyage #ti-transfer-trigger {
         )
           continue;
         let previous = this.data.records.find((r) => r.id === station.id);
-        if (!previous && this.data.records.length >= 32) continue;
+        if (!previous && this.data.records.length >= 39) continue;
         // Capture callbacks receive their own station even when its definition is already registered.
         if (registered) station = cleanStation(registered);
         let capture = archiveCaptureProfile(station),
@@ -61700,14 +60888,16 @@ body.ti-voyage #ti-transfer-trigger {
       alignedPositions = [],
       coherence = [],
       crossSections = 64;
-    for (let row = 0; row < model.materialField.length; row++) {
+    let longestTraceM = 0, traceGaps = 0;
+  for (let row = 0; row < model.materialField.length; row++) {
       let harmonic = model.materialField[row],
         across =
           (row - (model.materialField.length - 1) * 0.5) * 0.92 + Math.sin(harmonic.phase) * 0.36,
         halfLength = 3.3 + 1.5 * (0.5 + 0.5 * Math.cos(harmonic.phase + data.phaseDelta)),
         carriesWater = row === 1 || row === model.materialField.length - 2,
         previous = null;
-      for (let sample3 = 0; sample3 <= crossSections; sample3++) {
+      let runLength = 0;
+    for (let sample3 = 0; sample3 <= crossSections; sample3++) {
         let fraction = sample3 / crossSections,
           along = (fraction * 2 - 1) * halfLength;
         if (trace) {
@@ -61773,6 +60963,14 @@ body.ti-voyage #ti-transfer-trigger {
           section.waterCut = Math.cos(observed.waterPhase - model.water.spectrumRingMicron) < -0.96;
         }
         if (previous) {
+        if (!section.materialCut && !previous.materialCut) {
+          const p = previous.material[0], q = section.material[0];
+          runLength += Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+          longestTraceM = Math.max(longestTraceM, runLength);
+        } else {
+          if (!previous.materialCut && section.materialCut) traceGaps++;
+          runLength = 0;
+        }
           if (!previous.materialCut && !section.materialCut)
             for (let [node, edge] of [
               [previous, 0],
@@ -61799,6 +60997,8 @@ body.ti-voyage #ti-transfer-trigger {
         previous = section;
       }
     }
+  data.longestTraceM = Math.round(longestTraceM * 100) / 100;
+  data.traceGaps = traceGaps;
     let materialGeometry = new BufferGeometry();
     materialGeometry.setAttribute("position", new Float32BufferAttribute(materialPositions, 3));
     let waterGeometry = new BufferGeometry();
@@ -62018,9 +61218,16 @@ body.ti-voyage #ti-transfer-trigger {
     activate(model, now2 = performance.now()) {
       if (!model?.sites?.length) return !1;
       (this._clearVisuals(), (this.model = model));
-      let trace = fractureTrace(model.sites);
+      const geometryOrder = [...model.sites];
+    const trace = fractureTrace(geometryOrder);
+    model.sites.sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));
+    this.followUpId = null;
+    this.surveyStatus = "partial";
+    this.visitorDrove = false;
+    this.bedrockObservations = [];
+    this.siteFrame = null;
       return (
-        (this.sites = model.sites.map((site, index) => this._buildSite(site, index, trace))),
+        (this.sites = model.sites.map((site, index) => this._buildSite(site, geometryOrder.indexOf(site), trace))),
         this._buildParticleCompute(),
         (this.current = 0),
         (this.event = null),
@@ -62035,7 +61242,7 @@ body.ti-voyage #ti-transfer-trigger {
       );
     }
     restoreProgress(count, now2 = performance.now()) {
-      if (!this.model || !Number.isInteger(count) || count < 0 || count >= this.model.sites.length)
+      if (!this.model || !Number.isInteger(count) || count < 0 || count > this.model.sites.length)
         return !1;
       for (; this.current < count; ) this._commit(now2);
       return !0;
@@ -62072,7 +61279,7 @@ body.ti-voyage #ti-transfer-trigger {
         this.current++,
         (this.event = null),
         this.current >= this.model.sites.length
-          ? ((this.state = "complete"),
+          ? ((this.state = this.onComplete ? "comparing" : "complete"),
             (this.completedAt = now2),
             this.onComplete?.(this.snapshot(), now2))
           : (this.state = "searching"));
@@ -62133,6 +61340,9 @@ body.ti-voyage #ti-transfer-trigger {
         state: this.state,
         complete: this.complete,
         finale: this.finale,
+        kind: "bedrock-survey",
+        selectedId: this.followUpId ?? null,
+        status: this.surveyStatus ?? "partial",
         retainedMinerals: this.sites.filter((site) => site.mineralRoot.visible).length,
         current: this.current,
         total: this.model?.sites?.length ?? 0,
@@ -62145,9 +61355,11 @@ body.ti-voyage #ti-transfer-trigger {
         observations: (this.model?.sites ?? [])
           .slice(0, this.current)
           .map((site) => ({
-            id: site.id,
+            id: site.archiveId,
+            x: site.x, z: site.z, label: site.objective,
             elements: site.elements ?? [],
-            resourceUse: site.resourceUse,
+            longestTraceM: site.longestTraceM,
+          traceGaps: site.traceGaps,
             coherence: site.coherence,
             density: site.density,
             reflectance: site.reflectance,
@@ -62327,7 +61539,7 @@ body.ti-voyage #ti-transfer-trigger {
                 : this.mission?.state === "complete"
                   ? "FINAL TABLEAU"
                   : this.restoration.group.visible && this.restoration.complete
-                    ? "RESTORATION TABLEAU"
+                    ? "SURFACE SURVEY COMPLETE"
                     : "AUTHORED SHOT";
       }
       _announce(message, locked = !1) {
@@ -62502,10 +61714,7 @@ body.ti-voyage #ti-transfer-trigger {
           (this.mast(), this.camera.updateProjectionMatrix());
           return;
         }
-        if (
-          ((this.rover.group.visible = !["closing", "docked"].includes(this.docking.phase)),
-          shot === "rear")
-        )
+        if (((this.rover.group.visible = this.docking.phase !== "docked"), shot === "rear"))
           this.rear(now2);
         else if (shot === "ground") this.groundLevelOpening(now2);
         else if (shot === "macro") this.macro(now2);
@@ -62975,6 +62184,52 @@ body.ti-voyage #ti-transfer-trigger {
       };
     }
   };
+  function wheelHubHeight(heightAt, x, z, fx, fz, ax, ay, az, radius, shoulder) {
+    let reach = radius * 0.85,
+      h = heightAt(x, z),
+      front = heightAt(x + fx * reach, z + fz * reach),
+      back = heightAt(x - fx * reach, z - fz * reach),
+      right = heightAt(x - fz * shoulder, z + fx * shoulder),
+      left = heightAt(x + fz * shoulder, z - fx * shoulder),
+      along = front >= back ? Math.max(0, front - h) / reach : Math.min(0, h - back) / reach,
+      across = (right - left) / (2 * shoulder),
+      dot3 = ay - along * (ax * fx + az * fz) - across * (-ax * fz + az * fx),
+      disk = radius * Math.sqrt(Math.max(0, 1 + along * along + across * across - dot3 * dot3));
+    return h + disk + shoulder * Math.abs(dot3) + Math.max(0, (left + right) * 0.5 - h);
+  }
+  var ROVER_REFERENCE_POINT = Object.freeze([0.22, 0.205, -1.01]),
+    surveyLineOfSight = new Vector3();
+  function poseSurveyMast(
+    { hinge, head, reference: reference3 },
+    deployment,
+    targetWorld,
+    dt,
+    calibrate = !1,
+  ) {
+    let deployed = MathUtils.clamp(deployment, 0, 1);
+    hinge.rotation.x = -1.48 * (1 - deployed);
+    let yaw = 0,
+      pitch = 0;
+    deployed > 0.98 &&
+      (calibrate || targetWorld) &&
+      (calibrate
+        ? reference3.getWorldPosition(surveyLineOfSight)
+        : surveyLineOfSight.copy(targetWorld),
+      hinge.worldToLocal(surveyLineOfSight).sub(head.position),
+      (yaw = MathUtils.clamp(Math.atan2(-surveyLineOfSight.x, -surveyLineOfSight.z), -0.96, 0.96)),
+      (pitch = MathUtils.clamp(
+        Math.atan2(surveyLineOfSight.y, Math.hypot(surveyLineOfSight.x, surveyLineOfSight.z)),
+        -1.16,
+        0.15,
+      )));
+    let blend = dt > 0 ? -Math.expm1(-4.8 * dt) : 1;
+    head.rotation.set(
+      MathUtils.lerp(head.rotation.x, pitch, blend),
+      MathUtils.lerp(head.rotation.y, yaw, blend),
+      0,
+      "YXZ",
+    );
+  }
   var clamp8 = (x, limit) => Math.max(-limit, Math.min(limit, x)),
     MastResponse = class {
       constructor() {
@@ -63658,6 +62913,116 @@ body.ti-voyage #ti-transfer-trigger {
       result = { color: make(color3, !0), data: make(data, !1), size };
     return (cache3.set(key3, result), result);
   }
+
+// Packed survey geometry keeps the two end faces of each folded cassette
+// together. Identify them by their opposite winding and the formed edge,
+// so the coating stops at the actual joint, including on older model files.
+function coatSurveyPanels(geometry) {
+  const p = geometry.attributes.position, n = geometry.attributes.normal;
+  if (geometry.index || !p || !n) return false;
+  const xyz = p.array, nx = n.array;
+  const same = (a, b) => xyz[a] === xyz[b] && xyz[a + 1] === xyz[b + 1] && xyz[a + 2] === xyz[b + 2];
+  let values, tiles = 0;
+  for (let i = 0; i + 179 < xyz.length; i += 9) {
+    if (xyz[i + 1] < 4.1 || !same(i, i + 9) || !same(i + 3, i + 15) ||
+        !same(i + 18, i + 27) || !same(i + 24, i + 30)) continue;
+    const depth = Math.hypot(xyz[i] - xyz[i + 18], xyz[i + 1] - xyz[i + 19], xyz[i + 2] - xyz[i + 20]);
+    const opposed = nx[i] * nx[i + 18] + nx[i + 1] * nx[i + 19] + nx[i + 2] * nx[i + 20];
+    if (depth < .003 || depth > .11 || opposed > -.93) continue;
+    if (!values) values = new Uint8Array(xyz.length).fill(255);
+    const x = (xyz[i + 18] + xyz[i + 24]) * .5, y = (xyz[i + 19] + xyz[i + 25]) * .5;
+    const z = (xyz[i + 20] + xyz[i + 26]) * .5;
+    const lot = Math.abs(Math.round(x * 7) * 17 + Math.round(y * 6) * 11 + Math.round(z * 9) * 13) % 17;
+    // A few replacement covers retain a cooler topcoat. The recessed return
+    // collects more fines than the face, while the folded lip stays exposed.
+    const face = lot < 3 ? [.80, .86, .91] : [.98 - lot * .005, .965 - lot * .006, .93 - lot * .007];
+    for (let j = 0; j < 60; j++) {
+      const edge = j < 6 || (j >= 12 && j < 36) ? .73 : j >= 36 ? .92 : 1;
+      for (let c = 0; c < 3; c++) values[i + j * 3 + c] = Math.round(255 * face[c] * edge);
+    }
+    tiles++;
+    i += 171;
+  }
+  if (!tiles) return false;
+  geometry.setAttribute("color", new BufferAttribute(values, 3, true));
+  geometry.userData.coatedCassettes = tiles;
+  return true;
+}
+
+// The removable battery lids and side covers use an anodized return flange.
+// Work is concentrated near the release tab and the folded perimeter.
+function coatRoverCovers(geometry) {
+  const p = geometry.attributes.position;
+  let pigment;
+  for (let i=0; i<p.count; i++) {
+    const x=p.getX(i), y=p.getY(i), z=p.getZ(i), ax=Math.abs(x);
+    const lid = Math.abs(y-.215)<.018 && Math.abs(ax-.273)<.191 && Math.abs(z-.059)<.241;
+    const side = Math.abs(ax-.637)<.047 && Math.abs(y-.025)<.115 && Math.min(Math.abs(z+.255),Math.abs(z-.608))<.176;
+    if (!lid && !side) continue;
+    if (!pigment) pigment = new Uint8Array(p.count * 3).fill(255);
+    const rim = lid ? Math.max(Math.abs(ax-.273)/.186,Math.abs(z-.059)/.235) :
+      Math.max(Math.min(Math.abs(z+.255),Math.abs(z-.608))/.170,Math.abs(y-.025)/.108);
+    const burnish = Math.min(1,Math.max(0,(rim-.74)/.24));
+    const cool = lid ? x<0 : z>0;
+    const face = cool ? [.72,.80,.83] : [.94,.89,.78];
+    for (let c=0;c<3;c++) pigment[3*i+c]=255*(face[c]*(1-burnish)+[.58,.64,.67][c]*burnish);
+  }
+  if (!pigment) return false;
+  geometry.setAttribute("color", new BufferAttribute(pigment,3,true));
+  return true;
+}
+
+const rampFinishes = new Map();
+function surveyRampFinish(tier = "mid") {
+  if (rampFinishes.has(tier)) return rampFinishes.get(tier);
+  const size = tier === "low" ? 64 : tier === "high" ? 256 : 128;
+  const color = new Uint8Array(size * size * 4), surface = new Uint8Array(color.length);
+  const ease = (a,b,v) => { const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t); };
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const u = (x + .5) / size, v = (y + .5) / size;
+    const across = (u - .5) * 3.14, along = v * 2.74;
+    // The 0.285 m wheels follow two 0.69 m half-track paths. Exposed
+    // anti-slip teeth polish across the direction of travel; the valleys stay dark.
+    const lane = 1 - ease(.092, .165, Math.abs(Math.abs(across) - .69));
+    const roll = Math.sin(2*Math.PI*(along/0.124 + .24*Math.abs(across)));
+    const tooth = ease(.10,.78,roll);
+    const grain = .5 + .5 * Math.sin(291*across + 3*Math.sin(11*along));
+    const pass = .74 + .26*Math.sin(7*along + 2*Math.sin(14*across));
+    const wear = lane * pass * (.35 + .65*tooth);
+    const zone = ease(.018,.13,along) * (1-ease(2.60,2.735,along));
+    const grip = (1-ease(1.21,1.43,Math.abs(across))) * zone;
+    const tone = .44 + grip * (.05*tooth + wear*(.29 + .13*grain));
+    const i = (y*size+x)*4;
+    color[i]=255*tone; color[i+1]=255*(tone+.017*wear*zone);color[i+2]=255*(tone+.023*wear*zone);color[i+3]=255;
+    surface[i]=255*(.42 + grip*(.20*tooth-.06*wear));surface[i+1]=255*(.96-grip*wear*.48);surface[i+2]=0;surface[i+3]=255;
+  }
+  const tex = (bytes) => {
+    const map = new DataTexture(bytes,size,size);map.magFilter=LinearFilter;
+    map.minFilter=LinearMipmapLinearFilter;map.generateMipmaps=true;map.needsUpdate=true;
+    map.anisotropy=tier==="high"?4:2;return map;
+  };
+  const maps={color:tex(color),surface:tex(surface)};rampFinishes.set(tier,maps);return maps;
+}
+
+// Only the upward rolling surface is worked. The underside and the curb
+// sample a quiet corner even when the complete ramp rotates into its hatch.
+function surveyRampUV(geometry) {
+  const p=geometry.attributes.position,n=geometry.attributes.normal,uv=new Float32Array(p.count*2);
+  for(let i=0;i<p.count;i++) if(n.getY(i)>.80){
+    uv[2*i]=.5+p.getX(i)/3.14;uv[2*i+1]=-p.getZ(i)/2.74;
+  }
+  geometry.setAttribute("uv",new BufferAttribute(uv,2));
+  return geometry;
+}
+
+function finishPackedRamp(mesh, tier) {
+  const m=mesh.material, maps=surveyRampFinish(tier);
+  surveyRampUV(mesh.geometry);
+  m.map=maps.color; m.color.multiplyScalar(1/.44);m.roughness=.84;m.roughnessMap=maps.surface;
+  m.bumpMap=tier==="low"?null:maps.surface;m.bumpScale=.0022;
+  m.userData.rollingSurface=true;
+}
+
   function aerospaceNode(kind, tier, scale2 = 1) {
     let maps = aerospaceTextures(kind, tier),
       n = normalLocal2.abs(),
@@ -63951,6 +63316,16 @@ body.ti-voyage #ti-transfer-trigger {
         (this.operatorHold = !1),
         (this.scriptedDrive = null),
         (this.surfaceOverride = null),
+        (this.supportHeightAt = (x, z) => {
+          if (this.stowedIn) return this.stowedIn.group.position.y + this.stowedIn.dock.floorY;
+          let ground = this.h(x, z);
+          return this.surfaceOverride ? this.surfaceOverride(x, z, ground) : ground;
+        }),
+        (this.wheelContacts = Array.from({ length: this.sus.length }, () => ({
+          x: 0,
+          z: 0,
+          y: 0,
+        }))),
         (this.stowedIn = null),
         (this.arrayAuto = !0),
         (this.beaconLevel = 0),
@@ -63960,6 +63335,8 @@ body.ti-voyage #ti-transfer-trigger {
       ((this.group = built.group),
         (this.chassis = built.chassis),
         (this.head = built.head),
+        (this.surveyMast = built.surveyMast),
+        (this.mastDeployment = 1),
         (this.wheels = built.wheels),
         (this.lid = built.lid),
         (this.wings = built.wings),
@@ -64008,6 +63385,10 @@ body.ti-voyage #ti-transfer-trigger {
         addEventListener("keyup", (e) => this.keys.delete(e.code)),
         addEventListener("blur", () => this.keys.clear()));
     }
+    poseInstruments(deployment, targetWorld = null, dt = 0, calibrate = !1) {
+      ((this.mastDeployment = clamp10(deployment, 0, 1)),
+        poseSurveyMast(this.surveyMast, this.mastDeployment, targetWorld, dt, calibrate));
+    }
     setViewMode(mode, framing = {}) {
       ([...VIEW_ORDER, "orbit", "cinematic"].includes(mode) || (mode = "mast"),
         (this.viewMode = mode),
@@ -64034,33 +63415,37 @@ body.ti-voyage #ti-transfer-trigger {
         fz = -Math.cos(this.heading),
         sx = -fz,
         sz = fx,
-        foot = D.wheelR * 0.85,
-        shoulder = D.wheelW * 0.42,
-        rollSin = Math.sin(this.roll),
-        rollCos = Math.cos(this.roll),
-        sideAlong = shoulder * rollSin * Math.sin(this.pitch),
-        sideX = shoulder * sx * rollCos - fx * sideAlong,
-        sideZ = shoulder * sz * rollCos - fz * sideAlong,
-        sideY = shoulder * rollSin * Math.cos(this.pitch),
-        sample = (x, z) => {
-          let terrain = this.h(x, z);
-          return this.surfaceOverride ? this.surfaceOverride(x, z, terrain) : terrain;
-        },
-        out = [];
-      for (let dz of D.axles)
-        for (let dx of [-D.track, D.track]) {
-          let x = this.pos.x + fx * dz + sx * dx,
-            z = this.pos.z + fz * dz + sz * dx,
-            y = Math.max(
-              sample(x - fx * foot, z - fz * foot),
-              sample(x, z),
-              sample(x + fx * foot, z + fz * foot),
-              sample(x - sideX, z - sideZ) + sideY,
-              sample(x + sideX, z + sideZ) - sideY,
-            );
-          out.push({ x, z, y });
-        }
-      return out;
+        sp = Math.sin(this.pitch),
+        cp = Math.cos(this.pitch),
+        sr = Math.sin(this.roll),
+        cr = Math.cos(this.roll),
+        ax = sx * cr - fx * sp * sr,
+        ay = cp * sr,
+        az = sz * cr - fz * sp * sr;
+      for (let i = 0; i < this.wheelContacts.length; i++) {
+        let dx = i % 2 ? D.track : -D.track,
+          dz = D.axles[i >> 1],
+          localY = -D.clearance + this.sus[i],
+          side = dx * cr - localY * sr,
+          forward = dz * cp - (dx * sr + localY * cr) * sp,
+          p = this.wheelContacts[i];
+        ((p.x = this.pos.x + fx * forward + sx * side),
+          (p.z = this.pos.z + fz * forward + sz * side),
+          (p.y =
+            wheelHubHeight(
+              this.supportHeightAt,
+              p.x,
+              p.z,
+              fx,
+              fz,
+              ax,
+              ay,
+              az,
+              D.wheelR,
+              D.wheelW * 0.42,
+            ) - D.wheelR));
+      }
+      return this.wheelContacts;
     }
     update(dt) {
       if (this.stowedIn) {
@@ -64108,6 +63493,24 @@ body.ti-voyage #ti-transfer-trigger {
         }
       if ((this.lid && (this.lid.rotation.x = -this.lidTilt), this.wings))
         for (let wing of this.wings) wing.rotation.z = wing.userData.side * this.lidTilt * 0.78;
+      ((this.radius = Math.hypot(this.pos.x, this.pos.z)),
+        (this.lapse = this.metricEnabled ? lapseAt(this.radius) : 1));
+      let target =
+        (boosting ? V.boost : V.cruise) *
+        throttle *
+        (this.auto ? this.autoSpeedScale : 1) *
+        this.traction *
+        Math.max(0.004, this.lapse);
+      ((this.speed += (target - this.speed) * Math.min(1, dt * 3.2)),
+        Math.abs(this.speed) < 1e-4 && (this.speed = 0));
+      let authority = 0.3 + 0.7 * Math.min(1, Math.abs(this.speed) / Math.max(V.cruise, 0.001)),
+        yawDelta = steer * D.turnRate * authority * dt;
+      this.heading += yawDelta;
+      let fx = -Math.sin(this.heading),
+        fz = -Math.cos(this.heading);
+      ((this.pos.x += fx * this.speed * dt),
+        (this.pos.z += fz * this.speed * dt),
+        (this.odometer += Math.abs(this.speed) * dt));
       let c = this.contacts(),
         wheelCount = c.length,
         axleCount = D.axles.length,
@@ -64149,12 +63552,26 @@ body.ti-voyage #ti-transfer-trigger {
         exF = 0,
         exR = 0,
         exL = 0,
-        exRt = 0;
+        exRt = 0,
+        foreY,
+        sideY,
+        upY,
+        updateAxes = () => {
+          let cp = Math.cos(this.pitch);
+          ((foreY = Math.sin(this.pitch)),
+            (sideY = Math.sin(this.roll) * cp),
+            (upY = Math.max(0.2, Math.cos(this.roll) * cp)));
+        };
+      updateAxes();
+      let offsetAt = (i) => {
+        let dx = i % 2 ? D.track : -D.track,
+          dz = D.axles[i >> 1],
+          restHub = this.deckY + dz * foreY + dx * sideY - D.clearance * upY;
+        return (c[i].y + D.wheelR - restHub) / upY;
+      };
       for (let i = 0; i < wheelCount; i++) {
-        let dz = D.axles[i >> 1],
-          dx = i & 1 ? D.track : -D.track,
-          mount = this.deckY - rest + dz * Math.sin(this.pitch) + dx * Math.sin(this.roll),
-          raw = c[i].y - mount;
+        let dx = i % 2 ? D.track : -D.track,
+          raw = offsetAt(i);
         this.sus[i] = clamp10(raw, -D.travel, D.travel);
         let ex = raw - this.sus[i];
         ((exDeck += ex / wheelCount),
@@ -64165,17 +63582,16 @@ body.ti-voyage #ti-transfer-trigger {
         ((this.deckY += exDeck),
           (this.pitch += Math.atan2(exF - exR, D.wheelBase * 2)),
           (this.roll += Math.atan2(exRt - exL, D.track * 2)),
-          (this.deckV += (exDeck / Math.max(dt, 0.001)) * 0.25));
-        for (let i = 0; i < wheelCount; i++) {
-          let dz = D.axles[i >> 1],
-            dx = i & 1 ? D.track : -D.track,
-            mount = this.deckY - rest + dz * Math.sin(this.pitch) + dx * Math.sin(this.roll);
-          this.sus[i] = clamp10(c[i].y - mount, -D.travel, D.travel);
-        }
+          (this.deckV += (exDeck / Math.max(dt, 0.001)) * 0.25),
+          updateAxes());
+        for (let i = 0; i < wheelCount; i++)
+          this.sus[i] = clamp10(offsetAt(i), -D.travel, D.travel);
       }
-      this.artic = Math.max(...Array.from(this.sus, Math.abs));
+      this.artic = 0;
       let onStop = 0;
-      for (let i = 0; i < wheelCount; i++) Math.abs(this.sus[i]) >= D.travel - 1e-6 && onStop++;
+      for (let offset of this.sus)
+        ((this.artic = Math.max(this.artic, Math.abs(offset))),
+          Math.abs(offset) >= D.travel - 1e-6 && onStop++);
       ((this.stops = onStop / wheelCount),
         (this.slam = this.stops * Math.min(1, Math.abs(this.speed) / cfg().vehicle.cruise)),
         (this.grade = this.pitch));
@@ -64184,24 +63600,6 @@ body.ti-voyage #ti-transfer-trigger {
         tiltFall = 1 - smoothstep6(D.tiltLimit * 0.72, D.tiltLimit, Math.abs(this.roll)),
         slamFall = 1 - this.slam * D.slamGrip;
       ((this.traction = D.crawl + (1 - D.crawl) * gradeFall * tiltFall * slamFall),
-        (this.radius = Math.hypot(this.pos.x, this.pos.z)),
-        (this.lapse = this.metricEnabled ? lapseAt(this.radius) : 1));
-      let target =
-        (boosting ? V.boost : V.cruise) *
-        throttle *
-        (this.auto ? this.autoSpeedScale : 1) *
-        this.traction *
-        Math.max(0.004, this.lapse);
-      ((this.speed += (target - this.speed) * Math.min(1, dt * 3.2)),
-        Math.abs(this.speed) < 1e-4 && (this.speed = 0));
-      let authority = 0.3 + 0.7 * Math.min(1, Math.abs(this.speed) / Math.max(V.cruise, 0.001)),
-        yawDelta = steer * D.turnRate * authority * dt;
-      this.heading += yawDelta;
-      let fx = -Math.sin(this.heading),
-        fz = -Math.cos(this.heading);
-      ((this.pos.x += fx * this.speed * dt),
-        (this.pos.z += fz * this.speed * dt),
-        (this.odometer += Math.abs(this.speed) * dt),
         this.group.position.set(this.pos.x, this.deckY, this.pos.z),
         this.group.rotation.set(0, this.heading, 0),
         this.chassis.rotation.set(this.pitch, 0, this.roll),
@@ -64333,6 +63731,7 @@ body.ti-voyage #ti-transfer-trigger {
     }
     reset(x, z, heading = 0) {
       (this.mastResponse.reset(),
+        this.poseInstruments(1),
         this.pos.set(x, 0, z),
         (this.heading = heading),
         (this.lookYaw = 0),
@@ -64449,81 +63848,92 @@ body.ti-voyage #ti-transfer-trigger {
     );
   function buildWheel() {
     let R = D.wheelR,
-      W = 0.19,
-      grid = cfg().clipmap.grid,
-      cleats = grid >= 600 ? 48 : grid >= 450 ? 36 : 24,
+      W = D.wheelW,
+      tier = cfg().tier,
+      divisions = tier === "high" ? 44 : tier === "mid" ? 32 : 24,
+      cleats = tier === "low" ? 18 : 24,
       tyre = Merged(),
-      rim = Merged();
-    // Close the tire from bead to bead without changing the rolling envelope.
-    let profile = [
-      [0.7, -0.46],
-      [0.75, -0.52],
-      [0.82, -0.56],
-      [0.9, -0.53],
-      [0.955, -0.42],
-      [0.955, 0.42],
-      [0.9, 0.53],
-      [0.82, 0.56],
-      [0.75, 0.52],
-      [0.7, 0.46],
-      [0.7, -0.46],
-    ];
-    let casing = new LatheGeometry(
-      profile.map(([radius, width]) => new Vector2(R * radius, W * width)),
-      40,
+      rim = Merged(),
+      axle = [0, 0, Math.PI / 2],
+      profile = [
+        [0.64, -0.48],
+        [0.73, -0.54],
+        [0.83, -0.57],
+        [0.89, -0.5],
+        [0.91, -0.41],
+        [0.91, 0.41],
+        [0.89, 0.5],
+        [0.83, 0.57],
+        [0.73, 0.54],
+        [0.64, 0.48],
+        [0.64, -0.48],
+      ];
+    tyre.add(
+      new LatheGeometry(
+        profile.map(([r, x]) => new Vector2(r * R, x * W)),
+        divisions,
+      ),
+      xf([0, 0, 0], axle),
     );
-    tyre.add(casing, xf([0, 0, 0], [0, 0, Math.PI / 2]));
-    let hoop = new TorusGeometry(R * 0.71, R * 0.03, 7, 40);
+    let vertices = [],
+      stations = [-0.56, -0.41, 0, 0.41, 0.56].map((x) => {
+        let shoulder = Math.abs(x) > 0.5,
+          angle = x * 0.51,
+          root = shoulder ? 0.83 : 0.9,
+          tip = shoulder ? 0.945 : 1;
+        return [
+          [-0.049, root],
+          [-0.023, tip],
+          [0.025, tip],
+          [0.055, root],
+        ].map(([offset, radius]) => {
+          let a = angle + offset;
+          return [x * W, radius * R * Math.cos(a), radius * R * Math.sin(a)];
+        });
+      });
+    for (let i = 0; i < stations.length - 1; i++)
+      for (let j = 0; j < 4; j++) {
+        let k = (j + 1) % 4,
+          near = stations[i],
+          far = stations[i + 1];
+        vertices.push(...near[j], ...near[k], ...far[k], ...near[j], ...far[k], ...far[j]);
+      }
+    let first = stations[0],
+      last = stations.at(-1);
+    (vertices.push(...first[0], ...first[3], ...first[2], ...first[0], ...first[2], ...first[1]),
+      vertices.push(...last[0], ...last[1], ...last[2], ...last[0], ...last[2], ...last[3]));
+    let grouser = new BufferGeometry();
+    (grouser.setAttribute("position", new Float32BufferAttribute(vertices, 3)),
+      grouser.computeVertexNormals());
+    for (let i = 0; i < cleats; i++)
+      tyre.add(grouser, xf([0, 0, 0], [(i * Math.PI * 2) / cleats, 0, 0]));
+    let rimLip = new TorusGeometry(R * 0.68, R * 0.044, 6, divisions),
+      ring = new TorusGeometry(R * 0.4, R * 0.039, 6, divisions),
+      spoke = new BoxGeometry(W * 0.115, R * 0.36, R * 0.133),
+      bolt = new CylinderGeometry(R * 0.034, R * 0.04, W * 0.065, 6);
     for (let side of [-1, 1]) {
-      rim.add(hoop, xf([side * W * 0.49, 0, 0], [0, Math.PI / 2, 0]));
-    }
-    let g = new BoxGeometry(W * 0.96, R * 0.075, R * 0.18);
-    for (let i = 0; i < cleats; i++) {
-      let a = (i / cleats) * Math.PI * 2;
-      tyre.add(
-        g,
-        xf([0, Math.sin(a) * R * 0.96, Math.cos(a) * R * 0.96], [-a, 0, i & 1 ? 0.16 : -0.16]),
-      );
-    }
-    (rim.add(
-      new CylinderGeometry(R * 0.24, R * 0.24, W * 1.18, 20),
-      xf([0, 0, 0], [0, 0, Math.PI / 2]),
-    ),
-      rim.add(
-        new CylinderGeometry(R * 0.11, R * 0.11, W * 1.27, 20),
-        xf([0, 0, 0], [0, 0, Math.PI / 2]),
-      ));
-    let spoke = new BoxGeometry(W * 0.1, R * 0.52, R * 0.055);
-    for (let side of [-1, 1])
+      (rim.add(rimLip, xf([side * W * 0.5, 0, 0], [0, Math.PI / 2, 0])),
+        rim.add(ring, xf([side * W * 0.48, 0, 0], [0, Math.PI / 2, 0])));
       for (let i = 0; i < 8; i++) {
-        let a = (i / 8) * Math.PI * 2;
-        rim.add(
+        let a = (i * Math.PI) / 4;
+        (rim.add(
           spoke,
-          xf([side * W * 0.51, Math.sin(a) * R * 0.46, Math.cos(a) * R * 0.46], [-a, 0, 0]),
-        );
-      }
-    let bead = new TorusGeometry(R * 0.43, R * 0.018, 5, 32),
-      lug = new CylinderGeometry(R * 0.025, R * 0.025, W * 0.1, 6);
-    for (let side of [-1, 1]) {
-      rim.add(bead, xf([side * W * 0.6, 0, 0], [0, Math.PI / 2, 0]));
-      for (let i = 0; i < 8; i++) {
-        let a = (i / 8) * Math.PI * 2;
-        rim.add(
-          lug,
           xf(
-            [side * W * 0.64, Math.sin(a) * R * 0.33, Math.cos(a) * R * 0.33],
-            [0, 0, Math.PI / 2],
+            [side * W * 0.46, Math.cos(a) * R * 0.54, Math.sin(a) * R * 0.54],
+            [a, 0, side * 0.08],
           ),
-        );
+        ),
+          rim.add(
+            bolt,
+            xf([side * W * 0.55, Math.cos(a) * R * 0.32, Math.sin(a) * R * 0.32], axle),
+          ));
       }
     }
-    // Widen along the axle after orienting the tread blocks so their radius
-    // and the suspended rolling envelope do not change.
-    let widthScale = D.wheelW / W;
-    return {
-      tyre: tyre.build().scale(widthScale, 1, 1),
-      rim: rim.build().scale(widthScale, 1, 1),
-    };
+    return (
+      rim.add(new CylinderGeometry(R * 0.395, R * 0.395, W * 1.04, divisions), xf([0, 0, 0], axle)),
+      rim.add(new CylinderGeometry(R * 0.215, R * 0.215, W * 1.14, 16), xf([0, 0, 0], axle)),
+      { tyre: tyre.build(), rim: rim.build() }
+    );
   }
   function wedgeGeometry(width, height, length3, frontScale = 0.72) {
     let wb = width * 0.5,
@@ -64633,12 +64043,9 @@ body.ti-voyage #ti-transfer-trigger {
               crown2 = frontWheel
                 ? smoothstep3(D.wheelR * 0.92, D.wheelR * 0.995, positionLocal2.yz.length())
                 : null,
-              coverage =
-                frontWheel === "tread"
-                  ? float2(1).sub(crown2).mul(roverExposure.mul(0.65).add(0.22)).clamp(0, 0.68)
-                  : frontWheel === "rim"
-                    ? dustMask.mul(0.24)
-                    : dustMask,
+              coverage = frontWheel === "tread" || frontWheel === "following-tread"
+                ? float2(1).sub(crown2).mul(roverExposure.mul(.65).add(.22)).mul(frontWheel === "tread" ? 1 : .78).clamp(0,.68)
+                : frontWheel ? dustMask.mul(.24) : dustMask,
               soil = frontWheel && wheelSoil ? wheelSoil : vec32(...C.color.dust),
               coated = mix2(surface, soil, coverage),
               wheelFinish = frontWheel
@@ -64666,14 +64073,14 @@ body.ti-voyage #ti-transfer-trigger {
           mat
         );
       },
-      hull = paint2([0.43, 0.455, 0.46], 0, 0.11, 30, 0.008, 0.035, "white"),
+      hull = paint2([0.64, 0.6, 0.52], 0, 0.11, 30, 0.008, 0.035, "white"),
       dark = paint2([0.022, 0.023, 0.027], 0, 0.035, 18, 0.012, 0.075, "rubber"),
       metal = paint2([0.24, 0.28, 0.32], 0, 0.4, 68, 0.012, 0.022, "titanium"),
-      armour = paint2([0.54, 0.55, 0.525], 0, 0.12, 36, 0.008, 0.025, "white"),
-      wheelTread = paint2([0.205, 0.225, 0.25], 0, 0.26, 48, 0.028, 0.075, "aluminum"),
-      wheelMetal = paint2([0.3, 0.325, 0.35], 0, 0.35, 62, 0.012, 0.045, "aluminum"),
-      frontTread = paint2([0.205, 0.225, 0.25], 0, 0.26, 48, 0.028, 0.075, "aluminum", "tread"),
-      frontRim = paint2([0.3, 0.325, 0.35], 0, 0.35, 62, 0.012, 0.045, "aluminum", "rim"),
+      armour = paint2([0.78, 0.735, 0.64], 0, 0.12, 36, 0.008, 0.025, "white"),
+      wheelTread = paint2([0.085, 0.092, 0.096], 0, 0.26, 48, 0.028, 0.075, "aluminum", "following-tread"),
+      wheelMetal = paint2([0.34, 0.35, 0.345], 0, 0.35, 62, 0.012, 0.045, "aluminum", "following-rim"),
+      frontTread = paint2([0.085, 0.092, 0.096], 0, 0.26, 48, 0.028, 0.075, "aluminum", "tread"),
+      frontRim = paint2([0.34, 0.35, 0.345], 0, 0.35, 62, 0.012, 0.045, "aluminum", "rim"),
       foil = paint2([0.48, 0.3, 0.085], 0, 0.32, 48, 0.01, 0.012, "foil"),
       mark = paint2(C.color.crimson, 0.85, 0.12, 34, 0.025, 0.015),
       beaconPulse = uniform2(0),
@@ -64681,7 +64088,7 @@ body.ti-voyage #ti-transfer-trigger {
     beaconGlow.colorNode = vec42(vec32(...C.color.beacon).mul(beaconPulse.mul(4.4).add(0.018)), 1);
     let cell = new MeshBasicNodeMaterial();
     ((cell.userData.flightSurface = {
-      rgb: [0.012, 0.038, 0.065],
+      rgb: [0.013, 0.021, 0.032],
       sheen: 0.1,
       gloss: 24,
       profile: null,
@@ -64695,7 +64102,7 @@ body.ti-voyage #ti-transfer-trigger {
             .mul(0.5)
             .add(0.5),
           angle = smoothstep3(0, 1, ndl.mul(0.72).add(crystal.mul(0.1))),
-          base = mix2(vec32(0.006, 0.017, 0.032), vec32(0.025, 0.082, 0.135), angle),
+          base = mix2(vec32(0.009, 0.014, 0.022), vec32(0.026, 0.041, 0.059), angle),
           glint = pow5(max2(dot2(n, halfVector), float2(0)), float2(78)).mul(0.52),
           edge = pow5(float2(1).sub(abs2(dot2(n, v))), float2(2.2)).mul(0.065),
           lit = base
@@ -64716,8 +64123,8 @@ body.ti-voyage #ti-transfer-trigger {
       W = D.bodyHalfWidth * 2,
       LEN = D.wheelBase * 2,
       tub = Merged();
-    (tub.add(formedBox(W * 0.84, 0.34, LEN * 0.58, 0.018), xf([0, deck + 0.03, LEN * 0.09])),
-      tub.add(wedgeGeometry(W * 0.84, 0.34, LEN * 0.43), xf([0, deck + 0.03, -LEN * 0.35])),
+    (tub.add(formedBox(W * 0.99, 0.31, LEN * 0.66, 0.025), xf([0, deck + 0.045, LEN * 0.09])),
+      tub.add(wedgeGeometry(W * 0.99, 0.3, LEN * 0.43, 0.97), xf([0, deck + 0.03, -LEN * 0.35])),
       tub.add(new BoxGeometry(W * 0.66, 0.1, LEN * 0.94), xf([0, deck - 0.17, 0])));
     for (let side of [-1, 1])
       (tub.add(
@@ -64787,7 +64194,10 @@ body.ti-voyage #ti-transfer-trigger {
           new BoxGeometry(0.09, 0.028, 0.035),
           xf([x, deck + 0.242, -LEN * 0.035]),
         ));
-    (servicePanels.add(new Mesh(panelPlate.build(), armour)),
+    const coverGeometry = panelPlate.build(), coverFinish = armour.clone();
+    if (coatRoverCovers(coverGeometry))
+      coverFinish.colorNode = vec42(armour.colorNode.rgb.mul(attribute2("color", "vec3")), armour.colorNode.a);
+    (servicePanels.add(new Mesh(coverGeometry, coverFinish)),
       servicePanels.add(new Mesh(panelRecess.build(), dark)),
       servicePanels.add(new Mesh(panelFastener.build(), metal)),
       chassis.add(servicePanels));
@@ -64838,7 +64248,7 @@ body.ti-voyage #ti-transfer-trigger {
     let frontDetail = transferTag(new Group(), "body", 10133928, !0);
     frontDetail.userData.designRole = "front-service-array";
     let fascia = Merged();
-    fascia.add(wedgeGeometry(W * 0.72, 0.3, 0.12, 0.86), xf([0, deck + 0.015, -LEN * 0.575]));
+    fascia.add(formedBox(W * 0.98, 0.33, 0.16, 0.035), xf([0, deck + 0.005, -LEN * 0.566]));
     for (let side of [-1, 1])
       (fascia.add(
         new BoxGeometry(W * 0.19, 0.235, 0.145),
@@ -64850,7 +64260,7 @@ body.ti-voyage #ti-transfer-trigger {
         ));
     frontDetail.add(new Mesh(fascia.build(), armour));
     let recess = Merged();
-    recess.add(new BoxGeometry(W * 0.38, 0.155, 0.026), xf([0, deck - 0.02, -LEN * 0.611]));
+    recess.add(formedBox(W * 0.52, 0.213, 0.045, 0.012), xf([0, deck - 0.006, -LEN * 0.612]));
     for (let side of [-1, 1])
       recess.add(
         new BoxGeometry(W * 0.145, 0.09, 0.03),
@@ -64858,8 +64268,11 @@ body.ti-voyage #ti-transfer-trigger {
       );
     frontDetail.add(new Mesh(recess.build(), dark));
     let grille = Merged();
-    for (let i = -3; i <= 3; i++)
-      grille.add(new BoxGeometry(0.02, 0.125, 0.022), xf([i * 0.06, deck - 0.02, -LEN * 0.621]));
+    for (let i = -4; i <= 4; i++)
+      grille.add(
+        formedBox(0.029, 0.182, 0.032, 0.006),
+        xf([i * 0.064, deck - 0.006, -LEN * 0.625]),
+      );
     for (let x of [-W * 0.29, W * 0.29])
       grille.add(
         new CylinderGeometry(0.024, 0.024, 0.026, 12),
@@ -64869,7 +64282,7 @@ body.ti-voyage #ti-transfer-trigger {
     let noseHardware = Merged();
     (noseHardware.add(new BoxGeometry(W * 0.58, 0.045, 0.075), xf([0, deck + 0.185, -LEN * 0.56])),
       noseHardware.add(
-        new BoxGeometry(W * 0.86, 0.075, 0.075),
+        formedBox(W * 0.96, 0.085, 0.085, 0.012),
         xf([0, deck - 0.165, -LEN * 0.605]),
       ),
       noseHardware.add(
@@ -64953,47 +64366,51 @@ body.ti-voyage #ti-transfer-trigger {
           solveSuspension(suspension, restY),
           wheels.push(w));
       }
-    let panelRig = transferTag(new Group(), "panel", 10133928, !0);
+    let panelWidth = D.lidWidth,
+      panelLength = D.lidLen * 0.82,
+      panelFront = -LEN * 0.145,
+      panelY = deck + 0.46,
+      panelRig = transferTag(new Group(), "panel", 10133928, !0);
     panelRig.userData.designRole = "solar-gimbal";
     let panelSill = new Mesh(formedBox(0.74, 0.055, 0.14, 0.008), hull);
-    (panelSill.position.set(0, deck + 0.18, 0.18),
+    (panelSill.position.set(0, deck + 0.2, panelFront + 0.17),
       (panelSill.userData.designRole = "array-load-spreader"),
       panelRig.add(panelSill));
-    for (let x of [-0.31, 0.31]) {
+    for (let x of [-0.34, 0.34]) {
       panelRig.add(
-        cylinderBetween([x, deck + 0.18, 0.18], [x, deck + 0.72, -D.lidLen * 0.5], 0.027, metal),
+        cylinderBetween([x, deck + 0.2, panelFront + 0.17], [x, panelY, panelFront], 0.027, metal),
       );
       let joint = new Mesh(new CylinderGeometry(0.075, 0.075, 0.055, 18), dark);
-      (joint.position.set(x, deck + 0.72, -D.lidLen * 0.5),
+      (joint.position.set(x, panelY, panelFront),
         (joint.rotation.z = Math.PI / 2),
         panelRig.add(joint));
       let bearingCap = new Mesh(new CylinderGeometry(0.06, 0.06, 0.018, 12), metal);
-      (bearingCap.position.set(x + Math.sign(x) * 0.037, deck + 0.72, -D.lidLen * 0.5),
+      (bearingCap.position.set(x + Math.sign(x) * 0.037, panelY, panelFront),
         (bearingCap.rotation.z = Math.PI / 2),
         panelRig.add(bearingCap));
     }
-    let rootShaft = new Mesh(new CylinderGeometry(0.034, 0.034, 0.71, 12), metal);
-    (rootShaft.position.set(0, deck + 0.72, -D.lidLen * 0.5),
+    let rootShaft = new Mesh(new CylinderGeometry(0.034, 0.034, 0.77, 12), metal);
+    (rootShaft.position.set(0, panelY, panelFront),
       (rootShaft.rotation.z = Math.PI / 2),
       panelRig.add(rootShaft),
       chassis.add(panelRig));
     let lid = new Group();
     (transferTag(lid, "panel", null, !0),
       (lid.userData.designRole = "solar-array"),
-      lid.position.set(0, deck + 0.72, -D.lidLen / 2),
+      lid.position.set(0, panelY, panelFront),
       chassis.add(lid));
     let frame = Merged();
-    frame.add(new BoxGeometry(D.lidWidth, 0.035, D.lidLen), xf([0, 0, D.lidLen / 2]));
-    for (let x of [-D.lidWidth * 0.485, D.lidWidth * 0.485])
-      frame.add(new BoxGeometry(0.032, 0.055, D.lidLen), xf([x, 0.012, D.lidLen / 2]));
-    for (let z of [0.015, D.lidLen * 0.5, D.lidLen - 0.015])
-      frame.add(new BoxGeometry(D.lidWidth, 0.055, 0.032), xf([0, 0.012, z]));
+    frame.add(new BoxGeometry(panelWidth, 0.035, panelLength), xf([0, 0, panelLength / 2]));
+    for (let x of [-panelWidth * 0.485, panelWidth * 0.485])
+      frame.add(new BoxGeometry(0.032, 0.055, panelLength), xf([x, 0.012, panelLength / 2]));
+    for (let z of [0.015, panelLength * 0.5, panelLength - 0.015])
+      frame.add(new BoxGeometry(panelWidth, 0.055, 0.032), xf([0, 0.012, z]));
     let backplane = transferTag(new Mesh(frame.build(), hull), "panel", 6910073);
     ((backplane.userData.designRole = "solar-backplane"), lid.add(backplane));
-    let cellW = D.lidWidth * 0.9,
-      cellL = D.lidLen * 0.9,
+    let cellW = panelWidth * 0.9,
+      cellL = panelLength * 0.9,
       array3 = new Mesh(new BoxGeometry(cellW, 0.012, cellL), cell);
-    (array3.position.set(0, 0.04, D.lidLen * 0.5),
+    (array3.position.set(0, 0.04, panelLength * 0.5),
       (array3.userData.designRole = "solar-cell-matrix"),
       lid.add(transferTag(array3, "panel", 2182003)));
     let arrayGrid = Merged(),
@@ -65001,33 +64418,33 @@ body.ti-voyage #ti-transfer-trigger {
     for (let row = 1; row < 12; row++)
       arrayGrid.add(
         new BoxGeometry(cellW, 0.008, 0.008),
-        xf([0, 0.05, D.lidLen * 0.05 + (cellL * row) / 12]),
+        xf([0, 0.05, panelLength * 0.05 + (cellL * row) / 12]),
       );
     for (let col = 1; col < 6; col++)
       arrayGrid.add(
         new BoxGeometry(0.009, 0.008, cellL),
-        xf([-cellW / 2 + (cellW * col) / 6, 0.05, D.lidLen * 0.5]),
+        xf([-cellW / 2 + (cellW * col) / 6, 0.05, panelLength * 0.5]),
       );
     for (let col = 0; col < 6; col++)
       arrayBus.add(
         new BoxGeometry(0.0035, 0.009, cellL * 0.97),
-        xf([-cellW / 2 + (cellW * (col + 0.5)) / 6, 0.054, D.lidLen * 0.5]),
+        xf([-cellW / 2 + (cellW * (col + 0.5)) / 6, 0.054, panelLength * 0.5]),
       );
     for (let x of [-cellW / 2, cellW / 2])
-      for (let z of [D.lidLen * 0.05, D.lidLen * 0.95])
+      for (let z of [panelLength * 0.05, panelLength * 0.95])
         arrayBus.add(new BoxGeometry(0.045, 0.016, 0.045), xf([x, 0.052, z]));
-    (arrayBus.add(new BoxGeometry(cellW * 0.96, 0.011, 0.008), xf([0, 0.055, D.lidLen * 0.5])),
+    (arrayBus.add(new BoxGeometry(cellW * 0.96, 0.011, 0.008), xf([0, 0.055, panelLength * 0.5])),
       lid.add(transferTag(new Mesh(arrayGrid.build(), dark), "panel", 2368809)),
       lid.add(transferTag(new Mesh(arrayBus.build(), metal), "panel", 12040629)));
     let underside = transferTag(new Group(), "panel", 10133928),
-      torqueTube = new Mesh(new CylinderGeometry(0.034, 0.034, D.lidWidth * 1.04, 18), metal);
-    (torqueTube.position.set(0, -0.04, D.lidLen * 0.08),
+      torqueTube = new Mesh(new CylinderGeometry(0.034, 0.034, panelWidth * 1.04, 18), metal);
+    (torqueTube.position.set(0, -0.04, panelLength * 0.08),
       (torqueTube.rotation.z = Math.PI / 2),
       underside.add(torqueTube),
       underside.add(
         cylinderBetween(
-          [-D.lidWidth * 0.43, -0.035, D.lidLen * 0.1],
-          [D.lidWidth * 0.43, -0.035, D.lidLen * 0.9],
+          [-panelWidth * 0.43, -0.035, panelLength * 0.1],
+          [panelWidth * 0.43, -0.035, panelLength * 0.9],
           0.014,
           metal,
           8,
@@ -65035,24 +64452,24 @@ body.ti-voyage #ti-transfer-trigger {
       ),
       underside.add(
         cylinderBetween(
-          [D.lidWidth * 0.43, -0.035, D.lidLen * 0.1],
-          [-D.lidWidth * 0.43, -0.035, D.lidLen * 0.9],
+          [panelWidth * 0.43, -0.035, panelLength * 0.1],
+          [-panelWidth * 0.43, -0.035, panelLength * 0.9],
           0.014,
           metal,
           8,
         ),
       ));
     let junction = new Mesh(new BoxGeometry(0.22, 0.075, 0.16), armour);
-    (junction.position.set(0, -0.065, D.lidLen * 0.62),
+    (junction.position.set(0, -0.065, panelLength * 0.62),
       underside.add(junction),
       lid.add(underside));
     let wings = [];
     for (let side of [-1, 1]) {
       let wing = transferTag(new Group(), "panel", null);
       ((wing.userData.side = side),
-        wing.position.set(side * D.lidWidth * 0.49, 0.02, D.lidLen * 0.5));
-      let wingW = D.lidWidth * 0.44,
-        wingL = D.lidLen * 0.78,
+        wing.position.set(side * panelWidth * 0.49, 0.02, panelLength * 0.5));
+      let wingW = panelWidth * 0.17,
+        wingL = panelLength * 0.97,
         wingX = side * wingW * 0.5,
         wingBack = new Mesh(new BoxGeometry(wingW, 0.026, wingL), hull);
       (wingBack.position.set(wingX, 0, 0), wing.add(transferTag(wingBack, "panel", 6910073)));
@@ -65067,33 +64484,33 @@ body.ti-voyage #ti-transfer-trigger {
           new BoxGeometry(wingCellW, 0.008, 0.007),
           xf([wingX, 0.031, -wingCellL / 2 + (wingCellL * row) / 8]),
         );
-      for (let col = 1; col < 3; col++)
+      for (let col = 1; col < 2; col++)
         wingGrid.add(
           new BoxGeometry(0.008, 0.008, wingCellL),
-          xf([wingX - wingCellW / 2 + (wingCellW * col) / 3, 0.031, 0]),
+          xf([wingX - wingCellW / 2 + (wingCellW * col) / 2, 0.031, 0]),
         );
       for (let x of [wingX - side * wingW * 0.48, wingX + side * wingW * 0.48])
         wingRail.add(new BoxGeometry(0.024, 0.042, wingL), xf([x, 0.01, 0]));
       for (let z of [-wingL * 0.49, wingL * 0.49])
         wingRail.add(new BoxGeometry(wingW, 0.042, 0.024), xf([wingX, 0.01, z]));
-      let hinge = new Mesh(new CylinderGeometry(0.033, 0.033, 0.16, 16), metal);
-      (hinge.position.set(0, -0.005, 0),
-        (hinge.rotation.x = Math.PI / 2),
+      let hinge2 = new Mesh(new CylinderGeometry(0.033, 0.033, 0.16, 16), metal);
+      (hinge2.position.set(0, -0.005, 0),
+        (hinge2.rotation.x = Math.PI / 2),
         wing.add(transferTag(new Mesh(wingGrid.build(), dark), "panel", 2368809)),
         wing.add(transferTag(new Mesh(wingRail.build(), metal), "panel", 12040629)),
-        wing.add(hinge),
+        wing.add(hinge2),
         lid.add(wing),
         wings.push(wing));
     }
-    let avionics = new Mesh(formedBox(W * 0.58, 0.25, LEN * 0.25, 0.012), armour);
-    (avionics.position.set(0, deck + 0.3, LEN * 0.34),
+    let avionics = new Mesh(formedBox(W * 0.58, 0.19, LEN * 0.25, 0.012), armour);
+    (avionics.position.set(0, deck + 0.25, LEN * 0.34),
       (avionics.userData.designRole = "avionics-pod"),
       chassis.add(transferTag(avionics, "body", 6910073)));
     let radiator = Merged();
     for (let i = 0; i < 8; i++)
       radiator.add(
-        new BoxGeometry(0.055, 0.13, 0.018),
-        xf([-0.23 + i * 0.066, deck + 0.44, LEN * 0.43]),
+        new BoxGeometry(0.055, 0.075, 0.018),
+        xf([-0.23 + i * 0.066, deck + 0.36, LEN * 0.43]),
       );
     chassis.add(transferTag(new Mesh(radiator.build(), dark), "body", 2368809));
     let surveyDrums = transferTag(new Group(), "signal", 6910073, !0);
@@ -65101,16 +64518,16 @@ body.ti-voyage #ti-transfer-trigger {
     for (let side of [-1, 1]) {
       let drum = new Mesh(new CylinderGeometry(0.105, 0.125, 0.3, 18), armour);
       ((drum.rotation.z = Math.PI / 2),
-        drum.position.set(side * W * 0.57, deck + 0.33, LEN * 0.28),
+        drum.position.set(side * W * 0.57, deck + 0.25, LEN * 0.28),
         surveyDrums.add(drum));
       let cap = new Mesh(new CylinderGeometry(0.075, 0.095, 0.055, 18), dark);
       ((cap.rotation.z = Math.PI / 2),
-        cap.position.set(side * W * 0.71, deck + 0.33, LEN * 0.28),
+        cap.position.set(side * W * 0.71, deck + 0.25, LEN * 0.28),
         surveyDrums.add(cap),
         surveyDrums.add(
           cylinderBetween(
             [side * W * 0.46, deck + 0.18, LEN * 0.13],
-            [side * W * 0.56, deck + 0.44, LEN * 0.34],
+            [side * W * 0.56, deck + 0.32, LEN * 0.34],
             0.016,
             metal,
             8,
@@ -65119,7 +64536,7 @@ body.ti-voyage #ti-transfer-trigger {
     }
     chassis.add(surveyDrums);
     let arm = transferTag(new Group(), "body", 10133928, !0);
-    ((arm.userData.designRole = "sample-arm"),
+    ((arm.userData.designRole = "surface-imaging-arm"),
       arm.position.set(-W * 0.44, deck - 0.01, -LEN * 0.18));
     let armPts = [
       [0, 0, 0],
@@ -65137,62 +64554,79 @@ body.ti-voyage #ti-transfer-trigger {
     }
     let wrist = new Mesh(new CylinderGeometry(0.04, 0.047, 0.1, 16), dark);
     (wrist.position.set(...armPts.at(-1)), (wrist.rotation.x = Math.PI / 2), arm.add(wrist));
-    for (let side of [-1, 1]) {
-      let tine = new Mesh(new BoxGeometry(0.018, 0.025, 0.19), metal);
-      (tine.position.set(
-        armPts.at(-1)[0] + side * 0.034,
-        armPts.at(-1)[1] - 0.015,
-        armPts.at(-1)[2] - 0.08,
-      ),
-        (tine.rotation.y = side * 0.16),
-        arm.add(tine));
-    }
-    chassis.add(arm);
+    let contactHood = new Mesh(new CylinderGeometry(0.06, 0.066, 0.045, 12, 1, !0), dark);
+    ((contactHood.rotation.x = Math.PI / 2),
+      contactHood.position.set(armPts.at(-1)[0], armPts.at(-1)[1], armPts.at(-1)[2] - 0.07),
+      arm.add(contactHood),
+      chassis.add(arm));
     let mastMount = transferTag(new Group(), "signal", 6910073, !0);
     mastMount.userData.designRole = "camera-mast-structure";
     let baseZ = D.camZ + 0.09,
-      tower = Merged();
-    tower.add(new BoxGeometry(0.48, 0.06, 0.53), xf([0, deck + 0.12, baseZ]));
-    for (let x of [-0.085, 0.085])
-      tower.add(new BoxGeometry(0.075, 0.72, 0.12), xf([x, deck + 0.495, D.camZ - 0.125]));
-    (tower.add(new BoxGeometry(0.38, 0.08, 0.22), xf([0, deck + 0.555, D.camZ + 0.035])),
-      tower.add(formedBox(0.46, 0.18, 0.2, 0.009), xf([0, deck + D.camY, D.camZ])),
-      mastMount.add(new Mesh(tower.build(), hull)));
-    for (let side of [-1, 1])
-      (mastMount.add(
-        cylinderBetween(
-          [side * 0.205, deck + 0.145, baseZ + 0.105],
-          [side * 0.165, deck + 0.545, D.camZ + 0.045],
-          0.014,
-          metal,
-          8,
-        ),
-      ),
+      hinge = new Group(),
+      scienceHead = new Group();
+    ((hinge.name = "survey-mast-hinge"),
+      hinge.position.set(0, deck + 0.55, D.camZ - 0.125),
+      (scienceHead.name = "survey-instrument-gimbal"),
+      scienceHead.position.set(0, D.camY - 0.55, 0.125),
+      hinge.add(scienceHead),
+      chassis.add(hinge));
+    let optics = new Group();
+    (optics.position.set(0, -deck - D.camY, -D.camZ), scienceHead.add(optics));
+    let tower = Merged();
+    tower.add(formedBox(0.38, 0.065, 0.43, 0.012), xf([0, deck + 0.165, baseZ]));
+    let basePin = new Vector3(0, deck + 0.22, D.camZ + 0.14),
+      elbow = hinge.position,
+      mastLink = (start, end, width, depth3) => {
+        let span = end.clone().sub(start),
+          link = new Mesh(formedBox(width, span.length(), depth3, 0.012), hull);
+        return (
+          link.position.copy(start).addScaledVector(span, 0.5),
+          link.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), span.normalize()),
+          link
+        );
+      };
+    mastMount.add(mastLink(basePin, elbow, 0.135, 0.132));
+    for (let x of [-0.088, 0.088])
+      (tower.add(formedBox(0.04, 0.11, 0.15, 0.008), xf([x, basePin.y - 0.018, basePin.z])),
         mastMount.add(
           cylinderBetween(
-            [side * 0.06, deck + 0.145, baseZ + 0.115],
-            [side * 0.14, deck + 0.545, D.camZ + 0.045],
-            0.012,
+            [x, deck + 0.18, D.camZ - 0.1],
+            [x, elbow.y - 0.045, elbow.z],
+            0.017,
             metal,
             8,
           ),
         ));
+    mastMount.add(new Mesh(tower.build(), hull));
+    let upperLink = mastLink(new Vector3(), scienceHead.position, 0.142, 0.118);
+    ((upperLink.name = "stereo-mast-upper-link"),
+      hinge.add(transferTag(upperLink, "signal", 12104870, !0)));
+    let wristPin = new Mesh(new CylinderGeometry(0.064, 0.064, 0.22, 16), metal);
+    (wristPin.position.copy(scienceHead.position),
+      (wristPin.rotation.z = Math.PI / 2),
+      hinge.add(transferTag(wristPin, "signal", 10133928, !0)));
+    let headHousing = new Mesh(formedBox(0.55, 0.163, 0.2, 0.018), hull);
+    (headHousing.position.set(0, deck + D.camY, D.camZ),
+      optics.add(transferTag(headHousing, "signal", 6910073, !0)));
     let mastJoint = Merged();
-    for (let x of [-0.185, 0.185])
+    for (let x of [-0.086, 0.086])
       mastJoint.add(
-        new CylinderGeometry(0.055, 0.055, 0.075, 14),
-        xf([x, deck + 0.57, D.camZ], [0, 0, Math.PI / 2]),
+        new CylinderGeometry(0.069, 0.069, 0.038, 16),
+        xf([x, hinge.position.y, hinge.position.z], [0, 0, Math.PI / 2]),
       );
     mastMount.add(new Mesh(mastJoint.build(), metal));
-    let cableDuct = new Mesh(new BoxGeometry(0.036, 0.34, 0.04), dark);
-    (cableDuct.position.set(0, deck + 0.33, baseZ + 0.08), mastMount.add(cableDuct));
+    let cableDuct = new Mesh(new BoxGeometry(0.026, 0.39, 0.028), dark);
+    (cableDuct.position.copy(basePin).lerp(elbow, 0.5),
+      (cableDuct.position.x = 0.075),
+      (cableDuct.rotation.x = Math.atan2(elbow.z - basePin.z, elbow.y - basePin.y)),
+      mastMount.add(cableDuct));
     let harness = new Mesh(
       routedCableGeometry(
         [
-          [0, deck + 0.49, baseZ + 0.08],
-          [0.065, deck + 0.55, baseZ + 0.09],
-          [0.075, deck + 0.61, D.camZ + 0.1],
-          [0, deck + D.camY - 0.07, D.camZ + 0.1],
+          [0.075, elbow.y - 0.06, elbow.z + 0.048],
+          [0.11, elbow.y - 0.02, elbow.z + 0.09],
+          [0.115, elbow.y + 0.035, elbow.z + 0.045],
+          [0.098, elbow.y + 0.025, elbow.z],
         ],
         VEHICLE_DETAIL.cableRadius,
         C.tier,
@@ -65201,23 +64635,28 @@ body.ti-voyage #ti-transfer-trigger {
     );
     ((harness.name = "mast-instrument-harness"), mastMount.add(harness));
     let clamps = Merged();
-    for (let y of [deck + 0.22, deck + 0.43])
-      clamps.add(formedBox(0.055, 0.018, 0.052, 0.004), xf([0, y, baseZ + 0.08]));
+    for (let t of [0.22, 0.72]) {
+      let point = basePin.clone().lerp(elbow, t);
+      clamps.add(
+        formedBox(0.028, 0.018, 0.046, 0.004),
+        xf([0.078, point.y, point.z], [cableDuct.rotation.x, 0, 0]),
+      );
+    }
     let retainers = new Mesh(clamps.build(), metal);
     ((retainers.name = "mast-harness-retainers"), mastMount.add(retainers), chassis.add(mastMount));
     let lidar = new Mesh(formedBox(0.17, 0.12, 0.15, 0.006), armour);
     (lidar.position.set(0, deck + D.camY + 0.145, D.camZ + 0.015),
       (lidar.userData.designRole = "lidar-cluster"),
-      chassis.add(transferTag(lidar, "signal", 6910073, !0)));
-    let dishStem = new Mesh(new CylinderGeometry(0.025, 0.034, 0.36, 16), metal);
-    (dishStem.position.set(0.28, deck + 0.34, 0.24),
+      optics.add(transferTag(lidar, "signal", 6910073, !0)));
+    let dishStem = new Mesh(new CylinderGeometry(0.022, 0.03, 0.13, 12), metal);
+    (dishStem.position.set(0.44, deck + 0.25, -0.49),
       (dishStem.rotation.z = -0.18),
       chassis.add(transferTag(dishStem, "signal", 10133928, !0)));
     let dishFoot = new Mesh(new CylinderGeometry(0.055, 0.065, 0.06, 12), armour);
-    (dishFoot.position.set(0.248, deck + 0.19, 0.24),
+    (dishFoot.position.set(0.43, deck + 0.18, -0.49),
       chassis.add(transferTag(dishFoot, "signal", 6910073, !0)));
-    let dish = new Mesh(new SphereGeometry(0.16, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.45), metal);
-    (dish.position.set(0.24, deck + 0.52, 0.22),
+    let dish = new Mesh(new SphereGeometry(0.11, 16, 6, 0, Math.PI * 2, 0, Math.PI * 0.45), metal);
+    (dish.position.set(0.44, deck + 0.315, -0.49),
       (dish.rotation.x = -0.88),
       chassis.add(transferTag(dish, "signal", 10133928, !0)));
     let instrument = new Mesh(new CylinderGeometry(0.075, 0.09, 0.21, 18), dark);
@@ -65282,14 +64721,14 @@ body.ti-voyage #ti-transfer-trigger {
           group2
         );
       },
-      lensBezelGeo = new TorusGeometry(0.057, 0.009, 7, 24);
+      lensBezelGeo = new TorusGeometry(0.069, 0.011, 7, 24);
     for (let sx of [-0.135, 0.135]) {
-      let l = optic(0.047, 0.04);
+      let l = optic(0.059, 0.062);
       (l.position.set(sx, deck + D.camY, D.camZ - 0.11),
-        chassis.add(transferTag(l, "signal", 8885157, !0)));
+        optics.add(transferTag(l, "signal", 8885157, !0)));
       let bezel = new Mesh(lensBezelGeo, metal);
-      (bezel.position.set(sx, deck + D.camY, D.camZ - 0.134),
-        chassis.add(transferTag(bezel, "signal", 10133928, !0)));
+      (bezel.position.set(sx, deck + D.camY, D.camZ - 0.145),
+        optics.add(transferTag(bezel, "signal", 10133928, !0)));
     }
     let scanWindow = (width, height, depth3) => {
         let window2 = new Group(),
@@ -65305,31 +64744,41 @@ body.ti-voyage #ti-transfer-trigger {
       },
       lidarLens = scanWindow(0.112, 0.038, 0.025);
     (lidarLens.position.set(0, deck + D.camY + 0.145, D.camZ - 0.075),
-      chassis.add(transferTag(lidarLens, "signal", 8885157, !0)));
+      optics.add(transferTag(lidarLens, "signal", 8885157, !0)));
     let sensorBrow = new Mesh(new BoxGeometry(0.43, 0.025, 0.055), armour);
     (sensorBrow.position.set(0, deck + D.camY + 0.095, D.camZ - 0.105),
-      chassis.add(transferTag(sensorBrow, "signal", 6910073, !0)));
+      optics.add(transferTag(sensorBrow, "signal", 6910073, !0)));
     let crown = transferTag(new Group(), "signal", 6910073, !0);
     crown.userData.designRole = "panoramic-optical-crown";
-    let crownShell = new Mesh(formedBox(0.68, 0.105, 0.19, 0.007), armour);
-    (crownShell.position.set(0, deck + D.camY + 0.035, D.camZ - 0.015), crown.add(crownShell));
-    let visor = new Mesh(new BoxGeometry(0.72, 0.03, 0.075), dark);
+    let crownShell = new Mesh(formedBox(0.54, 0.105, 0.16, 0.01), armour);
+    (crownShell.position.set(0, deck + D.camY + 0.024, D.camZ - 0.005), crown.add(crownShell));
+    let visor = new Mesh(formedBox(0.56, 0.024, 0.085, 0.006), dark);
     (visor.position.set(0, deck + D.camY + 0.095, D.camZ - 0.105), crown.add(visor));
-    for (let x of [-0.255, 0, 0.255]) {
+    for (let x of [-0.232, 0, 0.232]) {
       let lens = scanWindow(x ? 0.058 : 0.078, 0.028, 0.026);
       (lens.position.set(x, deck + D.camY + 0.03, D.camZ - 0.125), crown.add(lens));
     }
-    chassis.add(crown);
+    ((crown.userData.instrument = "reflectance-spectrometer"), optics.add(crown));
+    let reference3 = transferTag(new Group(), "signal", 6910073, !0);
+    ((reference3.name = "reflectance-calibration-target"),
+      reference3.position.fromArray(ROVER_REFERENCE_POINT));
+    let tray = new Mesh(formedBox(0.24, 0.025, 0.105, 0.006), metal);
+    ((tray.position.y = -0.019), reference3.add(tray));
+    for (let [index, surface] of [dark, hull, armour].entries()) {
+      let swatch = new Mesh(new BoxGeometry(0.062, 0.009, 0.072), surface);
+      (swatch.position.set((index - 1) * 0.072, -0.0045, 0), reference3.add(swatch));
+    }
+    chassis.add(reference3);
     for (let x of [-0.38, 0.38]) {
-      let whip = new Mesh(new CylinderGeometry(0.008, 0.012, 0.38, 7), dark);
-      (whip.position.set(x, deck + 0.4, LEN * 0.16),
+      let whip = new Mesh(new CylinderGeometry(0.008, 0.012, 0.24, 7), dark);
+      (whip.position.set(x, deck + 0.31, -LEN * 0.2),
         (whip.rotation.z = x < 0 ? -0.1 : 0.1),
         chassis.add(transferTag(whip, "signal", 2368809, !0)));
     }
     let glow = new MeshBasicNodeMaterial();
     glow.colorNode = vec42(vec32(...C.headlight.colour).mul(uLampPower.mul(1.9).add(0.018)), 1);
-    let canGeo = new BoxGeometry(0.18, 0.105, 0.1),
-      lensG = new PlaneGeometry(0.135, 0.024),
+    let canGeo = formedBox(0.19, 0.115, 0.1, 0.012),
+      lensG = new PlaneGeometry(0.145, 0.035),
       lampMounts = [];
     for (let sgn of [-1, 1]) {
       let mount = new Object3D();
@@ -65367,7 +64816,17 @@ body.ti-voyage #ti-transfer-trigger {
       head.position.set(0, deck + D.camY, D.camZ - 0.13),
       chassis.add(head),
       (group.frustumCulled = !1),
-      { group, chassis, head, wheels, lid, wings, beaconPulse, lampMounts }
+      {
+        group,
+        chassis,
+        head,
+        wheels,
+        lid,
+        wings,
+        beaconPulse,
+        lampMounts,
+        surveyMast: { hinge, head: scienceHead, reference: reference3 },
+      }
     );
   }
   var clamp10 = (v, a, b) => Math.min(b, Math.max(a, v)),
@@ -65466,46 +64925,77 @@ body.ti-voyage #ti-transfer-trigger {
       radiators = [],
       panelMaterial =
         materials.graphite ??
-        new MeshStandardMaterial({ color: 2436402, roughness: 0.82, metalness: 0.25 }),
+        new MeshStandardMaterial({ color: 2304043, roughness: 0.8, metalness: 0.25 }),
       frameMaterial =
         materials.metal ??
-        new MeshStandardMaterial({ color: 7830649, roughness: 0.48, metalness: 0.55 });
+        new MeshStandardMaterial({ color: 9012864, roughness: 0.53, metalness: 0.47 });
     for (let side of [-1, 1]) {
-      let pivot = new Group();
-      (pivot.position.set(side * 3.5, 4.25, 1.5), group.add(pivot));
-      let panel = new Mesh(new BoxGeometry(1.8, 0.055, 2.1), panelMaterial);
-      ((panel.position.x = side * 0.9), pivot.add(panel));
-      let lines = tier === "high" ? 16 : tier === "mid" ? 10 : 6,
-        fins = new InstancedMesh(new BoxGeometry(1.7, 0.012, 0.012), frameMaterial, lines),
-        matrix = new Matrix4();
-      for (let i = 0; i < lines; i++)
-        (matrix.makeTranslation(side * 0.9, 0.035, -0.95 + (1.9 * i) / (lines - 1)),
-          fins.setMatrixAt(i, matrix));
-      pivot.add(fins);
-      for (let z of [-1.02, 1.02]) {
-        let rail = new Mesh(new BoxGeometry(1.88, 0.055, 0.035), frameMaterial);
-        (rail.position.set(side * 0.9, 0, z), pivot.add(rail));
+      let bar = function (w, h, d, x, y, z) {
+          let geo = new BoxGeometry(w, h, d);
+          (geo.translate(side * x, y, z), strips.push(geo));
+        },
+        pivot = new Group();
+      (pivot.position.set(side * 3.04, 4.96, 1.22),
+        (pivot.rotation.order = "YXZ"),
+        (pivot.rotation.y = -side * 0.4),
+        group.add(pivot));
+      let panel = new Mesh(new BoxGeometry(1.84, 0.105, 2.08), panelMaterial);
+      ((panel.name = "shoulder-radiator-face"), (panel.position.x = side * 0.93), pivot.add(panel));
+      let strips = [];
+      for (let x of [0.035, 1.83]) bar(0.06, 0.14, 2.15, x, 0, 0);
+      for (let z of [-1.045, 1.045]) bar(1.84, 0.14, 0.055, 0.93, 0, z);
+      let lines = tier === "high" ? 16 : tier === "mid" ? 10 : 6;
+      for (let i = 0; i < lines; i++) {
+        let z = -0.94 + (1.88 * i) / (lines - 1);
+        bar(1.69, 0.121, 0.015, 0.93, 0, z);
       }
-      let hinge = new Mesh(new CylinderGeometry(0.085, 0.085, 2.15, 12), frameMaterial);
+      let rim = new Mesh(mergeGeometries(strips), frameMaterial);
+      (strips.forEach((g) => g.dispose()), pivot.add(rim));
+      let hinge = new Mesh(new CylinderGeometry(0.105, 0.105, 2.21, 12), frameMaterial);
       ((hinge.rotation.x = Math.PI / 2), pivot.add(hinge), radiators.push({ pivot, side }));
     }
     group.traverse((o) => {
-      o.isMesh && ((o.userData.flightHardware = !0), (o.castShadow = !0), (o.receiveShadow = !0));
+      o.isMesh && ((o.userData.flightHardware = !0), (o.castShadow = o.receiveShadow = !0));
     });
     let setDeployment = (value) => {
       for (let { pivot, side } of radiators)
-        pivot.rotation.z = side * (1 - MathUtils.clamp(value, 0, 1)) * 1.25;
+        pivot.rotation.z = side * (1 - MathUtils.clamp(value, 0, 1)) * 1.17;
     };
     return (setDeployment(0), { group, radiators, setDeployment });
   }
-  var SHOULDER_RADII = Object.freeze([3.18, 3.18, 3.18, 3.18, 3.6, 3.6]);
+  var HULL_OUTLINE = [
+      [0, -3.32],
+      [2.04, -3.24],
+      [3.55, -2.28],
+      [4.18, -0.68],
+      [4.04, 1.16],
+      [3.22, 2.76],
+      [1.84, 3.65],
+      [0, 3.93],
+      [-1.84, 3.65],
+      [-3.22, 2.76],
+      [-4.04, 1.16],
+      [-4.18, -0.68],
+      [-3.55, -2.28],
+      [-2.04, -3.24],
+    ],
+    HULL_RINGS = [
+      [1.88, 0.78],
+      [2.32, 0.87],
+      [2.72, 0.94],
+      [3.22, 0.99],
+      [4.15, 1],
+      [4.68, 0.91],
+      [5.13, 0.68],
+      [5.49, 0.34],
+    ];
   var Y = new Vector3(0, 1, 0),
     LEG = Object.freeze({
       sleeveLength: 1.3,
       minimumLength: 1.65,
       reachMargin: 0.015,
       maximumPadTilt: 0.28,
-      foldedRadius: 4.5,
+      foldedRadius: 4.94,
       stowShoulderAngle: (-56 * Math.PI) / 180,
       actuatorLength: 0.85,
       forkOffset: 0.16,
@@ -65564,12 +65054,12 @@ body.ti-voyage #ti-transfer-trigger {
           v = normalize3(cameraPosition2.sub(positionWorld2)),
           ndl = max2(dot2(n, L), float2(0)),
           halfVector = normalize3(L.add(v)),
-          spec = pow5(
-            max2(dot2(n, halfVector), float2(0)),
-            finish ? finish.roughness.mul(-gloss * 0.5).add(gloss) : float2(gloss),
-          ).mul(sheen3),
-          rim = pow5(float2(1).sub(abs2(dot2(n, v))), float2(3)).mul(sheen3 * 0.14),
-          rawSurface = vec32(...rgb).mul(finish ? finish.color : float2(1)),
+          rollingCoat = receivesHeadlights ? texture2(surveyRampFinish(C.tier).color).rgb : null,
+          polish = rollingCoat ? rollingCoat.r.sub(.49).mul(2).clamp(0,1) : null,
+          spec = pow5(max2(dot2(n, halfVector),float2(0)), finish ? finish.roughness.mul(-gloss*.5).add(gloss) :
+            polish ? polish.mul(50).add(gloss) : float2(gloss)).mul(polish ? polish.mul(.24).add(sheen3) : sheen3),
+          rim = pow5(float2(1).sub(abs2(dot2(n, v))), float2(3)).mul(sheen3 * .14),
+          rawSurface = vec32(...rgb).mul(rollingCoat ? rollingCoat.mul(1/.44) : finish ? finish.color : float2(1)),
           deposit = profile
             ? float2(1)
                 .sub(smoothstep3(0.4, 3.7, positionLocal2.y))
@@ -65780,30 +65270,9 @@ body.ti-voyage #ti-transfer-trigger {
         ((this.points.geometry.attributes.position.needsUpdate = !0),
           (this.points.geometry.attributes.color.needsUpdate = !0));
       }
-    },
-    HULL_OUTLINE = [
-      [0, -3.65],
-      [1.95, -3.28],
-      [3.35, -2.3],
-      [3.65, 0.55],
-      [2.85, 2.9],
-      [1.55, 3.35],
-      [0, 3.42],
-      [-1.55, 3.35],
-      [-2.85, 2.9],
-      [-3.65, 0.55],
-      [-3.35, -2.3],
-      [-1.95, -3.28],
-    ];
+    };
   function facetedHullGeometry() {
-    let rings = [
-        [2.55, 0.82],
-        [3.05, 0.72],
-        [3.58, 1],
-        [4.38, 1],
-        [5.08, 0.76],
-        [5.45, 0.46],
-      ],
+    let rings = HULL_RINGS,
       points = [],
       n = HULL_OUTLINE.length,
       clip = (poly, axis2, edge, sign4) => {
@@ -65861,7 +65330,7 @@ body.ti-voyage #ti-transfer-trigger {
       homeLength = Math.hypot(dxHome, dzHome) || 1,
       yaw = Math.atan2(-dxHome / homeLength, -dzHome / homeLength),
       samples = [{ dx: 0, dz: 0, h: heightAt(cx, cz) }],
-      radii = dense ? [2.8, 5.55, 6.4] : [3, 6.4];
+      radii = dense ? [2.8, FOOT_RADIUS, 6.4] : [3, 6.4];
     for (let radius of radii) {
       let count = dense ? 12 : radius < 4 ? 4 : 8;
       for (let i = 0; i < count; i++) {
@@ -65890,9 +65359,9 @@ body.ti-voyage #ti-transfer-trigger {
       ((residual2 += residual * residual), (maxResidual = Math.max(maxResidual, residual)));
     }
     let feet = [];
-    for (let i = 0; i < 6; i++) {
-      let angle = (i * Math.PI) / 3 + yaw;
-      feet.push(heightAt(cx + Math.cos(angle) * 5.55, cz + Math.sin(angle) * 5.55));
+    for (let mount of LANDING_MOUNTS) {
+      let angle = mount.angle - yaw;
+      feet.push(heightAt(cx + Math.cos(angle) * FOOT_RADIUS, cz + Math.sin(angle) * FOOT_RADIUS));
     }
     let heights = samples.map((p) => p.h).concat(feet),
       rms = Math.sqrt(residual2 / samples.length),
@@ -66040,12 +65509,12 @@ body.ti-voyage #ti-transfer-trigger {
       let C = cfg(),
         graphite = shaded([0.042, 0.052, 0.062], 0.055, 30),
         heatShield = shaded([0.045, 0.052, 0.06], 0.025, 18, "thermal"),
-        ceramic = shaded([0.48, 0.5, 0.49], 0.12, 42, "white"),
+        ceramic = shaded([0.68, 0.66, 0.6], 0.12, 42, "white"),
         dark = shaded([0.012, 0.016, 0.02], 0.025, 16),
         bayVoid = new MeshBasicMaterial({ color: 66051, toneMapped: !1, side: DoubleSide }),
-        service = shaded([0.48, 0.3, 0.085], 0.32, 48, "foil"),
+        service = shaded([0.3, 0.27, 0.22], 0.27, 48, "foil"),
         metal = shaded([0.31, 0.35, 0.38], 0.44, 68, "steel"),
-        radiator = shaded([0.43, 0.47, 0.46], 0.09, 28, "radiator"),
+        skirt = shaded([0.115, 0.127, 0.132], 0.16, 40, "steel"),
         glass = shaded([0.01, 0.035, 0.052], 0.42, 74),
         beaconMat = new MeshBasicNodeMaterial();
       beaconMat.colorNode = vec42(vec32(...C.color.beacon).mul(this.beacon.mul(4.2).add(0.018)), 1);
@@ -66074,14 +65543,14 @@ body.ti-voyage #ti-transfer-trigger {
           serviceCells.push(bay, slot));
       }
       this._track(2, ...serviceCells);
-      let padRadius = 5.55,
+      let padRadius = FOOT_RADIUS,
         radial = C.clipmap.grid >= 600 ? 14 : C.clipmap.grid >= 450 ? 10 : 6;
-      for (let i = 0; i < 6; i++) {
-        let a = (i * Math.PI) / 3,
-          mountRadius = SHOULDER_RADII[i],
-          tangentSide = i === 4 ? -1 : 1,
+      for (let [i, mount] of LANDING_MOUNTS.entries()) {
+        let a = mount.angle,
+          mountRadius = mount.radius,
+          tangentSide = i === 2 ? -1 : 1,
           shoulder = [Math.cos(a) * mountRadius, 2.24, Math.sin(a) * mountRadius],
-          elbow = [Math.cos(a) * 4.12, 1.35, Math.sin(a) * 4.12],
+          elbow = [Math.cos(a) * 4.64, 1.35, Math.sin(a) * 4.64],
           foot = [Math.cos(a) * padRadius, 0.16, Math.sin(a) * padRadius],
           upper = cylinderBetween2(shoulder, elbow, 0.22, ceramic, 8),
           lower = cylinderBetween2(elbow, foot, 0.12, metal, radial),
@@ -66104,19 +65573,23 @@ body.ti-voyage #ti-transfer-trigger {
         (elbowJoint.position.set(...elbow),
           elbowJoint.quaternion.copy(shoulderJoint.quaternion),
           this.group.add(elbowJoint));
-        let pad = new Mesh(new CylinderGeometry(0.6, 0.78, 0.16, 8), metal);
+        let pad = new Mesh(new CylinderGeometry(0.57, 0.9, 0.16, 12), metal);
         (pad.position.set(foot[0], 0.08, foot[2]), this.group.add(pad));
         let padCore = new Mesh(new CylinderGeometry(0.29, 0.36, 0.19, 8), dark);
         (padCore.position.copy(pad.position), (padCore.position.y += 0.1), this.group.add(padCore));
         let cradle = new Group();
         cradle.rotation.y = Math.PI / 2 - a;
-        let armLength = Math.hypot(4.12 - mountRadius, 1.35 - 2.24),
+        let armLength = Math.hypot(4.64 - mountRadius, 1.35 - 2.24),
           stowKneeR = mountRadius + Math.cos(LEG.stowShoulderAngle) * armLength,
           cradleY =
             2.24 +
             Math.sin(LEG.stowShoulderAngle) * armLength +
             Math.sqrt(LEG.minimumLength ** 2 - (LEG.foldedRadius - stowKneeR) ** 2);
-        (cradle.position.set(Math.cos(a) * 4.35, cradleY, Math.sin(a) * 4.35),
+        (cradle.position.set(
+          Math.cos(a) * (LEG.foldedRadius - 0.15),
+          cradleY,
+          Math.sin(a) * (LEG.foldedRadius - 0.15),
+        ),
           this.group.add(cradle));
         for (let side of [-1, 1]) {
           let back = new Mesh(new BoxGeometry(0.37, 1.74, 0.035), graphite);
@@ -66130,7 +65603,7 @@ body.ti-voyage #ti-transfer-trigger {
         (latch.position.set(0, 0.76, -0.04), cradle.add(latch));
         let spar = cylinderBetween2(
           [Math.cos(a) * 3.18, cradleY, Math.sin(a) * 3.18],
-          [Math.cos(a) * 4.3, cradleY, Math.sin(a) * 4.3],
+          [Math.cos(a) * (LEG.foldedRadius - 0.2), cradleY, Math.sin(a) * (LEG.foldedRadius - 0.2)],
           0.08,
           graphite,
           radial,
@@ -66211,7 +65684,7 @@ body.ti-voyage #ti-transfer-trigger {
           padCore,
           deployedElbow: elbow.slice(),
           deployedFoot: foot.slice(),
-          foldOffset: [0, 2, 4, 1, 3, 5].indexOf(i) / 5,
+          foldOffset: [0, 2, 1, 3].indexOf(i) / 3,
         }),
           this._track(
             1,
@@ -66236,33 +65709,25 @@ body.ti-voyage #ti-transfer-trigger {
       }
       let hull = new Mesh(facetedHullGeometry(), graphite);
       ((hull.name = "sealed-pressure-shell"), this.core.add(hull), this._track(3, hull));
-      let front = [
-          [-3.35, -2.3],
-          [-1.95, -3.28],
-          [0, -3.65],
-          [1.95, -3.28],
-          [3.35, -2.3],
-        ],
-        sensorVisor = [];
-      for (let i = 0; i < front.length - 1; i++) {
-        if (i === 1 || i === 2) continue;
-        let a = front[i],
-          b = front[i + 1],
+      let sensorVisor = [];
+      for (let i of [1, HULL_OUTLINE.length - 2]) {
+        let a = HULL_OUTLINE[i],
+          b = HULL_OUTLINE[i + 1],
           dx = b[0] - a[0],
           dz = b[1] - a[1],
           length3 = Math.hypot(dx, dz),
-          visor = new Mesh(new BoxGeometry(length3 * 0.94, 0.43, 0.065), glass),
+          visor = new Mesh(new BoxGeometry(length3 * 0.76, 0.255, 0.085), glass),
           mx = (a[0] + b[0]) * 0.5,
           mz = (a[1] + b[1]) * 0.5,
           ml = Math.hypot(mx, mz) || 1;
-        (visor.position.set(mx + (mx / ml) * 0.045, 4.08, mz + (mz / ml) * 0.045),
+        (visor.position.set(mx + (mx / ml) * 0.045, 3.99, mz + (mz / ml) * 0.045),
           (visor.rotation.y = Math.atan2(-dz, dx)));
         let frame = new Mesh(
-          windowFrameGeometry(length3 * 0.97, 0.49, 0.1, VEHICLE_DETAIL.sealWidth),
+          windowFrameGeometry(length3 * 0.81, 0.33, 0.12, VEHICLE_DETAIL.sealWidth),
           dark,
         );
         ((frame.name = "sealed-visor-frame"), visor.add(frame));
-        let retainingRim = new Mesh(windowFrameGeometry(length3 * 0.99, 0.53, 0.065, 0.016), metal);
+        let retainingRim = new Mesh(windowFrameGeometry(length3 * 0.85, 0.37, 0.085, 0.016), metal);
         ((retainingRim.position.z = 0.006),
           (retainingRim.name = "visor-retaining-rim"),
           visor.add(retainingRim),
@@ -66316,14 +65781,23 @@ body.ti-voyage #ti-transfer-trigger {
         this.core.add(ceiling),
         bayFrames.push(ceiling),
         (bayBack.name = "sealed-bay-bulkhead"));
+      const sightStrip = new BoxGeometry(0.075, 0.42, 0.012);
+      for (const side of [-1, 1]) {
+        const target = new Mesh(sightStrip, ceramic);
+        target.name = side < 0 ? "bay-port-sight-mark" : "bay-starboard-sight-mark";
+        target.scale.y = side < 0 ? 0.5 : 1;
+        target.position.set(side * C.vehicle.chassis.track, this.dock.floorY + 1.36, this.dock.backZ + 0.03);
+        this.core.add(target);
+        bayFrames.push(target);
+      }
       for (let x of [-1.66, 1.66]) {
-        let side = new Mesh(new BoxGeometry(0.15, 2.82, 0.48), graphite);
-        (side.position.set(x, this.dock.floorY + 1.41, this.dock.hatchZ + 0.09),
+        let side = new Mesh(new BoxGeometry(0.26, 2.92, 1.32), graphite);
+        (side.position.set(x, this.dock.floorY + 1.44, this.dock.hatchZ + 0.4),
           this.core.add(side),
           bayFrames.push(side));
       }
-      let lintel = new Mesh(new BoxGeometry(3.48, 0.18, 0.48), metal);
-      (lintel.position.set(0, 4.96, this.dock.hatchZ + 0.09),
+      let lintel = new Mesh(new BoxGeometry(3.62, 0.22, 1.36), metal);
+      (lintel.position.set(0, 4.99, this.dock.hatchZ + 0.4),
         this.core.add(lintel),
         bayFrames.push(lintel));
       for (let side of [-1, 1]) {
@@ -66361,6 +65835,7 @@ body.ti-voyage #ti-transfer-trigger {
       let rampLength = 2.74,
         rampGeometry = new BoxGeometry(3.14, 0.12, rampLength);
       rampGeometry.translate(0, 0, -rampLength * 0.5);
+      surveyRampUV(rampGeometry);
       let rampMaterial = shaded([0.042, 0.052, 0.062], 0.055, 30, null, !0);
       ((this.ramp = new Mesh(rampGeometry, rampMaterial)),
         (this.ramp.position.y = -0.06),
@@ -66420,15 +65895,15 @@ body.ti-voyage #ti-transfer-trigger {
         this.crown.position.set(0, 5.55, 0),
         this.core.add(this.crown));
       let crownParts = [],
-        crownBase = new Mesh(new CylinderGeometry(1.35, 2.05, 0.42, 8), graphite);
+        crownBase = new Mesh(new CylinderGeometry(1.12, 1.48, 0.36, 12), graphite);
       (this.crown.add(crownBase), crownParts.push(crownBase));
-      let blade = new Mesh(new BoxGeometry(2.65, 0.18, 0.48), metal);
+      let blade = new Mesh(new BoxGeometry(1.94, 0.16, 0.54), metal);
       ((blade.position.y = 0.52), this.crown.add(blade), crownParts.push(blade));
       for (let i = 0; i < 3; i++) {
         let a = (i * Math.PI * 2) / 3,
-          mast = new Mesh(new BoxGeometry(0.08, 0.72, 0.08), metal);
+          mast = new Mesh(new CylinderGeometry(0.095, 0.105, 0.56, 10), metal);
         (mast.position.set(Math.cos(a) * 0.78, 0.72, Math.sin(a) * 0.78), this.crown.add(mast));
-        let sensor = new Mesh(new BoxGeometry(0.28, 0.18, 0.32), dark);
+        let sensor = new Mesh(new CylinderGeometry(0.15, 0.165, 0.25, 12), dark);
         (sensor.position.set(Math.cos(a) * 0.78, 1.1, Math.sin(a) * 0.78),
           (sensor.rotation.y = -a),
           this.crown.add(sensor),
@@ -66455,14 +65930,14 @@ body.ti-voyage #ti-transfer-trigger {
       (beacon.position.set(0, 0.77, 0),
         this.crown.add(beacon),
         this._track(7, coreHousing, coreInset, beaconBase, beacon),
-        this._buildFinish({ ceramic, graphite, metal, dark, service, radiator }),
+        this._buildFinish({ ceramic, graphite, skirt, metal, dark }),
         (this.flightHardware = createFlightHardware(C.tier, { graphite, metal })),
         this.core.add(this.flightHardware.group),
         this.flightHardware.group.traverse((o) => {
           o.isMesh && this._track(2, o);
         }));
     }
-    _buildFinish({ ceramic, graphite, metal, dark, service, radiator }) {
+    _buildFinish({ ceramic, graphite, skirt, metal, dark }) {
       let batches = new Map(),
         add3 = (part, material, geometry, position = [0, 0, 0], rotation = 0) => {
           (geometry.rotateY(rotation), geometry.translate(...position));
@@ -66476,16 +65951,14 @@ body.ti-voyage #ti-transfer-trigger {
         box = (part, mat, size, pos, yaw = 0) =>
           add3(part, mat, formedBox(...size, 0.012), pos, yaw),
         grid = cfg().clipmap.grid,
-        tier = grid >= 600 ? "high" : grid >= 450 ? "mid" : "low",
-        fins = tier === "high" ? 9 : tier === "mid" ? 6 : 4;
-      for (let [y0, y1, s0, s1] of [
-        [3.08, 3.58, 0.72, 1],
-        [3.58, 4.38, 1, 1],
-        [4.38, 5.08, 1, 0.76],
-        [5.08, 5.45, 0.76, 0.46],
-      ])
+        tier = grid >= 600 ? "high" : grid >= 450 ? "mid" : "low";
+      for (let row = 0; row < HULL_RINGS.length - 1; row++) {
+        let [y0, s0] = HULL_RINGS[row],
+          [y1, s1] = HULL_RINGS[row + 1],
+          dome = y0 >= 4.15,
+          finish = dome ? ceramic : y0 < 2.7 ? graphite : skirt;
         for (let i = 0; i < HULL_OUTLINE.length; i++) {
-          if (y0 < 4.4 && (i === 0 || i === 11)) continue;
+          if ((i === 0 || i === HULL_OUTLINE.length - 1) && y0 < 5.05) continue;
           let a = HULL_OUTLINE[i],
             b = HULL_OUTLINE[(i + 1) % HULL_OUTLINE.length],
             points = [
@@ -66510,16 +65983,17 @@ body.ti-voyage #ti-transfer-trigger {
             ),
           ),
             g.computeVertexNormals(),
-            add3(3, ceramic, g));
-          let tileRows = tier === "low" ? 2 : 3;
-          for (let row = 0; row < tileRows; row++)
-            for (let col = 0; col < 2; col++) {
-              let quad = [];
+            add3(3, finish, g));
+          let tileRows = dome && tier === "high" ? 2 : 1;
+          for (let row2 = 0; row2 < tileRows; row2++)
+            for (let col = 0; col < (dome ? 2 : 1); col++) {
+              let columns = dome ? 2 : 1,
+                quad = [];
               for (let [u, v] of [
-                [col / 2, row / tileRows],
-                [col / 2, (row + 1) / tileRows],
-                [(col + 1) / 2, (row + 1) / tileRows],
-                [(col + 1) / 2, row / tileRows],
+                [col / columns, row2 / tileRows],
+                [col / columns, (row2 + 1) / tileRows],
+                [(col + 1) / columns, (row2 + 1) / tileRows],
+                [(col + 1) / columns, row2 / tileRows],
               ])
                 quad.push(
                   points[0]
@@ -66531,61 +66005,25 @@ body.ti-voyage #ti-transfer-trigger {
               for (let p of quad)
                 p.sub(middle).multiplyScalar(0.974).add(middle).addScaledVector(normal2, 0.012);
               let tile = fabricatedPanel(quad, 0.012, 0.005);
-              if ((add3(3, ceramic, tile), tier !== "low"))
+              if ((add3(3, finish, tile), tier !== "low"))
                 for (let q of [quad[0], quad[2]]) {
                   let bolt = q.clone().lerp(middle, 0.13).addScaledVector(normal2, 0.009);
                   add3(3, dark, new SphereGeometry(0.015, 5, 3), bolt.toArray());
                 }
             }
         }
-      for (let side of [-1, 1]) {
-        let yaw = (side * Math.PI) / 2;
-        box(2, graphite, [1.65, 0.76, 0.12], [side * 3.62, 3.91, 0.34], yaw);
-        for (let i = 0; i < fins; i++)
-          box(
-            2,
-            radiator,
-            [1.43, 0.032, 0.09],
-            [side * 3.71, 3.62 + (i * 0.58) / (fins - 1), 0.34],
-            yaw,
-          );
-        box(2, service, [0.34, 0.44, 0.035], [side * 3.13, 1.88, 0.82], yaw);
-        for (let y of [1.7, 2.06]) box(2, metal, [0.39, 0.025, 0.047], [side * 3.16, y, 0.82], yaw);
-        for (let z of [0.35, 1.26])
-          (box(2, graphite, [0.12, 0.21, 0.08], [side * 3.16, 1.88, z], yaw),
-            box(2, metal, [0.07, 0.12, 0.09], [side * 3.2, 1.88, z], yaw));
-        box(5, metal, [0.075, 2.65, 0.07], [side * 1.59, 3.45, -3.84]);
-        for (let y of [2.45, 4.4]) box(5, ceramic, [0.19, 0.24, 0.14], [side * 1.73, y, -3.88]);
       }
+      for (let side of [-1, 1]) {
+        (box(5, ceramic, [0.19, 2.82, 0.13], [side * 1.68, 3.46, -4.08]),
+          box(5, graphite, [0.1, 2.72, 0.12], [side * 1.555, 3.46, -4.06]));
+        for (let y of [2.38, 4.54]) box(5, metal, [0.2, 0.2, 0.16], [side * 1.76, y, -4.12]);
+      }
+      box(5, ceramic, [3.65, 0.16, 0.15], [0, 4.99, -4.09]);
       for (let side of [-1, 1]) {
         box(5, dark, [VEHICLE_DETAIL.sealWidth, 2.7, 0.035], [side * 1.555, 3.48, -3.86]);
         for (let y of [2.45, 4.4])
           (box(5, dark, [0.11, 0.15, 0.035], [side * 1.73, y, -3.96]),
             box(5, metal, [0.055, 0.09, 0.045], [side * 1.73, y, -3.985]));
-      }
-      for (let side of [-1, 1]) {
-        let yaw = (side * Math.PI) / 2;
-        for (let z of [-1.5, -0.55, 0.4, 1.35])
-          if (
-            (box(3, graphite, [0.78, 0.64, 0.055], [side * 3.48, 4.22, z], yaw),
-            box(3, ceramic, [0.7, 0.56, 0.065], [side * 3.52, 4.22, z], yaw),
-            tier !== "low")
-          )
-            for (let y of [3.99, 4.45])
-              for (let dz of [-0.28, 0.28])
-                add3(3, metal, new SphereGeometry(VEHICLE_DETAIL.fastenerRadius, 6, 4), [
-                  side * 3.56,
-                  y,
-                  z + dz,
-                ]);
-        for (let i = 0; i < (tier === "high" ? 12 : 6); i++)
-          box(
-            2,
-            dark,
-            [0.025, 0.38, 0.018],
-            [side * 3.75, 3.99, 0.34 + (i / Math.max(1, tier === "high" ? 11 : 5) - 0.5) * 1.3],
-            yaw,
-          );
       }
       for (let [x, z, width] of LANDER_NOZZLES) {
         let bell = new LatheGeometry(
@@ -66628,7 +66066,10 @@ body.ti-voyage #ti-transfer-trigger {
           merged.setAttribute(name, new BufferAttribute(array3, 3));
         }
         merged.computeBoundingSphere();
-        let mesh = new Mesh(merged, material);
+        const coated = part === 3 && material === ceramic && coatSurveyPanels(merged);
+        const finish = coated ? material.clone() : material;
+        if (coated) finish.colorNode = vec42(material.colorNode.rgb.mul(attribute2("color", "vec3")), material.colorNode.a);
+        let mesh = new Mesh(merged, finish);
         (this.core.add(mesh), this._track(part, mesh));
         for (let g of geometries) g.dispose();
       }
@@ -67024,10 +66465,23 @@ body.ti-voyage #ti-transfer-trigger {
     }
     hangarHeight(localZ) {
       let toeZ = this.dock.entryZ ?? this.dock.toeZ;
-      if (localZ <= toeZ) return this.dock.toeY;
+      if (localZ < toeZ) return this.dock.toeY;
       if (localZ >= this.dock.hatchZ) return this.dock.floorY;
-      let p = (localZ - toeZ) / (this.dock.hatchZ - toeZ);
-      return this.dock.toeY + (this.dock.floorY - this.dock.toeY) * p;
+      let distance3 = this.dock.hatchZ - localZ,
+        angle =
+          this.dock.openAngle ??
+          Math.atan2(this.dock.toeY - this.dock.floorY, this.dock.hatchZ - toeZ),
+        cos4 = Math.cos(angle),
+        slide = this.rampSlide || 0,
+        count = this.rampLeafCount || 0,
+        leaf = 0;
+      for (
+        ;
+        leaf < count && distance3 > (2.74 + slide * leaf) * cos4 + 0.018 * leaf * Math.sin(angle);
+
+      )
+        leaf++;
+      return this.dock.floorY + distance3 * Math.tan(angle) - (0.018 * leaf) / cos4;
     }
     dockingSupport(x, z, terrain) {
       let reach =
@@ -67336,9 +66790,119 @@ body.ti-voyage #ti-transfer-trigger {
       tor = CPU.smoothstep(G.torLo, G.torHi, torSource) * (0.38 + dome * 0.62);
     return macro + shelf + dome * G.domeAmp + weather + tor * G.torAmp - joints * G.jointDepth;
   }
+// Four contact patches sample the height field around a two-metre footprint.
+// Roughness is the RMS residual from the local tangent plane.
+function measureTransect(heightAt, x, z) {
+  const h = heightAt(x, z);
+  const dx = (heightAt(x + 1, z) - heightAt(x - 1, z)) / 2;
+  const dz = (heightAt(x, z + 1) - heightAt(x, z - 1)) / 2;
+  let sum = 0;
+  for (const i of [-1, 1]) for (const j of [-1, 1]) {
+    const residual = heightAt(x + i, z + j) - (h + dx * i + dz * j);
+    sum += residual * residual;
+  }
+  return { slopeDeg: Number((Math.atan(Math.hypot(dx, dz)) * 180 / Math.PI).toFixed(2)),
+    roughnessM: Number(Math.sqrt(sum / 4).toFixed(3)) };
+}
+
+function transectStations(start, heightAt, laminaAt) {
+  const [sx, sz] = start;
+  const length = Math.hypot(sx, sz);
+  const ux = -sx / length, uz = -sz / length;
+  function findStation(near, far, score) {
+    let best = null, bestScore = -Infinity;
+    for (let d = near; d <= far; d += 2) for (let offset = -10; offset <= 10; offset += 2) {
+      const x = Math.round((sx + ux * d - uz * offset) * 10) / 10;
+      const z = Math.round((sz + uz * d + ux * offset) * 10) / 10;
+      const value = score(x, z);
+      if (value > bestScore) { best = { x, z }; bestScore = value; }
+    }
+    return best;
+  }
+  const flat = findStation(20, 38, (x, z) => -measureTransect(heightAt, x, z).slopeDeg);
+  const shear = findStation(55, 98, laminaAt);
+  return [
+    { id: "P01-FLAT", label: "PLAIN TRANSECT", title: "완만한 지표", ...flat },
+    { id: "P01-SHEAR", label: "SHEAR LAMINAE", title: "전단층", ...shear },
+  ].map((site, order) => ({ ...site, order, radius: 3.5, body: "terra", planet: "PLANET 01", world: "SHEAR WORLD" }));
+}
+
+function readSurfaceSurvey(value) {
+  if (value?.kind !== "surface-transect" || !Array.isArray(value.observations)) return null;
+  const observations = [];
+  for (const id of ["P01-FLAT", "P01-SHEAR"]) {
+    const source = value.observations.find(entry => entry?.id === id);
+    if (source && [source.x, source.z, source.slopeDeg, source.roughnessM].every(Number.isFinite)) {
+      const { x, z, slopeDeg, roughnessM } = source;
+      observations.push({ id, label: id === "P01-FLAT" ? "PLAIN TRANSECT" : "SHEAR LAMINAE", x, z, slopeDeg, roughnessM });
+    }
+  }
+  const selectedId = observations.length === 2 && observations.some(s => s.id === value.selectedId) ? value.selectedId : null;
+  const status = selectedId ? "observed" : value.status === "skipped" && !observations.length ? "skipped" : "partial";
+  return { kind: "surface-transect", observations, selectedId, status };
+}
+
+class SurfaceTransect {
+  constructor(stations, heightAt, group) {
+    this.stations = stations;
+    this.heightAt = heightAt;
+    this.group = group;
+    this.reset();
+  }
+  reset(saved = null) {
+    const state = readSurfaceSurvey(saved);
+    this.observations = state?.observations ?? [];
+    this.selectedId = state?.selectedId ?? null;
+    this.closed = !!this.selectedId || state?.status === "skipped";
+    this.event = null;
+    this.reviewOpen = false;
+  }
+  get count() { return this.observations.length; }
+  get complete() { return this.closed; }
+  get target() { return this.closed || !this.group.visible ? null : this.stations.find(site => !this.observations.some(row => row.id === site.id)); }
+  get scanFocus() { return this.event?.site ?? null; }
+  get scanning() { return !!this.event; }
+  shouldHold(position) {
+    if (this.closed) return false;
+    if (this.count === 2) return true;
+    return this.stations.some(site => !this.observations.some(row => row.id === site.id) && Math.hypot(position.x - site.x, position.z - site.z) <= site.radius);
+  }
+  update(v, now) {
+    if (this.closed) return null;
+    const site = this.stations.find(s => !this.observations.some(row => row.id === s.id) && Math.hypot(v.x - s.x, v.z - s.z) <= s.radius);
+    if (!site || Math.abs(v.speed) > 0.25) { this.event = null; return null; }
+    if (this.event?.site !== site) this.event = { site, t0: now };
+    if (now - this.event.t0 < 1500) return null;
+    const row = { id: site.id, label: site.label, x: Number(v.x.toFixed(2)), z: Number(v.z.toFixed(2)), ...measureTransect(this.heightAt, v.x, v.z) };
+    this.observations.push(row);
+    this.event = null;
+    return row;
+  }
+  select(id) {
+    if (this.count !== 2 || this.closed || !this.observations.some(row => row.id === id)) return false;
+    this.selectedId = id;
+    this.closed = true;
+    return true;
+  }
+  finishEarly() { this.closed = true; this.event = null; }
+  snapshot() {
+    return { kind: "surface-transect", observations: this.observations.map(row => ({ ...row })),
+      selectedId: this.selectedId, status: this.selectedId ? "observed" : this.closed && !this.count ? "skipped" : "partial" };
+  }
+}
+
   function veff(r) {
     let rc = Math.max(r, BH.rs);
     return -BH.M / rc + (BH.L2 * 0.5) / (rc * rc) - (BH.M * BH.L2) / (rc * rc * rc);
+  }
+  function shearLaminaCPU(x, z,
+    wa = fbm2(x * T2.warpFreq + T2.warpOffA, z * T2.warpFreq + T2.warpOffA, T2.warpOct) - 0.5,
+    qx = x + wa * T2.warpAmp,
+    qz = z + (fbm2(x * T2.warpFreq + T2.warpOffB, z * T2.warpFreq + T2.warpOffB, T2.warpOct) - 0.5) * T2.warpAmp,
+    r = Math.hypot(x, z)) {
+    const shearPhase = r * T2.shearRadial + qx * T2.shearX + qz * T2.shearZ + wa * T2.shearWarp;
+    const window = smoothstep4(120, 220, r) * (1 - smoothstep4(680, 820, r));
+    return Math.abs(Math.sin(shearPhase)) ** T2.shearExp * T2.shearAmp * window;
   }
   function heightCPU(x, z) {
     if (graniteMix === 1) return graniteHeightCPU(x, z);
@@ -67369,9 +66933,7 @@ body.ti-voyage #ti-transfer-trigger {
         fbm2(x * T2.gritFreq + T2.gritOff, z * T2.gritFreq + T2.gritOff, T2.gritOct) * T2.gritAmp,
       r = Math.hypot(x, z),
       well = veff(r) * BH.depth,
-      shearPhase = r * T2.shearRadial + qx * T2.shearX + qz * T2.shearZ + wa * T2.shearWarp,
-      shearWindow = smoothstep4(120, 220, r) * (1 - smoothstep4(680, 820, r)),
-      lamina = Math.pow(Math.abs(Math.sin(shearPhase)), T2.shearExp) * T2.shearAmp * shearWindow,
+      lamina = shearLaminaCPU(x, z, wa, qx, qz, r),
       outer = smoothstep4(800, 1040, r),
       core = macro + spine + rubble + shelf - basin + grit + well + lamina,
       dunes =
@@ -68336,7 +67898,7 @@ body.ti-voyage #ti-transfer-trigger {
         (c.restore(), (c.globalAlpha = 1));
         let next = source?.items?.[source?.target?.item ?? -1],
           status = source?.complete
-            ? "LANDER FIXED · RAW MATERIALS CHARGED"
+            ? "LANDER HULL ASSEMBLED · RAW MATERIALS LOADED"
             : source?.event
               ? `ACQUIRED · ${source.event.item.sample}`
               : `NEXT · ${next?.sample ?? "RECOVERY KEY"}`;
@@ -69139,8 +68701,7 @@ body.ti-voyage #ti-transfer-trigger {
       (memory.water &&
         (!Array.isArray(memory.water.absorptionBandsMicron) ||
           memory.water.absorptionBandsMicron.length > 8 ||
-          memory.water.absorptionBandsMicron.some((n) => !Number.isFinite(n)))) ||
-      (value.world === "granite" && (memory.samples.length !== 6 || memory.water?.confirmed !== !0))
+          memory.water.absorptionBandsMicron.some((n) => !Number.isFinite(n))))
     )
       return !1;
     let p = value.rover;
@@ -69160,7 +68721,7 @@ body.ti-voyage #ti-transfer-trigger {
       ) &&
       Number.isInteger(value.geological) &&
       value.geological >= 0 &&
-      value.geological < 3 &&
+      value.geological <= 3 &&
       !!memory
     );
   }
@@ -69429,7 +68990,35 @@ body.ti-voyage #ti-transfer-trigger {
         },
       },
     ]);
+// Preserve measured values across the interplanetary handoff without copying image data.
+function candidateEvidence(missions = {}) {
+  const survey = {};
+  const kinds = { terra: "surface-transect", desert: "spectral-comparison", granite: "bedrock-survey" };
+  for (const [body, kind] of Object.entries(kinds)) {
+    const entry = missions?.[body];
+    const rows = [];
+    if (entry?.kind === kind && Array.isArray(entry.observations)) {
+      for (const item of entry.observations) {
+        if (!item || typeof item.id !== "string" || !Number.isFinite(item.x) || !Number.isFinite(item.z) ||
+            rows.some((row) => row.id === item.id)) continue;
+        const row = { id: item.id, x: item.x, z: item.z };
+        if (typeof item.label === "string") row.label = item.label.slice(0, 140);
+        for (const key of ["slopeDeg", "roughnessM", "bandDepth"]) {
+          if (Number.isFinite(item[key])) row[key] = item[key];
+        }
+        rows.push(row);
+        if (rows.length === 3) break;
+      }
+    }
+    const selectedId = rows.some((row) => row.id === entry?.selectedId) ? entry.selectedId : null;
+    const finished = body === "desert" ? rows.length >= 2 : selectedId && rows.length >= (body === "terra" ? 2 : 3);
+    const status = finished && entry?.status === "observed" ? "observed" : rows.length ? "partial" : "unrecorded";
+    survey[body] = { kind, status, observations: rows, selectedId };
+  }
+  return { protocol: "surface-comparison", survey };
+}
   function previousSurveyReady(e) {
+    if (e?.protocol === "surface-comparison") return ["terra", "desert", "granite"].every((body) => e.survey?.[body]?.status === "observed");
     return (
       !!e &&
       Array.isArray(e.samples) &&
@@ -69457,9 +69046,9 @@ body.ti-voyage #ti-transfer-trigger {
         storage4.removeItem(CANDIDATE_KEY));
     } catch {}
   }
-  function prepareCandidate(seed, ledger, environment, geology) {
-    let evidence = { samples: ledger.samples, water: ledger.water, geology };
-    if (!previousSurveyReady(evidence)) throw Error("Three completed surveys are required");
+  function prepareCandidate(seed, ledger, environment, geology, missions) {
+    let evidence = missions ? candidateEvidence(missions) : { samples: ledger.samples, water: ledger.water, geology };
+    if (!missions && !previousSurveyReady(evidence)) throw Error("Three completed surveys are required");
     let s = {
       version: 1,
       seed,
@@ -69574,6 +69163,7 @@ body.ti-voyage #ti-transfer-trigger {
         exposure: vehicleHistory.exposure(),
       })));
     let vehicleFramePosition = new Vector3(),
+      instrumentTarget = new Vector3(),
       planetState = new PlanetState();
     window.TI_PLANET_STATE = () => planetState.snapshot();
     let touchTerminal =
@@ -69749,8 +69339,8 @@ body.ti-voyage #ti-transfer-trigger {
       DOCKING_LINES = Object.freeze({
         recall: {
           r: 0,
-          ko: "외피 구조재 4/4 · 원료 2/2 · 귀환 경로 계산",
-          en: "STRUCTURAL SAMPLES 4/4 · FEEDSTOCK 2/2 · RETURN ROUTE COMPUTED",
+          ko: "탐사 종료 · 로버 귀환 경로 계산",
+          en: "SURVEY CLOSED · ROVER RETURN ROUTE COMPUTED",
         },
         ramp: { r: 0, ko: "착륙선 적재 경사로 전개", en: "LANDER · STOWAGE RAMP DEPLOYING" },
         approach: {
@@ -69775,7 +69365,7 @@ body.ti-voyage #ti-transfer-trigger {
           ko: "탐사 로버 고정 · 발사 안전 잠금 해제",
           en: "STOW MASS LOCKED · FLIGHT INTERLOCK RELEASED",
         },
-        fold: { r: 0, ko: "착륙 다리 6개 수납", en: "SIX LANDING LEGS RETRACTING" },
+        fold: { r: 0, ko: "착륙 다리 4개 수납", en: "FOUR LANDING LEGS RETRACTING" },
         lift: { r: 0, ko: "이륙 · 제어 상승", en: "LIFTOFF · CONTROLLED ASCENT" },
         transit: {
           r: 0,
@@ -69789,13 +69379,13 @@ body.ti-voyage #ti-transfer-trigger {
         },
         touchdown: {
           r: 0,
-          ko: "착륙 확인 · 착륙 다리 6개 지면 접촉",
-          en: "TOUCHDOWN · SIX LANDING LEGS IN CONTACT",
+          ko: "착륙 확인 · 착륙 다리 4개 지면 접촉",
+          en: "TOUCHDOWN · FOUR LANDING LEGS IN CONTACT",
         },
         egress: {
           r: 0,
-          ko: "고정 장치 해제 · 탐사 로버 하차",
-          en: "STOW RELEASE · ROVER REDEPLOYMENT",
+          ko: "고정 장치 해제 · 로버 하차 중",
+          en: "RESTRAINTS RELEASED · ROVER EXITING LANDER",
         },
         epilogue: {
           r: 0,
@@ -69818,7 +69408,7 @@ body.ti-voyage #ti-transfer-trigger {
           lines: LINES,
           survey: TERRA_SURVEY,
           next: "desert",
-          mission: "loadout",
+          mission: "surface-transect",
         }),
         desert: Object.freeze({
           key: "desert",
@@ -69852,25 +69442,8 @@ body.ti-voyage #ti-transfer-trigger {
         }),
       }),
       FIELD_ARCHIVE_STATIONS = Object.freeze({
-        terra: Object.freeze(
-          TERRA_RESOURCE_SITES.filter((site) => site.variant < 2).map((site, order) =>
-            Object.freeze({
-              id: `P01-${String(order + 1).padStart(3, "0")}`,
-              body: "terra",
-              planet: "PLANET 01",
-              world: "SHEAR WORLD",
-              label: `${["철-니켈 합금 시료", "규산염 세라믹 시료", "탄소 복합재 시료", "전도성 격자 시료", "분자 질소(N₂) 서리층", "에탄올 결정상"][site.item]} · 조사 지점 ${site.variant + 1}`,
-              x: site.x,
-              z: site.z,
-              radius: 13,
-              order,
-              resourceItem: site.item,
-              resourceVariant: site.variant,
-              archiveRole: "unresolved",
-            }),
-          ),
-        ),
-        desert: Object.freeze([
+        terra: Object.freeze(transectStations(BH.start, heightCPU, shearLaminaCPU)),
+    desert: Object.freeze([
           Object.freeze({
             id: "P02-001",
             body: "desert",
@@ -69887,7 +69460,7 @@ body.ti-voyage #ti-transfer-trigger {
             body: "desert",
             planet: "PLANET 02",
             world: "YARDANG FIELD",
-            label: "YARDANG INGRESS",
+            label: "RIDGE REFERENCE",
             x: 88,
             z: 503,
             radius: 13,
@@ -69942,7 +69515,7 @@ body.ti-voyage #ti-transfer-trigger {
             body: "desert",
             planet: "PLANET 02",
             world: "YARDANG FIELD",
-            label: "HYDRATION-SIGNAL SITE",
+            label: "WIND SHADOW",
             x: BODY02_WATER_SITE.x,
             z: BODY02_WATER_SITE.z,
             radius: 12,
@@ -69953,14 +69526,14 @@ body.ti-voyage #ti-transfer-trigger {
       COMPLETION_TABLEAU_MS = 5400,
       COMPLETION_CAPTION = Object.freeze({
         r: 0,
-        ko: "착륙선 외피 조립 완료 · 구조재 4종 결속 · 원료 2종 적재",
-        en: "LANDER SHELL FIXED · FOUR STRUCTURES · TWO RAW MATERIALS CHARGED",
+        ko: "지표 관측 기록 전송 완료 · 로버 복귀",
+        en: "SURFACE OBSERVATIONS TRANSMITTED · ROVER RETURNING",
       }),
       OPENING_CAMERA_MS = 6e3,
       BLUEPRINT_BREATH_MS = 1200,
       DOCKED_BREATH_MS = 2800,
       ARRIVAL_BREATH_MS = 3e3,
-      WATER_CONFIRM_BREATH_MS = 4800,
+      WATER_CONFIRM_BREATH_MS = 9200,
       DRIVE_KEYS = new Set([
         "KeyW",
         "KeyA",
@@ -70187,7 +69760,6 @@ body.ti-voyage #ti-transfer-trigger {
       }),
       archiveCueTimer = 0,
       archiveRecordTimer = 0,
-      resourceSignalAt = 0,
       openingShot = null,
       completionTableau = null,
       failureResetAt = 0,
@@ -70295,7 +69867,8 @@ body.ti-voyage #ti-transfer-trigger {
         (mobileControl = new MobileControl(rover)),
         mobileControl.active && document.body.classList.add("ti-handheld-crt"),
         (lander = new Lander(heightCPU)),
-        (restoration = new Restoration(lander, heightCPU, TERRA_RESOURCE_SITES)),
+        lander.setRestorationLevel(lander.structureCount),
+        (restoration = new SurfaceTransect(FIELD_ARCHIVE_STATIONS.terra, heightCPU, new Group())),
         (missionMemory = new MissionMemory()),
         (fieldArchive = new FieldArchive()),
         fieldArchive.registerStations([
@@ -70321,10 +69894,12 @@ body.ti-voyage #ti-transfer-trigger {
               world === "desert" && phase === "recall"
                 ? {
                     r: 0,
-                    ko: "수화광물 후보 신호 기록 · 귀환 경로 계산",
-                    en: "HYDRATION SIGNATURE RECORDED · RETURN ROUTE COMPUTED",
+                    ko: waterMission.state === "skipped" ? "관측 종료 · 로버 복귀" : "두 지점의 분광 기록 전송 · 로버 복귀",
+                en: waterMission.state === "skipped" ? "SURVEY ENDED · ROVER RETURNING" : "SPECTRAL COMPARISON TRANSMITTED · ROVER RETURNING",
                   }
-                : DOCKING_LINES[phase];
+                : world === "granite" && phase === "recall"
+              ? { r: 0, ko: "암반 조사 기록 전송 · 로버 복귀", en: "BEDROCK SURVEY TRANSMITTED · ROVER RETURNING" }
+              : DOCKING_LINES[phase];
             (line && captions.force(line, now2, phase === "docked" ? 12e3 : 4600),
               phase === "recall" && (kiosk.last = now2));
           },
@@ -70385,8 +69960,8 @@ body.ti-voyage #ti-transfer-trigger {
               captions.force(
                 {
                   r: 0,
-                  ko: `${planet.id} · 착륙 자세 안정화`,
-                  en: `${planet.id} · SURFACE DATUM STABILISING`,
+                  ko: `${planet.id} · 착륙선 자세 안정화 중`,
+                  en: `${planet.id} · LANDER ATTITUDE STABILISING`,
                 },
                 now2,
                 ARRIVAL_BREATH_MS - 350,
@@ -70410,6 +69985,7 @@ body.ti-voyage #ti-transfer-trigger {
         (mobileControl.onIntent = (kind, now2) =>
           kind === "drive-mode" ? toggleDriveMode(now2) : enterExplorer(now2, { rear: !0 })),
         (rover.onSpace = (now2) => {
+    if (released && world === "granite") geologicalMemory.visitorDrove = false;
           released &&
             (enterObserver(now2, { resumeRoute: observerMayDrive() }), (kiosk.last = now2));
         }),
@@ -70419,7 +69995,7 @@ body.ti-voyage #ti-transfer-trigger {
           heightAt: heightCPU,
           id: "PLANET 01",
           label: "SHEAR WORLD",
-          restoration,
+          restoration: null,
         })),
         (optics = new Optics()),
         (survey = new Survey(heightCPU, TERRA_SURVEY)),
@@ -70483,43 +70059,19 @@ body.ti-voyage #ti-transfer-trigger {
     function completeCurrentMission(now2 = performance.now()) {
       if (!released || voyage.active || docking.started || pendingArrival || finalTableau)
         return !1;
-      if (world === "terra" && !docking.started && !voyage.active && !restoration.complete) {
-        let now22 = now2;
-        ((openingShot = null),
-          shotDirector.setOpening(!1),
-          rover.setViewMode("rear"),
-          restoration.acquireAll(
-            {
-              x: rover.pos.x,
-              z: rover.pos.z,
-              heading: rover.heading,
-              ground: heightCPU(rover.pos.x, rover.pos.z),
-            },
-            now22,
-          ) &&
-            (rover.flashAcquisition(now22),
-            captions.force(
-              {
-                r: 0,
-                ko: "외피 구조재 4종 · 원료 2종 일괄 적재",
-                en: "FOUR STRUCTURES · TWO RAW MATERIALS ACQUIRED",
-              },
-              now22,
-              5200,
-            ),
-            (kiosk.last = now22)));
-      }
-      if (world === "desert" && waterMission.active && !docking.started) {
+      if (world === "terra" && !restoration.complete) {
+    window.BTKSurveyReview?.close();
+    restoration.finishEarly();
+    storeSurfaceSurvey();
+  }
+  if (world === "desert" && waterMission.active && !docking.started) {
         let now22 = now2;
         waterMission.forceAcquire(now22) && (rover.flashAcquisition(now22), (kiosk.last = now22));
       }
       if (world === "granite" && geologicalMemory.active && !docking.started) {
-        let now22 = now2,
-          acquired = !1;
-        for (; geologicalMemory.active && geologicalMemory.forceAcquire(now22); ) acquired = !0;
-        acquired && (rover.flashAcquisition(now22), (kiosk.last = now22));
-      }
-      return world === "terra"
+      skipBedrockSurvey(now2);
+    }
+    return world === "terra"
         ? restoration.complete
         : world === "desert"
           ? waterMission.complete
@@ -70537,7 +70089,6 @@ body.ti-voyage #ti-transfer-trigger {
         finalTableau ||
         docking.started ||
         voyage.active ||
-        restoration.event ||
         waterMission.event ||
         geologicalMemory.event
         ? !0
@@ -70547,47 +70098,220 @@ body.ti-voyage #ti-transfer-trigger {
             geologicalMemory.state === "complete"
           );
     }
-    function recordWaterConfirmation(_site, now2) {
-      (missionMemory.recordWater({ complete: !0, site: BODY02_WATER_SITE }),
-        captions.force(
-          {
-            r: 0,
-            ko: "수화광물과 일치하는 흡수대 기록 · 물의 상태 미확정",
-            en: "HYDRATION SIGNATURE RECORDED · WATER PHASE UNCONFIRMED",
-          },
-          now2,
-          5200,
-        ),
-        (kiosk.last = now2));
+    function showYardangSpectra(readings) {
+      if (!readings.length) return;
+      let panel = document.getElementById("ti-yardang-spectra");
+      if (!panel) {
+        const style = document.createElement("style");
+        style.textContent = `
+          #ti-yardang-spectra { position:fixed; z-index:33; left:max(16px,env(safe-area-inset-left)); top:45%; transform:translateY(-50%);
+            width:min(258px,calc(100vw - 104px)); box-sizing:border-box; margin:0; padding:9px 12px; background:rgba(5,11,14,.88);
+            color:#def2f2; font:11px/1.45 "Noto Sans KR",sans-serif; pointer-events:none; }
+          #ti-yardang-spectra[hidden],body:not(.ti-desert) #ti-yardang-spectra,body.ti-voyage #ti-yardang-spectra { display:none; }
+          #ti-yardang-spectra figcaption { font-weight:500; } #ti-yardang-spectra svg { width:100%; height:66px; display:block; }
+          #ti-yardang-spectra .trace-ridge { color:#c8cdd1; } #ti-yardang-spectra .trace-lee { color:#8de6ed; }
+          @media(max-height:500px) { #ti-yardang-spectra { width:210px; top:42%; padding:5px 9px; } #ti-yardang-spectra svg { height:48px; } }
+        `;
+        document.head.append(style);
+        panel = document.createElement("figure");
+        panel.id = "ti-yardang-spectra";
+        panel.setAttribute("role", "status");
+        document.body.append(panel);
+      }
+      const ns = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(ns, "svg");
+      svg.setAttribute("viewBox", "0 0 246 66");
+      svg.setAttribute("aria-hidden", "true");
+      const add = (name, attrs, text) => {
+        const node = document.createElementNS(ns, name);
+        for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+        if (text) node.textContent = text;
+        svg.append(node);
+      };
+      for (const [i, text] of [[0, "1.0"], [9, "1.9"], [20, "3.0 µm"]]) {
+        const x = 10 + i * 10.8;
+        add("line", { x1:x, x2:x, y1:3, y2:49, stroke:"#566367", "stroke-width":0.6, "stroke-dasharray":"2 3" });
+        add("text", { x, y:62, fill:"#afc3c8", "font-size":"8", "text-anchor":"middle" }, text);
+      }
+      const caption = document.createElement("figcaption");
+      caption.textContent = "모의 반사 스펙트럼 · 1.9 µm 흡수대";
+      const legend = document.createElement("div");
+      readings.forEach((reading, index) => {
+        const points = reading.reflectance.map((v,i) => `${10 + i * 10.8},${(48 - (v - 0.20) * 100).toFixed(2)}`).join(" ");
+        add("polyline", { points, fill:"none", stroke:index ? "#8de6ed" : "#c8cdd1", "stroke-width":1.6,
+          "stroke-dasharray":index ? "none" : "4 2" });
+        const label = document.createElement("span");
+        label.className = index ? "trace-lee" : "trace-ridge";
+        label.textContent = (index ? "  /  바람그늘 " : "능선 ") + (reading.bandDepth * 100).toFixed(1) + "%";
+        legend.append(label);
+      });
+      panel.replaceChildren(caption, svg, legend);
+      panel.hidden = false;
+      clearTimeout(panel.hideTimer);
+      panel.hideTimer = setTimeout(() => { panel.hidden = true; }, readings.length === 1 ? 6000 : 9200);
     }
-    function beginFinalTableau(_memory, now2) {
-      ((rover.auto = !1),
-        (rover.missionHold = !0),
-        (rover.operatorHold = !0),
-        (finalTableau = { t0: now2, requested: !1, phase: "survey-hold" }),
-        document.body.classList.add("ti-memory-tableau"),
-        captions.rearm(),
-        (kiosk.last = now2));
+
+    function recordWaterConfirmation(reading, now) {
+      const observations = waterMission.readings;
+      const skipped = waterMission.state === "skipped";
+      const completed = !skipped && waterMission.complete;
+      const status = skipped ? "skipped" : completed ? "observed" : "partial";
+      const stronger = completed ? (observations[1].bandDepth > observations[0].bandDepth ? observations[1] : observations[0]) : null;
+      const mission = {
+        kind: "spectral-comparison", status, observations, strongerStationId: stronger?.id ?? null,
+        wavelengthStartMicron: 1, wavelengthStepMicron: 0.1,
+        instrument: "SIMULATED SURFACE REFLECTANCE", liquidWater: "UNCONFIRMED",
+      };
+      if (reading) {
+        const station = FIELD_ARCHIVE_STATIONS.desert.find(item => item.id === reading.id);
+        fieldArchive.recordData(station, { ...reading, instrument: mission.instrument,
+          wavelengthStartMicron: 1, wavelengthStepMicron: 0.1, liquidWater: mission.liquidWater }, now);
+        showYardangSpectra(observations);
+      }
+      fieldArchive.setMission("desert", mission);
+      if (completed) missionMemory.recordWater({ complete: true, site: BODY02_WATER_SITE });
+      if (skipped) missionMemory.recordWater(null);
+      const ko = skipped ? "탐사 종료 · 관측한 지점의 기록만 전송합니다" : completed
+        ? (stronger?.id === "P02-007" ? "바람그늘" : "능선") + "에서 수화광물 후보 신호가 더 강함 · 액체 상태의 물은 미확인"
+        : "능선의 기준 스펙트럼 기록 · 바람그늘에서 비교 관측";
+      const en = skipped ? "SURVEY ENDED · AVAILABLE RECORDS ONLY" : completed
+        ? "HYDRATION SIGNATURE COMPARED · LIQUID WATER UNCONFIRMED"
+        : "RIDGE REFERENCE RECORDED · CONTINUE TO THE WIND SHADOW";
+      captions.force({ r: 0, ko, en }, now, 5200);
+      kiosk.last = now;
     }
-    function updateFinalTableau(now2) {
-      finalTableau &&
-        (finalTableau.phase === "survey-hold" &&
-          now2 - finalTableau.t0 >= 2400 &&
-          docking.start(now2, { physicalReturn: !0 }) &&
-          ((finalTableau.phase = "return"), document.body.classList.add("ti-fleet-return")),
-        finalTableau.phase === "return" &&
-          docking.docked &&
-          (fieldArchive.persist(),
-          (finalTableau.phase = "complete"),
-          document.body.classList.remove("ti-fleet-return")),
-        finalTableau.phase === "complete" &&
-          !finalTableau.requested &&
-          ((finalTableau.requested = !0),
-          (finalTableau.phase = "departure"),
-          voyage.start(
-            { key: "candidate", id: "PLANET 04", label: "CANDIDATE BASIN", start: [-1456, 3190] },
-            now2,
-          )));
+
+    function restoreBedrockSurvey(saved, now) {
+      const archive = fieldArchive.data.missions.granite;
+      const survey = geologicalMemory;
+      const stored = archive?.kind === "bedrock-survey" ? archive.observations : [];
+      const valid = [];
+      for (const site of survey.model.sites.slice(0, saved.geological)) {
+        const item = stored?.find(s => s.id === site.archiveId && s.x === site.x && s.z === site.z);
+        if (!item) break;
+        valid.push(item);
+      }
+      survey.bedrockObservations = valid;
+      survey.visitorDrove = saved.bedrockVisitor === true || saved.mode === "explorer";
+      survey.restoreProgress(valid.length, now);
+      if (valid.length === 3 && archive.status === "observed" && valid.some(o => o.id === archive.selectedId))
+        finishBedrockReview(archive.selectedId, now);
+    }
+    function bedrockReport() {
+      return {
+        kind: "bedrock-survey",
+        status: geologicalMemory.surveyStatus,
+        observations: geologicalMemory.bedrockObservations ?? [],
+        selectedId: geologicalMemory.followUpId ?? null,
+        sources: geologicalMemory.model.source,
+      };
+    }
+    function captureBedrockSurvey(now) {
+      if (world !== "granite" || !geologicalMemory.model || geologicalMemory.complete) return;
+      const survey = geologicalMemory;
+      const site = survey.target;
+      // Save the observer's actual field of view midway through the stationary scan.
+      if (site && survey.event && now - survey.event.t0 >= site.scanHoldMs * 0.55 && survey.siteFrame?.start !== survey.event.t0) {
+        const profile = fieldArchive.data.stations.find(s => s.id === site.archiveId)?.capture;
+        const photo = captureArchiveFrame(profile);
+        survey.siteFrame = { start: survey.event.t0, id: site.archiveId, photo, x: rover.pos.x, z: rover.pos.z, heading: rover.heading, shot: shotDirector.rendered };
+      }
+      const index = survey.bedrockObservations.length;
+      if (index >= survey.current) return;
+      const visited = survey.model.sites[index];
+      // A replayed count or a key shortcut is never a field photograph.
+      const station = fieldArchive.data.stations.find(s => s.id === visited.archiveId);
+      if (!station || Math.hypot(rover.pos.x - visited.x, rover.pos.z - visited.z) > visited.scanRadius) return;
+      const frame = survey.siteFrame?.id === station.id ? survey.siteFrame : null;
+      const observation = {
+        id: station.id, label: visited.objective, x: visited.x, z: visited.z,
+        longestTraceM: visited.longestTraceM, traceGaps: visited.traceGaps,
+        elements: [...visited.elements], reflectance: visited.reflectance,
+        slopeDeg: visited.slopeDeg, frameCaptured: false,
+      };
+      const photo = frame?.photo ?? captureArchiveFrame(station.capture);
+      observation.frameCaptured = !!photo?.image;
+      const record = fieldArchive.recordData(station, observation, now);
+      if (record) {
+        Object.assign(record, {
+          x: station.x, z: station.z, label: station.label,
+          image: photo?.image ?? null, imageWidth: photo?.width ?? 0, imageHeight: photo?.height ?? 0,
+          capture: station.capture, capturePosition: { x: frame?.x ?? rover.pos.x, z: frame?.z ?? rover.pos.z },
+          heading: frame?.heading ?? rover.heading, shot: frame?.shot ?? shotDirector.rendered, capturedAt: now,
+        });
+      }
+      survey.bedrockObservations.push(observation);
+      survey.siteFrame = null;
+      fieldArchive.setMission("granite", bedrockReport());
+      saveMissionCheckpoint(now, true);
+      flashArchiveRecord();
+    }
+    function finishBedrockReview(selectedId, now) {
+      const survey = geologicalMemory;
+      survey.followUpId = selectedId;
+      survey.surveyStatus = selectedId ? "observed" : survey.bedrockObservations.length ? "partial" : "skipped";
+      survey.state = "complete";
+      survey.event = null;
+      finalTableau.phase = "survey-hold";
+      finalTableau.t0 = now;
+      fieldArchive.setMission("granite", bedrockReport());
+      captions.force(selectedId
+        ? { r: 0, ko: "후속 지반 조사 좌표 전송 · 로버 복귀", en: "FOLLOW-UP SITE TRANSMITTED · ROVER RETURNING" }
+        : { r: 0, ko: "현재까지의 관측 기록 전송 · 로버 복귀", en: "AVAILABLE FIELD RECORDS TRANSMITTED · ROVER RETURNING" },
+        now, 2600);
+    }
+    function reviewBedrockSites() {
+      const survey = geologicalMemory;
+      const observations = survey.bedrockObservations;
+      if (observations.length !== 3 || finalTableau.reviewShown) return;
+      const options = observations.map(site => ({
+        id: site.id, label: site.label,
+        detail: `X ${site.x.toFixed(1)} / Z ${site.z.toFixed(1)} · 연속 구간 ${site.longestTraceM.toFixed(1)} m · 끊김 ${site.traceGaps}곳`,
+        image: site.frameCaptured ? fieldArchive.data.records.find(record => record.id === site.id)?.image : null,
+      }));
+      const auto = !survey.visitorDrove && experienceMode === "observer";
+      finalTableau.reviewShown = window.BTKSurveyReview.choose({
+        title: "어느 암반을 더 조사할까요?",
+        detail: "세 노두의 사진에서 균열이 이어지거나 끊기는 모습을 비교하고 후속 조사 지점을 선택하세요.",
+        options, autoId: auto ? options[0].id : undefined,
+        onSelect: id => finishBedrockReview(id, performance.now()),
+      });
+    }
+    function beginFinalTableau(_memory, now) {
+      rover.auto = false;
+      rover.missionHold = true;
+      rover.operatorHold = true;
+      finalTableau = { t0: now, requested: false, phase: "compare", reviewShown: false };
+      document.body.classList.add("ti-memory-tableau");
+      captions.rearm();
+      kiosk.last = now;
+    }
+    function skipBedrockSurvey(now) {
+      beginFinalTableau(null, now);
+      finishBedrockReview(null, now);
+    }
+    function updateFinalTableau(now) {
+      if (!finalTableau) return;
+      if (finalTableau.phase === "compare") {
+        reviewBedrockSites();
+        return;
+      }
+      if (finalTableau.phase === "survey-hold" && now - finalTableau.t0 >= 2400) {
+        if (docking.start(now, { physicalReturn: true })) {
+          finalTableau.phase = "return";
+          document.body.classList.add("ti-fleet-return");
+        }
+      }
+      if (finalTableau.phase === "return" && docking.docked) {
+        fieldArchive.persist();
+        finalTableau.phase = "complete";
+        document.body.classList.remove("ti-fleet-return");
+      }
+      if (finalTableau.phase === "complete" && !finalTableau.requested) {
+        finalTableau.requested = true;
+        finalTableau.phase = "departure";
+        voyage.start({ key: "candidate", id: "PLANET 04", label: "CANDIDATE BASIN", start: [-1456, 3190] }, now);
+      }
     }
     function transferDestination(transfer) {
       const next = new URL(transferPage(transfer), location.href);
@@ -70607,6 +70331,7 @@ body.ti-voyage #ti-transfer-trigger {
           missionMemory.snapshot(),
           planetState.departure(world, power.charge),
           geologicalMemory.snapshot(),
+          fieldArchive.data.missions,
         ));
       let transit = beginTransfer(
           window.UNIVERSE_SEED,
@@ -70633,6 +70358,7 @@ body.ti-voyage #ti-transfer-trigger {
         rover.scriptedDrive = null;
         rover.missionHold = !1;
       }
+    if (world === "granite") geologicalMemory.visitorDrove = true;
       let changed = experienceMode !== "explorer";
       return (
         (experienceMode = "explorer"),
@@ -70676,6 +70402,7 @@ body.ti-voyage #ti-transfer-trigger {
       );
     }
     function toggleDriveMode(now2 = performance.now()) {
+  if (world === "granite" && experienceMode === "explorer" && !authoredExperienceLock()) geologicalMemory.visitorDrove = false;
       return !released || authoredExperienceLock()
         ? !1
         : experienceMode === "explorer"
@@ -70812,7 +70539,7 @@ body.ti-voyage #ti-transfer-trigger {
             : [],
         })),
       (window.TI_OBSERVED = () => ({
-        ...restoration.snapshot().registration,
+        ...restoration.snapshot(),
         suspended: completionTableau?.pausedAt != null,
       })),
       (window.TI_MATTER_PASSAGE = () => matterPassage.snapshot()),
@@ -70843,35 +70570,11 @@ body.ti-voyage #ti-transfer-trigger {
         idleFor: experienceMode === "explorer" ? performance.now() - lastExplorerIntent : 0,
         manualPersistent: !0,
       })));
-    function anomalyState(site, index) {
-      return site.acquired
-        ? "trace"
-        : restoration.acquiredItems[site.itemIndex]
-          ? restoration.subtraction?.complete
-            ? "subtracted"
-            : "potential"
-          : restoration.event?.index === index
-            ? "scanning"
-            : site.data === restoration.target
-              ? "target"
-              : "latent";
-    }
-    ((window.TI_ANOMALIES = () =>
-      restoration.sites.map((site, index) => ({
-        index,
-        item: site.itemIndex,
-        variant: site.data.variant,
-        x: site.data.x,
-        y: site.root.position.y,
-        z: site.data.z,
-        state: anomalyState(site, index),
-        distance: Math.hypot(rover.pos.x - site.data.x, rover.pos.z - site.data.z),
-      }))),
+    ((window.TI_ANOMALIES = () => restoration.stations.map(site => ({ ...site, distance: Math.hypot(rover.pos.x-site.x, rover.pos.z-site.z) }))),
+      (window.TI_SURFACE = () => restoration.snapshot()),
       (window.TI_WATER = () => ({
         ...waterMission.snapshot(),
-        x: BODY02_WATER_SITE.x,
-        y: heightCPU(BODY02_WATER_SITE.x, BODY02_WATER_SITE.z),
-        z: BODY02_WATER_SITE.z,
+        x: waterMission.site.x, y: heightCPU(waterMission.site.x, waterMission.site.z), z: waterMission.site.z,
       })),
       (window.TI_MEMORY = () => ({
         ledger: missionMemory.snapshot(),
@@ -70901,16 +70604,14 @@ body.ti-voyage #ti-transfer-trigger {
             geologicalMemory.active ? geologicalMemory.forceAcquire(performance.now()) : !1,
         }),
       (window.TI_RESTORATION = TEST
-        ? (level) => (level == null || restoration.reset(level), restoration.snapshot())
+        ? () => restoration.snapshot()
         : void 0),
       (window.TI_SEQUENCE = () => ({
         world,
         planets: Object.keys(PLANETS).length,
-        restoration: restoration.count,
-        structure: restoration.structuralCount,
-        rawMaterials: restoration.rawCount,
-        simultaneous: !!restoration.event?.all,
-        prologue: prologuePhase,
+        observations: restoration.count,
+              selectedSite: restoration.selectedId,
+              prologue: prologuePhase,
         mission: world === "granite" ? geologicalMemory.state : PLANETS[world].mission,
         water: waterMission.state,
         waterDistance: waterMission.lastDistance,
@@ -70920,7 +70621,7 @@ body.ti-voyage #ti-transfer-trigger {
         voyage: voyage.phase,
         matter: matterPassage.snapshot().phase,
         tableau: completionTableau ? "active" : "idle",
-        observed: restoration.snapshot().registration.active ? "active" : "idle",
+        observed: restoration.reviewOpen && !restoration.complete ? "active" : "idle",
         landerPresent,
         roverVisible: rover.group.visible,
         experience: experienceMode,
@@ -70983,45 +70684,26 @@ body.ti-voyage #ti-transfer-trigger {
             captions.force(
               {
                 r: 0,
-                ko: "단일 임무 · 지표 수화물 분광 탐사",
-                en: "SURVEY OBJECTIVE · MAP HYDRATION SIGNATURE",
+                ko: "능선과 바람그늘에서 멈춰 반사 스펙트럼을 기록합니다",
+                en: "STOP ON THE RIDGE AND IN THE WIND SHADOW TO RECORD REFLECTANCE",
               },
               now2,
               5200,
             ));
         else if (planet.mission === "geological-memory") {
-          waterMission.reset();
-          let model = missionMemory.composeBody03({ start: planet.start }),
-            activated = geologicalMemory.activate(model, now2);
-          if (
-            (activated && fieldArchive.registerStations(fieldArchiveStationsFor("granite")),
-            (shotDirector.mission = geologicalMemory),
-            (rover.auto = activated),
-            (rover.missionHold = !1),
-            (rover.operatorHold = !activated),
-            !activated)
-          ) {
-            let prior = document.createElement("a");
-            ((prior.id = "ti-prior-mission"),
-              (prior.href = "planet-01.html" + location.search),
-              (prior.textContent = "선행 탐사 기록 필요 · 행성 1에서 탐사 시작"),
-              document.body.append(prior));
-          }
-          captions.force(
-            activated
-              ? {
-                  r: 0,
-                  ko: "PLANET 03 · 구조재 원료 Si · Fe · Ti · Mg 탐사",
-                  en: "PLANET 03 · STRUCTURAL MATERIAL SURVEY / Si · Fe · Ti · Mg",
-                }
-              : {
-                  r: 0,
-                  ko: "PLANET 03 · 선행 탐사 기록 필요",
-                  en: "PLANET 03 · PRIOR SURVEY RECORDS REQUIRED",
-                },
-            now2,
-            7200,
-          );
+        waterMission.reset();
+        const model = missionMemory.composeBody03({ start: planet.start, surveys: fieldArchive.data.missions, heightAt: heightCPU });
+        geologicalMemory.activate(model, now2);
+        fieldArchive.registerStations(fieldArchiveStationsFor("granite"));
+        shotDirector.mission = geologicalMemory;
+        rover.auto = true;
+        rover.missionHold = false;
+        rover.operatorHold = false;
+        captions.force({
+          r: 0,
+          ko: "세 암반의 균열을 촬영하고 후속 조사 지점을 선택하세요.",
+          en: "PHOTOGRAPH THREE OUTCROPS · SELECT A FOLLOW-UP SITE",
+        }, now2, 7200);
         }
       }
     }
@@ -71070,16 +70752,15 @@ body.ti-voyage #ti-transfer-trigger {
       return (!force && now2 - lastCheckpointAt < 5e3) ||
         !released ||
         driveReleaseAt ||
-        authoredExperienceLock() ||
+        (authoredExperienceLock() && finalTableau?.phase !== "compare") ||
         rover.disabled ||
         power.dead ||
         power.charge <= 0.001 ||
-        restoration.event ||
         waterMission.event ||
         geologicalMemory.event ||
         (world === "terra" && restoration.complete) ||
         (world === "desert" && waterMission.complete) ||
-        (world === "granite" && (!geologicalMemory.model || geologicalMemory.complete))
+        (world === "granite" && (!geologicalMemory.model || (geologicalMemory.complete && finalTableau?.phase !== "compare")))
         ? !1
         : ((lastCheckpointAt = now2),
           writeCheckpoint({
@@ -71091,8 +70772,10 @@ body.ti-voyage #ti-transfer-trigger {
             charge: power.charge,
             mode: experienceMode,
             lamps: rover.lamps,
-            selections: restoration.checkpoint(),
+            selections: Array(6).fill(-1),
+            desertReadings: world === "desert" ? waterMission.readings : [],
             geological: geologicalMemory.current,
+      bedrockVisitor: world === "granite" && geologicalMemory.visitorDrove,
             memory: missionMemory.snapshot(),
           }));
     }
@@ -71108,11 +70791,12 @@ body.ti-voyage #ti-transfer-trigger {
         shotDirector.setIntro(!1),
         setExperienceControlsReady(!0),
         entryPlanet === "terra"
-          ? restoration.reset(0, saved.selections)
+          ? restoration.reset(saved.memory.surface)
           : (voyage.resumeSurface(PLANETS[entryPlanet]),
             surfaceTraces.stamp(lander, heightCPU),
             activateArrivalMission(entryPlanet, now2),
-            entryPlanet === "granite" && geologicalMemory.restoreProgress(saved.geological, now2)),
+            entryPlanet === "desert" && waterMission.restoreReadings(saved.desertReadings),
+            entryPlanet === "granite" && restoreBedrockSurvey(saved, now2)),
         (rover.stowedIn = null),
         (rover.surfaceOverride = null),
         (rover.group.visible = !0),
@@ -71159,11 +70843,8 @@ body.ti-voyage #ti-transfer-trigger {
         (autoPauseUntil = later(autoPauseUntil)),
         (dockedHoldUntil = later(dockedHoldUntil)),
         (lastExplorerIntent = later(lastExplorerIntent)),
-        (resourceSignalAt = later(resourceSignalAt)),
         (nextVehicleProbe = later(nextVehicleProbe)),
-        shift(restoration, ["holdUntil"]),
-        shift(restoration?.event, ["t0", "committedAt"]),
-        restoration?.subtraction?.complete || shift(restoration?.subtraction, ["t0"]),
+        shift(restoration?.event, ["t0"]),
         shift(waterMission, ["startedAt", "confirmedAt"]),
         shift(waterMission?.event, ["t0"]),
         shift(geologicalMemory, ["startedAt", "completedAt"]),
@@ -71193,7 +70874,7 @@ body.ti-voyage #ti-transfer-trigger {
         ) {
           completionTableau.pausedAt = null;
           let remaining = Math.max(0, COMPLETION_TABLEAU_MS - (now2 - completionTableau.t0) - 350);
-          remaining > 0 && captions.force(COMPLETION_CAPTION, now2, remaining);
+          remaining > 0 && captions.force(restoration.count ? COMPLETION_CAPTION : { r: 0, ko: "지표 관측 없이 탐사 종료 · 로버 복귀", en: "SURVEY ENDED WITHOUT OBSERVATIONS · ROVER RETURNING" }, now2, remaining);
         }
         (archiveMode &&
           (document.body.classList.add("ti-terminal"),
@@ -71203,16 +70884,7 @@ body.ti-voyage #ti-transfer-trigger {
           document.body.classList.remove("ti-paused"),
           ambient?.resume(),
           animeRituals?.resume(),
-          completionTableau &&
-            restoration?.setCompletionRegistration(
-              lander?.setCompletionHighlight(
-                restoration.registrationReduced
-                  ? 1
-                  : (now2 - completionTableau.t0) / COMPLETION_TABLEAU_MS,
-              ),
-              (now2 - completionTableau.t0) / COMPLETION_TABLEAU_MS,
-            ),
-          matterPassage?.resume(now2),
+matterPassage?.resume(now2),
           running || ((running = !0), (tPrev = now2), loopGeneration++),
           queueLoop(loopGeneration),
           mobileControl?.recalibrate());
@@ -71307,20 +70979,20 @@ body.ti-voyage #ti-transfer-trigger {
         (rafId = requestAnimationFrame((now2) => loop(now2, generation)));
     }
     function missionObjectiveText() {
-      if (world === "terra")
-        return restoration.structureComplete
-          ? `원료 · ${restoration.rawCount} / 2`
-          : `착륙선 외피 · ${restoration.structuralCount} / 4`;
+      if (world === "terra") return surfaceObjective();
       if (world === "desert")
-        return `HYDRATION SIGNATURE · ${waterMission.complete ? "RECORDED" : waterMission.state.toUpperCase()}`;
+        return waterMission.state === "skipped" ? "탐사 종료" : waterMission.complete ? "두 지점 비교 완료" :
+          (waterMission.readings.length ? "바람그늘" : "능선") + (waterMission.state === "scanning" ? " · 분광 측정 중" :
+            Number.isFinite(waterMission.lastDistance) ? " · " + Math.round(waterMission.lastDistance) + " m" : " · 분광 관측");
       let total = geologicalMemory.model?.sites?.length ?? 3;
-      return `구조재 원료 Si · Fe · Ti · Mg · ${geologicalMemory.current} / ${total}`;
+      return geologicalMemory.target
+      ? `${geologicalMemory.target.objective} · 균열 촬영 ${geologicalMemory.current}/${total}`
+      : `암반 균열 기록 · ${geologicalMemory.current}/${total}`;
     }
     function reconStatusText() {
-      if (world === "terra")
-        return `외피 ${restoration.structuralCount}/4 · 원료 ${restoration.rawCount}/2`;
+      if (world === "terra") return surfaceObjective();
       if (world === "desert")
-        return `hydration signal · ${waterMission.complete ? "recorded" : waterMission.state}`;
+        return `분광 관측 · ${waterMission.readings.length} / 2`;
       let total = geologicalMemory.model?.sites?.length ?? 3;
       return `survey sites · ${geologicalMemory.current} / ${total}`;
     }
@@ -71366,7 +71038,7 @@ body.ti-voyage #ti-transfer-trigger {
       }
       rover.manualInputEnabled = experienceMode === "explorer" && !authoredExperienceLock();
       let restorationHold =
-          world === "terra" && (restoration.holding(now2) || restoration.shouldHold(rover.pos)),
+          world === "terra" && (restoration.shouldHold(rover.pos)),
         waterHold = world === "desert" && waterMission.shouldHold(rover.pos),
         geologicalHold = world === "granite" && geologicalMemory.shouldHold(rover.pos);
       if (
@@ -71422,6 +71094,30 @@ body.ti-voyage #ti-transfer-trigger {
         missionHold: rover.missionHold,
       }),
         syncDriveModeControl());
+      let mastOpen = 1;
+      voyage.active
+        ? (mastOpen =
+            voyage.phase === "close"
+              ? MathUtils.smootherstep(now2 - voyage.t0, 0, 1700)
+              : +(voyage.phase === "epilogue" || voyage.phase === "ended"))
+        : docking.started
+          ? (mastOpen =
+              docking.phase === "lowering"
+                ? 1 - MathUtils.smootherstep(now2 - docking.t0, 0, 1700)
+                : Number(["returning", "compress-out", "compress-in"].includes(docking.phase)))
+          : openingShot &&
+            (mastOpen = MathUtils.smootherstep(now2 - openingShot.t0, 0, BLUEPRINT_BREATH_MS));
+      let activeSurvey =
+          world === "terra" ? restoration : world === "desert" ? waterMission : geologicalMemory,
+        fieldTarget = !voyage.active && !docking.started ? activeSurvey.scanFocus : null;
+      (fieldTarget &&
+        instrumentTarget.set(fieldTarget.x, heightCPU(fieldTarget.x, fieldTarget.z), fieldTarget.z),
+        rover.poseInstruments(
+          mastOpen,
+          fieldTarget ? instrumentTarget : null,
+          dt,
+          !!fieldTarget && world === "desert" && now2 - activeSurvey.event.t0 < 800,
+        ));
       let v = rover.update(dt);
       (released &&
         !voyage.active &&
@@ -71439,22 +71135,6 @@ body.ti-voyage #ti-transfer-trigger {
           world,
           released && experienceMode === "explorer" && !authoredExperienceLock(),
         ),
-        restoration.update(v, now2, world === "terra"),
-        world === "terra" &&
-          restoration.event &&
-          !restoration.event.all &&
-          restoration.event.t0 !== resourceSignalAt &&
-          ((resourceSignalAt = restoration.event.t0),
-          captions.force(
-            {
-              r: 0,
-              ko: `분광 특성 검출 · ${restoration.event.item.ko.sample}`,
-              en: `SIGNAL LOCK · ${restoration.event.item.sample}`,
-              tone: "amber",
-            },
-            now2,
-            1600,
-          )),
         waterMission.update(v, now2, world === "desert"),
         (uHydrationReading.value = waterMission.integration),
         await geologicalMemory.update(v, now2, world === "granite"),
@@ -71465,7 +71145,7 @@ body.ti-voyage #ti-transfer-trigger {
           ((missionCompletionRequested = !1), completeCurrentMission(now2)),
         world === "desert" &&
           waterMission.complete &&
-          now2 - waterMission.confirmedAt >= WATER_CONFIRM_BREATH_MS &&
+          now2 - waterMission.confirmedAt >= (waterMission.state === "skipped" ? 1800 : WATER_CONFIRM_BREATH_MS) &&
           !docking.started &&
           docking.start(now2, { physicalReturn: !0 }),
         world === "terra" &&
@@ -71474,12 +71154,7 @@ body.ti-voyage #ti-transfer-trigger {
           lander.parts.every((part) => part.state === "solid") &&
           !docking.started &&
           !completionTableau &&
-          (missionMemory.recordSamples({
-            count: restoration.count,
-            items: restoration.items,
-            sites: restoration.acquiredSites,
-          }),
-          beginCompletionTableau(now2)),
+          beginCompletionTableau(now2),
         updateOpeningCamera(now2),
         docking.afterRover(),
         updateCompletionTableau(now2),
@@ -71525,12 +71200,8 @@ body.ti-voyage #ti-transfer-trigger {
         let tableauProgress = Math.max(
             0,
             Math.min(1, (now2 - completionTableau.t0) / COMPLETION_TABLEAU_MS),
-          ),
-          highlight = lander.setCompletionHighlight(
-            restoration.registrationReduced ? 1 : tableauProgress,
           );
-        (restoration.setCompletionRegistration(highlight, tableauProgress),
-          tableauProgress >= 0.7 && animeRituals.beginCompletionSilence());
+        if (tableauProgress >= 0.7) animeRituals.beginCompletionSilence();
       }
       if (
         ((fleetUplink.rig.visible = world === "granite" && lander.restorationComplete),
@@ -71679,8 +71350,8 @@ body.ti-voyage #ti-transfer-trigger {
           captions.force(
             {
               r: 0,
-              ko: "축전지 방전 · 탐사 진행 중단",
-              en: "POWER CELL EMPTY · MATERIAL PASSAGE INCOMPLETE",
+              ko: "축전지 방전 · 탐사 중단",
+              en: "BATTERY DEPLETED · SURVEY HALTED",
             },
             now2,
             CFG.power.deadHold,
@@ -71859,66 +71530,22 @@ body.ti-voyage #ti-transfer-trigger {
     }
     function fieldArchiveStationsFor(body = world) {
       if (body !== "granite") return FIELD_ARCHIVE_STATIONS[body] ?? [];
-      let sites = geologicalMemory?.model?.sites ?? [];
+      const sites = geologicalMemory?.model?.sites ?? [];
       if (sites.length !== 3) return [];
-      let between = (a2, b) => ({ x: (a2.x + b.x) * 0.5, z: (a2.z + b.z) * 0.5 }),
-        start = { x: PLANETS.granite.start[0], z: PLANETS.granite.start[1] },
-        transit = between(sites[0], sites[1]);
-      return [
-        {
-          id: "P03-001",
-          body: "granite",
-          planet: "PLANET 03",
-          world: "JOINTED GRANITE",
-          label: "LANDING DATUM",
-          ...start,
-          radius: 14,
-          order: 0,
-        },
-        {
-          id: "P03-002",
-          body: "granite",
-          planet: "PLANET 03",
-          world: "JOINTED GRANITE",
-          label: "Si / SILICATE RESOURCE",
-          x: sites[0].x,
-          z: sites[0].z,
-          radius: 14,
-          order: 1,
-        },
-        {
-          id: "P03-003",
-          body: "granite",
-          planet: "PLANET 03",
-          world: "JOINTED GRANITE",
-          label: "SURVEY TRANSECT",
-          ...transit,
-          radius: 16,
-          order: 2,
-        },
-        {
-          id: "P03-004",
-          body: "granite",
-          planet: "PLANET 03",
-          world: "JOINTED GRANITE",
-          label: "Fe · Ti / OXIDE RESOURCE",
-          x: sites[1].x,
-          z: sites[1].z,
-          radius: 14,
-          order: 3,
-        },
-        {
-          id: "P03-005",
-          body: "granite",
-          planet: "PLANET 03",
-          world: "JOINTED GRANITE",
-          label: "Mg / SILICATE RESOURCE",
-          x: sites[2].x,
-          z: sites[2].z,
-          radius: 14,
-          order: 4,
-        },
+      const [x,z] = PLANETS.granite.start;
+      const base = { body, planet: "PLANET 03", world: "JOINTED GRANITE" };
+      const definitions = [
+        { id: "P03-001", label: "LANDING DATUM", x, z, radius: 14, order: 0 },
+        { id: "P03-003", label: "SURVEY TRANSECT", x: (sites[0].x + sites[1].x)/2, z: (sites[0].z + sites[1].z)/2, radius: 16, order: 2 },
       ];
+      const labels = ["BEDROCK A / SILICATE SIGNATURE", "BEDROCK B / OXIDE SIGNATURE", "BEDROCK C / Mg-SILICATE SIGNATURE"];
+      for (const site of sites) definitions.push({
+        id: site.archiveId, label: labels[site.order], x: site.x, z: site.z,
+        radius: site.scanRadius, order: [1,3,4][site.order],
+        capture: { profile: "wide", lens: "FIELD CAMERA", viewpoint: "BEDROCK TRANSECT",
+          aspect: 1.5, zoom: 1.15, focusX: 0.5, focusY: 0.56, projection: "rectilinear" },
+      });
+      return definitions.sort((a,b) => a.order-b.order).map(s => ({...base, ...s}));
     }
     let archiveFrameCanvas = document.createElement("canvas"),
       archiveSampleCanvas = document.createElement("canvas");
@@ -72042,37 +71669,10 @@ body.ti-voyage #ti-transfer-trigger {
         archivedMission.current === current
       ) return;
       archivedMission = { world, count: restoration.count, samples, water, model, current };
-      if (samples.length) fieldArchive.setMission("terra", { samples });
-      if (water?.confirmed) {
-        fieldArchive.setMission("desert", { water });
-        fieldArchive.recordData(FIELD_ARCHIVE_STATIONS.desert.at(-1), water, now2);
-      }
-      if (world === "granite" && model) {
-        let sites = model.sites.slice(0, current);
-        fieldArchive.setMission("granite", {
-          sites,
-          complete: geologicalMemory.complete,
-          sources: model.source,
-        });
-        let stations = fieldArchiveStationsFor("granite");
-        sites.forEach((site, i) =>
-          fieldArchive.recordData(
-            stations[[1, 3, 4][i]],
-            {
-              objective: site.objective,
-              elements: site.elements ?? [],
-              resourceUse: site.resourceUse,
-              coherence: site.coherence,
-              reflectance: site.reflectance,
-              density: site.density,
-              phaseDelta: site.phaseDelta,
-            },
-            now2,
-          ),
-        );
-      }
+      
     }
     function captureFieldArchiveObservation(now2, missionEnding) {
+  captureBedrockSurvey(now2);
       if (
         !released ||
         pendingArrival ||
@@ -72082,31 +71682,11 @@ body.ti-voyage #ti-transfer-trigger {
       )
         return;
       syncArchiveMissionData(now2);
-      let resourceEvents = restoration.consumeAcquisitions();
-      for (let acquisition of resourceEvents) {
-        let selected = restoration.sites[acquisition.siteIndex];
-        if (!selected) continue;
-        fieldArchive.resolveResource({
-          itemIndex: acquisition.itemIndex,
-          site: {
-            ...selected.data,
-            label: restoration.items[acquisition.itemIndex]?.sample ?? "FIELD SAMPLE",
-          },
-          alternatives: restoration.sites.map((site) => site.data),
-          rover,
-          shot: shotDirector.rendered,
-          now: acquisition.at,
-          data: {
-            sample: restoration.items[acquisition.itemIndex]?.sample,
-            item: acquisition.itemIndex,
-            variant: selected.data.variant,
-            x: selected.data.x,
-            z: selected.data.z,
-          },
-          image: captureArchiveFrame,
-        }) && flashArchiveRecord();
-      }
-      let stations = fieldArchiveStationsFor();
+      if (world === "terra") {
+      surfaceSurveyTick({ x: rover.pos.x, z: rover.pos.z, speed: rover.speed }, now2);
+      return;
+    }
+      let stations = fieldArchiveStationsFor().filter(s => world !== "granite" || s.order === 0 || s.order === 2);
       if (!stations.length) return;
       fieldArchive.observe({
         stations,
@@ -72147,7 +71727,69 @@ body.ti-voyage #ti-transfer-trigger {
       let p = Math.max(0, Math.min(1, (now2 - openingShot.t0) / OPENING_CAMERA_MS));
       return 0.015 + 0.985 * orbitEase(Math.max(0, (p - 0.55) / 0.45));
     }
-    function beginCompletionTableau(now2) {
+    function storeSurfaceSurvey() {
+  const state = restoration.snapshot();
+  missionMemory.data.surface = state;
+  missionMemory.persist();
+  fieldArchive.setMission("terra", state);
+}
+function collectSurfaceObservation(row, now) {
+  const site = restoration.stations.find(s => s.id === row.id);
+  const profile = fieldArchive.data.stations.find(s => s.id === site.id)?.capture;
+  const frame = captureArchiveFrame(profile);
+  const record = fieldArchive.recordData(site, row, now);
+  if (record) {
+    Object.assign(record, {
+      x: site.x, z: site.z, capturePosition: { x: row.x, z: row.z },
+      heading: rover.heading, shot: shotDirector.rendered, capturedAt: now,
+      image: frame?.image ?? null, imageWidth: frame?.width ?? 0, imageHeight: frame?.height ?? 0,
+    });
+  }
+  storeSurfaceSurvey();
+  saveMissionCheckpoint(now, true);
+  flashArchiveRecord();
+  captions.force({ r: 0, ko: `${site.title} 관측 · 기울기 ${row.slopeDeg.toFixed(1)}°`,
+    en: `${site.label} · SURFACE OBSERVATION RECORDED` }, now, 3000);
+}
+function reviewSurfaceSurvey() {
+  if (restoration.count !== 2 || restoration.complete || restoration.reviewOpen) return;
+  const options = restoration.observations.map(row => {
+    const site = restoration.stations.find(s => s.id === row.id);
+    const record = fieldArchive.data.records.find(r => r.id === row.id);
+    return { id: row.id, label: site.title,
+      detail: `X ${row.x.toFixed(1)} / Z ${row.z.toFixed(1)} · 기울기 ${row.slopeDeg.toFixed(1)}° · 지표 요철 ${row.roughnessM.toFixed(2)} m`,
+      image: record?.image ?? null };
+  });
+  const lower = restoration.observations.reduce((best, row) => row.slopeDeg < best.slopeDeg ? row : best);
+  restoration.reviewOpen = window.BTKSurveyReview.choose({
+    title: "어느 지표를 다시 조사할까요?", detail: "두 지점의 사진과 기울기를 비교해 후속 착륙 조사 좌표를 선택하세요.",
+    options, autoId: experienceMode === "observer" ? lower.id : undefined,
+    onSelect(id) { if (restoration.select(id)) storeSurfaceSurvey(); },
+  });
+}
+function surfaceSurveyTick(v, now) {
+  if (!released || driveReleaseAt || pendingArrival || voyage.active || docking.started || completionTableau) return;
+  const row = restoration.update(v, now);
+  if (row) collectSurfaceObservation(row, now);
+  reviewSurfaceSurvey();
+}
+function surfaceObjective() {
+  if (restoration.complete) return restoration.selectedId ? "후속 조사 좌표 전송" : "탐사 종료 · 로버 복귀";
+  if (restoration.count === 2) return "후속 조사 좌표 선택";
+  const site = restoration.target;
+  const dx = rover.pos.x - site.x, dz = rover.pos.z - site.z;
+  const distance = Math.hypot(dx, dz);
+  let direction = "";
+  if (distance <= site.radius) direction = " · 멈춰서 관측";
+  else if (experienceMode === "explorer") {
+    const delta = Math.atan2(dx, dz) - rover.heading;
+    const angle = Math.atan2(Math.sin(delta), Math.cos(delta)) * 180 / Math.PI;
+    direction = Math.abs(angle) < 12 ? " · 정면" : ` · ${angle > 0 ? "왼쪽" : "오른쪽"} ${Math.round(Math.abs(angle) / 5) * 5}°`;
+  }
+  return `${site.title}${direction} · ${Math.round(distance)} m · ${restoration.count} / 2`;
+}
+
+function beginCompletionTableau(now2) {
       ((openingShot = null),
         shotDirector.setOpening(!1),
         enterObserver(now2, { resumeRoute: !1 }),
@@ -72156,12 +71798,9 @@ body.ti-voyage #ti-transfer-trigger {
         (rover.missionHold = !0),
         (rover.scriptedDrive = { throttle: 0, steer: 0 }),
         rover.setViewMode("cinematic", { yaw: 0, pitch: 0.2, dist: 24 }),
-        restoration.setCompletionRegistration(
-          lander.setCompletionHighlight(restoration.registrationReduced ? 1 : 0),
-          0,
-        ),
+        
         document.body.classList.add("ti-completion-tableau"),
-        captions.force(COMPLETION_CAPTION, now2, COMPLETION_TABLEAU_MS - 350),
+        captions.force(restoration.count ? COMPLETION_CAPTION : { r: 0, ko: "지표 관측 없이 탐사 종료 · 로버 복귀", en: "SURVEY ENDED WITHOUT OBSERVATIONS · ROVER RETURNING" }, now2, COMPLETION_TABLEAU_MS - 350),
         (kiosk.last = now2));
     }
     function updateCompletionTableau(now2) {
@@ -72170,7 +71809,7 @@ body.ti-voyage #ti-transfer-trigger {
         p = Math.max(0, Math.min(1, elapsed / COMPLETION_TABLEAU_MS));
       ((rover.scriptedDrive = { throttle: 0, steer: 0 }),
         !(p < 1) &&
-          (restoration.setCompletionRegistration(null),
+          (
           lander.setCompletionHighlight(null),
           document.body.classList.remove("ti-completion-tableau"),
           (completionTableau = null),
@@ -72213,7 +71852,7 @@ body.ti-voyage #ti-transfer-trigger {
         (rover.group.visible = !1),
         rover.setViewMode("cinematic", { yaw: 0.18, pitch: 0.22, dist: 13 }),
         lander.place(planet.start[0], planet.start[1], heading, !0),
-        restoration.reset(restoration.items.length),
+        restoration.reset(),
         (restoration.group.visible = !1),
         (shotDirector.mission = world === "granite" ? geologicalMemory : waterMission),
         shotDirector.clearManual(),
@@ -72231,6 +71870,7 @@ body.ti-voyage #ti-transfer-trigger {
         lens?.focusAt(camera.position.distanceTo(lander.group.position)));
     }
     async function returnToStart() {
+      window.BTKSurveyReview?.close();
       if ((clearCheckpoint(), entryPlanet !== "terra")) {
         await travelToPlanet("terra", missionMemory);
         return;
@@ -72256,7 +71896,7 @@ body.ti-voyage #ti-transfer-trigger {
         (driveReleaseAt = 0),
         (dockedHoldUntil = 0),
         (failureResetAt = 0),
-        restoration.setCompletionRegistration(null),
+        
         lander.setCompletionHighlight(null),
         document.body.classList.remove("ti-completion-tableau", "ti-memory-tableau"),
         (openingShot = null),
@@ -72291,7 +71931,7 @@ body.ti-voyage #ti-transfer-trigger {
         lander.place(BH.start[0], BH.start[1], START_HEADING, !0),
         surfaceTraces.reset("terra"),
         surfaceTraces.stamp(lander, heightCPU),
-        restoration.reset(0),
+        restoration.reset(),
         (restoration.group.visible = !0),
         (rover.auto = location.search.includes("embed")),
         rover.setViewMode("rear"),
@@ -72299,7 +71939,7 @@ body.ti-voyage #ti-transfer-trigger {
         (captions.lines = LINES),
         captions.rearm(),
         survey.reset(TERRA_SURVEY),
-        (minimap.restoration = restoration),
+        (minimap.restoration = null),
         minimap.reset(BH.start, { id: "PLANET 01", label: "SHEAR WORLD", archives: [] }),
         ground.syncTo(rover.pos.x, rover.pos.z),
         off("wake") || (await wake.clear(renderer)),

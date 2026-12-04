@@ -778,8 +778,7 @@ body[data-return-base] .topbar {
       <h3>조작 방법</h3>
       <p>
         화면을 누른 채 당기십시오. 당기는 방향과 거리가 추력의 방향과 세기를 정하고, 손을 놓으면
-        엔진 추진이 멈추고, 관성과 중력에 따라 이동합니다. 접촉 중에만 추력을 중지한 뒤의 짧은 예상
-        궤적이 점선으로 나타났다가 손을 놓으면 서서히 사라집니다. 지나온 항적은 연속선으로 남습니다.
+        엔진 추진이 멈추고, 관성과 중력에 따라 이동합니다. 화면을 누르고 있으면 지금 추진을 멈췄을 때의 예상 궤적이 짧은 점선으로 보입니다. 손을 떼면 점선은 서서히 사라집니다. 지나온 항적은 연속선으로 남습니다.
         두 손가락의 회전 또는 Shift와 드래그는 주 추진 없이 자세를 조절합니다. 추진제는 한정되어
         있으므로 짧게 추진한 뒤 손을 놓고 항로의 변화를 살펴보세요. 좌우 방향키로 자세를 바꾸고
         스페이스 키로 추진할 수도 있습니다. P는 일시 정지, R은 새 항해, M은 소리입니다.
@@ -3680,10 +3679,27 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
             rampMechanism: "telescoping-folded",
           };
           const white = new MeshStandardMaterial({
+            vertexColors: true,
             color: 0xa4adb0,
             roughness: 0.72,
             metalness: 0.25,
           });
+          // Seal the edges of the actual formed panels. Derivative filtering
+          // removes subpixel seams as the vessel recedes through the frame.
+          white.onBeforeCompile = (shader) => {
+            shader.vertexShader = shader.vertexShader
+              .replace("#include <common>", "#include <common>\nattribute vec2 surveyFaceUV; varying vec2 vSurveyFaceUV;")
+              .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSurveyFaceUV=surveyFaceUV;");
+            shader.fragmentShader = shader.fragmentShader
+              .replace("#include <common>", "#include <common>\nvarying vec2 vSurveyFaceUV;")
+              .replace("#include <color_fragment>", `#include <color_fragment>
+                vec2 edge=min(vSurveyFaceUV,1.-vSurveyFaceUV);
+                float pixel=max(fwidth(vSurveyFaceUV.x),fwidth(vSurveyFaceUV.y));
+                float seal=(1.-smoothstep(0.,.017+pixel,min(edge.x,edge.y)))
+                           *(1.-smoothstep(.035,.14,pixel));
+                diffuseColor.rgb*=1.-.52*seal;`)
+              .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor=min(1.,roughnessFactor+.20*seal);");
+          };
           const dark = new MeshStandardMaterial({
             color: 0x131e24,
             roughness: 0.82,
@@ -3754,7 +3770,7 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
           const rings = sections.map(([y, radius]) =>
             outline.map(([x, z]) => [x * radius, y, z * radius]),
           );
-          const shell = [];
+          const shell = [], coat = [], faceUV = [];
           for (let i = 0; i < outline.length; i++) {
             const j = (i + 1) % outline.length;
             for (let r = 1; r < rings.length; r++) {
@@ -3763,13 +3779,19 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
               const c = rings[r][i],
                 d = rings[r][j];
               shell.push(...a, ...c, ...b, ...b, ...c, ...d);
+              faceUV.push(0,0, 0,1, 1,0, 1,0, 0,1, 1,1);
+              const lot=(i*7+r*3)%13, tone=lot<2?[.71,.81,.87]:[.96-lot*.008,.94-lot*.009,.89-lot*.010];
+              for(let k=0;k<6;k++) coat.push(...tone);
             }
             shell.push(0, sections[0][0], 0, ...rings[0][i], ...rings[0][j]);
             const top = rings.at(-1);
             shell.push(0, sections.at(-1)[0], 0, ...top[j], ...top[i]);
+            for(let k=0;k<6;k++) { coat.push(.93,.94,.95); faceUV.push(.5,.5); }
           }
           const hull = new BufferGeometry();
           hull.setAttribute("position", new BufferAttribute(new Float32Array(shell), 3));
+          hull.setAttribute("color",new BufferAttribute(new Float32Array(coat),3));
+          hull.setAttribute("surveyFaceUV",new BufferAttribute(new Float32Array(faceUV),2));
           hull.computeVertexNormals();
           add(hull, white);
           add(new CylinderGeometry(3.05, 3.05, 1.38, 12), dark, 0, 1.92, 0);
@@ -3813,16 +3835,22 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
             const count = list.reduce((n, g) => n + g.attributes.position.count, 0),
               p = new Float32Array(count * 3),
               n = new Float32Array(count * 3);
+            const colors = m === white ? new Float32Array(count*3).fill(1) : null;
+            const uv = m === white ? new Float32Array(count*2).fill(.5) : null;
             let at = 0;
             for (const g of list) {
               p.set(g.attributes.position.array, at);
               n.set(g.attributes.normal.array, at);
+              if (colors && g.attributes.color) colors.set(g.attributes.color.array,at);
+              if (uv && g.attributes.surveyFaceUV) uv.set(g.attributes.surveyFaceUV.array,at*2/3);
               at += g.attributes.position.array.length;
               g.dispose();
             }
             const g = new BufferGeometry();
             g.setAttribute("position", new BufferAttribute(p, 3));
             g.setAttribute("normal", new BufferAttribute(n, 3));
+            if(colors) g.setAttribute("color",new BufferAttribute(colors,3));
+            if(uv) g.setAttribute("surveyFaceUV",new BufferAttribute(uv,2));
             g.scale(hullScale, hullScale, hullScale);
             g.translate(0, hullOffsetY, 0);
             g.computeBoundingSphere();
@@ -4887,7 +4915,7 @@ body .visitor-vehicle-index a{flex:none;white-space:nowrap}
             if (Object.hasOwn(names, from)) {
               const apply = () => {
                 if (returnLink.getAttribute("href") !== from) returnLink.setAttribute("href", from);
-                const label = names[from] + "으로 돌아가기";
+                const label = names[from] + (from === "index.html" || from.endsWith("/occlusion.html") ? "으로 돌아가기" : "로 돌아가기");
                 returnLink.setAttribute("aria-label", label);
                 const small = returnLink.querySelector("small");
                 if (small && small.textContent !== label) small.textContent = label;

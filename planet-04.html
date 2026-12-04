@@ -143,6 +143,39 @@
       #decision[data-view] p { color: #e2e8e9; }
       #decision[data-view="pan"] #decision-copy { opacity: 0; }
       #decision[data-view="strata"] h1 { display: none; }
+      #decision[data-view="review"], #decision[data-view="complete"] {
+        align-items: center;
+        padding: max(var(--cinema-matte, 0px), 8px) 12px;
+        background: rgb(3 5 7 / 86%);
+      }
+      #decision[data-view="review"] #decision-copy, #decision[data-view="complete"] #decision-copy {
+        width: min(590px, 100%);
+        max-height: calc(100dvh - 2 * var(--cinema-matte, 0px) - 32px);
+        overflow-y: auto;
+        text-align: left;
+        padding: 12px 14px;
+      }
+      #decision .survey-comparison {
+        display: grid;
+        grid-template-columns: max-content minmax(0,1fr);
+        gap: .75rem 1rem;
+        margin: 1.2rem 0;
+        font-size: 13px;
+        line-height: 1.55;
+      }
+      #decision .survey-comparison dt { color: #a6d9dc; }
+      #decision .survey-comparison dd { margin: 0; overflow-wrap: anywhere; }
+      #decision button {
+        min-height: 44px;
+        margin: 4px 8px 0 0;
+        padding: 5px 10px;
+        font: inherit;
+        color: inherit;
+        background: transparent;
+        border: 1px solid #6b8a91;
+        cursor: pointer;
+      }
+      #decision button:focus-visible { outline: 2px solid #9edfe4; outline-offset: 2px; }
       #decision[hidden] {
         display: none;
       }
@@ -380,9 +413,9 @@ body[data-return-base] .topbar {
     </div>
     <div id="readout" aria-live="polite"></div>
     <div id="controls">
-      <span class="keyboard">Keyboard (WASD·방향키: 주행 / Space: 자동 탐사 / =: 임무 완료)</span
+      <span class="keyboard">Keyboard (WASD·방향키: 주행 / Space: 자동 탐사 / =: 탐사 완료)</span
       ><span class="touch"
-        >Touch (상하 드래그: 주행 / 좌우 드래그: 조향 / 3회 터치: 임무 완료)</span
+        >Touch (상하 드래그: 주행 / 좌우 드래그: 조향 / 3회 터치: 탐사 완료)</span
       >
     </div>
     <section id="decision" hidden aria-live="polite">
@@ -29394,8 +29427,22 @@ var WebGLRenderer = class {
 };
 
 // works/candidate/rover-contact.js
-function createRoverContact(rover2, heightAt) {
-  const rest = rover2.wheelRest;
+function wheelHubHeight(heightAt, x, z, fx, fz, ax, ay, az, radius, shoulder) {
+  const reach = radius * 0.85;
+  const h = heightAt(x, z);
+  const front = heightAt(x + fx * reach, z + fz * reach);
+  const back = heightAt(x - fx * reach, z - fz * reach);
+  const right = heightAt(x - fz * shoulder, z + fx * shoulder);
+  const left = heightAt(x + fz * shoulder, z - fx * shoulder);
+  const along = front >= back ? Math.max(0, front - h) / reach : Math.min(0, h - back) / reach;
+  const across = (right - left) / (2 * shoulder);
+  const dot = ay - along * (ax * fx + az * fz) - across * (-ax * fz + az * fx);
+  const disk = radius * Math.sqrt(Math.max(0, 1 + along * along + across * across - dot * dot));
+  return h + disk + shoulder * Math.abs(dot) + Math.max(0, (left + right) * 0.5 - h);
+}
+function createRoverContact(rover, heightAt) {
+  const rest = rover.wheelRest;
+  const shoulder = (rover.wheelWidth ?? 0.285) * 0.42;
   const heights = new Float64Array(rest.length);
   const offsets = new Float64Array(rest.length);
   const center = new Vector3();
@@ -29409,109 +29456,115 @@ function createRoverContact(rover2, heightAt) {
   const rotation = new Quaternion();
   let initialized = false;
   let maxError = 0;
-  const reach = rover2.wheelRadius * 0.85;
-  const halfTread = rover2.wheelWidth * 0.42;
-  function sample(x, z, fx, fz) {
-    return Math.max(
-      heightAt(x, z),
-      heightAt(x + fx * reach, z + fz * reach),
-      heightAt(x - fx * reach, z - fz * reach)
-    );
-  }
-  function update2(position2, forward2, dt, snap = false) {
+  function update(position, forward, dt, snap = false) {
     if (!rest.length) return;
-    const yaw = Math.atan2(-forward2.x, -forward2.z);
-    const cos = Math.cos(yaw), sin = Math.sin(yaw);
-    let mean2 = 0, mx = 0, mz = 0, my = 0;
+    const yaw = Math.atan2(-forward.x, -forward.z);
+    const cos = Math.cos(yaw),
+      sin = Math.sin(yaw);
+    let mean = 0,
+      mx = 0,
+      mz = 0,
+      my = 0;
     for (let i = 0; i < rest.length; i++) {
       const p = rest[i];
-      const x = position2.x + p.x * cos + p.z * sin;
-      const z = position2.z - p.x * sin + p.z * cos;
-      heights[i] = sample(x, z, forward2.x, forward2.z);
-      mean2 += heights[i] / rest.length;
+      const x = position.x + p.x * cos + p.z * sin;
+      const z = position.z - p.x * sin + p.z * cos;
+      heights[i] = heightAt(x, z);
+      mean += heights[i] / rest.length;
       mx += p.x / rest.length;
       mz += p.z / rest.length;
       my += p.y / rest.length;
     }
-    let xx = 0, zz = 0, xy = 0, zy = 0;
+    let xx = 0,
+      zz = 0,
+      xy = 0,
+      zy = 0;
     for (let i = 0; i < rest.length; i++) {
-      const x = rest[i].x - mx, z = rest[i].z - mz;
+      const x = rest[i].x - mx,
+        z = rest[i].z - mz;
       xx += x * x;
       zz += z * z;
-      xy += x * (heights[i] - mean2);
-      zy += z * (heights[i] - mean2);
+      xy += x * (heights[i] - mean);
+      zy += z * (heights[i] - mean);
     }
-    const sx = xy / Math.max(xx, 1e-6), sz = zy / Math.max(zz, 1e-6);
+    const sx = xy / Math.max(xx, 1e-6),
+      sz = zy / Math.max(zz, 1e-6);
     normal.set(-sx * cos - sz * sin, 1, sx * sin - sz * cos).normalize();
-    along.set(
-      forward2.x,
-      -(normal.x * forward2.x + normal.z * forward2.z) / Math.max(0.2, normal.y),
-      forward2.z
-    ).normalize();
+    along
+      .set(
+        forward.x,
+        -(normal.x * forward.x + normal.z * forward.z) /
+          Math.max(0.2, normal.y),
+        forward.z,
+      )
+      .normalize();
     right.crossVectors(along, normal).normalize();
     backward.copy(along).negate();
     basis.makeBasis(right, normal, backward);
     rotation.setFromRotationMatrix(basis);
     const instant = snap || !initialized;
-    if (instant) rover2.group.quaternion.copy(rotation);
+    if (instant) rover.group.quaternion.copy(rotation);
     else if (dt > 0)
-      rover2.group.quaternion.slerp(rotation, 1 - Math.exp(-9 * dt));
-    const targetY = mean2 + rover2.wheelRadius - my;
-    rover2.group.position.x = position2.x;
-    rover2.group.position.z = position2.z;
-    if (instant) rover2.group.position.y = targetY;
+      rover.group.quaternion.slerp(rotation, 1 - Math.exp(-9 * dt));
+    const targetY = mean + rover.wheelRadius - my;
+    rover.group.position.x = position.x;
+    rover.group.position.z = position.z;
+    if (instant) rover.group.position.y = targetY;
     else if (dt > 0)
-      rover2.group.position.y = MathUtils.lerp(
-        rover2.group.position.y,
+      rover.group.position.y = MathUtils.lerp(
+        rover.group.position.y,
         targetY,
-        1 - Math.exp(-10 * dt)
+        1 - Math.exp(-10 * dt),
       );
-    up.set(0, 1, 0).applyQuaternion(rover2.group.quaternion);
-    axle.set(1, 0, 0).applyQuaternion(rover2.group.quaternion);
-    const verticalRadius = rover2.wheelRadius * Math.sqrt(Math.max(0, 1 - axle.y * axle.y));
-    const treadX = axle.x * halfTread;
-    const treadY = axle.y * halfTread;
-    const treadZ = axle.z * halfTread;
-    let minimum = -Infinity, maximum = Infinity;
+    up.set(0, 1, 0).applyQuaternion(rover.group.quaternion);
+    axle.set(1, 0, 0).applyQuaternion(rover.group.quaternion);
+    // Suspension extends along the chassis normal. Its horizontal movement
+    // changes the support height on an incline as well as the hub altitude.
+    const supportTravel = Math.max(0.2, normal.dot(up) / normal.y);
+    let minimum = -Infinity,
+      maximum = Infinity;
     for (let i = 0; i < rest.length; i++) {
-      center.copy(rest[i]).applyQuaternion(rover2.group.quaternion).add(rover2.group.position);
-      // Evaluate both shoulders against the wheel's rolled axle.
-      heights[i] = Math.max(
-        sample(center.x, center.z, forward2.x, forward2.z),
-        heightAt(center.x + treadX, center.z + treadZ) - treadY,
-        heightAt(center.x - treadX, center.z - treadZ) + treadY
-      ) + verticalRadius;
-      const required = heights[i] - center.y + rover2.group.position.y;
-      minimum = Math.max(minimum, required - rover2.wheelTravel * up.y);
-      maximum = Math.min(maximum, required + rover2.wheelTravel * up.y);
+      center
+        .copy(rest[i])
+        .applyQuaternion(rover.group.quaternion)
+        .add(rover.group.position);
+      heights[i] = wheelHubHeight(heightAt, center.x, center.z, forward.x, forward.z,
+        axle.x, axle.y, axle.z, rover.wheelRadius, shoulder);
+      const required = heights[i] - center.y + rover.group.position.y;
+      minimum = Math.max(minimum, required - rover.wheelTravel * supportTravel);
+      maximum = Math.min(maximum, required + rover.wheelTravel * supportTravel);
     }
-    rover2.group.position.y = Math.max(
+    // A hard stop moves the chassis only as far as needed to prevent penetration.
+    rover.group.position.y = Math.max(
       minimum,
-      Math.min(maximum, rover2.group.position.y)
+      Math.min(maximum, rover.group.position.y),
     );
     maxError = 0;
     for (let i = 0; i < rest.length; i++) {
-      center.copy(rest[i]).applyQuaternion(rover2.group.quaternion).add(rover2.group.position);
+      center
+        .copy(rest[i])
+        .applyQuaternion(rover.group.quaternion)
+        .add(rover.group.position);
       offsets[i] = MathUtils.clamp(
-        (heights[i] - center.y) / Math.max(0.2, up.y),
-        -rover2.wheelTravel,
-        rover2.wheelTravel
+        (heights[i] - center.y) / supportTravel,
+        -rover.wheelTravel,
+        rover.wheelTravel,
       );
       maxError = Math.max(
         maxError,
-        Math.abs(center.y + offsets[i] * up.y - heights[i])
+        Math.abs(center.y + offsets[i] * supportTravel - heights[i]),
       );
     }
-    rover2.setWheelOffsets(offsets);
+    rover.setWheelOffsets(offsets);
     initialized = true;
   }
   return {
-    update: update2,
+    update,
     snapshot: () => ({
       offsets: Array.from(offsets),
       maxContactError: maxError,
-      wheels: rover2.wheelSnapshot()
-    })
+      wheels: rover.wheelSnapshot(),
+    }),
   };
 }
 
@@ -30868,7 +30921,35 @@ var CANDIDATE_STATIONS = Object.freeze([
     }
   }
 ]);
+// Preserve measured values across the interplanetary handoff without copying image data.
+function candidateEvidence(missions = {}) {
+  const survey = {};
+  const kinds = { terra: "surface-transect", desert: "spectral-comparison", granite: "bedrock-survey" };
+  for (const [body, kind] of Object.entries(kinds)) {
+    const entry = missions?.[body];
+    const rows = [];
+    if (entry?.kind === kind && Array.isArray(entry.observations)) {
+      for (const item of entry.observations) {
+        if (!item || typeof item.id !== "string" || !Number.isFinite(item.x) || !Number.isFinite(item.z) ||
+            rows.some((row) => row.id === item.id)) continue;
+        const row = { id: item.id, x: item.x, z: item.z };
+        if (typeof item.label === "string") row.label = item.label.slice(0, 140);
+        for (const key of ["slopeDeg", "roughnessM", "bandDepth"]) {
+          if (Number.isFinite(item[key])) row[key] = item[key];
+        }
+        rows.push(row);
+        if (rows.length === 3) break;
+      }
+    }
+    const selectedId = rows.some((row) => row.id === entry?.selectedId) ? entry.selectedId : null;
+    const finished = body === "desert" ? rows.length >= 2 : selectedId && rows.length >= (body === "terra" ? 2 : 3);
+    const status = finished && entry?.status === "observed" ? "observed" : rows.length ? "partial" : "unrecorded";
+    survey[body] = { kind, status, observations: rows, selectedId };
+  }
+  return { protocol: "surface-comparison", survey };
+}
 function previousSurveyReady(e) {
+  if (e?.protocol === "surface-comparison") return ["terra", "desert", "granite"].every((body) => e.survey?.[body]?.status === "observed");
   return !!e && Array.isArray(e.samples) && e.samples.length === 6 && e.water?.confirmed === true && e.geology?.complete === true && Array.isArray(e.geology?.records) && e.geology.records.length === 3;
 }
 function validDecision(d) {
@@ -30892,12 +30973,13 @@ function readCandidate(storage2) {
       "uplink",
       "decision",
       "complete"
-    ].includes(s.phase) || !Array.isArray(s.observations) || new Set(s.observations).size !== s.observations.length || ["uplink", "decision", "complete"].includes(s.phase) && s.observations.length !== 3 || s.previous && (!previousSurveyReady(s.previous) || !s.ledger?.ready || !previousSurveyReady({
+    ].includes(s.phase) || !Array.isArray(s.observations) || new Set(s.observations).size !== s.observations.length || ["uplink", "decision", "complete"].includes(s.phase) && s.observations.length !== 3 || s.previous && s.previous.protocol !== "surface-comparison" && (!previousSurveyReady(s.previous) || !s.ledger?.ready || !previousSurveyReady({
       samples: s.ledger.samples,
       water: s.ledger.water,
       geology: s.geology
     })) || s.observations.some((id) => !CANDIDATE_STATIONS.some((p) => p.id === id)))
       return null;
+    if (s.previous?.protocol === "surface-comparison") s.previous = candidateEvidence(s.previous.survey);
     if (s.surveyRevision !== SURVEY_REVISION) {
       Object.assign(s, {
         surveyRevision: SURVEY_REVISION,
@@ -32601,16 +32683,16 @@ function createRecordStatus(...args) {return placeRecordsForScene().createRecord
 // works/candidate/model-manifest.js
 var CANDIDATE_MODEL_ASSETS = Object.freeze({
   "high": {
-    "file": "high-20d02e0b3a643224.json",
-    "bytes": 2798007
+    "file": "high-37683dc4003281b0.json",
+    "bytes": 2551882
   },
   "mid": {
-    "file": "mid-83daf76bcd4513ba.json",
-    "bytes": 2604161
+    "file": "mid-093c2f5982b00b15.json",
+    "bytes": 2118569
   },
   "low": {
-    "file": "low-b742f767f410bfac.json",
-    "bytes": 1945955
+    "file": "low-066fab0502e4d55d.json",
+    "bytes": 1629827
   }
 });
 
@@ -32996,6 +33078,7 @@ function sourceMaterial(batch, tier2 = "mid") {
   const [r, g, b] = batch.rgb;
   const kind = {
     white: "ceramic",
+    aluminum: "metal",
     steel: "metal",
     titanium: "metal",
     foil: "foil",
@@ -33330,22 +33413,7 @@ function markRover(chassis, targets, tier2, width, length) {
 }
 
 // works/candidate/model-decoder.js
-function coatBasinFrontWheel(mesh, wheelRadius) {
-  const positions = mesh.geometry.getAttribute("position");
-  const pigment = new Float32Array(positions.count * 3);
-  for (let i = 0; i < positions.count; i++) {
-    const radius = Math.hypot(positions.getY(i), positions.getZ(i)) / wheelRadius;
-    const onDrum = MathUtils.smoothstep(radius, 0.80, 0.87);
-    const crown = MathUtils.smoothstep(radius, 0.92, 0.995);
-    const dust = onDrum * (1 - crown);
-    pigment[i * 3] = 1 - dust * 0.12;
-    pigment[i * 3 + 1] = 1 - dust * 0.22;
-    pigment[i * 3 + 2] = 1 - dust * 0.31;
-  }
-  mesh.geometry.setAttribute("color", new Float32BufferAttribute(pigment, 3));
-  mesh.material.vertexColors = true;
-  mesh.material.roughness = Math.max(0.38, mesh.material.roughness * 0.9);
-}
+
 
 // Decode the packed, little-endian arrays without allocating one JS array entry per byte.
 function decodeModelBytes(encoded) {
@@ -33361,9 +33429,239 @@ function unpackModelValues(packed, divisor) {
   for (let i = 0; i < packed.length; i++) values[i] = packed[i] / divisor;
   return values;
 }
+const surveyLineOfSight = new Vector3();
+
+function poseSurveyMast({ hinge, head, reference }, deployment, targetWorld, dt, calibrate = false) {
+  const deployed = MathUtils.clamp(deployment, 0, 1);
+  hinge.rotation.x = -1.48 * (1 - deployed);
+  let yaw = 0, pitch = 0;
+  if (deployed > 0.98 && (calibrate || targetWorld)) {
+    if (calibrate) reference.getWorldPosition(surveyLineOfSight);
+    else surveyLineOfSight.copy(targetWorld);
+    hinge.worldToLocal(surveyLineOfSight).sub(head.position);
+    yaw = MathUtils.clamp(Math.atan2(-surveyLineOfSight.x, -surveyLineOfSight.z), -0.96, 0.96);
+    pitch = MathUtils.clamp(Math.atan2(surveyLineOfSight.y, Math.hypot(surveyLineOfSight.x, surveyLineOfSight.z)), -1.16, 0.15);
+  }
+  const blend = dt > 0 ? -Math.expm1(-4.8 * dt) : 1;
+  head.rotation.set(
+    MathUtils.lerp(head.rotation.x, pitch, blend),
+    MathUtils.lerp(head.rotation.y, yaw, blend),
+    0, "YXZ",
+  );
+}
+
+const createSurveyRamp = (() => {
+// Each manufactured plate nests below the preceding one, including its curbs.
+const PLATE = 2.74, TRAVEL = 2.4, STEP = .018;
+const ease = (value) => {
+  const t = Math.max(0, Math.min(1, value));
+  return t * t * (3 - 2 * t);
+};
+
+function createSurveyRamp(pivot, dock) {
+  if (!pivot) return null;
+  let sections = pivot.children.filter(child => child.name === "survey-ramp-section");
+  if (!sections.length) {
+    const original = new Group();
+    original.name = "survey-ramp-section";
+    for (const mesh of [...pivot.children]) {
+      if (!dock.rampPlateLength) {
+        // Previous files baked all extended leaves into each material batch,
+        // with the root plate first. Retain its complete triangles and UVs.
+        const old = mesh.geometry, position = old.attributes.position;
+        let count = 0;
+        while (count < position.count && Math.min(position.getZ(count), position.getZ(count + 1), position.getZ(count + 2)) >= -PLATE - .001)
+          count += 3;
+        if (count > 0 && count < position.count) {
+          const compact = new BufferGeometry();
+          for (const [name, attribute] of Object.entries(old.attributes)) {
+            compact.setAttribute(name, new BufferAttribute(attribute.array.slice(0, count * attribute.itemSize), attribute.itemSize, attribute.normalized));
+          }
+          mesh.geometry = compact;
+          old.dispose();
+        }
+      }
+      original.add(mesh);
+    }
+    pivot.add(original);
+    sections = [original];
+  }
+
+  const nominalRun = dock.hatchZ - dock.entryZ;
+  let lastProgress, lastAngle, lastRun, lastRoll, lastDrawer;
+  function pose(progress, angle = dock.openAngle, run = nominalRun, roll = dock.crossRoll ?? 0, drawer = false) {
+    const p = Math.max(0, Math.min(1, progress));
+    if (p === lastProgress && angle === lastAngle && run === lastRun && roll === lastRoll && drawer === lastDrawer) return;
+    lastProgress = p; lastAngle = angle; lastRun = run; lastRoll = roll; lastDrawer = drawer;
+    const fold = drawer ? ease((p - .36) / .28) : ease(p / .48);
+    const slide = drawer ? ease((p - .64) / .36) : ease((p - .52) / .48);
+    const first = drawer ? PLATE * (1 - ease(p / .36)) : 0;
+    const raise = drawer ? -.16 * (1 - fold) : 0;
+    const targetLength = run / Math.cos(angle);
+    const count = Math.max(1, Math.ceil((targetLength - PLATE) / TRAVEL));
+    while (sections.length <= count) {
+      const plate = sections[0].clone();
+      pivot.add(plate);
+      sections.push(plate);
+    }
+    const step = Math.max(0, targetLength - PLATE) / count;
+    // A global Z rotation cross-levels the toe after the X pitch rotates.
+    pivot.rotation.set((drawer ? 0 : Math.PI / 2) * (1 - fold) + angle * fold, 0, roll * fold, "ZXY");
+    for (let i = 0; i < sections.length; i++) {
+      sections[i].visible = i <= count;
+      sections[i].position.set(0, raise - STEP * i, first - i * step * slide);
+    }
+  }
+
+  function height(x, z, angle = dock.openAngle, run = nominalRun, roll = dock.crossRoll ?? 0) {
+    const length = run / Math.cos(angle);
+    const count = Math.max(1, Math.ceil((length - PLATE) / TRAVEL));
+    const step = Math.max(0, length - PLATE) / count;
+    const d = dock.hatchZ - z;
+    let plate = 0;
+    while (plate < count && d > (PLATE + step * plate) * Math.cos(angle) + STEP * plate * Math.sin(angle)) plate++;
+    return dock.floorY + x * Math.tan(roll) + (d * Math.tan(angle) - STEP * plate / Math.cos(angle)) / Math.cos(roll);
+  }
+
+  return { pose, height };
+}
+
+return createSurveyRamp;
+})();
+
+// Packed survey geometry keeps the two end faces of each folded cassette
+// together. Identify them by their opposite winding and the formed edge,
+// so the coating stops at the actual joint, including on older model files.
+function coatSurveyPanels(geometry) {
+  const p = geometry.attributes.position, n = geometry.attributes.normal;
+  if (geometry.index || !p || !n) return false;
+  const xyz = p.array, nx = n.array;
+  const same = (a, b) => xyz[a] === xyz[b] && xyz[a + 1] === xyz[b + 1] && xyz[a + 2] === xyz[b + 2];
+  let values, tiles = 0;
+  for (let i = 0; i + 179 < xyz.length; i += 9) {
+    if (xyz[i + 1] < 4.1 || !same(i, i + 9) || !same(i + 3, i + 15) ||
+        !same(i + 18, i + 27) || !same(i + 24, i + 30)) continue;
+    const depth = Math.hypot(xyz[i] - xyz[i + 18], xyz[i + 1] - xyz[i + 19], xyz[i + 2] - xyz[i + 20]);
+    const opposed = nx[i] * nx[i + 18] + nx[i + 1] * nx[i + 19] + nx[i + 2] * nx[i + 20];
+    if (depth < .003 || depth > .11 || opposed > -.93) continue;
+    if (!values) values = new Uint8Array(xyz.length).fill(255);
+    const x = (xyz[i + 18] + xyz[i + 24]) * .5, y = (xyz[i + 19] + xyz[i + 25]) * .5;
+    const z = (xyz[i + 20] + xyz[i + 26]) * .5;
+    const lot = Math.abs(Math.round(x * 7) * 17 + Math.round(y * 6) * 11 + Math.round(z * 9) * 13) % 17;
+    // A few replacement covers retain a cooler topcoat. The recessed return
+    // collects more fines than the face, while the folded lip stays exposed.
+    const face = lot < 3 ? [.80, .86, .91] : [.98 - lot * .005, .965 - lot * .006, .93 - lot * .007];
+    for (let j = 0; j < 60; j++) {
+      const edge = j < 6 || (j >= 12 && j < 36) ? .73 : j >= 36 ? .92 : 1;
+      for (let c = 0; c < 3; c++) values[i + j * 3 + c] = Math.round(255 * face[c] * edge);
+    }
+    tiles++;
+    i += 171;
+  }
+  if (!tiles) return false;
+  geometry.setAttribute("color", new BufferAttribute(values, 3, true));
+  geometry.userData.coatedCassettes = tiles;
+  return true;
+}
+
+// The removable battery lids and side covers use an anodized return flange.
+// Work is concentrated near the release tab and the folded perimeter.
+function coatRoverCovers(geometry) {
+  const p = geometry.attributes.position;
+  let pigment;
+  for (let i=0; i<p.count; i++) {
+    const x=p.getX(i), y=p.getY(i), z=p.getZ(i), ax=Math.abs(x);
+    const lid = Math.abs(y-.215)<.018 && Math.abs(ax-.273)<.191 && Math.abs(z-.059)<.241;
+    const side = Math.abs(ax-.637)<.047 && Math.abs(y-.025)<.115 && Math.min(Math.abs(z+.255),Math.abs(z-.608))<.176;
+    if (!lid && !side) continue;
+    if (!pigment) pigment = new Uint8Array(p.count * 3).fill(255);
+    const rim = lid ? Math.max(Math.abs(ax-.273)/.186,Math.abs(z-.059)/.235) :
+      Math.max(Math.min(Math.abs(z+.255),Math.abs(z-.608))/.170,Math.abs(y-.025)/.108);
+    const burnish = Math.min(1,Math.max(0,(rim-.74)/.24));
+    const cool = lid ? x<0 : z>0;
+    const face = cool ? [.72,.80,.83] : [.94,.89,.78];
+    for (let c=0;c<3;c++) pigment[3*i+c]=255*(face[c]*(1-burnish)+[.58,.64,.67][c]*burnish);
+  }
+  if (!pigment) return false;
+  geometry.setAttribute("color", new BufferAttribute(pigment,3,true));
+  return true;
+}
+
+const rampFinishes = new Map();
+function surveyRampFinish(tier = "mid") {
+  if (rampFinishes.has(tier)) return rampFinishes.get(tier);
+  const size = tier === "low" ? 64 : tier === "high" ? 256 : 128;
+  const color = new Uint8Array(size * size * 4), surface = new Uint8Array(color.length);
+  const ease = (a,b,v) => { const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t); };
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const u = (x + .5) / size, v = (y + .5) / size;
+    const across = (u - .5) * 3.14, along = v * 2.74;
+    // The 0.285 m wheels follow two 0.69 m half-track paths. Exposed
+    // anti-slip teeth polish across the direction of travel; the valleys stay dark.
+    const lane = 1 - ease(.092, .165, Math.abs(Math.abs(across) - .69));
+    const roll = Math.sin(2*Math.PI*(along/0.124 + .24*Math.abs(across)));
+    const tooth = ease(.10,.78,roll);
+    const grain = .5 + .5 * Math.sin(291*across + 3*Math.sin(11*along));
+    const pass = .74 + .26*Math.sin(7*along + 2*Math.sin(14*across));
+    const wear = lane * pass * (.35 + .65*tooth);
+    const zone = ease(.018,.13,along) * (1-ease(2.60,2.735,along));
+    const grip = (1-ease(1.21,1.43,Math.abs(across))) * zone;
+    const tone = .44 + grip * (.05*tooth + wear*(.29 + .13*grain));
+    const i = (y*size+x)*4;
+    color[i]=255*tone; color[i+1]=255*(tone+.017*wear*zone);color[i+2]=255*(tone+.023*wear*zone);color[i+3]=255;
+    surface[i]=255*(.42 + grip*(.20*tooth-.06*wear));surface[i+1]=255*(.96-grip*wear*.48);surface[i+2]=0;surface[i+3]=255;
+  }
+  const tex = (bytes) => {
+    const map = new DataTexture(bytes,size,size);map.magFilter=LinearFilter;
+    map.minFilter=LinearMipmapLinearFilter;map.generateMipmaps=true;map.needsUpdate=true;
+    map.anisotropy=tier==="high"?4:2;return map;
+  };
+  const maps={color:tex(color),surface:tex(surface)};rampFinishes.set(tier,maps);return maps;
+}
+
+// Only the upward rolling surface is worked. The underside and the curb
+// sample a quiet corner even when the complete ramp rotates into its hatch.
+function surveyRampUV(geometry) {
+  const p=geometry.attributes.position,n=geometry.attributes.normal,uv=new Float32Array(p.count*2);
+  for(let i=0;i<p.count;i++) if(n.getY(i)>.80){
+    uv[2*i]=.5+p.getX(i)/3.14;uv[2*i+1]=-p.getZ(i)/2.74;
+  }
+  geometry.setAttribute("uv",new BufferAttribute(uv,2));
+  return geometry;
+}
+
+function finishPackedRamp(mesh, tier) {
+  const m=mesh.material, maps=surveyRampFinish(tier);
+  surveyRampUV(mesh.geometry);
+  m.map=maps.color; m.color.multiplyScalar(1/.44);m.roughness=.84;m.roughnessMap=maps.surface;
+  m.bumpMap=tier==="low"?null:maps.surface;m.bumpScale=.0022;
+  m.userData.rollingSurface=true;
+}
+
+// The wheel casting rotates around local X. Fines collect in the recess,
+ // while crown contact and machining bands remain fixed to the hardware.
+function coatSurveyWheel(mesh, wheelRadius, front, rim) {
+  const p = mesh.geometry.getAttribute("position");
+  const pigment = new Uint8Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const radius = Math.hypot(p.getY(i), p.getZ(i)) / wheelRadius;
+    const drum = MathUtils.smoothstep(radius, .76, .88);
+    const crown = MathUtils.smoothstep(radius, .92, .995);
+    const fines = drum * (1 - crown) * (front ? 1 : .78);
+    const turn = rim ? Math.sin(radius * 95) * .025 : 0;
+    const metal = .90 + .10*crown + turn;
+    pigment[i*3] = 255*Math.min(1,metal - fines*.14);
+    pigment[i*3+1] = 255*Math.min(1,metal - fines*.25);
+    pigment[i*3+2] = 255*Math.min(1,metal - fines*.35);
+  }
+  mesh.geometry.setAttribute("color", new BufferAttribute(pigment, 3, true));
+  mesh.material.vertexColors = true;
+  mesh.material.roughness = Math.max(.38, mesh.material.roughness * (rim ? .86 : .94));
+}
+
+
 function decodeVehicle(models, kind, tier2) {
   const site = models[tier2].site;
-  const rollAxis = new Vector3(0, 0, 1), rollRotation = new Quaternion();
   const group = new Group(), wheels = /* @__PURE__ */ new Map(), jointParts = /* @__PURE__ */ new Map(), jointBatches = /* @__PURE__ */ new Map(), meshes = [];
   const rigSpec = kind === "rover" ? models[tier2].roverRig : null;
   const wheelRadius = rigSpec?.wheelRadius ?? 0.29;
@@ -33391,9 +33689,13 @@ function decodeVehicle(models, kind, tier2) {
         tier2
       )
     );
-    if (kind === "rover" && (b.part === 0 || b.part === 1) && b.profile === "aluminum") {
-      coatBasinFrontWheel(m, wheelRadius);
-    }
+    if (kind === "rover" && b.part >= 0 && b.part < 6 && b.profile === "aluminum")
+      coatSurveyWheel(m, wheelRadius, b.part < 2, b.rgb[0] > .20);
+    if (kind === "rover" && b.part === -1 && b.profile === "white" && b.rgb[0] > .7)
+      m.material.vertexColors = coatRoverCovers(g);
+    if (kind === "lander" && b.part === -1 && b.profile === "white")
+      m.material.vertexColors = coatSurveyPanels(g);
+    if (kind === "lander" && b.part === 100 && !b.profile) finishPackedRamp(m, tier2);
     m.castShadow = m.receiveShadow = true;
     if (b.part >= 200 && b.jointMatrix) {
       if (!jointParts.has(b.part)) {
@@ -33425,6 +33727,16 @@ function decodeVehicle(models, kind, tier2) {
       }
       wheels.get(b.part).add(m);
     } else group.add(m);
+  }
+  let surveyMast = null;
+  if (rigSpec?.mast) {
+    const { mast } = rigSpec;
+    const hinge = wheels.get(mast.hinge), head = wheels.get(mast.head);
+    const reference = new Object3D();
+    reference.position.fromArray(mast.reference);
+    group.add(reference);
+    hinge.attach(head);
+    surveyMast = { hinge, head, reference };
   }
   const suspensions = (rigSpec?.suspensions ?? []).map((spec) => {
     const rig = {
@@ -33509,13 +33821,21 @@ function decodeVehicle(models, kind, tier2) {
     markSurveyor(group, meshes, tier2);
     markSurveyorEngine(group, meshes, tier2);
   }
+  const rampPivot = wheels.get(100);
+  const ramp = createSurveyRamp(rampPivot, site.dock);
   return {
     group,
     site,
+    setRamp: ramp?.pose,
+    rampHeight: ramp?.height,
     wheelRadius,
     wheelWidth,
+    poseInstruments(deployment, target, dt, calibrate) {
+      if (surveyMast) poseSurveyMast(surveyMast, deployment, target, dt, calibrate);
+    },
     cloneLandingRig({ x, z, ground, heightAt }) {
       const copy = group.clone(true);
+      const copyRamp = createSurveyRamp(copy.children[group.children.indexOf(rampPivot)], site.dock);
       const parts = new Map(
         Array.from(jointParts.values(), (part) => [part, part.clone()])
       );
@@ -33562,6 +33882,8 @@ function decodeVehicle(models, kind, tier2) {
       let lastAltitude = NaN, lastMilliseconds = NaN, lastDrop = 0;
       return {
         group: copy,
+        setRamp: copyRamp?.pose,
+        rampHeight: copyRamp?.height,
         setLandingContact(altitude = 0, milliseconds = null) {
           if (!legs.length) return 0;
           if (altitude === lastAltitude && milliseconds === lastMilliseconds)
@@ -33646,20 +33968,6 @@ function decodeVehicle(models, kind, tier2) {
       rotation: wheels.get(id).rotation.x,
       offset: wheels.get(id).position.y - rest.y
     })),
-    setRamp(progress) {
-      const pivot = wheels.get(100);
-      if (!pivot) return;
-      const p = MathUtils.clamp(progress, 0, 1), e = p * p * (3 - 2 * p);
-      const dock = site.dock;
-      pivot.rotation.set(
-        Math.PI / 2 + (dock.openAngle - Math.PI / 2) * e,
-        0,
-        0
-      );
-      rollRotation.setFromAxisAngle(rollAxis, (dock.crossRoll ?? 0) * e);
-      pivot.quaternion.premultiply(rollRotation);
-      pivot.scale.z = 1 + (dock.extension - 1) * e;
-    },
     spin(distance, heading = 0, reset = false) {
       const yaw = lastHeading === null || reset ? 0 : Math.atan2(
         Math.sin(heading - lastHeading),
@@ -34064,7 +34372,9 @@ function readPostMission() {
       (t) => t !== void 0 && (!Number.isFinite(t) || t < 0)
     ) || !POST_PHASES[s.phase].openEnded && s.elapsed > POST_PHASES[s.phase].duration)
       return null;
-    if (s.evidence && (!/^[0-9a-f]{6}$/i.test(s.seed) || !Number.isFinite(s.evidence.temperature) || !Number.isFinite(s.evidence.energy) || !Number.isFinite(s.evidence.radiation) || s.evidence.samples !== 6 || s.evidence.water !== true || s.evidence.nodes !== 3))
+    if (s.evidence && (!/^[0-9a-f]{6}$/i.test(s.seed) || !Number.isFinite(s.evidence.temperature) || !Number.isFinite(s.evidence.energy) || !Number.isFinite(s.evidence.radiation) || (s.evidence.surveyProtocol === "surface-comparison" ?
+          !validDecision(s.evidence.settlementDecision) :
+          (s.evidence.samples !== 6 || s.evidence.water !== true || s.evidence.nodes !== 3))))
       return null;
     if (s.evidence?.settlementDecision != null && !validDecision(s.evidence.settlementDecision))
       return null;
@@ -34088,6 +34398,26 @@ function savePostMission(state2) {
   }
 }
 function beginPostMission(seed, ledger, environment2, geology, decision2 = null) {
+  if (decision2?.basis?.protocol === "surface-comparison") {
+    if (!validDecision(decision2)) throw Error("Three candidate observations are required");
+    const survey = decision2.basis.survey;
+    const state = {
+      version: 1, phase: "migration", elapsed: 0, seed, outcome: null,
+      evidence: {
+        surveyProtocol: "surface-comparison",
+        temperature: clamp6(environment2.temperature, 100, 500),
+        energy: clamp6(environment2.energy, 0, 1),
+        radiation: clamp6(environment2.radiation, 0, 1),
+        distance: Math.max(0, ledger?.journey?.distance ?? 0),
+        hydrationSites: survey.desert.observations.length,
+        planetCount: 1 + Object.values(survey).filter((m) => m.observations.length).length,
+        settlementDecision: decision2,
+      },
+    };
+    savePostMission(state);
+    return state;
+  }
+
   if (!ledger?.ready || ledger.samples?.length !== 6 || !ledger.water?.confirmed || !geology?.complete || geology.records?.length !== 3)
     throw Error("Post-mission requires completed observations");
   const state2 = {
@@ -34144,7 +34474,7 @@ function readTransfer() {
 // engine/core/field-archive.js
 var FIELD_ARCHIVE_VERSION = 4;
 var DEFAULT_FIELD_ARCHIVE_KEY = "terra-incognita:field-archive:v4";
-var FIELD_ARCHIVE_CAPACITY = 32;
+var FIELD_ARCHIVE_CAPACITY = 39;
 var finite = (value, fallback = 0) => Number.isFinite(Number(value)) ? Number(value) : fallback;
 var clamp7 = (value, min, max) => Math.max(min, Math.min(max, value));
 var RESOURCE_LABEL_SUFFIX = /\s*\xB7\s*(?:FIELD\s*\d+|EVIDENCE|RESOLVED POTENTIAL.*|SAMPLE RECORD|MODEL CANDIDATE.*|조사 지점\s*\d+|관측 증거|후보 지점.*)$/i;
@@ -34471,10 +34801,37 @@ var FieldArchive = class {
     this.data.transmission = archiveData(data);
     return this.persist();
   }
+  preserveEarlierSite(station) {
+    const modernLabels = {
+      "P02-002": "RIDGE REFERENCE",
+      "P02-007": "WIND SHADOW",
+      "P03-002": "BEDROCK A / SILICATE SIGNATURE",
+      "P03-004": "BEDROCK B / OXIDE SIGNATURE",
+      "P03-005": "BEDROCK C / Mg-SILICATE SIGNATURE",
+    };
+    if (modernLabels[station.id] !== station.label) return false;
+    const record = this.data.records.find((entry) => entry.id === station.id);
+    if (!record || record.label === station.label) return false;
+    const historicalId = station.id + "-LEGACY";
+    if (this.data.records.some((entry) => entry.id === historicalId)) return false;
+    const previous = this.data.stations.find((entry) => entry.id === station.id);
+    // Keep the original photo, metadata and coordinate together before this ID is surveyed again.
+    record.id = historicalId;
+    if (previous) {
+      previous.id = historicalId;
+      previous.label = record.label;
+      previous.x = record.x;
+      previous.z = record.z;
+    } else {
+      this.data.stations.push(cleanStation({ ...record, order: station.order }));
+    }
+    return true;
+  }
   registerStations(stations = []) {
     let changed = false;
     for (const source of stations) {
       const station = cleanStation(source);
+      if (this.preserveEarlierSite(station)) changed = true;
       const index = this.data.stations.findIndex(
         (entry) => entry.id === station.id
       );
@@ -34832,7 +35189,7 @@ function installContextRecovery(renderer2, pause2) {
     message2.textContent = "\uD654\uBA74 \uC5F0\uACB0\uC744 \uBCF5\uAD6C\uD558\uACE0 \uC788\uC2B5\uB2C8\uB2E4. \uC7A0\uC2DC\uB9CC \uAE30\uB2E4\uB824 \uC8FC\uC138\uC694.";
     const retry = document.createElement("button");
     retry.type = "button";
-    retry.textContent = "\uB2E4\uC2DC \uC5F0\uACB0";
+    retry.textContent = "새로고침";
     retry.style.cssText = "min-height:44px;padding:10px 18px;border:1px solid currentColor";
     retry.addEventListener("click", reload);
     error2.replaceChildren(message2, retry);
@@ -52303,7 +52660,10 @@ var state = readCandidate() ?? {
   phaseTime: 0,
   observations: []
 };
-var eligible = previousSurveyReady(state.previous);
+const surveyEvidence = candidateEvidence(state.previous?.protocol === "surface-comparison" ? state.previous.survey : undefined);
+var eligible = previousSurveyReady(surveyEvidence);
+const galleryPlayback = !!document.querySelector("meta[name=btk-projector]");
+const journeyHome = document.getElementById("return").href;
 var vehicleRecorder = createVehicleRecorder();
 var archive = new FieldArchive();
 var captureJobs = /* @__PURE__ */ new Set();
@@ -52338,6 +52698,8 @@ var touch = null;
 var hold = 0;
 var travel = 0;
 var roverContact;
+let observingStation = null;
+const surveyTarget = new Vector3();
 var pacer = new FramePacer(tier, dpr, (value) => {
   dpr = value;
   renderer.setPixelRatio(value);
@@ -52420,7 +52782,6 @@ var sealedPhases = /* @__PURE__ */ new Set(["uplink", "decision", "complete"]);
 var departurePhases = /* @__PURE__ */ new Set(["stow", "uplink", "decision", "complete"]);
 var hiddenRoverPhases = /* @__PURE__ */ new Set([
   "landing",
-  "deploy",
   "uplink",
   "decision",
   "complete"
@@ -52460,12 +52821,16 @@ function persist() {
   saveCandidate(state);
   archive.persist();
 }
-async function go() {
+async function go(selected = false) {
   if (leaving) return;
   leaving = true;
   await Promise.allSettled([...captureJobs, vehicleRecorder.flush()]);
-  const policy = eligible ? settlementDecision(state.observations) : null;
-  if (eligible)
+  const policy = selected ? {
+    ...settlementDecision(state.observations),
+    intent: "first-settlement-attempt",
+    basis: surveyEvidence,
+  } : null;
+  if (selected)
     beginPostMission(
       state.seed,
       state.ledger,
@@ -52474,14 +52839,19 @@ async function go() {
       policy
     );
   archive.setMission("candidate", {
-    status: eligible ? "limited-settlement" : "candidate-survey-complete",
+    status: selected ? "limited-settlement" : "candidate-survey-complete",
     decision: policy,
     observations: [...state.observations]
   });
+  state.settlementAttempt = selected;
   state.phase = "complete";
   persist();
   audio.pause();
-  if (!eligible) return;
+  if (!selected) {
+    updateDecision();
+    leaving = false;
+    return;
+  }
   const url = new URL("migration.html", location.href);
   for (const k of ["quality", "recordQuality", "recordMetrics", "full", "terminal"])
     if (params.has(k)) url.searchParams.set(k, params.get(k));
@@ -52588,51 +52958,113 @@ function driveToward(x, z, dt, speed = 3.4, tolerance = 1.2) {
   return result.arrived && Math.hypot(destinationX - position.x, destinationZ - position.z) < tolerance;
 }
 function roverHeightAt(x, z) {
-  const ground = surface.heightAt(x, z);
-  if (!bayPhases.has(state.phase)) return ground;
-  const localZ = z - landing.z;
-  const { entryZ, hatchZ, toeY, floorY, halfWidth, backZ } = lander.site.dock;
-  if (Math.abs(x - landing.x) > halfWidth || localZ < entryZ || localZ > backZ) return ground;
-  const ramp = MathUtils.clamp((localZ - entryZ) / (hatchZ - entryZ), 0, 1);
-  return lander.group.position.y + MathUtils.lerp(toeY, floorY, ramp) + (x - landing.x) * Math.tan(lander.site.dock.crossRoll ?? 0);
+  if (!bayPhases.has(state.phase)) return surface.heightAt(x, z);
+  const localX = x - landing.x, localZ = z - landing.z;
+  const { entryZ, hatchZ, floorY, halfWidth, backZ } = lander.site.dock;
+  if (Math.abs(localX) > halfWidth || localZ < entryZ || localZ > backZ) return surface.heightAt(x, z);
+  if (localZ >= hatchZ) return lander.group.position.y + floorY;
+  return Math.max(surface.heightAt(x, z), lander.group.position.y + lander.rampHeight(localX, localZ));
 }
 function placeRover(dt = 0, snap = false) {
   roverContact ??= createRoverContact(rover, roverHeightAt);
   roverContact.update(position, forward, dt, snap);
   rover.spin(travel, Math.atan2(-forward.x, -forward.z), snap);
+  const phase = state.phase, time = state.phaseTime;
+  const deployment = phase === "survey" ? MathUtils.smoothstep(time, 0, 1.4)
+    : phase === "return" ? 1 : phase === "align" ? 1 - MathUtils.smoothstep(time, 0, 2.2) : 0;
+  if (observingStation) {
+    const { x, z } = observingStation;
+    surveyTarget.set(x, surface.heightAt(x, z), z);
+  }
+  rover.poseInstruments(deployment, observingStation ? surveyTarget : null, dt,
+    observingStation !== null && hold < 0.8);
 }
 function captureMissing() {
   const next = CANDIDATE_STATIONS.find((s) => !state.observations.includes(s.id));
   return next;
 }
+function showCandidateReview() {
+  const heading = document.createElement("h1");
+  heading.textContent = state.phase === "complete"
+    ? state.settlementAttempt ? "첫 정착 시도지 · 행성 4" : "후보지 조사 기록"
+    : "첫 정착을 어디에서 시도할 것인가";
+  const list = document.createElement("dl");
+  list.className = "survey-comparison";
+  const add = (name, text) => {
+    const term = document.createElement("dt");
+    term.textContent = name;
+    const value = document.createElement("dd");
+    value.textContent = text;
+    list.append(term, value);
+  };
+  const labels = { terra: "01 · 지표", desert: "02 · 수화 신호", granite: "03 · 기반암" };
+  for (const [body, label] of Object.entries(labels)) {
+    const entry = surveyEvidence.survey[body];
+    const rows = entry.observations;
+    if (!rows.length) {
+      add(label, "이번 여정의 비교 기록 없음");
+      continue;
+    }
+    const selected = rows.find((row) => row.id === entry.selectedId);
+    const coordinate = (s) => `X ${s.x.toFixed(1)} / Z ${s.z.toFixed(1)}`;
+    if (body === "desert") {
+      const terrain = { "RIDGE REFERENCE": "능선", "WIND SHADOW": "바람그늘" };
+      const signal = rows.filter((s) => Number.isFinite(s.bandDepth))
+        .map((s) => `${terrain[s.label] || s.label || coordinate(s)} ${(s.bandDepth * 100).toFixed(1)}%`).join(" · ");
+      add(label, `${rows.length}곳 관측${signal ? " · 흡수대 깊이 " + signal : ""} · 액체 상태의 물은 미확인`);
+    } else if (selected) {
+      const slope = Number.isFinite(selected.slopeDeg) ? ` · 경사 ${selected.slopeDeg.toFixed(1)}°` : "";
+      add(label, `${body === "terra" ? "접근 경로" : "후속 지반 조사"} 후보 · ${coordinate(selected)}${slope}`);
+    } else {
+      add(label, `${rows.length}곳 관측 · 후속 조사 지점 미선택`);
+    }
+  }
+  const observed = CANDIDATE_STATIONS.filter((station) => state.observations.includes(station.id));
+  add("04 · 후보 유역", observed.length
+    ? `${observed.map((s) => s.elements.join("·")).join(" / ")} 관측 · 대기와 장기 지반 안정성은 미확인`
+    : "지표 관측 기록 없음");
+  const note = document.createElement("p");
+  note.textContent = "정착을 시도한다면 유역에 밀폐형 생명유지 설비를 설치합니다. 동쪽 지층은 보존합니다.";
+  decisionCopy.replaceChildren(heading, list, note);
+  if (state.phase === "complete") {
+    const post = state.settlementAttempt !== false ? readPostMission() : null;
+    const resume = !!post && post.seed === state.seed;
+    const link = document.createElement("a");
+    link.href = resume ? new URL(POST_PHASES[post.phase].file, journeyHome).href : journeyHome;
+    link.textContent = resume ? "이주 여정 계속하기" : "탐사 시작 화면";
+    decisionCopy.append(link);
+    return;
+  }
+  const choose = document.createElement("button");
+  choose.type = "button";
+  choose.textContent = "이곳을 첫 정착 시도지로 선택";
+  choose.addEventListener("click", () => go(true));
+  const finish = document.createElement("button");
+  finish.type = "button";
+  finish.textContent = "기록을 남기고 탐사 종료";
+  finish.addEventListener("click", () => go(false));
+  decisionCopy.append(choose, finish);
+}
+
 function updateDecision() {
   decision.hidden = false;
-  const landscape = eligible && state.phase === "decision";
-  if (!decisionCopy.childElementCount) {
-    const title = document.createElement("h1");
-    title.textContent = eligible ? "\uC81C\uD55C\uC801 \uC815\uCC29\uC744 \uC2DC\uC791\uD55C\uB2E4" : "\uB124 \uBC88\uC9F8 \uD6C4\uBCF4\uC9C0\uC758 \uAD00\uCE21\uC744 \uB9C8\uCCE4\uC2B5\uB2C8\uB2E4";
-    const p = document.createElement("p");
-    p.textContent = eligible ? "\uC774\uACF3\uC5D0 \uBC00\uD3D0\uD615 \uC0DD\uBA85\uC720\uC9C0 \uC124\uBE44\uB97C \uB461\uB2C8\uB2E4." : "\uC774\uC8FC \uACB0\uC815\uC5D0\uB294 \uC55E\uC120 \uC138 \uD589\uC131\uC758 \uD0D0\uC0AC \uAE30\uB85D\uC774 \uD544\uC694\uD569\uB2C8\uB2E4. \uC9C0\uAE08 \uAD00\uCE21\uD55C \uC790\uB8CC\uB294 FIELD ARCHIVE\uC5D0 \uBCF4\uAD00\uB429\uB2C8\uB2E4.";
-    decisionCopy.append(title, p);
-    if (!eligible || state.phase === "complete") {
-      const a = document.createElement("a");
-      const post = eligible && state.phase === "complete" ? readPostMission() : null;
-      const resume = post && post.seed === state.seed;
-      a.href = resume ? POST_PHASES[post.phase].file : "index.html";
-      a.textContent = resume ? "\uC774\uC8FC \uC5EC\uC815 \uACC4\uC18D\uD558\uAE30" : "\uD0D0\uC0AC \uC2DC\uC791 \uD654\uBA74";
-      decisionCopy.append(a);
+  const view = state.phase === "complete" ? "complete" :
+    state.phaseTime < 5.4 ? "site" : state.phaseTime < 10.8 ? "pan" :
+    state.phaseTime < 15 ? "strata" : "review";
+  if (decision.dataset.view !== view) {
+    decision.dataset.view = view;
+    if (view === "review" || view === "complete") {
+      showCandidateReview();
+    } else if (view !== "pan") {
+      const p = document.createElement("p");
+      p.textContent = view === "site" ? "네 번째 유역에서 관측을 마쳤습니다." : "동쪽 지층은 보존합니다.";
+      decisionCopy.replaceChildren(p);
     }
   }
-  if (landscape) {
-    const view = state.phaseTime < 5.4 ? "site" : state.phaseTime < 10.8 ? "pan" : "strata";
-    if (decision.dataset.view !== view) {
-      decision.dataset.view = view;
-      if (view === "strata") decisionCopy.querySelector("p").textContent = "\uB3D9\uCABD \uC9C0\uCE35\uC740 \uBCF4\uC874\uD569\uB2C8\uB2E4.";
-    }
-  }
-  if (state.phase === "decision" && state.phaseTime >= 15) go();
+  if (galleryPlayback && view === "review" && state.phaseTime >= 27) go(true);
 }
 function update(dt, draw = true) {
+  observingStation = null;
   state.seconds += dt;
   state.phaseTime += dt;
   if (completionRequested && state.phase === "survey") complete();
@@ -52649,13 +53081,14 @@ function update(dt, draw = true) {
     forward.set(0, 0, -1);
     if (state.phaseTime >= 4) setPhase("egress");
   } else if (state.phase === "egress") {
-    message("\uB85C\uBC84 \uC9C0\uC0C1 \uC774\uB3D9", "H \xB7 O \xB7 C \xB7 N \xB7 P \xB7 S \uC790\uC6D0 \uD0D0\uC0AC \uC2DC\uC791");
+    message("\uB85C\uBC84 \uC9C0\uC0C1 \uC774\uB3D9", "유역의 광물과 화합물 관측 시작");
     if (driveToward(start2.x, start2.z, dt, 0.9, 0.06)) setPhase("survey");
   } else if (state.phase === "survey") {
     const next = CANDIDATE_STATIONS.find((s) => !state.observations.includes(s.id));
     if (next) {
       if (!manual) {
         if (driveToward(next.x, next.z, dt)) {
+          observingStation = next;
           hold += dt;
           if (hold >= 4) {
             observe(next);
@@ -52670,6 +53103,7 @@ function update(dt, draw = true) {
         for (const s of CANDIDATE_STATIONS)
           if (Math.hypot(s.x - position.x, s.z - position.z) < s.radius && !state.observations.includes(s.id) && Math.abs(roverMotion.speed) < 0.12) {
             nearStation = true;
+            observingStation = s;
             hold += dt;
             if (hold > 4) {
               observe(s);
@@ -52680,24 +53114,22 @@ function update(dt, draw = true) {
       }
       message(
         `\uAD00\uCE21 ${state.observations.length}/3 \xB7 ${next.ko}`,
-        `${next.compounds} \xB7 \uC0DD\uBA85\uC720\uC9C0 \uC790\uC6D0 \uBD84\uC11D`
+        `${next.compounds} \xB7 지표 성분 관측`
       );
     } else setPhase("return");
   } else if (state.phase === "return") {
     const missing = captureMissing();
     if (missing) {
       if (driveToward(missing.x, missing.z, dt, 4.2)) {
-        placeRover();
-        render();
-        observe(missing);
+        observingStation = missing;
+        hold += dt;
+        if (hold >= 4) { observe(missing); hold = 0; }
       }
     } else if (driveToward(start2.x, start2.z, dt, 4, 0.08)) {
       setPhase("align");
     }
-    message(
-      "\uD0D0\uC0AC\uC120\uC73C\uB85C \uBCF5\uADC0",
-      "\uAD00\uCE21 \uC601\uC0C1\uACFC \uC9C0\uD45C \uBD84\uC11D \uC790\uB8CC\uB97C \uD0D0\uC0AC\uC120\uC73C\uB85C \uAC00\uC838\uAC11\uB2C8\uB2E4."
-    );
+    message(missing ? "남은 지점 자동 관측" : "탐사선으로 복귀",
+      missing ? missing.ko : "관측 영상과 지표 분석 자료를 탐사선으로 가져갑니다.");
   } else if (state.phase === "align") {
     message("\uCD9C\uC785\uAD6C \uC815\uB82C", "\uACBD\uC0AC\uB85C \uC911\uC2EC\uC120 \uC815\uB82C \xB7 \uC800\uC18D \uC9C4\uC785 \uC900\uBE44");
     const angle = (state.alignHeading ?? Math.PI) * (1 - MathUtils.smootherstep(state.phaseTime, 0, 3));
@@ -52722,8 +53154,8 @@ function update(dt, draw = true) {
   } else if (state.phase === "uplink") {
     message(
       `\uC774\uC8FC\uC120 \uD568\uB300\uC5D0 \uC790\uB8CC \uC1A1\uC2E0 \xB7 ${Math.min(14, Math.floor(state.phaseTime))}/14\uCD08`,
-      `\uBC1C\uACAC: H \xB7 O \xB7 C \xB7 N \xB7 P \xB7 S
-\uD589\uC131 4 \xB7 \uC774\uC8FC \uC801\uD569 \uD6C4\uBCF4
+      `지표 관측: H · O · C · N · P · S
+행성 4 · 첫 정착 시도지 검토
 TF-NAV-01 / AU \xB7 X +1.2846 \xB7 Y \u22120.0821 \xB7 Z +0.4368
 \uC791\uD488 \uB0B4 \uD56D\uBC95 \uC88C\uD45C \xB7 \uC218\uC2E0 \uD655\uC778 \uB300\uAE30`
     );
@@ -52733,12 +53165,12 @@ TF-NAV-01 / AU \xB7 X +1.2846 \xB7 Y \u22120.0821 \xB7 Z +0.4368
         receiver: "MIGRATION FLEET",
         records: archive.snapshot().captured,
         images: archive.snapshot().images,
-        planets: 4,
+        planets: Object.values(surveyEvidence.survey).filter((m) => m.observations.length).length + 1,
         elements: [...LIFE_ELEMENTS],
         navigation: { ...CANDIDATE_NAVIGATION },
         durationSeconds: UPLINK_DURATION,
         roverStowed: true,
-        suitability: "\uC774\uC8FC \uC801\uD569 \uD6C4\uBCF4 \xB7 \uBC00\uD3D0\uD615 \uC0DD\uBA85\uC720\uC9C0 \uC124\uBE44 \uD544\uC694",
+        suitability: "첫 정착 시도지 검토 · 대기와 장기 안정성 미확인",
         simulation: true
       });
       setPhase("decision");
@@ -52773,7 +53205,7 @@ function applyVehicleState() {
   descentGas?.update(state.seconds, p, t, altitude);
   const openness = p === "landing" ? 0 : p === "deploy" ? Math.min(1, t / 4) : p === "stow" ? Math.max(0, 1 - t / 4) : sealedPhases.has(p) ? 0 : 1;
   lander.setRamp(openness);
-  rover.group.visible = !hiddenRoverPhases.has(p) && !(p === "stow" && t >= 3.8);
+  rover.group.visible = !hiddenRoverPhases.has(p);
 }
 function render(dt = 0, vehicleStateReady = false) {
   if (!renderer) return;
@@ -52799,7 +53231,7 @@ function render(dt = 0, vehicleStateReady = false) {
       departure
     );
   }
-  if (state.phase === "decision" && eligible) {
+  if (state.phase === "decision") {
     const rise = MathUtils.smootherstep(state.phaseTime, 0, 3.8);
     const siteX = (INTERVENTION.minX + INTERVENTION.maxX) / 2;
     const siteZ = (INTERVENTION.minZ + INTERVENTION.maxZ) / 2;
@@ -52831,7 +53263,7 @@ function render(dt = 0, vehicleStateReady = false) {
     initialTarget.set(landing.x, lander.group.position.y + 3, landing.z);
   }
   const first = initialCamera, look = initialTarget;
-  if (state.phase === "decision" && eligible && state.phaseTime >= 3.8) {
+  if (state.phase === "decision" && state.phaseTime >= 3.8) {
     camera.position.copy(offset);
     cameraTarget.copy(target);
   } else if (p < 1) {
@@ -52850,7 +53282,7 @@ function render(dt = 0, vehicleStateReady = false) {
   camera.lookAt(cameraTarget);
   const surveyLens = innerWidth < 700 ? 54 : 46;
   // The distant sky dome must enclose the entire decision frame, including its centre.
-  const ridgeDecision = state.phase === "decision" && eligible;
+  const ridgeDecision = state.phase === "decision";
   const near = ridgeDecision ? eastRidgeCamera.near : 0.1;
   const far = ridgeDecision ? eastRidgeCamera.far : 30000;
   if (camera.fov !== surveyLens || camera.near !== near || camera.far !== far) {
@@ -53036,6 +53468,7 @@ try {
   addEventListener("keydown", (e) => {
     if (e.target.closest?.("input,textarea,[contenteditable=true]")) return;
     if (e.code === "Space" && e.target.closest?.("a,button")) return;
+    if (finalPhases.has(state.phase)) return;
     if ([
       "KeyW",
       "KeyA",
@@ -53050,7 +53483,7 @@ try {
       keys.add(e.code);
       setManual(true);
     }
-    if (e.code === "Space") {
+    if (e.code === "Space" && !finalPhases.has(state.phase)) {
       e.preventDefault();
       setManual(false);
     }

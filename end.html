@@ -434,7 +434,7 @@ body[data-return-base] .topbar {
       <span lang="en">A Terraforming Project</span><span lang="ko">테라포밍 프로젝트</span>
     </div>
     <div id="line">
-      <span lang="en">We begin here now</span><span lang="ko">우리는 이제 여기서 시작한다</span>
+      <span lang="en">Here and now, we begin.</span><span lang="ko">지금, 이곳에서 우리는 시작한다.</span>
     </div>
     <footer>
       <span id="credit">© 2026 KIM GUNWOO</span>
@@ -956,6 +956,948 @@ function createLoadResponse(distance, duration, settling) {
   };
 }
 
+// works/shared/settlement-bays.js
+// Mission inserts fit the common front bay. Coordinates use the ramp hinge as datum.
+// BEGIN reference settlement vehicles
+const {settlementFinish, settlementSurfaceUV} = (() => {
+// Each cell follows a particular part's UV layout. The colour is a pigment
+// multiplier; the second image packs relief, roughness and metalness in RGB.
+const finishes = [
+  "shell",
+  "hatch",
+  "tread",
+  "deck",
+  "cover",
+  "sidewall",
+  "shoe",
+  "bearing",
+];
+const tiles = new Map();
+const cap = (n) => Math.max(0, Math.min(1, n));
+const band = (n, centre, radius, edge) =>
+  cap((radius + edge - Math.abs(n - centre)) / (2 * edge));
+
+function makeFinishAtlas(tier) {
+  const tile = { low: 64, mid: 96, high: 128 }[tier] ?? 96;
+  const width = 4 * tile,
+    height = 2 * tile,
+    gutter = 3;
+  const pigment = new Uint8Array(width * height * 4),
+    pbr = new Uint8Array(pigment.length);
+  for (let k = 0; k < finishes.length; k++) {
+    const kind = finishes[k];
+    for (let j = 0; j < tile; j++)
+      for (let i = 0; i < tile; i++) {
+        const u = cap((i - gutter) / (tile - 2 * gutter - 1));
+        const v = cap((j - gutter) / (tile - 2 * gutter - 1));
+        const edge = 0.54 / (tile - 2 * gutter);
+        const ix = Math.floor(u * 127),
+          iy = Math.floor(v * 127);
+        const seed =
+          Math.imul(ix + 97, 2246822519) ^ Math.imul(iy + 59, 1597334677);
+        const grain = ((seed ^ (seed >>> 15)) >>> 0) / 4294967295 - 0.5;
+        const left = Math.min(u, 1 - u),
+          end = Math.min(v, 1 - v);
+        let tone = 0.98,
+          rough = 0.7,
+          metal = 0.08,
+          relief = 0.5,
+          warmth = 0;
+        if (kind === "shell" || kind === "cover" || kind === "hatch") {
+          // Quarter-turn retainers trap a dark ring around a dull metal head.
+          const cx = kind === "hatch" ? 0.112 : 0.089;
+          const cy = kind === "shell" ? 0.2 : 0.12;
+          const r = Math.hypot(
+            (left - cx) * (kind === "cover" ? 2.25 : 1),
+            end - cy,
+          );
+          const radius =
+            kind === "cover" ? 0.028 : kind === "shell" ? 0.023 : 0.018;
+          const seat = cap((radius + edge - r) / (2 * edge));
+          const head = cap((radius * 0.55 + edge - r) / (2 * edge));
+          const slot =
+            head * band(left - cx - 0.4 * (end - cy), 0, 0.003, edge);
+          tone -= 0.39 * seat - 0.21 * head + 0.19 * slot;
+          rough -= 0.29 * head;
+          metal += 0.65 * head;
+          relief -= 0.19 * seat - 0.1 * head;
+          if (kind === "cover") {
+            // Recessed rectangular service panel with a returned edge and captive screws.
+            const rim = Math.min((left - 0.038) * 2.25, end - 0.056);
+            const seal = band(rim, 0, 0.012, edge),
+              flange = band(rim, 0.028, 0.01, edge);
+            tone -= 0.37 * seal + 0.1 * flange;
+            relief -= 0.22 * seal;
+            rough += 0.12 * seal;
+          } else if (kind === "hatch") {
+            const sill = cap((0.21 - v) * 5) * cap(1 - Math.abs(u - 0.5) * 2.6);
+            const scuff =
+              sill * cap((Math.sin(62 * v + 0.9 * Math.sin(8 * u)) + 0.16) * 2);
+            tone -= 0.1 * sill + 0.12 * scuff;
+            rough -= 0.24 * scuff;
+            metal += 0.42 * scuff;
+          } else {
+            const returnEdge = band(left, 0.034, 0.01, edge);
+            tone -= 0.115 * returnEdge;
+            relief -= 0.08 * returnEdge;
+          }
+        } else if (kind === "tread") {
+          // Across each air-stair tread: pressed grip recesses and a worn front nosing.
+          const cell = Math.abs(((u * 8 + (v > 0.53 ? 0.5 : 0)) % 1) - 0.5);
+          const slot =
+            cap((0.31 - cell) * 6) *
+            (band(v, 0.33, 0.085, edge) + band(v, 0.7, 0.085, edge));
+          const lip = band(v, 0.1, 0.04, edge);
+          tone = 0.78 - 0.41 * slot + 0.16 * lip;
+          rough = 0.71 - 0.34 * lip;
+          metal = 0.66;
+          relief -= 0.32 * slot;
+        } else if (kind === "deck") {
+          // Four actual load stations: rubbed longitudinal support strips and
+          // flush tie-down cups beside each pallet's envelope.
+          const x = (u - 0.5) * 30.7,
+            z = (0.5 - v) * 44.3;
+          const column = x < 4.9 ? 0 : 9.8,
+            dx = Math.abs(x - column);
+          const slotZ = z < 4 ? -7 : 10;
+          const station = Math.abs(z - slotZ) - (slotZ < 0 ? 8 : 2.3);
+          const strip =
+            band(dx, 2.72, 0.4, 0.13) * band(station, 0, 2.15, 0.42);
+          const socket = Math.hypot(
+            dx - 4.1,
+            Math.abs(z - slotZ) - (slotZ < 0 ? 8 : 2.3),
+          );
+          const pocket = cap((0.57 - socket) / 0.18),
+            ring = band(socket, 0.59, 0.11, 0.11);
+          const joint = band(
+            Math.abs(((z + 24.5) % 8.5) - 4.25),
+            4.24,
+            0.07,
+            0.08,
+          );
+          const edgeWalk = band(Math.abs(x), 13.7, 0.24, 0.1);
+          tone =
+            0.95 -
+            0.18 * strip -
+            0.38 * pocket -
+            0.19 * joint -
+            0.16 * edgeWalk;
+          warmth = edgeWalk * 0.19;
+          metal = 0.22 + 0.32 * strip + 0.3 * ring;
+          rough = 0.75 - 0.32 * strip - 0.19 * ring;
+          relief -= 0.25 * pocket + 0.1 * joint;
+        } else if (kind === "sidewall") {
+          // Molded sidewalls have concentric bead rings around the metal hub.
+          const x = u - 0.5,
+            y = v - 0.5,
+            r = Math.hypot(x, y);
+          const rings =
+            band(r, 0.38, 0.008, edge) + band(r, 0.435, 0.007, edge);
+          const rib =
+            band(r, 0.412, 0.009, edge) *
+            cap(Math.cos(20 * Math.atan2(y, x)) * 5);
+          tone = 0.86 + 0.12 * rings + 0.1 * rib;
+          rough = 0.9 - 0.13 * rings;
+          metal = 0;
+          relief += 0.15 * (rings + rib);
+          // A hub always masks the centre of the wheel. Store its turned rim
+          // there and give the metal end caps their own planar UVs on both faces.
+          if (r < 0.33) {
+            const h = r / 0.31;
+            const shoulder = band(h, 0.9, 0.037, edge * 2);
+            const groove =
+              band(h, 0.56, 0.022, edge * 2) + band(h, 0.8, 0.014, edge * 2);
+            const turning = Math.sin(h * 126) * 0.024;
+            tone = 0.94 - 0.16 * shoulder - 0.19 * groove + turning;
+            rough = 0.54 + 0.16 * groove - 0.21 * shoulder + turning;
+            metal = 0.69;
+            relief = 0.49 - 0.16 * groove + 0.1 * shoulder;
+          }
+        } else if (kind === "shoe") {
+          // The exposed block crown is polished by ground contact; its molded
+          // shoulder and edges retain the darker rubber.
+          const crown = cap((left - 0.07) * 13) * cap((end - 0.08) * 10);
+          const sipe = band(v + 0.24 * (u - 0.5), 0.53, 0.021, edge) * crown;
+          tone = 0.77 + 0.2 * crown - 0.26 * sipe;
+          warmth = 0.035 * (1 - crown);
+          rough = 0.94 - 0.2 * crown;
+          metal = 0;
+          relief -= 0.2 * sipe;
+        } else {
+          // Smooth contact face of an extending saddle; parallel drag marks
+          // stop at the edge of the pad.
+          const swept = cap((left - 0.04) * 9) * cap((end - 0.09) * 10);
+          const score = band((v * 5 + u * 0.03) % 1, 0.4, 0.036, edge) * swept;
+          tone = 0.77 + 0.2 * swept - 0.16 * score;
+          rough = 0.69 - 0.37 * swept + 0.17 * score;
+          metal = 0.79;
+          relief -= 0.12 * score;
+        }
+        const offset = 4 * ((j + (k >> 2) * tile) * width + i + (k % 4) * tile);
+        const value = tone + grain * (kind === "shoe" ? 0.05 : 0.018);
+        pigment[offset] = 255 * cap(value + warmth * 0.2);
+        pigment[offset + 1] = 255 * cap(value - warmth * 0.16);
+        pigment[offset + 2] = 255 * cap(value - warmth);
+        pigment[offset + 3] = pbr[offset + 3] = 255;
+        pbr[offset] = 255 * cap(relief + grain * 0.024);
+        pbr[offset + 1] = 255 * cap(rough + grain * 0.07);
+        pbr[offset + 2] = 255 * cap(metal);
+      }
+  }
+  function texture(bytes, colorSpace) {
+    const result = new DataTexture(bytes, width, height);
+    result.colorSpace = colorSpace;
+    result.minFilter = LinearMipmapLinearFilter;
+    result.magFilter = LinearFilter;
+    result.generateMipmaps = true;
+    result.anisotropy = tier === "high" ? 4 : 2;
+    result.needsUpdate = true;
+    return result;
+  }
+  return {
+    pigment: texture(pigment, SRGBColorSpace),
+    pbr: texture(pbr, NoColorSpace),
+    tile,
+    gutter,
+  };
+}
+
+function finishAtlas(tier) {
+  if (!tiles.has(tier)) tiles.set(tier, makeFinishAtlas(tier));
+  return tiles.get(tier);
+}
+
+function settlementFinish(base, tier, bumpScale) {
+  const atlas = finishAtlas(tier),
+    material = base.clone();
+  material.map = atlas.pigment;
+  material.roughnessMap = material.metalnessMap = atlas.pbr;
+  material.roughness = material.metalness = 1;
+  if (tier !== "low") {
+    material.bumpMap = atlas.pbr;
+    material.bumpScale = bumpScale;
+  }
+  return material;
+}
+
+function settlementSurfaceUV(geometry, kind, tier, faces = "all") {
+  const tile = finishAtlas(tier),
+    cell = finishes.indexOf(kind);
+  const { position, normal, uv } = geometry.attributes;
+  const data = new Float32Array(position.count * 2);
+  const radius = Math.max(
+    geometry.parameters?.radiusTop || 0,
+    geometry.parameters?.radiusBottom || 0,
+  );
+  for (let i = 0; i < position.count; i++) {
+    let u = uv ? uv.getX(i) : 0.5,
+      v = uv ? uv.getY(i) : 0.5;
+    const nx = normal.getX(i),
+      ny = normal.getY(i);
+    if (
+      (faces === "upper" && ny < 0.8) ||
+      (faces === "cab" && Math.abs(nx) < 0.7 && ny < 0.7)
+    ) {
+      u = v = 0.002;
+    } else if (faces === "hub") {
+      u = Math.abs(nx) > 0.9 ? 0.5 + (0.31 * position.getZ(i)) / radius : 0.81;
+      v = Math.abs(nx) > 0.9 ? 0.5 + (0.31 * position.getY(i)) / radius : 0.5;
+    } else if (faces === "rim") {
+      if (Math.abs(nx) > 0.9) {
+        u = 0.5 + position.getZ(i) / 5.3;
+        v = 0.5 + position.getY(i) / 5.3;
+      } else u = v = 0.002;
+    }
+    const ox = (cell % 4) * tile.tile,
+      oy = (cell >> 2) * tile.tile;
+    data[i * 2] =
+      (ox + tile.gutter + 0.5 + u * (tile.tile - tile.gutter * 2 - 1)) /
+      (4 * tile.tile);
+    data[i * 2 + 1] =
+      (oy + tile.gutter + 0.5 + v * (tile.tile - tile.gutter * 2 - 1)) /
+      (2 * tile.tile);
+  }
+  geometry.setAttribute("uv", new Float32BufferAttribute(data, 2));
+  return geometry;
+}
+
+return {settlementFinish,settlementSurfaceUV};
+})();
+// Door and coupling transform about physical hinges; no animation allocations.
+const actuators = new WeakMap();
+
+function setSurveyBayDeployment(bay, open, working = open) {
+  const rig = actuators.get(bay);
+  if (!rig) return;
+  // The work panel swings aside during the cart's first passage, then seats
+  // against the door frame for power supply or manipulator loading.
+  const smooth = t => { t = Math.max(0, Math.min(1, t)); return t*t*(3-2*t); };
+  const rackOpen = rig.door ? smooth((open - .48) / .52) : open;
+  rig.rack.rotation.y = -1.75 * rackOpen * (1 - working);
+  if (rig.door) rig.door.rotation.y = 1.96 * smooth(open / .48);
+  if (rig.shoulder) {
+    // Store both links on the front of the bulkhead and let the rack clear
+    // its jamb before the long tool moves out into the work area.
+    const swing = smooth((working - .68) / .32);
+    rig.shoulder.rotation.x = 1.34 + (.36 - 1.34) * swing;
+    rig.elbow.rotation.x = -2.68 + (-.87 + 2.68) * swing;
+  }
+}
+
+// Garage datum is the hinge at the upper end of the rover ramp (-Z is forward).
+function addSurveyWorkBay(T, hull, id, dock, ramp) {
+  if (!["TR-Q2", "TR-Q3", "TR-Q4"].includes(id)) return;
+  const bay = new T.Group();
+  bay.name = id + "-mission-bay";
+  bay.position.set(0, dock.floorY, dock.hatchZ);
+  hull.add(bay);
+  const body = new T.MeshStandardMaterial({
+    color: 0xcecec2,
+    metalness: 0.42,
+    roughness: 0.61,
+  });
+  const steel = new T.MeshStandardMaterial({
+    color: 0x7b7f7c,
+    metalness: 0.67,
+    roughness: 0.47,
+  });
+  const frame = new T.MeshStandardMaterial({
+    color: 0x424748,
+    metalness: 0.45,
+    roughness: 0.68,
+  });
+  const cable = new T.MeshStandardMaterial({
+    color: 0x232829,
+    metalness: 0.12,
+    roughness: 0.75,
+  });
+  const brass = new T.MeshStandardMaterial({
+    color: 0x9d8454,
+    metalness: 0.62,
+    roughness: 0.58,
+  });
+  function mesh(parent, geometry, material, x, y, z) {
+    const o = new T.Mesh(geometry, material);
+    o.position.set(x, y, z);
+    o.castShadow = o.receiveShadow = true;
+    parent.add(o);
+    return o;
+  }
+  function block(parent, m, x, y, z, w, h, d) {
+    return mesh(parent, new T.BoxGeometry(w, h, d), m, x, y, z);
+  }
+  function drum(parent, m, x, y, z, r, depth, across = false) {
+    const o = mesh(parent, new T.CylinderGeometry(r, r, depth, 20), m, x, y, z);
+    if (across) o.rotation.z = Math.PI / 2;
+    else o.rotation.x = Math.PI / 2;
+    return o;
+  }
+  function pivot(parent, x, y, z) {
+    const o = new T.Group();
+    o.position.set(x, y, z);
+    parent.add(o);
+    return o;
+  }
+  if (ramp) ramp.visible = false;
+  if (id === "TR-Q4") {
+    // A seated two-piece service door is shorter than the unfolded rover ramp.
+    block(bay, frame, 0, 1.4, -0.12, 3.03, 2.8, 0.23);
+    block(bay, body, 0, 1.78, -0.255, 2.91, 1.87, 0.07);
+    block(bay, body, 0, 0.445, -0.255, 2.91, 0.74, 0.07);
+    drum(bay, steel, 0.74, 0.44, -0.305, 0.19, 0.07);
+    drum(bay, frame, 0.74, 0.44, -0.348, 0.13, 0.025);
+    for (const x of [-1.46, 1.46]) {
+      block(bay, steel, x, 0.75, -0.265, 0.085, 0.21, 0.1);
+      block(bay, steel, x, 2.21, -0.265, 0.085, 0.21, 0.1);
+    }
+    return bay;
+  }
+  const rack = pivot(bay, 1.48, 0, -0.22);
+  const insert = pivot(rack, -1.48, 0, 0.22);
+  if (id === "TR-Q2") {
+    // Upper reel leaves the floor lane clear while the power cart rolls out.
+    block(insert, frame, 0.19, 1.78, 0.57, 2.55, 1.8, 0.83);
+    drum(insert, cable, 0.39, 1.76, 0.19, 0.58, 1.24, true);
+    for (const x of [-0.29, 1.07])
+      drum(insert, steel, x, 1.76, 0.19, 0.65, 0.09, true);
+    // Crown each sleeve around the underlying drum to model individual turns.
+    const turn = new T.CylinderGeometry(0.625, 0.625, 0.105, 24, 6, true);
+    const vertices = turn.attributes.position;
+    for (let i = 0; i < vertices.count; i++) {
+      const axial = Math.min(1, Math.abs(vertices.getY(i)) / 0.0525);
+      const radius = 0.575 + 0.05 * Math.sqrt(1 - axial * axial);
+      vertices.setXYZ(
+        i,
+        (vertices.getX(i) * radius) / 0.625,
+        vertices.getY(i),
+        (vertices.getZ(i) * radius) / 0.625,
+      );
+    }
+    turn.computeVertexNormals();
+    turn.rotateZ(Math.PI / 2);
+    const coils = new T.InstancedMesh(turn, cable, 12),
+      matrix = new T.Matrix4();
+    for (let i = 0; i < 12; i++)
+      coils.setMatrixAt(
+        i,
+        matrix.makeTranslation(-0.21 + i * 0.108, 1.76, 0.19),
+      );
+    coils.castShadow = coils.receiveShadow = true;
+    insert.add(coils);
+    block(insert, steel, -0.92, 1.65, 0.03, 0.69, 1.29, 0.3);
+    drum(insert, cable, -0.92, 1.57, -0.15, 0.245, 0.09);
+    for (const [x, y] of [
+      [-0.07, -0.05],
+      [0.07, -0.05],
+      [0, 0.09],
+    ])
+      drum(insert, brass, -0.92 + x, 1.57 + y, -0.204, 0.034, 0.03);
+    const door = pivot(bay, -1.53, 0, -0.61);
+    block(door, steel, 1.5, 1.4, 0, 2.99, 2.78, 0.13);
+    block(door, frame, 1.5, 1.42, 0.08, 2.75, 2.5, 0.055);
+    for (const x of [0.19, 0.31, 2.69, 2.81])
+      block(door, steel, x, 1.42, 0.115, 0.035, 2.35, 0.043);
+    for (const y of [0.43, 2.35]) drum(bay, steel, -1.53, y, -0.61, 0.12, 0.22);
+    actuators.set(bay, { door, rack });
+  } else {
+    // The arm folds through the open service face. The two pins locate the
+    // utility fitting before the central socket locks onto it.
+    block(insert, frame, 0, 1.42, 0.37, 2.96, 2.76, 0.52);
+    block(insert, body, 0, 1.46, 0.084, 2.7, 2.38, 0.08);
+    drum(insert, frame, 0.11, 1.57, 0.002, 0.48, 0.22);
+    const shoulder = pivot(insert, 0.11, 1.57, -0.17);
+    drum(shoulder, steel, 0, 0, 0, 0.36, 0.65, true);
+    block(shoulder, body, 0, 0, -0.49, 0.52, 0.42, 0.98);
+    const elbow = pivot(shoulder, 0, 0, -0.94);
+    drum(elbow, frame, 0, 0, 0, 0.29, 0.58, true);
+    for (const x of [-0.302, 0.302])
+      drum(elbow, steel, x, 0, 0, 0.19, 0.04, true);
+    block(elbow, body, 0, 0, -0.54, 0.4, 0.34, 0.99);
+    drum(elbow, steel, 0, 0, -1.08, 0.3, 0.52);
+    drum(elbow, cable, 0, 0, -1.363, 0.212, 0.075);
+    for (const x of [-0.235, 0.235])
+      drum(elbow, steel, x, 0, -1.48, 0.04, 0.38);
+    actuators.set(bay, { shoulder, elbow, rack });
+  }
+  // A catalogue view uses the final working pose; the landing sequence
+  // supplies its own deployment fraction before the first visible frame.
+  setSurveyBayDeployment(bay, 1);
+  return bay;
+}
+
+// A one-unit grid over the transporter lanes. Allocate only the visited tiles.
+function createCarrierGround(heightAt, wheelRadius, halfTreadWidth) {
+  const tiles = new Map();
+  const terrainSeams = new Map();
+  const tileWidth = 16;
+  let dx = 0, dz = 0;
+
+  function grid(x, z) {
+    const tx = Math.floor(x / tileWidth), tz = Math.floor(z / tileWidth);
+    const key = (tx + 32768) * 65536 + tz + 32768;
+    let tile = tiles.get(key);
+    if (!tile) {
+      tile = new Float64Array(tileWidth * tileWidth).fill(NaN);
+      tiles.set(key, tile);
+    }
+    const i = (z - tz * tileWidth) * tileWidth + x - tx * tileWidth;
+    if (Number.isNaN(tile[i])) tile[i] = heightAt(x, z);
+    return tile[i];
+  }
+
+  function height(x, z) {
+    const ix = Math.floor(x), iz = Math.floor(z);
+    const u = x - ix, v = z - iz;
+    const a = grid(ix, iz), b = grid(ix + 1, iz);
+    const c = grid(ix, iz + 1), d = grid(ix + 1, iz + 1);
+    const key = (ix + 32768) * 65536 + iz + 32768;
+    let seam = terrainSeams.get(key);
+    if (seam === undefined) {
+      // A triangle edge can also cut straight across a cell, leaving no mixed slope.
+      seam = Math.abs((a + d) - (b + c)) > 0.001 ||
+        Math.abs(heightAt(ix + 0.5, iz + 0.5) - (a + b + c + d) / 4) > 0.001;
+      terrainSeams.set(key, seam);
+    }
+    if (seam) {
+      const y = heightAt(x, z);
+      dx = (heightAt(x + 0.02, z) - y) / 0.02;
+      dz = (heightAt(x, z + 0.02) - y) / 0.02;
+      return y;
+    }
+    dx = (b - a) * (1 - v) + (d - c) * v;
+    dz = (c - a) * (1 - u) + (d - b) * u;
+    return (1 - v) * (a + u * (b - a)) + v * (c + u * (d - c));
+  }
+
+  // Raise the tread until the oriented cylinder is tangent to the ground.
+  // Each shoulder can touch a different terrain triangle. A second tangent
+  // estimate crosses a facet boundary without sampling every tread vertex.
+  function wheelCentre(x, z, sinYaw, cosYaw) {
+    let centre = -Infinity;
+    for (let i = -1; i <= 1; i++) {
+      const axle = i * halfTreadWidth;
+      const sx = x + axle * cosYaw, sz = z - axle * sinYaw;
+      let level = height(sx, sz);
+      centre = Math.max(centre, level + wheelRadius);
+      let oldOffset = Infinity;
+      for (let iteration = 0; iteration < 2; iteration++) {
+        const grade = dx * sinYaw + dz * cosYaw;
+        const normal = Math.sqrt(1 + grade * grade);
+        const offset = wheelRadius * grade / normal;
+        if (Math.abs(offset - oldOffset) < 0.025) break;
+        level = height(sx + offset * sinYaw, sz + offset * cosYaw);
+        centre = Math.max(centre, level + wheelRadius / normal);
+        if (Number.isFinite(oldOffset)) {
+          // The contact can sit on the common ridge of two faces.
+          const mid = (offset + oldOffset) / 2;
+          const ridge = height(sx + mid * sinYaw, sz + mid * cosYaw);
+          centre = Math.max(centre, ridge + Math.sqrt(wheelRadius ** 2 - mid ** 2));
+        }
+        oldOffset = offset;
+      }
+    }
+    return centre;
+  }
+
+  return { height, wheelCentre };
+}
+
+// The crew capsule has its own pressure hull and air stair. The terrain-
+// following landing gear keeps the same physical hardpoints as the survey rig.
+function buildCrewFerry(T, group, tier, legs) {
+  for (const child of [...group.children])
+    if (child.name !== "articulated-suspension-members") group.remove(child);
+
+  const detail = { low: 1, mid: 2, high: 3 }[tier] ?? 2;
+  const material = (color, metalness, roughness) =>
+    new T.MeshStandardMaterial({ color, metalness, roughness });
+  const ceramic = material(0xd4d0c3, 0.16, 0.62);
+  const hullFinish = settlementFinish(ceramic,tier,0.006);
+  hullFinish.vertexColors = true;
+  const pearl = material(0xf2ecdd, 0.13, 0.55);
+  const graphite = material(0x343b3b, 0.42, 0.58);
+  const alloy = material(0xaaa89c, 0.62, 0.45);
+  const glass = material(0x263c48, 0.54, 0.24);
+  const cells = material(0x283742, 0.44, 0.42);
+  const stairFinish = settlementFinish(alloy,tier,0.009);
+  const doorFinish = settlementFinish(pearl,tier,0.004);
+  const seal = material(0x292c2c, 0.015, 0.88);
+  const mark = material(0xac7749, 0.25, 0.64);
+  const cabin = new T.Group();
+  cabin.name = "ferry-crew-capsule";
+  group.add(cabin);
+  const leaf = new T.Group();
+  leaf.name = "ferry-sliding-outer-hatch";
+  cabin.add(leaf);
+  let mount = cabin;
+  const box = new T.BoxGeometry(1, 1, 1);
+  const round = new T.CylinderGeometry(1, 1, 1, 4 + detail * 2);
+  const staticParts = new Map();
+  const dummy = new T.Group();
+  const up = new T.Vector3(0, 1, 0);
+  function mesh(parent, name, geometry, mat) {
+    const m = new T.Mesh(geometry, mat);
+    m.name = name;
+    m.castShadow = m.receiveShadow = true;
+    parent.add(m);
+    return m;
+  }
+  // Batch each material and primitive once, including instrument and gear fittings.
+  function part(g, mat, pos, scale, rx = 0, ry = 0, rz = 0, q) {
+    dummy.position.fromArray(pos);
+    dummy.scale.fromArray(scale);
+    if (q) dummy.quaternion.copy(q);
+    else dummy.rotation.set(rx, ry, rz, "YXZ");
+    dummy.updateMatrix();
+    const key = mount.uuid + g.uuid + mat.uuid;
+    if (!staticParts.has(key)) staticParts.set(key, { g, mat, mount, matrices: [] });
+    staticParts.get(key).matrices.push(dummy.matrix.clone());
+  }
+  function rod(mat, a, b, radius) {
+    const p = new T.Vector3(...a),
+      end = new T.Vector3(...b);
+    const axis = end.clone().sub(p);
+    const length = axis.length();
+    part(
+      round,
+      mat,
+      p.lerp(end, 0.5).toArray(),
+      [radius, length, radius],
+      0,
+      0,
+      0,
+      dummy.quaternion
+        .clone()
+        .setFromUnitVectors(up, axis.divideScalar(length)),
+    );
+  }
+  const profile = [
+    [1.33, 2.82],
+    [1.46, 3.04],
+    [1.68, 3.12],
+    [2.43, 3.14],
+    [2.89, 3.15],
+    [3.42, 3.15],
+    [3.7, 3.12],
+    [4.12, 2.82],
+    [4.5, 2.38],
+    [4.76, 1.83],
+    [4.87, 1.24],
+  ];
+  const sectors = 16;
+  function section(y) {
+    const idx = profile.findIndex(([height]) => height >= y);
+    if (idx <= 0) return profile[idx === 0 ? 0 : profile.length - 1][1];
+    const [y0, r0] = profile[idx - 1],
+      [y1, r1] = profile[idx];
+    return r0 + ((r1 - r0) * (y - y0)) / (y1 - y0);
+  }
+  // Use the same buffer and attribute types as the injected Three primitives.
+  // This keeps the installation's small renderer adapter sufficient for all tiers.
+  const geometryPrototype = Object.getPrototypeOf(T.BoxGeometry.prototype);
+  const PositionAttribute = box.attributes.position.constructor;
+  function surfaceGeometry(pos, indices, normals) {
+    const geometry = new geometryPrototype.constructor();
+    geometry.setAttribute("position", new PositionAttribute(pos, 3));
+    geometry.setIndex(indices);
+    if (normals)
+      geometry.setAttribute("normal", new PositionAttribute(normals, 3));
+    else geometry.computeVertexNormals();
+    return geometry;
+  }
+  function shellGeometry(inset) {
+    const pos = [],
+      normals = [],
+      indices = [],
+      colors = [], uv = [];
+    const bands = inset
+      ? [[0, 10]]
+      : [
+          [0, 1],
+          [1, 3],
+          [3, 4],
+          [4, 6],
+          [6, 8],
+          [8, 10],
+        ];
+    for (let i = 0; i < sectors; i++) {
+      for (const [first, last] of bands) {
+        const offset = pos.length / 3;
+        const shade =
+          first === 0
+            ? 0.055
+            : first === 1
+              ? [0.13, 0.2, 0.48, 0.17][i % 4]
+              : first === 3
+                ? [0.82, 0.91, 0.76, 0.84][i % 4]
+                : [0.95, 0.99, 0.9, 1][i % 4];
+        for (let j = first; j <= last; j++) {
+          const y =
+            profile[j][0] +
+            (inset ? 0 : j === first ? 0.006 : j === last ? -0.006 : 0);
+          const r = section(y) - (inset ? 0.045 : 0);
+          const slope =
+            (section(Math.min(4.87, y + 0.07)) -
+              section(Math.max(1.33, y - 0.07))) /
+            (Math.min(4.87, y + 0.07) - Math.max(1.33, y - 0.07));
+          for (let k = 0; k <= detail; k++) {
+            const t =
+              ((i + k / detail) * Math.PI * 2) / sectors +
+              (inset ? 0 : k === 0 ? 0.0022 : k === detail ? -0.0022 : 0);
+            const s = Math.sin(t),
+              c = Math.cos(t),
+              flat = r * c < -2.73;
+            pos.push(r * s, y, Math.max(-2.73 + (inset ? 0.045 : 0), r * c));
+            const n = flat
+              ? new T.Vector3(0, 0, -1)
+              : new T.Vector3(s, -slope, c).normalize();
+            normals.push(n.x, n.y, n.z);
+            colors.push(shade, shade, shade);
+            if (!inset) uv.push(i % 2 ? 1 - k / detail : k / detail,
+              (y - profile[first][0]) / (profile[last][0] - profile[first][0]));
+            // Leave the forward planar bay physically open on both skins.
+            // The door surround and vestibule below meet the cut edges.
+            if (k === detail || j === last || ((i === 7 || i === 8) && j >= 2 && j < 6)) continue;
+            const a = offset + (j - first) * (detail + 1) + k,
+              b = a + 1,
+              d = a + detail + 1;
+            indices.push(a, b, d + 1, a, d + 1, d);
+          }
+        }
+      }
+    }
+    const geometry = surfaceGeometry(pos, indices, normals);
+    if (!inset) {
+      geometry.setAttribute("color", new PositionAttribute(colors, 3));
+      geometry.setAttribute("uv", new PositionAttribute(uv, 2));
+      settlementSurfaceUV(geometry,"shell",tier);
+    }
+    return geometry;
+  }
+  mesh(cabin, "ferry-panel-seams", shellGeometry(true), graphite);
+  const hull = mesh(
+    cabin,
+    "ferry-pressure-hull",
+    shellGeometry(false),
+    hullFinish,
+  );
+  const disc = new T.CylinderGeometry(1, 1, 1, 16 * detail);
+  part(disc, graphite, [0, 1.32, 0], [2.84, 0.12, 2.84]);
+  part(disc, alloy, [0, 4.86, 0], [1.24, 0.1, 1.24]);
+  part(disc, pearl, [0, 4.94, 0], [1.07, 0.12, 1.07]);
+  // Short-range optical head and its independent navigation antenna.
+  part(disc, graphite, [0, 5.02, 0], [0.91, 0.11, 0.91]);
+  part(disc, alloy, [0, 5.1, 0], [0.91, 0.1, 0.91]);
+  for (const [x, z, h] of [
+    [-0.5, 0.16, 0.39],
+    [0.46, 0.21, 0.32],
+    [0, -0.39, 0.39],
+  ]) {
+    rod(alloy, [x, 5.12, z], [x, 5.12 + h, z], 0.068);
+    part(round, graphite, [x, 5.12 + h, z], [0.124, 0.12, 0.124]);
+    part(round, alloy, [x, 5.19 + h, z], [0.136, 0.044, 0.136]);
+  }
+  // Two shoulder-mounted, sloping rectangular panels with ribbed faces.
+  for (const side of [-1, 1]) {
+    const zAngle = side * 1.18;
+    for (const z of [0.04, 0.9]) {
+      rod(alloy, [side * 2.42, 4.32, z], [side * 2.63, 4.4, z], 0.07);
+    }
+    const centre = new T.Vector3(side * 2.89, 5.02, 0.48);
+    const rotation = dummy.quaternion
+      .clone()
+      .setFromAxisAngle(new T.Vector3(0, 0, 1), zAngle);
+    const place = (mat, dx, dy, dz, w, h, d) => {
+      const p = new T.Vector3(dx, dy, dz).applyQuaternion(rotation).add(centre);
+      part(box, mat, p.toArray(), [w, h, d], 0, 0, zAngle);
+    };
+    place(alloy, 0, 0, 0, 1.53, 0.075, 1.22);
+    for (const face of [-1, 1]) {
+      place(cells, 0, face * 0.044, 0, 1.45, 0.023, 1.15);
+      for (let i = -2; i <= 2; i++)
+        place(alloy, 0, face * 0.058, i * 0.192, 1.45, 0.009, 0.009);
+    }
+  }
+  // Narrow pressure windows sit proud of the ceramic skin in individual seals.
+  for (const t of [-2.24, -1.75, -1.22, -0.7, 0, 0.7, 1.22, 1.75, 2.24]) {
+    const s = Math.sin(t),
+      c = Math.cos(t);
+    const windowPart = (mat, rad, w, h, d) =>
+      part(box, mat, [s * rad, 3.36, c * rad], [w, h, d], 0, t);
+    windowPart(graphite, 3.14, 0.95, 0.31, 0.12);
+    windowPart(glass, 3.205, 0.83, 0.19, 0.035);
+  }
+  for (const side of [-1, 1]) {
+    part(box, graphite, [side * 1.47, 3.38, -2.76], [0.69, 0.26, 0.1]);
+    part(box, glass, [side * 1.47, 3.38, -2.818], [0.58, 0.15, 0.045]);
+  }
+  const feet = legs?.map((leg) => leg.target ?? leg.foot) ?? [
+    [1, 0, 1],
+    [-1, 0, 1],
+    [-1, 0, -1],
+    [1, 0, -1],
+  ];
+  for (const [fx, , fz] of feet) {
+    const l = Math.hypot(fx, fz),
+      s = fx / l,
+      c = fz / l;
+    const shoulderRadius = feet.length === 4 ? 3.78 : c < -0.5 ? 3.6 : 3.18;
+    const x = s * shoulderRadius,
+      z = c * shoulderRadius;
+    part(box, graphite, [x, 2.23, z], [0.52, 0.38, 0.4], 0, Math.atan2(s, c));
+    rod(alloy, [s * 2.53, 1.64, c * 2.53], [x, 2.24, z], 0.11);
+    rod(ceramic, [s * 2.86, 2.55, c * 2.86], [x, 2.29, z], 0.16);
+  }
+  // This machined, rounded airlock collar is separate from the shell paneling.
+  function hatch(name, width, height, radius, depth, y, z, mat, opening) {
+    const pos = [],
+      indices = [],
+      x = width / 2,
+      h = height / 2,
+      r = radius;
+    const segments = detail + 2,
+      count = (segments + 1) * 4;
+    // Three concentric rings give the ceramic door a continuous radiused bevel.
+    const rings = [[x,h,r-.025,-.022],[x,h,r,0],[x,h,r,depth]];
+    if (opening) for (const plane of [depth,-.022])
+      rings.push([opening[0]/2,opening[1]/2,opening[2],plane]);
+    for (const [xx, yy, rr, plane] of rings) {
+      const corners = [[1,-1,-.5],[1,1,0],[-1,1,.5],[-1,-1,1]];
+      for (const [sx, sy, start] of corners)
+        for (let i = 0; i <= segments; i++) {
+          const a = Math.PI * (start + (0.5 * i) / segments);
+          pos.push(
+            sx * (xx - rr) + rr * Math.cos(a),
+            sy * (yy - rr) + rr * Math.sin(a),
+            plane,
+          );
+        }
+    }
+    for (let i = 0; i < count; i++) {
+      const next = (i + 1) % count;
+      for (let j = 0; j < (opening ? rings.length : rings.length-1); j++) {
+        const n = (j+1)%rings.length, a = i + j * count, b = next + j * count;
+        indices.push(a, b, next + n * count, a, next + n * count, i + n * count);
+      }
+      if (!opening && i > 0 && i < count - 1)
+        indices.push(0, next, i, count * 2, count * 2 + i, count * 2 + next);
+    }
+    const geometry = surfaceGeometry(pos, indices);
+    if (mat === doorFinish) {
+      const uv = [];
+      for (let i = 0; i < pos.length; i += 3) uv.push(0.5 + pos[i] / width, 0.5 + pos[i+1] / height);
+      geometry.setAttribute("uv",new PositionAttribute(uv,2));
+      settlementSurfaceUV(geometry,"hatch",tier);
+    }
+    const m = mesh(mount, name, geometry, mat);
+    m.position.set(0, y, z);
+    return m;
+  }
+  hatch("ferry-airlock-coaming",1.72,2.17,.32,.26,2.72,-2.94,alloy,[1.46,1.99,.21]);
+  hatch("ferry-pressure-seal",1.51,2.04,.23,.09,2.72,-3.02,seal,[1.26,1.88,.16]);
+  // Exterior leaf releases its seal, then travels sideways on an overhead rail.
+  // The inner bulkhead stays shut throughout the outer-door cycle.
+  for (const side of [-1,1]) {
+    part(box,ceramic,[side*.94,2.69,-2.705],[.58,2.04,.07]);
+    part(box,alloy,[side*.665,2.70,-2.08],[.065,1.93,1.62]);
+  }
+  part(box,graphite,[0,1.727,-2.20],[1.37,.086,1.86]);
+  part(box,graphite,[0,3.68,-2.12],[1.38,.10,1.68]);
+  part(box,graphite,[0,2.70,-1.29],[1.38,1.99,.10]);
+  hatch("ferry-inner-pressure-door",1.16,1.78,.16,.055,2.69,-1.365,alloy);
+  part(box,graphite,[0,3.07,-1.406],[.36,.15,.04]);
+  part(box,alloy,[.75,3.785,-3.10],[2.74,.085,.09]);
+  part(box,graphite,[1.62,3.78,-2.80],[.13,.12,.63]);
+  part(box, alloy, [0, 3.84, -2.87], [1.98, 0.21, 0.62]);
+  part(box, graphite, [0, 3.756, -3.1], [1.52, 0.09, 0.19]);
+  for (const side of [-1, 1]) {
+    part(box, alloy, [side * 0.87, 2.75, -2.81], [0.15, 1.94, 0.25]);
+    part(box, graphite, [side * 0.82, 3.75, -3.18], [0.13, 0.15, 0.065]);
+    for (const y of [2.05, 2.3, 2.99, 3.55])
+      part(
+        round,
+        graphite,
+        [side * 0.76, y, -2.98],
+        [0.037, 0.04, 0.037],
+        Math.PI / 2,
+      );
+  }
+  mount = leaf;
+  hatch("ferry-pressure-door",1.37,1.98,.20,.07,2.72,-3.095,doorFinish);
+  hatch("ferry-door-viewport",.36,.13,.055,.035,3.25,-3.14,glass);
+  part(round, alloy, [0, 2.65, -3.15], [0.15, 0.065, 0.15], Math.PI / 2);
+  part(round, ceramic, [0, 2.65, -3.19], [0.09, 0.03, 0.09], Math.PI / 2);
+  for (const side of [-1, 1]) {
+    part(box, alloy, [side * 0.42, 2.65, -3.14], [0.5, 0.046, 0.05]);
+  }
+  for (const y of [2.18, 3.05])
+    part(box, alloy, [-0.64, y, -3.12], [0.16, 0.19, 0.12]);
+  part(box, graphite, [0.44, 2.59, -3.15], [0.1, 0.26, 0.09]);
+  part(box, mark, [0.34, 2.6, -3.19], [0.26, 0.06, 0.06]);
+  mount = cabin;
+  part(box, graphite, [0, 1.72, -3.08], [1.55, 0.10, 0.25]);
+  for (const { g, mat, mount: parent, matrices } of staticParts.values()) {
+    const batch = new T.InstancedMesh(g, mat, matrices.length);
+    for (let i = 0; i < matrices.length; i++) batch.setMatrixAt(i, matrices[i]);
+    batch.castShadow = batch.receiveShadow = true;
+    parent.add(batch);
+  }
+
+  const dock = { floorY: 1.74, hatchZ: -3.18, entryZ: -5.98, halfWidth: 0.64 };
+  const run = dock.hatchZ - dock.entryZ;
+  const nominalLength = Math.hypot(run, dock.floorY);
+  const ramp = new T.Group(),
+    handrails = new T.Group();
+  ramp.name = "ferry-folding-air-stair";
+  handrails.name = "ferry-stair-handrails";
+  ramp.position.set(0, dock.floorY, dock.hatchZ);
+  group.add(ramp);
+  ramp.add(handrails);
+  function pairedBox(parent, name, mat, width, height, depth, y, z) {
+    const m = new T.InstancedMesh(box, mat, 2);
+    m.name = name;
+    for (const [i, x] of [-0.61, 0.61].entries()) {
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(width, height, depth);
+      dummy.updateMatrix();
+      m.setMatrixAt(i, dummy.matrix);
+    }
+    m.castShadow = m.receiveShadow = true;
+    parent.add(m);
+  }
+  pairedBox(
+    ramp,
+    "ferry-stair-stringers",
+    graphite,
+    0.085,
+    0.12,
+    nominalLength,
+    0,
+    -nominalLength / 2,
+  );
+  pairedBox(
+    handrails,
+    "ferry-stair-grips",
+    alloy,
+    0.065,
+    0.065,
+    nominalLength * 0.94,
+    0.85,
+    -nominalLength * 0.5,
+  );
+  const posts = new T.InstancedMesh(round, alloy, 8);
+  let idx = 0;
+  for (const x of [-0.61, 0.61])
+    for (const f of [0.045, 0.35, 0.65, 0.955]) {
+      dummy.position.set(x, 0.42, -nominalLength * f);
+      dummy.scale.set(0.03, 0.85, 0.03);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      posts.setMatrixAt(idx++, dummy.matrix);
+    }
+  posts.castShadow = true;
+  handrails.add(posts);
+  const treadPlate = settlementSurfaceUV(box.clone(),"tread",tier,"upper");
+  const treads = new T.InstancedMesh(treadPlate, stairFinish, 9);
+  treads.name = "ferry-nine-open-stair-treads";
+  treads.castShadow = treads.receiveShadow = true;
+  ramp.add(treads);
+  let lastPitch = NaN;
+  function poseStairs(open, rise, railOpen = open, hatchOpen = 0) {
+    // The modeled sequence interlocks the outer hatch with the deployed stairs.
+    const release = open === 1 && railOpen === 1 ? hatchOpen : 0;
+    const glide = Math.max(0, Math.min(1, (release - .12) / .88));
+    leaf.position.set(1.51 * glide, 0, -.065 * Math.min(1,release/.12));
+    const target = Math.atan2(rise, run);
+    const angle = Math.PI / 2 + (target - Math.PI / 2) * open;
+    const extension = 1 + (Math.hypot(rise, run) / nominalLength - 1) * open;
+    ramp.rotation.x = angle;
+    ramp.scale.z = extension;
+    handrails.scale.y = 0.04 + 0.96 * railOpen;
+    // Rotate the tread axles independently of the extending stringers so their
+    // upper surfaces are level when the stair is fully deployed on uneven ground.
+    const pitch =
+      -Math.atan2(extension * Math.sin(angle), Math.cos(angle)) * open;
+    if (Math.abs(lastPitch - pitch) < 1e-8) return;
+    lastPitch = pitch;
+    for (let i = 0; i < 9; i++) {
+      dummy.position.set(0, 0.052, (-(i + 0.5) * nominalLength) / 9);
+      dummy.rotation.set(pitch, 0, 0);
+      dummy.scale.set(1.16, 0.061, 0.31);
+      dummy.updateMatrix();
+      treads.setMatrixAt(i, dummy.matrix);
+    }
+    treads.instanceMatrix.needsUpdate = true;
+    treads.computeBoundingSphere();
+  }
+  poseStairs(0, -dock.floorY, 0);
+  return { hull, ramp, handrails, dock, nominalLength, poseStairs };
+}
+
+const addSettlementBay = addSurveyWorkBay;
+// END reference settlement vehicles
+
 // works/first_dawn/installation.js
 var LEGACY_INSTALL_READY = 284;
 function validInstallation(s) {
@@ -963,59 +1905,73 @@ function validInstallation(s) {
     (v) => Number.isFinite(v) && v >= 0 && v < 1e8
   ) && s.clockOffset <= s.elapsed;
 }
-function createInstallation(T, {
-  scene,
-  habitat: habitat2,
-  surveyor,
-  heightAt,
-  tier: tier2,
-  saved = null,
-  inherited = false,
-  elapsed = 0
-}) {
+function createInstallation(
+  T,
+  {
+    scene,
+    habitat,
+    surveyor,
+    heightAt,
+    tier,
+    saved = null,
+    inherited = false,
+    elapsed = 0,
+  },
+) {
   const CARGO_TOUCHDOWN = 190;
   const CARRIER_RELEASE = 194;
-  const CARRY_HEIGHT = 3.2;
+  const CARRY_HEIGHT = 4.22;
   const COMMISSIONING_START = 64;
-  const clamp6 = (x) => Math.max(0, Math.min(1, x));
-  const ease2 = (x) => {
-    const p = clamp6(x);
+  const clamp = (x) => Math.max(0, Math.min(1, x));
+  const ease = (x) => {
+    const p = clamp(x);
     return p * p * p * (p * (p * 6 - 15) + 10);
   };
-  const phase = (t, a, b2) => ease2((t - a) / (b2 - a));
+  const phase = (t, a, b) => ease((t - a) / (b - a));
   const existing = validInstallation(saved) ? saved.existing : inherited;
-  let clockOffset = validInstallation(saved) ? saved.clockOffset + (inherited && elapsed === 0 ? saved.elapsed - saved.clockOffset : 0) : 0;
-  let clock = validInstallation(saved) ? saved.elapsed : 0, ready = false, crewAt = null, crewLanded = existing, caption = "", stage = "survey";
-  const parts = habitat2.installationParts;
+  let clockOffset = validInstallation(saved)
+    ? saved.clockOffset +
+      (inherited && elapsed === 0 ? saved.elapsed - saved.clockOffset : 0)
+    : 0;
+  let clock = validInstallation(saved) ? saved.elapsed : 0,
+    recordedClock = clock,
+    ready = false,
+    crewAt = null,
+    crewLanded = existing,
+    hatchOpen = 0,
+    caption = "",
+    stage = "survey";
+  const checks = { power: existing, seal: existing, ventilation: existing };
+  const parts = habitat.installationParts;
   const root = new T.Group();
   root.name = "uncrewed-installation-mission";
   scene.add(root);
   const metal = new T.MeshStandardMaterial({
-    color: 8095114,
+    color: 0x7b858a,
     metalness: 0.48,
-    roughness: 0.67
+    roughness: 0.67,
   });
   const dark = new T.MeshStandardMaterial({
-    color: 2107952,
+    color: 0x202a30,
     metalness: 0.3,
-    roughness: 0.82
+    roughness: 0.82,
   });
   const panels = new T.MeshStandardMaterial({
-    color: 1978429,
+    color: 0x1e303d,
     metalness: 0.12,
-    roughness: 0.54
+    roughness: 0.54,
   });
   const mark = new T.MeshStandardMaterial({
-    color: 11050360,
+    color: 0xa89d78,
     metalness: 0.25,
-    roughness: 0.8
+    roughness: 0.8,
   });
-  const segments = { high: 16, mid: 10, low: 6 }[tier2];
+  const segments = { high: 16, mid: 10, low: 6 }[tier];
   const matrix = new T.Matrix4();
-  function box(parent, w, h, d, x, y, z, mat = metal) {
-    const m = new T.Mesh(new T.BoxGeometry(w, h, d), mat);
+  function box(parent, w, h, d, x, y, z, mat = metal, geometry = null) {
+    const m = new T.Mesh(geometry ?? new T.BoxGeometry(w, h, d), mat);
     m.position.set(x, y, z);
-    m.castShadow = tier2 !== "low" || w * d >= 80;
+    m.castShadow = tier !== "low" || w * d >= 80;
     m.receiveShadow = true;
     parent.add(m);
     return m;
@@ -1026,7 +1982,7 @@ function createInstallation(T, {
       matrix.makeTranslation(...positions[i]);
       m.setMatrixAt(i, matrix);
     }
-    m.castShadow = tier2 !== "low";
+    m.castShadow = tier !== "low";
     m.receiveShadow = true;
     parent.add(m);
     return m;
@@ -1042,12 +1998,13 @@ function createInstallation(T, {
     const mat = new T.MeshBasicMaterial({
       map: new T.CanvasTexture(canvas),
       transparent: true,
-      depthWrite: false
+      depthWrite: false,
     });
-    const m = new T.Mesh(new T.PlaneGeometry(w, w * 96 / 512), mat);
+    const m = new T.Mesh(new T.PlaneGeometry(w, (w * 96) / 512), mat);
     m.position.set(x, y, z);
     parent.add(m);
   }
+  // The crew ferry shares the articulated gear with the surveyors.
   function probe(registration, role, x, z) {
     const name = registration + " / " + role;
     const ground = heightAt(x, z);
@@ -1059,61 +2016,167 @@ function createInstallation(T, {
       if (result.group !== placeholder) return;
       const rig = surveyor.cloneLandingRig?.({ x, z, ground, heightAt });
       const g = rig?.group ?? surveyor.group.clone(true);
-      registerLanderClone(g, registration);
+      const ferry = registration === "H-01" ? buildCrewFerry(T, g, tier, rig?.landingSnapshot()) : null;
+      if (ferry) {
+        const stencil = markingBatch(g, tier);
+        for (const side of [-1, 1]) {
+          stencil.project("H-01", [ferry.hull], [side * 3, 2.79, 0],
+            [0, 0, -side], [0, 1, 0], 1.03, .29, true, .009);
+        }
+        stencil.finish();
+      } else registerLanderClone(g, registration);
       g.position.set(x, ground, z);
       rig?.setLandingContact(0, 1100);
       g.rotation.set(0, 0, 0);
       g.name = name;
       root.add(g);
-      const ramp = g.children.find(
-        (o) => o.isGroup && Math.abs(o.position.y - surveyor.site.dock.floorY) < 0.01 && Math.abs(o.position.z - surveyor.site.dock.hatchZ) < 0.01
+      const dock = ferry?.dock ?? surveyor.site.dock;
+      const ramp = ferry?.ramp ?? g.children.find(
+        (o) =>
+          o.isGroup &&
+          Math.abs(o.position.y - dock.floorY) < 0.01 &&
+          Math.abs(o.position.z - dock.hatchZ) < 0.01,
       );
-      label(g, name, 0, 4.3, -3.62, 2.2);
-      Object.assign(result, { group: g, ramp, rig });
+      if (!ferry) label(g, name, 0, 4.3, -3.62, 2.2);
+      const missionBay = ferry ? null : addSettlementBay(T, g, registration, dock, ramp);
+      const handrails = ferry?.handrails;
+      if (missionBay && !existing) setSurveyBayDeployment(missionBay, 0);
+      const run = dock.hatchZ - dock.entryZ;
+      const nominalLength = ferry?.nominalLength ?? run / (Math.cos(dock.openAngle) * dock.extension);
+      const toeHeight = Math.max(...[-dock.halfWidth, 0, dock.halfWidth].map(
+        offset => heightAt(x + offset, z + dock.entryZ)
+      ));
+      // Two rigid wheel tracks share the last deck plate's upper edge. Each
+      // reaches its own elevation on the cross-slope at the unloading site.
+      const toeTracks = [];
+      if (ramp && missionBay && rig?.rampHeight) {
+        const headZ = dock.entryZ + .12, span = 2.10;
+        const mainAngle = Math.atan2(toeHeight - ground - dock.floorY, run);
+        for (const lane of [-.65, .65]) {
+          const headY = rig.rampHeight(lane, headZ, mainAngle, run, 0);
+          const tipY = heightAt(x + lane, z + headZ - span) - ground + .005;
+          const length = Math.hypot(span, tipY - headY);
+          const pivot = new T.Group();
+          pivot.name = "wheel-lane-toe-track";
+          pivot.position.set(lane, headY, headZ);
+          pivot.visible = false;
+          g.add(pivot);
+          const plate = box(pivot, .8, .07, length, 0, 0, 0, metal);
+          plate.geometry.translate(0, -.035, -length / 2);
+          toeTracks.push({pivot, plate, length, headZ, headY, span, tipY,
+            angle: Math.atan2(tipY - headY, span), mainAngle});
+        }
+      }
+      Object.assign(result, { group: g, ramp, rig, handrails, missionBay, toeTracks, run, nominalLength, toeHeight,
+        floorY: dock.floorY, poseStairs: ferry?.poseStairs });
     }
     return result;
   }
-  const b = probe("TR-Q2", "POWER", -1422, 3160), c = probe("TR-Q3", "ASSEMBLY", -1360, 3170);
+  const b = probe("TR-Q2", "POWER", -1422, 3160),
+    c = probe("TR-Q3", "ASSEMBLY", -1360, 3170);
   const crew = probe("H-01", "CREW TRANSFER", -1360, 3442);
   const cargo = new T.Group();
   cargo.name = "X04-X05-cargo-descent-platform";
   root.add(cargo);
-  const cx = -1448, cz = 3420, cy = Math.max(
-    ...[-11, 0, 11].flatMap(
-      (x) => [-19, 0, 19].map((z) => heightAt(cx + x, cz + z))
-    )
-  );
-  box(cargo, 27, 2.6, 42, 0, 5.1, 0, dark);
-  box(cargo, 26.5, 0.35, 41, 0, 6.6, 0);
-  repeated(
-    cargo,
-    new T.BoxGeometry(0.7, 2.4, 38),
-    [-12.5, 12.5].map((x) => [x, 7.9, 0])
-  );
-  repeated(
-    cargo,
-    new T.BoxGeometry(22, 0.8, 0.8),
-    [-20, 20].map((z) => [0, 8, z])
-  );
-  const feet = [];
-  for (const x of [-23.5, 23.5])
-    for (const z of [-18, 18])
-      feet.push([x, heightAt(cx + x, cz + z) - cy + 0.2, z]);
-  repeated(cargo, new T.CylinderGeometry(2, 2, 0.45, segments), feet, dark);
-  for (const p of feet) {
-    const leg = new T.Mesh(
-      new T.CylinderGeometry(0.4, 0.55, 1, segments),
-      metal
+  // Natural bench east of the habitat route. The four feet span 41.4 × 42.2
+  // and the two west outriggers widen the working footprint during offload.
+  const cx = -1352,
+    cz = 3400,
+    cy = Math.max(
+      ...[-11, 0, 11].flatMap((x) =>
+        [-19, 0, 19].map((z) => heightAt(cx + x, cz + z)),
+      ),
     );
-    leg.position.set(p[0], (6.5 + p[1]) / 2, p[2]);
-    leg.scale.y = 6.5 - p[1];
-    cargo.add(leg);
+  const supportBoxes = new Map();
+  function supportBox(parent, w, h, d, x, y, z, material) {
+    const key = [w, h, d].join("/");
+    if (!supportBoxes.has(key)) supportBoxes.set(key, new T.BoxGeometry(w, h, d));
+    return box(parent, w, h, d, x, y, z, material, supportBoxes.get(key));
   }
+  const ivory = new T.MeshStandardMaterial({ color: 0xb9b8a9, roughness: 0.68, metalness: 0.37 });
+  const tyre = new T.MeshStandardMaterial({ color: 0x464744, roughness: 0.92, metalness: 0.035 });
+  const treadRubber = new T.MeshStandardMaterial({
+    color: 0x53534c,
+    roughness: 0.95,
+    metalness: 0.02,
+  });
+  const cladding = settlementFinish(ivory,tier,0.027);
+  const cargoContact = settlementFinish(metal,tier,0.024);
+  const moldedTyre = settlementFinish(tyre,tier,0.018);
+  const treadFinish = settlementFinish(treadRubber,tier,0.022);
+  const glazing = new T.MeshStandardMaterial({ color: 0x223039, roughness: 0.24, metalness: 0.46 });
+  const up = new T.Vector3(0, 1, 0);
+  function member(parent, start, end, width, depth, material) {
+    const direction = new T.Vector3().subVectors(end, start);
+    const beam = supportBox(parent, width, direction.length(), depth, 0, 0, 0, material);
+    beam.position.copy(start).add(end).multiplyScalar(0.5);
+    beam.quaternion.setFromUnitVectors(up, direction.normalize());
+    return beam;
+  }
+  // Deep side keels leave enough headroom for PORTER's rolling exit.
   repeated(
     cargo,
-    new T.BoxGeometry(48, 0.5, 0.7),
-    [-18, 18].map((z) => [0, 6.4, z])
+    new T.BoxGeometry(5.22, 2.02, 44),
+    [-12.54, 12.54].map((x) => [x, 5.4, 0]),
+    dark,
+  ).name = "cradle-load-keels";
+  supportBox(cargo, 20.0, 0.32, 44, 0, 6.33, 0, metal).name = "cradle-clearance-deck";
+  const deckPlate = settlementSurfaceUV(new T.BoxGeometry(30.7,0.42,44.3),"deck",tier,"upper");
+  box(cargo,30.7,0.42,44.3,0,6.55,0,cladding,deckPlate).name = "cradle-cargo-deck-plates";
+  repeated(
+    cargo,
+    settlementSurfaceUV(new T.BoxGeometry(1.0,2.45,8.15),"cover",tier),
+    [-15.1, 15.1].flatMap((x) => [-17.3, -8.65, 0, 8.65, 17.3].map((z) => [x, 5.29, z])),
+    cladding,
   );
+  repeated(
+    cargo,
+    new T.BoxGeometry(5.21, 2.25, 0.65),
+    [-22.02, 22.02].flatMap((z) => [-12.55, 12.55].map((x) => [x, 5.28, z])),
+    ivory,
+  );
+  // The cylinder's bottom face sits on the local load-bearing plane. Sample the
+  // whole perimeter so the bearing plate does not cut a neighboring triangle.
+  const bearingNormal = new T.Vector3(), bearingUp = new T.Vector3(0, 1, 0);
+  const platePose = new T.Group();
+  function seatPlate(x, z, radius, thickness) {
+    const h = heightAt(x, z);
+    const dx = (heightAt(x + radius, z) - heightAt(x - radius, z)) / (2 * radius);
+    const dz = (heightAt(x, z + radius) - heightAt(x, z - radius)) / (2 * radius);
+    bearingNormal.set(-dx, 1, -dz).normalize();
+    platePose.quaternion.setFromUnitVectors(bearingUp, bearingNormal);
+    let intercept = h;
+    for (let i = 0; i < 16; i++) {
+      const a = 2 * Math.PI * i / 16;
+      const ox = radius * Math.cos(a), oz = radius * Math.sin(a);
+      intercept = Math.max(intercept, heightAt(x + ox, z + oz) - dx * ox - dz * oz);
+    }
+    platePose.position.set(x - cx, intercept - cy + thickness / (2 * bearingNormal.y), z - cz);
+    platePose.updateMatrix();
+    return platePose.position.y;
+  }
+  const feet = [];
+  for (const side of [-1, 1]) {
+    for (const fore of [-1, 1]) {
+      const x = side * 20.7,
+        z = fore * 21.1;
+      const h = heightAt(cx + x, cz + z) - cy;
+      feet.push([x, h + 0.22, z]);
+      const mount = new T.Vector3(side * 14.4, 5.76, fore * 17.9);
+      const foot = new T.Vector3(x, h + 0.48, z);
+      member(cargo, mount, foot, 0.95, 1.13, metal).name = "cradle-raked-leg";
+      const knee = foot.clone().lerp(mount, 0.4);
+      member(cargo, new T.Vector3(side * 13.7, 4.36, fore * 14.45), knee, 0.53, 0.53, dark);
+      member(cargo, foot, foot.clone().lerp(mount, 0.29), 0.61, 1.18, ivory);
+    }
+  }
+  const landingPads = repeated(cargo, new T.CylinderGeometry(1.35, 2.13, 0.45, segments), feet, metal);
+  landingPads.name = "cradle-landing-pads";
+  for (let i = 0; i < feet.length; i++) {
+    const [x, , z] = feet[i];
+    seatPlate(cx + x, cz + z, 2.13, 0.45);
+    landingPads.setMatrixAt(i, platePose.matrix);
+  }
   repeated(
     cargo,
     new T.CylinderGeometry(0.8, 1.4, 4, segments, 1, true),
@@ -1121,29 +2184,33 @@ function createInstallation(T, {
       [-18, 2.8, -23],
       [18, 2.8, -23],
       [-18, 2.8, 23],
-      [18, 2.8, 23]
+      [18, 2.8, 23],
     ],
-    dark
+    dark,
   );
+  // Four powered descent pods are integrated into the load-bearing frame.
+  // The exhaust follows the authored descent interval; it is not a fluid solver.
   const descentPods = [-18, 18].flatMap((x) => [-23, 23].map((z) => [x, z]));
   repeated(
     cargo,
     new T.CylinderGeometry(1.5, 1.2, 3, segments),
     descentPods.map(([x, z]) => [x, 6.2, z]),
-    metal
+    metal,
   );
   repeated(
     cargo,
     new T.CylinderGeometry(0.65, 0.9, 1.4, segments),
     descentPods.map(([x, z]) => [x, 8.3, z]),
-    dark
+    dark,
   );
+  // Scene-scale approximation: a narrow exhaust sheet carries turbulent
+  // density downward. Suspended dust is a separate response to ground contact.
   const nozzleExitY = 0.78;
   const fogUniforms = () => ({
-    fogColor: { value: new T.Color(16777215) },
-    fogDensity: { value: 25e-5 },
+    fogColor: { value: new T.Color(0xffffff) },
+    fogDensity: { value: 0.00025 },
     fogNear: { value: 1 },
-    fogFar: { value: 2e3 }
+    fogFar: { value: 2000 },
   });
   const noiseGLSL = `
     float hash(vec2 p) {
@@ -1217,7 +2284,7 @@ function createInstallation(T, {
   const exhaust = descentPods.map(([x, z], i) => {
     const material = new T.ShaderMaterial({
       name: "cargo-descent-exhaust",
-      defines: tier2 === "low" ? {} : { FINE_FLOW: 1 },
+      defines: tier === "low" ? {} : { FINE_FLOW: 1 },
       uniforms: {
         ...fogUniforms(),
         uColor: { value: new T.Color(0x849197) },
@@ -1225,7 +2292,7 @@ function createInstallation(T, {
         uClock: { value: 0 },
         uLength: { value: 0 },
         uSeed: { value: i * 2.83 },
-        uStrength: { value: 0 }
+        uStrength: { value: 0 },
       },
       vertexShader: plumeVertex,
       fragmentShader: plumeFragment,
@@ -1233,7 +2300,7 @@ function createInstallation(T, {
       depthWrite: false,
       side: T.DoubleSide,
       forceSinglePass: true,
-      fog: true
+      fog: true,
     });
     const plume = new T.Mesh(exhaustShape, material);
     plume.name = `cargo-descent-plume-${i}`;
@@ -1288,10 +2355,10 @@ function createInstallation(T, {
   });
   chamberLight.visible = false;
   cargo.add(chamberLight);
-  const dustPerPod = { high: 15, mid: 10, low: 6 }[tier2];
+  const dustPerPod = { high: 15, mid: 10, low: 6 }[tier];
   const dustMaterial = new T.ShaderMaterial({
     name: "cargo-descent-surface-wash",
-    uniforms: { ...fogUniforms(), uColor: { value: new T.Color(7431772) } },
+    uniforms: { ...fogUniforms(), uColor: { value: new T.Color(0x71665c) } },
     vertexShader: `
       varying vec2 vUv;
       varying float vOpacity;
@@ -1329,45 +2396,49 @@ function createInstallation(T, {
     transparent: true,
     depthWrite: false,
     forceSinglePass: true,
-    fog: true
+    fog: true,
   });
   const dust = new T.InstancedMesh(
     new T.PlaneGeometry(2, 2),
     dustMaterial,
-    descentPods.length * dustPerPod
+    descentPods.length * dustPerPod,
   );
   dust.name = "cargo-descent-ground-dust";
   dust.frustumCulled = false;
   dust.visible = false;
   root.add(dust);
   const dustColor = new T.Color();
-  const dustParticles = descentPods.flatMap(
-    ([x, z], pod) => Array.from({ length: dustPerPod }, (_, i) => {
-      const seed = (i * 37 + pod * 53 + 17) % 137 / 137;
-      const direction2 = Math.atan2(z, x) + (seed - 0.5) * 3.4;
+  const dustParticles = descentPods.flatMap(([x, z], pod) =>
+    Array.from({ length: dustPerPod }, (_, i) => {
+      const seed = ((i * 37 + pod * 53 + 17) % 137) / 137;
+      const direction = Math.atan2(z, x) + (seed - 0.5) * 3.4;
       return {
-        x: Math.cos(direction2),
-        z: Math.sin(direction2),
+        x: Math.cos(direction),
+        z: Math.sin(direction),
         seed,
         offset: i / dustPerPod,
-        speed: 0.75 + 0.5 * seed
+        speed: 0.75 + 0.5 * seed,
       };
-    })
+    }),
   );
-  const dustOpacity = { high: 0.54, mid: 0.64, low: 0.8 }[tier2];
-  function updateDust(pod, state2, time) {
-    const start2 = pod * dustPerPod;
-    for (let i = start2; i < start2 + dustPerPod; i++) {
+  const dustOpacity = { high: 0.54, mid: 0.64, low: 0.8 }[tier];
+  function updateDust(pod, state, time) {
+    const start = pod * dustPerPod;
+    for (let i = start; i < start + dustPerPod; i++) {
       const p = dustParticles[i];
       const progress = time * 0.75 + p.offset;
       const age = progress - Math.floor(progress);
-      const distance = age * state2.washRadius * p.speed;
-      const x = state2.worldX + p.x * distance;
-      const z = state2.worldZ + p.z * distance;
+      const distance = age * state.washRadius * p.speed;
+      const x = state.worldX + p.x * distance;
+      const z = state.worldZ + p.z * distance;
       const width = 1.25 + 4.9 * age;
       const height = 0.65 + 1.45 * age;
       const y = heightAt(x, z) + height * (0.65 + 0.3 * age);
-      const opacity = dustOpacity * state2.washStrength * phase(age, 0, 0.14) * (1 - phase(age, 0.35, 1));
+      const opacity =
+        dustOpacity *
+        state.washStrength *
+        phase(age, 0, 0.14) *
+        (1 - phase(age, 0.35, 1));
       matrix.makeScale(width, height, 1);
       matrix.setPosition(x, y, z);
       dust.setMatrixAt(i, matrix);
@@ -1390,15 +2461,19 @@ function createInstallation(T, {
       strength: 0,
       length: 0,
       washStrength: 0,
-      washRadius: 0
-    }))
+      washRadius: 0,
+    })),
   };
   let propulsionGroundFall = NaN;
   function updatePropulsion(t, fall) {
+    // d²[240 * (1 - smootherstep(u))]/dt², in authored scene units.
+    // The dimensionless support budget is an artistic throttle approximation;
+    // it does not infer vehicle mass, fuel flow, or an atmospheric solution.
     const descentTime = CARGO_TOUCHDOWN - 162;
-    const u = clamp6((t - 162) / descentTime);
-    const acceleration = -240 / (descentTime * descentTime) * 60 * u * (1 - u) * (1 - 2 * u);
-    const support = clamp6(0.64 + 0.17 * acceleration);
+    const u = clamp((t - 162) / descentTime);
+    const acceleration =
+      (-240 / (descentTime * descentTime)) * 60 * u * (1 - u) * (1 - 2 * u);
+    const support = clamp(0.64 + 0.17 * acceleration);
     const ignition = phase(t, 162, 163.4);
     const shutdown = 1 - phase(t, CARGO_TOUCHDOWN, CARGO_TOUCHDOWN + 1.4);
     const aftermath = 1 - phase(t, CARGO_TOUCHDOWN, CARGO_TOUCHDOWN + 3);
@@ -1410,39 +2485,44 @@ function createInstallation(T, {
     lipMaterial.uniforms.uStrength.value = throttle;
     if (fall !== propulsionGroundFall) {
       for (let i = 0; i < propulsion.pods.length; i++) {
-        const state2 = propulsion.pods[i];
-        state2.worldX = cargo.position.x + state2.x;
-        state2.worldZ = cargo.position.z + state2.z;
-        state2.groundHeight = heightAt(state2.worldX, state2.worldZ);
-        state2.clearance = Math.max(
+        const state = propulsion.pods[i];
+        state.worldX = cargo.position.x + state.x;
+        state.worldZ = cargo.position.z + state.z;
+        state.groundHeight = heightAt(state.worldX, state.worldZ);
+        state.clearance = Math.max(
           0,
-          cargo.position.y + nozzleExitY - state2.groundHeight
+          cargo.position.y + nozzleExitY - state.groundHeight,
         );
       }
       propulsionGroundFall = fall;
     }
     dust.visible = false;
     for (let i = 0; i < exhaust.length; i++) {
-      const state2 = propulsion.pods[i];
+      const state = propulsion.pods[i];
       const plume = exhaust[i];
       const nominalLength = 4 + 17 * support;
       const length = Math.min(
         nominalLength,
-        Math.max(0, state2.clearance - 0.18)
+        Math.max(0, state.clearance - 0.18),
       );
-      state2.strength = throttle;
-      state2.length = length * phase(throttle, 0, 0.12);
-      plume.visible = throttle > 1e-3 && state2.length > 0.025;
+      state.strength = throttle;
+      state.length = length * phase(throttle, 0, 0.12);
+      plume.visible = throttle > 0.001 && state.length > 0.025;
       if (plume.visible) {
         const uniforms = plume.material.uniforms;
         uniforms.uClock.value = (t - 162) * (4.1 + 0.16 * i);
-        uniforms.uLength.value = state2.length;
+        uniforms.uLength.value = state.length;
         uniforms.uStrength.value = throttle;
       }
-      const contact = 1 - phase(state2.clearance, 0.54 * nominalLength, nominalLength + 2);
-      state2.washStrength = support * ignition * aftermath * contact;
-      state2.washRadius = 3 + 12 * contact + 3 * phase(t, CARGO_TOUCHDOWN, CARGO_TOUCHDOWN + 3);
-      if (state2.washStrength > 1e-3) dust.visible = true;
+
+      // Dust only lifts where the jet approaches the ground. It outlasts
+      // the nozzle briefly and keeps dispersing after the platform stops.
+      const contact =
+        1 - phase(state.clearance, 0.54 * nominalLength, nominalLength + 2);
+      state.washStrength = support * ignition * aftermath * contact;
+      state.washRadius =
+        3 + 12 * contact + 3 * phase(t, CARGO_TOUCHDOWN, CARGO_TOUCHDOWN + 3);
+      if (state.washStrength > 0.001) dust.visible = true;
     }
     if (dust.visible) {
       for (let i = 0; i < propulsion.pods.length; i++)
@@ -1451,122 +2531,336 @@ function createInstallation(T, {
       dust.instanceColor.needsUpdate = true;
     }
   }
-  label(cargo, "X04 / X05 \xB7 SURFACE CARGO", 0, 7, -21.08, 15);
+  label(cargo, "X04 / X05 · SURFACE CARGO", 0, 7, -21.08, 15);
+  // End-mounted portals leave the entire lateral unloading corridor open.
+  // No upright lies in the swept volume of a 24 m habitat module.
   for (const x of [-18, 18])
     for (const z of [-23, 23]) {
-      const arm = box(cargo, 1.2, 1.2, 1, 0, 5.8, 0);
-      const a = new T.Vector3(Math.sign(x) * 10, 5.8, Math.sign(z) * 18), b2 = new T.Vector3(x, 5.8, z);
-      arm.position.copy(a).add(b2).multiplyScalar(0.5);
-      arm.scale.z = a.distanceTo(b2);
+      const arm = supportBox(cargo, 1.2, 1.2, 1, 0, 5.8, 0);
+      const a = new T.Vector3(Math.sign(x) * 10, 5.8, Math.sign(z) * 18),
+        b = new T.Vector3(x, 5.8, z);
+      arm.position.copy(a).add(b).multiplyScalar(0.5);
+      arm.scale.z = a.distanceTo(b);
       arm.quaternion.setFromUnitVectors(
         new T.Vector3(0, 0, 1),
-        b2.sub(a).normalize()
+        b.sub(a).normalize(),
       );
     }
-  repeated(
-    cargo,
-    new T.BoxGeometry(0.8, 23, 0.8),
-    [-10, 10].flatMap((x) => [-26, 26].map((z) => [x, 18.5, z]))
-  );
-  repeated(
-    cargo,
-    new T.BoxGeometry(84, 1.5, 1.4),
-    [-26, 26].map((z) => [0, 30, z])
+  // One longitudinal portal leaves both flanks open for a lateral handoff.
+  const craneHeight = 25.8;
+  const crane = new T.Group();
+  crane.name = "cradle-single-portal";
+  cargo.add(crane);
+  const portalCladding = settlementSurfaceUV(new T.BoxGeometry(0.92,14.2,1.76),"cover",tier);
+  for (const sign of [-1, 1]) {
+    const z = sign * 21.1;
+    supportBox(crane, 4.2, 0.7, 2.72, 0, 7.08, z, ivory);
+    supportBox(crane, 1.82, 19.18, 1.65, 0, 16.8, z, metal);
+    box(crane,0.92,14.2,1.76,0,16.1,z,cladding,portalCladding);
+    for (const side of [-1, 1]) {
+      member(
+        crane,
+        new T.Vector3(side * 3.85, 6.83, z),
+        new T.Vector3(side * 0.56, 11.14, z),
+        0.48,
+        0.54,
+        metal,
+      );
+    }
+  }
+  supportBox(crane, 1.82, 1.51, 43.6, 0, 27.03, 0, ivory).name = "cradle-portal-header";
+  const carriage = new T.Group();
+  carriage.name = "cradle-travelling-winch";
+  crane.add(carriage);
+  supportBox(carriage, 3.1, 1.49, 3.1, 0, 26.67, 0, metal);
+  const jib = Array.from({ length: 5 }, (_, i) =>
+    supportBox(carriage, 10.5, 1.03 - i * 0.13, 1.5 - i * 0.19, 0, craneHeight, 0, i % 2 ? metal : dark),
   );
   const gantry = new T.Group();
+  gantry.name = "cradle-hoist-trolley";
   cargo.add(gantry);
-  box(gantry, 1.2, 1.2, 53, 0, 31, 0);
-  const cableAxis = new T.Vector3(0, 1, 0), cableDirection = new T.Vector3();
+  const trolley = supportBox(gantry, 1.8, 0.78, 1.8, 0, craneHeight - 0.67, 0, ivory);
+  // Telescoping ground outriggers support the temporary port-side cantilever.
+  const outriggers = [];
+  for (const fore of [-1, 1]) {
+    const start = new T.Vector3(-14.0, 5.0, fore * 20.7);
+    // The forward brace opens wider to clear the cab at the two short-pallet stations.
+    const end = new T.Vector3(-42.0, 4.94, fore > 0 ? 38 : -31.8);
+    const padY = seatPlate(cx + end.x, cz + end.z, 1.54, 0.35);
+    const ram = member(cargo, start, end, 0.85, 0.98, metal);
+    ram.name = "cradle-handoff-outrigger";
+    const jack = supportBox(cargo, 0.68, 1, 0.68, 0, 0, 0, metal);
+    const pad = new T.Mesh(new T.CylinderGeometry(0.98, 1.54, 0.35, segments), dark);
+    pad.name = "cradle-outrigger-foot";
+    pad.quaternion.copy(platePose.quaternion);
+    cargo.add(pad);
+    outriggers.push({ start, end, padY, ram, jack, pad });
+  }
+  // Short chord chains show slack only after another support takes the load.
+  const cableAxis = new T.Vector3(0, 1, 0),
+    cableDirection = new T.Vector3();
   function suspension(parent, width) {
     const group = new T.Group();
     parent.add(group);
-    const pieces = Array.from(
-      { length: tier2 === "low" ? 2 : 3 },
-      () => box(group, width, 1, width, 0, 0, 0, dark)
+    const pieces = Array.from({ length: tier === "low" ? 2 : 3 }, () =>
+      supportBox(group, width, 1, width, 0, 0, 0, dark),
     );
     return { group, pieces, slack: 0 };
   }
-  function shapeSuspension(line, x, top, bottom, z, slack) {
+  function shapeSuspension(line, x, top, bottom, z, slack, bottomOffset = 0) {
     line.slack = slack;
     const count = line.pieces.length;
     for (let i = 0; i < count; i++) {
-      const u = i / count, v = (i + 1) / count;
-      const ax = x + slack * 4 * u * (1 - u), bx = x + slack * 4 * v * (1 - v), ay = top + (bottom - top) * u, by = top + (bottom - top) * v;
+      const u = i / count,
+        v = (i + 1) / count;
+      const ax = x + bottomOffset * u + slack * 4 * u * (1 - u),
+        bx = x + bottomOffset * v + slack * 4 * v * (1 - v),
+        ay = top + (bottom - top) * u,
+        by = top + (bottom - top) * v;
       const piece = line.pieces[i];
       piece.position.set((ax + bx) / 2, (ay + by) / 2, z);
       cableDirection.set(bx - ax, by - ay, 0);
       const length = cableDirection.length();
-      piece.scale.y = Math.max(1e-4, length);
-      if (length > 1e-4)
+      piece.scale.y = Math.max(0.0001, length);
+      if (length > 0.0001)
         piece.quaternion.setFromUnitVectors(
           cableAxis,
-          cableDirection.multiplyScalar(1 / length)
+          cableDirection.multiplyScalar(1 / length),
         );
     }
   }
   const hoist = suspension(gantry, 0.16);
-  const hook = box(gantry, 0.7, 0.36, 0.7, 0, 25, 0, mark);
+  const hook = supportBox(gantry, 0.7, 0.36, 0.7, 0, 25, 0, mark);
   function setHoist(bottom, z, slack = 0) {
-    shapeSuspension(hoist, 0, 30.2, Math.min(30.15, bottom), z, slack);
+    carriage.position.z = trolley.position.z = z;
+    const travel = Math.sign(gantry.position.x) * Math.max(0, Math.abs(gantry.position.x) - 4.15);
+    for (let i = 0; i < jib.length; i++) jib[i].position.x = (travel * i) / (jib.length - 1);
+    shapeSuspension(hoist, 0, craneHeight - 1.05, Math.min(craneHeight - 1.08, bottom), z, slack);
     hook.position.set(0, bottom - 0.18, z);
   }
   const stowLines = [];
   for (const x of [-5.5, 5.5])
     for (const z of [-19.8, 5.8])
-      stowLines.push(box(cargo, 0.07, 1, 0.07, x, 3, z, dark));
-  const locks = [];
-  for (const x of [-7, 7])
-    for (const z of [-12, 12])
-      locks.push(box(cargo, 0.4, 1.2, 1, x, 7.5, z, mark));
+      stowLines.push(supportBox(cargo, 0.07, 1, 0.07, x, 3, z, dark));
   const carrier = new T.Group();
   carrier.name = "heavy-module-transporter";
   root.add(carrier);
-  for (const x of [-5.5, 5.5]) box(carrier, 0.7, 1, 28, x, 1.8, 0, dark);
+  // Open-ended load bed: the two deep body sills pass outside a seated module.
+  // The closed cab is on the positive-Z end, which leaves the site first.
+  const chassis = new T.Group();
+  chassis.name = "porter-terrain-following-chassis";
+  carrier.add(chassis);
+  repeated(
+    chassis,
+    new T.BoxGeometry(1.3, 2.2, 27.4),
+    [-5.55, 5.55].map((x) => [x, 4.17, 0]),
+    ivory,
+  ).name = "porter-fork-sills";
+  repeated(
+    chassis,
+    new T.BoxGeometry(2.44, 1.72, 1.46),
+    [-6.12, 6.12].flatMap((x) => [-12.95, -6.65, 0, 6.65, 12.95].map((z) => [x, 3.74, z])),
+    metal,
+  );
+  const crowns = repeated(
+    chassis,
+    new T.BoxGeometry(2.18, 0.47, 2.62),
+    [-6.99, 6.99].flatMap((x) => [-10, -3.3, 3.3, 10].map((z) => [x, 5.88, z])),
+    ivory,
+  );
+  crowns.name = "porter-wheel-fenders";
+  for (const sign of [-1, 1]) {
+    repeated(
+      chassis,
+      new T.BoxGeometry(2.18, 0.39, 1.87).rotateX(sign * 0.47),
+      [-6.99, 6.99].flatMap((x) => [-10, -3.3, 3.3, 10].map((z) => [x, 5.45, z + sign * 2.05])),
+      ivory,
+    );
+  }
+  supportBox(chassis, 14.95, 1.65, 5.22, 0, 3.95, 15.18, ivory);
+  supportBox(chassis, 14.77, 0.72, 0.74, 0, 3.63, 17.7, metal).name = "porter-front-bumper";
+  const saddleShoes = [];
+  const saddleFace = settlementSurfaceUV(new T.BoxGeometry(1,0.44,1.31),"bearing",tier,"upper");
+  for (const side of [-1, 1]) {
+    for (const station of [-8, 8]) {
+      const shoe = box(carrier, 1, 0.44, 1.31, side * 5.62, 4.2, station, cargoContact, saddleFace);
+      saddleShoes.push({ shoe, side, station });
+    }
+  }
+  // During platform descent the unoccupied driving cab settles into its transport recess.
+  const cab = new T.Group();
+  cab.name = "porter-observation-cab";
+  chassis.add(cab);
+  const cabGeo = new T.BoxGeometry(12.6, 2.74, 4.9);
+  const cabVertices = cabGeo.attributes.position;
+  for (let i = 0; i < cabVertices.count; i++) {
+    const upper = cabVertices.getY(i) > 0;
+    const front = cabVertices.getZ(i) > 0;
+    cabVertices.setXYZ(
+      i,
+      cabVertices.getX(i) * (upper ? 0.89 : 1),
+      cabVertices.getY(i),
+      cabVertices.getZ(i) - (upper && front ? 1.42 : 0),
+    );
+  }
+  cabGeo.computeVertexNormals();
+  settlementSurfaceUV(cabGeo,"cover",tier,"cab");
+  const cabinShell = new T.Mesh(cabGeo, cladding);
+  cabinShell.castShadow = cabinShell.receiveShadow = true;
+  cab.add(cabinShell);
+  for (const side of [-1, 1]) {
+    const pane = supportBox(cab, 5.23, 1.9, 0.11, side * 2.7, 0.13, 1.76, glazing);
+    pane.rotation.x = -Math.atan2(1.42, 2.74);
+    const sidePane = supportBox(cab, 0.085, 1.55, 2.02, side * 5.95, 0.15, -0.43, glazing);
+    sidePane.rotation.z = side * Math.atan2(0.69, 2.74);
+  }
+  const portalBase = 5.04,
+    portalTravel = 11.56;
   const portal = new T.Group();
+  portal.name = "porter-two-lift-portals";
+  portal.position.y = portalBase;
   carrier.add(portal);
   repeated(
     portal,
-    new T.BoxGeometry(0.45, 14, 0.45),
-    [-5.5, 5.5].flatMap((x) => [-12.8, 12.8].map((z) => [x, 9, z]))
+    new T.BoxGeometry(0.91, portalTravel, 0.99),
+    [-5.55, 5.55].flatMap((x) => [-8, 8].map((z) => [x, portalTravel / 2, z])),
+    metal,
   );
-  repeated(
-    portal,
-    new T.BoxGeometry(11.5, 0.5, 0.6),
-    [-12.8, 12.8].map((z) => [0, 16, z])
-  );
-  repeated(
-    portal,
-    new T.BoxGeometry(0.45, 0.45, 26),
-    [-5.5, 5.5].map((x) => [x, 16, 0])
-  );
-  const slings = [];
-  for (const x of [-3, 3])
-    for (const z of [-8, 8]) slings.push(suspension(carrier, 0.07));
-  const wheelGeo = new T.CylinderGeometry(1.2, 1.2, 0.8, segments);
-  wheelGeo.rotateZ(Math.PI / 2);
-  const wheels = [];
-  for (const x of [-5.8, 5.8])
-    for (const z of [-10, -3.3, 3.3, 10]) {
-      const w = new T.Mesh(wheelGeo, dark);
-      w.position.set(x, 1.2, z);
-      carrier.add(w);
-      wheels.push(w);
+  // Each crosshead opens for a side load. The halves close above the module.
+  const liftHeads = [];
+  for (const side of [-1, 1]) {
+    for (const z of [-8, 8]) {
+      const beam = supportBox(portal, 1, 0.87, 1.15, side * 5.55, portalTravel, z, ivory);
+      beam.name = "porter-retractable-crosshead";
+      liftHeads.push({ beam, side });
     }
-  const wheelLinks = wheels.map(
-    (w) => box(carrier, 0.18, 1, 0.18, w.position.x, 1.5, w.position.z, dark)
+  }
+  repeated(
+    portal,
+    new T.BoxGeometry(0.98, 1.24, 1.36),
+    [-5.55, 5.55].flatMap((x) => [-8, 8].map((z) => [x, portalTravel - 0.47, z])),
+    ivory,
+  );
+  const levellers = [];
+  for (const side of [-1, 1]) {
+    for (const z of [-8, 8]) {
+      const x = side * 5.55;
+      supportBox(chassis, 1.42, 1.13, 1.58, x, 4.67, z, metal);
+      const jack = supportBox(carrier, 0.87, 1, 0.89, x, 5, z, dark);
+      levellers.push({ jack, x, z });
+    }
+  }
+  // The longitudinal winch carriages travel between the two crossheads for
+  // short equipment pallets, and park directly under them for habitat collars.
+  const slingRails = [], slingBlocks = [], slings = [];
+  for (const side of [-1, 1]) {
+    const rail = new T.Group();
+    portal.add(rail);
+    slingRails.push(rail);
+    supportBox(rail, 0.45, 0.54, 16.65, 0, portalTravel - 0.33, 0, metal).name = "porter-winch-track";
+    for (const station of [-1, 1]) {
+      const block = supportBox(rail, 0.92, 0.63, 0.83, 0, portalTravel - 0.45, station * 8, dark);
+      block.name = "porter-sling-carriage";
+      slingBlocks.push(block);
+      const sling = suspension(carrier, 0.09);
+      sling.group.name = "porter-suspension";
+      slings.push(sling);
+    }
+  }
+  const wheelRadius = 2.82,
+    wheelHalfWidth = 0.86,
+    treadCount = tier === "low" ? 16 : 24;
+  const wheelGeo = new T.CylinderGeometry(
+    2.65,
+    2.65,
+    2 * wheelHalfWidth,
+    tier === "low" ? 24 : 36,
+    4,
+  );
+  const sidewalls = wheelGeo.attributes.position;
+  for (let i = 0; i < sidewalls.count; i++) {
+    const radius = 1 - 0.14 * (Math.abs(sidewalls.getY(i)) / wheelHalfWidth) ** 3;
+    sidewalls.setXYZ(i, sidewalls.getX(i) * radius, sidewalls.getY(i), sidewalls.getZ(i) * radius);
+  }
+  wheelGeo.rotateZ(Math.PI / 2);
+  wheelGeo.computeVertexNormals();
+  settlementSurfaceUV(wheelGeo,"sidewall",tier,"rim");
+  const treadTemplate = new T.InstancedMesh(
+    settlementSurfaceUV(new T.BoxGeometry(0.82,0.21,0.43),"shoe",tier,"upper"),
+    treadFinish,
+    treadCount * 2,
+  );
+  const lug = new T.Group();
+  for (let i = 0; i < treadCount; i++) {
+    for (let side = 0; side < 2; side++) {
+      const sign = side ? 1 : -1;
+      const a = (2 * Math.PI * (i + side * 0.18)) / treadCount;
+      lug.position.set(sign * 0.395, Math.cos(a) * 2.715, Math.sin(a) * 2.715);
+      lug.rotation.set(a, 0, 0);
+      lug.rotateY(sign * 0.22);
+      lug.updateMatrix();
+      treadTemplate.setMatrixAt(i * 2 + side, lug.matrix);
+    }
+  }
+  const wheels = [];
+  for (const x of [-6.99, 6.99]) {
+    for (const z of [-10, -3.3, 3.3, 10]) {
+      const wheel = new T.Mesh(wheelGeo, moldedTyre);
+      wheel.name = "porter-traction-wheel";
+      wheel.position.set(x, wheelRadius, z);
+      wheel.castShadow = wheel.receiveShadow = true;
+      wheel.add(treadTemplate.clone());
+      carrier.add(wheel);
+      wheels.push(wheel);
+    }
+  }
+  const wheelLinks = wheels.map((w) =>
+    supportBox(carrier, 0.5, 1, 0.73, w.position.x, 3.15, w.position.z, metal),
+  );
+  const endRing = (outer, inner, depth) => settlementSurfaceUV(
+    new T.CylinderGeometry(outer,inner,depth,Math.max(12,segments)).rotateZ(Math.PI / 2),
+    "sidewall",tier,"hub",
   );
   const driveMotors = repeated(
     carrier,
-    new T.CylinderGeometry(0.68, 0.68, 1.05, segments).rotateZ(Math.PI / 2),
-    wheels.map((w) => [
-      w.position.x + Math.sign(w.position.x) * 0.82,
-      w.position.y,
-      w.position.z
-    ]),
-    metal
+    endRing(1.54,1.54,0.32),
+    wheels.map((w) => [w.position.x, w.position.y, w.position.z]),
+    cargoContact,
   );
   driveMotors.name = "independent-wheel-drive-motors";
+  const innerRims = repeated(
+    carrier,
+    endRing(1.42,1.46,0.22),
+    wheels.map((w) => [w.position.x, w.position.y, w.position.z]),
+    cargoContact,
+  );
+  innerRims.name = "porter-inboard-wheel-rims";
+  const hubCaps = repeated(
+    carrier,
+    new T.CylinderGeometry(0.74, 0.98, 0.24, Math.max(12, segments)).rotateZ(Math.PI / 2),
+    wheels.flatMap(w => [[w.position.x, w.position.y, w.position.z], [w.position.x, w.position.y, w.position.z]]),
+    ivory,
+  );
+  hubCaps.name = "porter-two-sided-hubs";
+  // Both exposed flanges carry the wheel bolts when a bogie turns to reverse.
+  const flangeBolts = new T.InstancedMesh(
+    new T.CylinderGeometry(0.13,0.15,0.12,6).rotateZ(Math.PI / 2), dark, 12
+  );
+  for (let i=0; i<6; i++) {
+    const angle = Math.PI*i/3;
+    for (let side=0; side<2; side++) {
+      matrix.makeTranslation((side ? 1 : -1)*1.04,1.17*Math.cos(angle),1.17*Math.sin(angle));
+      flangeBolts.setMatrixAt(2*i+side,matrix);
+    }
+  }
+  for (const wheel of wheels) wheel.add(flangeBolts.clone());
   const motorPivot = new T.Group();
+  const contactCentres = new Float64Array(8);
+  // Include the raised lug corners, which project just beyond the nominal radius.
+  const trackGround = createCarrierGround(heightAt, 2.846, 0.852);
+  let contactX, contactZ, contactYaw, supportHeight, bodyLevel = 0;
+  // Fit the body to the wheel footprint. The work portals stay level on four jacks.
+  // B's folded package fits the existing rover bay. Deployed arrays stay attached.
   const power = new T.Group();
   power.name = "deployable-power-and-relay";
   root.add(power);
@@ -1577,56 +2871,82 @@ function createInstallation(T, {
     const hinge = new T.Group();
     hinge.position.set(side * 0.58, 0.97, 0);
     power.add(hinge);
-    box(hinge, 2.2, 0.045, 1.8, side * 1.1, 0, 0, panels);
-    wings.push({ hinge, side });
+    box(hinge, 1.1, 0.045, 1.8, side * .55, 0, 0, panels);
+    const tip = new T.Group();
+    tip.position.set(side * 1.1, .035, 0);
+    hinge.add(tip);
+    box(tip, 1.1, .045, 1.8, side * .55, .035, 0, panels);
+    wings.push({ hinge, tip, side });
   }
-  box(power, 0.025, 2.5, 0.025, 0, 1.65, 0.65);
-  box(power, 0.5, 0.04, 0.5, 0, 2.9, 0.65);
-  repeated(
+  const antenna = new T.Group();
+  antenna.position.set(0, .95, .65);
+  power.add(antenna);
+  box(antenna, .035, 1.95, .035, 0, .975, 0);
+  const antennaHead = box(power, .5, .04, .5, 0, 2.9, .65);
+  const powerTyres = repeated(
     power,
     new T.CylinderGeometry(0.24, 0.24, 0.16, segments).rotateZ(Math.PI / 2),
     [-0.65, 0.65].flatMap((x) => [-0.7, 0.7].map((z) => [x, 0.24, z])),
-    dark
+    dark,
   );
+  // C carries a connector cart, not a habitat-sized payload.
   const tool = new T.Group();
   tool.name = "connector-and-winch-cart";
   root.add(tool);
   box(tool, 1.25, 0.5, 2.2, 0, 0.65, 0, dark);
   box(tool, 0.4, 0.65, 0.5, 0, 1.2, -0.5);
   box(tool, 0.12, 0.15, 1.1, 0, 1.65, -0.8);
-  repeated(
+  const toolTyres = repeated(
     tool,
     new T.CylinderGeometry(0.28, 0.28, 0.2, segments).rotateZ(Math.PI / 2),
     [
       [-0.65, 0.3, -0.7],
       [0.65, 0.3, -0.7],
       [-0.65, 0.3, 0.7],
-      [0.65, 0.3, 0.7]
+      [0.65, 0.3, 0.7],
     ],
-    dark
+    dark,
   );
+  const coupling = new T.Group();
+  coupling.name = "TR-Q3-alignment-head";
+  tool.add(coupling);
+  coupling.position.set(0, 1.61, -1.2);
+  box(coupling, 0.24, 0.19, 0.86, 0, 0, -0.39, metal);
+  repeated(coupling, new T.CylinderGeometry(0.18, 0.18, 0.22, segments).rotateX(Math.PI / 2), [[0, 0, -0.87]], dark);
+  repeated(coupling, new T.BoxGeometry(0.035, 0.035, 0.16), [[-0.095, 0, -1], [0.095, 0, -1]]);
+  const actuator = box(tool, 0.15, 1, 0.18, 0, 1.5, -0.85, metal);
+  // Park beyond the toe, leaving both ramp edges clear when the plate retracts.
+  const rollOut = -surveyor.site.dock.entryZ + 3.25;
+  const powerParkZ = b.z - rollOut;
   const cableSegments = [];
   const cablePoints = [
-    [-1422, 3154],
-    [-1466, 3154],
+    [b.x, powerParkZ],
+    [-1466, powerParkZ],
     [-1466, 3294],
-    [-1430, 3294]
+    [-1434.77, 3294],
   ];
   const cableLegs = [];
   let cableLength = 0;
   for (let i = 1; i < cablePoints.length; i++) {
-    const from = cablePoints[i - 1], to = cablePoints[i], count = Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / 6);
+    const from = cablePoints[i - 1],
+      to = cablePoints[i],
+      count = Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / 6);
     const offset = cableLength;
     for (let k = 0; k < count; k++) {
-      const x = from[0] + (to[0] - from[0]) * k / count, z = from[1] + (to[1] - from[1]) * k / count, nx = from[0] + (to[0] - from[0]) * (k + 1) / count, nz = from[1] + (to[1] - from[1]) * (k + 1) / count;
-      const a = new T.Vector3(x, heightAt(x, z) + 0.23, z), v = new T.Vector3(nx, heightAt(nx, nz) + 0.23, nz), length = a.distanceTo(v);
+      const x = from[0] + ((to[0] - from[0]) * k) / count,
+        z = from[1] + ((to[1] - from[1]) * k) / count,
+        nx = from[0] + ((to[0] - from[0]) * (k + 1)) / count,
+        nz = from[1] + ((to[1] - from[1]) * (k + 1)) / count;
+      const a = new T.Vector3(x, heightAt(x, z) + 0.23, z),
+        v = new T.Vector3(nx, heightAt(nx, nz) + 0.23, nz),
+        length = a.distanceTo(v);
       const m = new T.Mesh(
         new T.CylinderGeometry(0.11, 0.11, length, segments),
-        dark
+        dark,
       );
       m.quaternion.setFromUnitVectors(
         new T.Vector3(0, 1, 0),
-        v.clone().sub(a).normalize()
+        v.clone().sub(a).normalize(),
       );
       root.add(m);
       cableSegments.push({ mesh: m, a, b: v, length, offset: cableLength });
@@ -1635,14 +2955,18 @@ function createInstallation(T, {
     cableLegs.push({
       offset,
       length: cableLength - offset,
-      yaw: Math.atan2(from[0] - to[0], from[1] - to[1])
+      yaw: Math.atan2(from[0] - to[0], from[1] - to[1]),
     });
   }
+  // Keep the pickup approach outside the port outriggers. The main transport
+  // aisle passes west of all four installed modules. These lane lengths retain
+  // the dispatch times used by saved installation sequences.
+  const stagingLaneX = cx - 52, transportLaneX = cx - 110, parkingZ = cz + 94;
   const cargoSlots = [
-    [-6.2, 10.9, -7],
-    [6.2, 10.9, -7],
-    [-6.2, 6.9, 10],
-    [6.2, 6.9, 10]
+    [0, 10.9, -7],
+    [10.0, 10.9, -7],
+    [0, 6.9, 10],
+    [9.6, 6.9, 10],
   ];
   const placements = parts.payloads.map((p, i) => ({
     ...p,
@@ -1650,34 +2974,53 @@ function createInstallation(T, {
     slot: new T.Vector3(
       cx + cargoSlots[i][0],
       cy + cargoSlots[i][1],
-      cz + cargoSlots[i][2]
+      cz + cargoSlots[i][2],
     ),
-    home: p.target.clone()
+    home: p.target.clone(),
   }));
   for (let i = 0; i < parts.foundations.length; i++) {
-    const f = parts.foundations[i], p = placements[i];
+    const f = parts.foundations[i],
+      p = placements[i];
     for (const child of f.children) child.position.sub(p.home);
     f.position.copy(p.home);
-    habitat2.group.updateMatrixWorld(true);
+    habitat.group.updateMatrixWorld(true);
     p.group.attach(f);
     f.scale.y = 0.12;
   }
-  habitat2.group.updateMatrixWorld(true);
+  habitat.group.updateMatrixWorld(true);
   for (const p of placements) {
     const bounds = new T.Box3().setFromObject(p.group);
     bounds.min.sub(p.home);
     bounds.max.sub(p.home);
     p.bounds = bounds;
     p.unloadX = cx - 38;
-    p.lane = -1500;
+    p.lane = transportLaneX;
     p.roof = p.bounds.max.y;
     p.base = p.bounds.min.y;
+    const lugX = p.index < 2 ? 3 : 2,
+      lugZ = p.index < 2 ? 8 : 2;
+    p.liftAnchor = p.index < 2 ? Math.sqrt(4.12 ** 2 - lugX ** 2) + 0.19 : p.roof + 0.1;
+    repeated(
+      p.group,
+      new T.BoxGeometry(0.54, 0.23, 0.57),
+      [-lugX, lugX].flatMap((x) => [-lugZ, lugZ].map((z) => [x, p.liftAnchor - 0.09, z])),
+      metal,
+    ).name = "porter-sling-hardpoints";
+    // Captive jaws stay on this pallet until its own hoist is taut.
+    p.locks = [-1, 1].map(side => {
+      const jaw = new T.Group();
+      jaw.position.set(p.slot.x - cx + side * (p.bounds.max.x + 0.22), p.slot.y - cy + p.base + 0.28, p.slot.z - cz);
+      cargo.add(jaw);
+      box(jaw, 0.28, 0.94, 1.4, 0, 0.44, 0, mark);
+      return { jaw, side };
+    });
     p.carryY = groundSupport(p.unloadX, p.slot.z) + CARRY_HEIGHT - p.base;
     p.liftY = Math.max(
       p.slot.y + Math.max(5, 11.5 - (p.slot.y - cy + p.base)),
-      groundSupport(p.unloadX, p.slot.z) + 6.2 - p.base
+      groundSupport(p.unloadX, p.slot.z) + 6.2 - p.base,
     );
   }
+  // Level the equipment against its whole footprint, not only its centre point.
   for (const p of placements) {
     let highest = -Infinity;
     for (let i = 0; i <= 4; i++)
@@ -1685,9 +3028,13 @@ function createInstallation(T, {
         highest = Math.max(
           highest,
           heightAt(
-            p.home.x + p.bounds.min.x + (p.bounds.max.x - p.bounds.min.x) * i / 4,
-            p.home.z + p.bounds.min.z + (p.bounds.max.z - p.bounds.min.z) * j / 8
-          )
+            p.home.x +
+              p.bounds.min.x +
+              ((p.bounds.max.x - p.bounds.min.x) * i) / 4,
+            p.home.z +
+              p.bounds.min.z +
+              ((p.bounds.max.z - p.bounds.min.z) * j) / 8,
+          ),
         );
     p.raise = Math.max(0, highest + 0.45 - p.base - p.home.y);
     p.home.y += p.raise;
@@ -1695,10 +3042,12 @@ function createInstallation(T, {
     p.group.position.copy(p.home);
     p.levelFeet = [];
     if (p.index >= 2) {
-      const wx = (p.bounds.max.x - p.bounds.min.x) * 0.32, wz = (p.bounds.max.z - p.bounds.min.z) * 0.32;
+      const wx = (p.bounds.max.x - p.bounds.min.x) * 0.32,
+        wz = (p.bounds.max.z - p.bounds.min.z) * 0.32;
       for (const x of [-wx, wx])
         for (const z of [-wz, wz]) {
-          const top = p.base + 0.1, bottom = heightAt(p.home.x + x, p.home.z + z) - p.home.y - 0.12;
+          const top = p.base + 0.1,
+            bottom = heightAt(p.home.x + x, p.home.z + z) - p.home.y - 0.12;
           const foot = box(
             p.group,
             0.5,
@@ -1707,7 +3056,7 @@ function createInstallation(T, {
             x,
             (top + bottom) / 2,
             z,
-            dark
+            dark,
           );
           foot.scale.y = top - bottom;
           p.levelFeet.push({ mesh: foot, top, length: top - bottom });
@@ -1717,7 +3066,11 @@ function createInstallation(T, {
     if (footing)
       for (const leg of footing.children) {
         if (leg.geometry.parameters.width > 1) continue;
-        const top = -2.3, bottom = heightAt(p.home.x + leg.position.x, p.home.z + leg.position.z) - p.home.y - 0.25;
+        const top = -2.3,
+          bottom =
+            heightAt(p.home.x + leg.position.x, p.home.z + leg.position.z) -
+            p.home.y -
+            0.25;
         leg.position.y = (top + bottom) / 2;
         leg.scale.y = (top - bottom) / leg.geometry.parameters.height;
       }
@@ -1725,40 +3078,48 @@ function createInstallation(T, {
   for (const segment of parts.connections) {
     for (const point of [segment.a, segment.b]) {
       const p = placements.find(
-        (p2) => Math.abs(point.x - p2.home.x) < 0.01 && Math.abs(point.z - p2.home.z) < 0.01
+        (p) =>
+          Math.abs(point.x - p.home.x) < 0.01 &&
+          Math.abs(point.z - p.home.z) < 0.01,
       );
       if (p) point.y += p.raise;
     }
-    const old = segment.mesh.geometry, shape = old.parameters;
+    const old = segment.mesh.geometry,
+      shape = old.parameters;
     segment.length = segment.a.distanceTo(segment.b);
     segment.mesh.geometry = new T.CylinderGeometry(
       shape.radiusTop,
       shape.radiusBottom,
       segment.length,
-      shape.radialSegments
+      shape.radialSegments,
     );
     old.dispose();
     segment.mesh.quaternion.setFromUnitVectors(
       new T.Vector3(0, 1, 0),
-      segment.b.clone().sub(segment.a).normalize()
+      segment.b.clone().sub(segment.a).normalize(),
     );
   }
-  function path2(points, start2, speed) {
+  function path(points, start, speed) {
     const legs = [];
-    let at = start2, total = 0;
+    let at = start,
+      total = 0;
     for (let i = 1; i < points.length; i++) {
-      const a = points[i - 1], b2 = points[i];
-      const length = Math.hypot(b2[0] - a[0], b2[1] - a[1]);
-      if (length < 1e-3) continue;
-      const dx2 = (b2[0] - a[0]) / length, dz2 = (b2[1] - a[1]) / length;
-      const end = at + (0.8 + Math.max(1.8, 1.875 * length / speed));
+      const a = points[i - 1],
+        b = points[i];
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (length < 0.001) continue;
+      const dx = (b[0] - a[0]) / length,
+        dz = (b[1] - a[1]) / length;
+      // Preserve the checkpoint clock while using the old steering time
+      // to roll through intermediate corners at low speed.
+      const end = at + (0.8 + Math.max(1.8, (1.875 * length) / speed));
       legs.push({
         a,
-        b: b2,
-        dx: dx2,
-        dz: dz2,
+        b,
+        dx,
+        dz,
         length,
-        yaw: Math.atan2(-dx2, -dz2),
+        yaw: Math.atan2(-dx, -dz),
         steerAt: at,
         start: legs.length ? at : at + 0.8,
         end,
@@ -1767,25 +3128,29 @@ function createInstallation(T, {
         enter: 0,
         exit: 0,
         inSpeed: 0,
-        outSpeed: 0
+        outSpeed: 0,
       });
       at = end;
       total += length;
     }
     for (let i = 1; i < legs.length; i++) {
-      const prev = legs[i - 1], next = legs[i];
+      const prev = legs[i - 1],
+        next = legs[i];
       prev.exit = next.enter = Math.min(
         3,
         prev.length * 0.2,
-        next.length * 0.2
+        next.length * 0.2,
       );
-      prev.outSpeed = next.inSpeed = 0.65 * Math.min(
-        prev.length / (prev.end - prev.start),
-        next.length / (next.end - next.start)
-      );
+      prev.outSpeed = next.inSpeed =
+        0.65 *
+        Math.min(
+          prev.length / (prev.end - prev.start),
+          next.length / (next.end - next.start),
+        );
     }
     let arcTotal = 0;
-    const previous = [0, 0], current = [0, 0];
+    const previous = [0, 0],
+      current = [0, 0];
     for (let index = 0; index < legs.length; index++) {
       const leg = legs[index];
       const samples = Math.max(48, Math.ceil(leg.length * 4));
@@ -1793,8 +3158,10 @@ function createInstallation(T, {
       leg.arcStart = arcTotal;
       lanePoint(legs, index, 0, previous);
       for (let i = 1; i <= samples; i++) {
-        lanePoint(legs, index, leg.length * i / samples, current);
-        leg.arc[i] = leg.arc[i - 1] + Math.hypot(current[0] - previous[0], current[1] - previous[1]);
+        lanePoint(legs, index, (leg.length * i) / samples, current);
+        leg.arc[i] =
+          leg.arc[i - 1] +
+          Math.hypot(current[0] - previous[0], current[1] - previous[1]);
         previous[0] = current[0];
         previous[1] = current[1];
       }
@@ -1811,27 +3178,41 @@ function createInstallation(T, {
     const before = entry ? legs[index - 1] : leg;
     const after = entry ? leg : legs[index + 1];
     const radius = before.exit;
-    const blend = ((entry ? distance : distance - leg.length) + radius) / (2 * radius);
-    const left = radius * (1 - blend) ** 2, right = radius * blend ** 2;
+    const blend =
+      ((entry ? distance : distance - leg.length) + radius) / (2 * radius);
+    const left = radius * (1 - blend) ** 2,
+      right = radius * blend ** 2;
     point[0] = after.a[0] - before.dx * left + after.dx * right;
     point[1] = after.a[1] - before.dz * left + after.dz * right;
   }
   const route = new T.Vector3();
-  let routeYaw = 0, routeDistance = 0, carrierWheelDistance = 0;
+  let routeYaw = 0,
+    routeDistance = 0,
+    carrierWheelDistance = 0;
   function samplePath(p, time) {
     let index = 0;
     while (index < p.legs.length - 1 && time > p.legs[index].end) index++;
     const leg = p.legs[index];
     const duration = leg.end - leg.start;
-    const u = clamp6((time - leg.start) / duration), u2 = u * u;
-    const distance = clamp6(
-      u2 * (3 - 2 * u) + u * (1 - u) * duration * ((1 - u) * leg.inSpeed - u * leg.outSpeed) / leg.length
-    ) * leg.length;
+    const u = clamp((time - leg.start) / duration),
+      u2 = u * u;
+    const distance =
+      clamp(
+        u2 * (3 - 2 * u) +
+          (u *
+            (1 - u) *
+            duration *
+            ((1 - u) * leg.inSpeed - u * leg.outSpeed)) /
+            leg.length,
+      ) * leg.length;
     route.set(leg.a[0] + leg.dx * distance, 0, leg.a[1] + leg.dz * distance);
     routeYaw = leg.yaw;
     if (time < leg.start) {
       const delta = leg.yaw - leg.previousYaw;
-      routeYaw = leg.previousYaw + Math.atan2(Math.sin(delta), Math.cos(delta)) * phase(time, leg.steerAt, leg.start);
+      routeYaw =
+        leg.previousYaw +
+        Math.atan2(Math.sin(delta), Math.cos(delta)) *
+          phase(time, leg.steerAt, leg.start);
     }
     const atEntry = distance < leg.enter;
     const atExit = distance > leg.length - leg.exit;
@@ -1841,70 +3222,150 @@ function createInstallation(T, {
       const radius = before.exit;
       const local = atEntry ? distance : distance - leg.length;
       const blend = (local + radius) / (2 * radius);
-      const left = radius * (1 - blend) ** 2, right = radius * blend ** 2;
+      // A quadratic rounds the corner inside the surveyed lane.
+      const left = radius * (1 - blend) ** 2,
+        right = radius * blend ** 2;
       route.set(
         after.a[0] - before.dx * left + after.dx * right,
         0,
-        after.a[1] - before.dz * left + after.dz * right
+        after.a[1] - before.dz * left + after.dz * right,
       );
       routeYaw = Math.atan2(
         -before.dx * (1 - blend) - after.dx * blend,
-        -before.dz * (1 - blend) - after.dz * blend
+        -before.dz * (1 - blend) - after.dz * blend,
       );
     }
-    const sample = distance / leg.length * (leg.arc.length - 1);
+    // Crab steering keeps the deck level and unrotated: all wheel centres
+    // share this translation. Integrate its rounded path rather than lane chords.
+    const sample = (distance / leg.length) * (leg.arc.length - 1);
     const a = Math.min(leg.arc.length - 2, Math.floor(sample));
-    routeDistance = p.wheelOffset + leg.arcStart + leg.arc[a] + (leg.arc[a + 1] - leg.arc[a]) * (sample - a);
+    routeDistance =
+      p.wheelOffset +
+      leg.arcStart +
+      leg.arc[a] +
+      (leg.arc[a + 1] - leg.arc[a]) * (sample - a);
   }
   function groundSupport(x, z) {
-    let h = -Infinity;
-    for (const w of wheels)
-      h = Math.max(h, heightAt(x + w.position.x, z + w.position.z));
-    return h;
+    if (contactX === x && contactZ === z) return supportHeight;
+    contactX = x; contactZ = z; contactYaw = undefined;
+    supportHeight = -Infinity;
+    for (let i = 0; i < wheels.length; i++) {
+      const wheel = wheels[i].position;
+      supportHeight = Math.max(supportHeight, trackGround.height(x + wheel.x, z + wheel.z));
+    }
+    return supportHeight;
   }
-  function poseCarrier(x, z, y = groundSupport(x, z), contact = true) {
+  function poseCarrier(x, z, y = groundSupport(x, z), contact = 1) {
     carrierWheelDistance = routeDistance;
     carrier.position.set(x, y, z);
     carrier.rotation.y = 0;
+    if (contact) {
+      groundSupport(x, z);
+      if (contactYaw !== routeYaw) {
+        const sinYaw = Math.sin(routeYaw), cosYaw = Math.cos(routeYaw);
+        for (let i = 0; i < wheels.length; i++) {
+          const wheel = wheels[i].position;
+          contactCentres[i] = trackGround.wheelCentre(x + wheel.x, z + wheel.z, sinYaw, cosYaw);
+        }
+        contactYaw = routeYaw;
+      }
+    }
+    let mean = 0,
+      slopeX = 0,
+      slopeZ = 0,
+      spreadX = 0,
+      spreadZ = 0;
+    for (let i = 0; i < wheels.length; i++) {
+      const w = wheels[i],
+        wx = w.position.x,
+        wz = w.position.z;
+      const level = contact ? (contactCentres[i] - supportHeight - wheelRadius) * contact : 0;
+      mean += level;
+      slopeX += wx * level;
+      slopeZ += wz * level;
+      spreadX += wx * wx;
+      spreadZ += wz * wz;
+    }
+    mean /= wheels.length;
+    slopeX /= spreadX;
+    slopeZ /= spreadZ;
+    // Keep the inner faces of the forks clear of a level pressure vessel.
+    // Once the open stern clears the load the empty chassis can follow full roll.
+    slopeX *= 1 - 0.94 * bodyLevel;
+    slopeZ *= 1 - 0.80 * bodyLevel;
+    // The suspension grows at the downhill wheels when the upper hull levels.
+    // Preserve tire/fender space uphill and clearance beyond the front axle.
+    if (contact) {
+      for (let i = 0; i < wheels.length; i++) {
+        const { x: wx, z: wz } = wheels[i].position;
+        mean = Math.max(mean, (contactCentres[i] - supportHeight - wheelRadius) * contact - slopeX * wx - slopeZ * wz);
+      }
+      for (const side of [-1, 1]) {
+        const wx = side * 7.5, wz = 18.1;
+        const ground = trackGround.height(x + wx, z + wz) - supportHeight;
+        mean = Math.max(mean, (ground + 0.6 - 3.1) * contact - slopeX * wx - slopeZ * wz);
+      }
+    }
+    chassis.position.y = mean;
+    chassis.rotation.set(-Math.atan(slopeZ), 0, Math.atan(slopeX), "ZXY");
+    for (const { jack, x: vx, z: vz } of levellers) {
+      const socket = 4.67 + mean + slopeX * vx + slopeZ * vz;
+      jack.position.y = (socket + portalBase) / 2;
+      jack.scale.y = Math.max(0.25, Math.abs(portalBase - socket));
+    }
     for (let i = 0; i < wheels.length; i++) {
       const w = wheels[i];
-      w.position.y = contact ? heightAt(x + w.position.x, z + w.position.z) - y + 1.2 : 1.2;
+      w.position.y = contact ? wheelRadius + (contactCentres[i] - supportHeight - wheelRadius) * contact : wheelRadius;
       w.rotation.set(0, routeYaw, 0);
-      w.rotateX(-routeDistance / 1.2);
+      w.rotateX(-routeDistance / wheelRadius);
       const link = wheelLinks[i];
-      link.position.y = (2 + w.position.y) / 2;
-      link.scale.y = Math.max(0.1, 2 - w.position.y);
-      const offset = Math.sign(w.position.x) * 0.82;
+      const mount = mean + slopeX * w.position.x + slopeZ * w.position.z + 4.05;
+      link.position.y = (mount + w.position.y) / 2;
+      link.scale.y = Math.max(0.15, Math.abs(mount - w.position.y));
+      // Motor housing and wheel share the steering axis; the housing does not spin.
+      const offset = Math.sign(w.position.x) * wheelHalfWidth;
       motorPivot.position.set(
         w.position.x + Math.cos(routeYaw) * offset,
         w.position.y,
-        w.position.z - Math.sin(routeYaw) * offset
+        w.position.z - Math.sin(routeYaw) * offset,
       );
       motorPivot.rotation.set(0, routeYaw, 0);
       motorPivot.updateMatrix();
       driveMotors.setMatrixAt(i, motorPivot.matrix);
+      motorPivot.translateX(Math.sign(w.position.x) * 0.23);
+      motorPivot.updateMatrix();
+      hubCaps.setMatrixAt(2*i, motorPivot.matrix);
+      motorPivot.translateX(-Math.sign(w.position.x) * (2*wheelHalfWidth + 0.23));
+      motorPivot.updateMatrix();
+      innerRims.setMatrixAt(i, motorPivot.matrix);
+      motorPivot.translateX(-Math.sign(w.position.x) * 0.16);
+      motorPivot.updateMatrix();
+      hubCaps.setMatrixAt(2*i+1, motorPivot.matrix);
     }
+    innerRims.instanceMatrix.needsUpdate = true;
     driveMotors.instanceMatrix.needsUpdate = true;
+    hubCaps.instanceMatrix.needsUpdate = true;
   }
   function driveCarrier(p, t) {
     samplePath(p, t);
     poseCarrier(route.x, route.z);
   }
-  const backZ = 3480;
-  const deploy = path2(
+  const backZ = cz + 60;
+  const deploy = path(
     [
       [cx, cz - 7],
       [cx, backZ],
-      [-1500, backZ],
-      [-1500, cz - 7],
-      [placements[0].unloadX, cz - 7]
+      [stagingLaneX, backZ],
+      [stagingLaneX, cz - 7],
+      [placements[0].unloadX, cz - 7],
     ],
     CARRIER_RELEASE,
-    14
+    14,
   );
   let nextStart = deploy.end + 5;
   for (let i = 0; i < placements.length; i++) {
-    const p = placements[i], next = placements[i + 1];
+    const p = placements[i],
+      next = placements[i + 1];
     p.start = nextStart;
     p.hookAt = p.start + 1.4;
     p.liftAt = p.start + 2.5;
@@ -1913,41 +3374,51 @@ function createInstallation(T, {
     p.haulAt = p.start + 25;
     p.handoffAt = p.haulAt - 5;
     p.unhookAt = p.haulAt - 3;
-    const delivery = i === 1 || i === 3 ? [
-      [p.unloadX, p.slot.z],
-      [p.lane, p.slot.z],
-      [p.lane, i === 1 ? 3338 : 3362],
-      [p.home.x, i === 1 ? 3338 : 3362],
-      [p.home.x, p.home.z]
-    ] : [
-      [p.unloadX, p.slot.z],
-      [p.lane, p.slot.z],
-      [p.lane, p.home.z],
-      [p.home.x, p.home.z]
-    ];
-    p.delivery = path2(delivery, p.haulAt, 9);
-    p.delivery.offset = i ? placements[i - 1].returnPath.offset + placements[i - 1].returnPath.total : deploy.total;
-    p.delivery.wheelOffset = i ? placements[i - 1].returnPath.wheelOffset + placements[i - 1].returnPath.arcTotal : deploy.arcTotal;
+    const delivery =
+      i === 1 || i === 3
+        ? [
+            [p.unloadX, p.slot.z],
+            [p.lane, p.slot.z],
+            [p.lane, i === 1 ? 3338 : 3362],
+            [p.home.x, i === 1 ? 3338 : 3362],
+            [p.home.x, p.home.z],
+          ]
+        : [
+            [p.unloadX, p.slot.z],
+            [p.lane, p.slot.z],
+            [p.lane, p.home.z],
+            [p.home.x, p.home.z],
+          ];
+    p.delivery = path(delivery, p.haulAt, 9);
+    p.delivery.offset = i
+      ? placements[i - 1].returnPath.offset + placements[i - 1].returnPath.total
+      : deploy.total;
+    p.delivery.wheelOffset = i
+      ? placements[i - 1].returnPath.wheelOffset +
+        placements[i - 1].returnPath.arcTotal
+      : deploy.arcTotal;
     p.sway = createLoadResponse(
       p.unloadX - p.slot.x,
       p.lowerAt - p.slideAt,
-      p.handoffAt - p.lowerAt
+      p.handoffAt - p.lowerAt,
     );
-    p.delivery.legs[0].previousYaw = (i ? placements[i - 1].returnPath : deploy).legs.at(-1).yaw;
+    p.delivery.legs[0].previousYaw = (
+      i ? placements[i - 1].returnPath : deploy
+    ).legs.at(-1).yaw;
     p.settleAt = p.delivery.end;
     p.groundAt = p.settleAt + 5;
     p.releaseAt = p.settleAt + 7;
     const exitZ = p.home.z + 36;
-    p.returnPath = path2(
+    p.returnPath = path(
       [
         [p.home.x, p.home.z],
         [p.home.x, exitZ],
         [p.lane, exitZ],
-        [p.lane, next ? next.slot.z : 3456],
-        ...next ? [[next.unloadX, next.slot.z]] : []
+        [p.lane, next ? next.slot.z : parkingZ],
+        ...(next ? [[next.unloadX, next.slot.z]] : []),
       ],
       p.releaseAt + 3,
-      14
+      14,
     );
     p.returnPath.offset = p.delivery.offset + p.delivery.total;
     p.returnPath.wheelOffset = p.delivery.wheelOffset + p.delivery.arcTotal;
@@ -1955,12 +3426,19 @@ function createInstallation(T, {
     p.end = p.returnPath.end;
     nextStart = p.end + 3;
   }
-  const connectionAt = placements[3].end, readyAt = connectionAt + 25;
+  const connectionAt = placements[3].end,
+    readyAt = connectionAt + 25;
+  const recovery = placements[2];
+  box(recovery.group, 0.25, 0.56, 0.6, -4.57, 4.65, 0, dark);
+  repeated(recovery.group, new T.CylinderGeometry(0.21, 0.21, 0.18, segments).rotateZ(Math.PI / 2),
+    [[-4.68, 4.65, 0]], metal).name = "settlement-power-inlet";
+  const terminalFoot = heightAt(-1434.77, 3294) + 0.23 - recovery.home.y;
+  box(recovery.group, 0.11, 4.65 - terminalFoot, 0.11, -4.77, (4.65 + terminalFoot) / 2, 0, dark);
   const serviceLamp = new T.MeshStandardMaterial({
-    color: 9409668,
-    emissive: 9601621,
+    color: 0x8f9484,
+    emissive: 0x928255,
     emissiveIntensity: 0,
-    roughness: 0.62
+    roughness: 0.62,
   });
   const statusLamp = box(
     placements[2].group,
@@ -1970,7 +3448,7 @@ function createInstallation(T, {
     -4.53,
     4.4,
     1.8,
-    serviceLamp
+    serviceLamp,
   );
   statusLamp.castShadow = false;
   const cableEnd = connectionAt + 1;
@@ -1983,35 +3461,120 @@ function createInstallation(T, {
     leg.end = cableTime + 53 * (leg.length / cableLength);
     cableTime = leg.end + 1.5;
   }
-  const cartToPower = path2(
-    [[-1492, 3270], [-1492, 3154], cablePoints[0]],
+  const cartToPower = path(
+    [[-1492, 3270], [-1492, powerParkZ], cablePoints[0]],
     cartWait,
-    10
+    10,
   );
-  cartToPower.legs[0].previousYaw = Math.atan2(c.x + 1492, c.z - 7 - 3270);
-  const cartPark = path2(
+  cartToPower.legs[0].previousYaw = Math.atan2(c.x + 1492, c.z - rollOut - 3270);
+  const cartPark = path(
     [
       [-1430 - socketLead, 3294],
       [-1430 - socketLead, 3286],
-      [-1448, 3286]
+      [-1448, 3286],
     ],
     connectionAt + 16,
-    6
+    6,
   );
   cartPark.legs[0].previousYaw = cableLegs.at(-1).yaw;
   const socketX = cartPark.legs[0].a[0];
-  const socketDistance = cableLength - cableSegments.slice(-2).reduce(
-    (sum, segment) => sum + segment.length * clamp6(
-      (segment.b.x - Math.max(socketX, segment.a.x)) / (segment.b.x - segment.a.x)
-    ),
-    0
-  );
+  const socketDistance =
+    cableLength -
+    cableSegments
+      .slice(-2)
+      .reduce(
+        (sum, segment) =>
+          sum +
+          segment.length *
+            clamp(
+              (segment.b.x - Math.max(socketX, segment.a.x)) /
+                (segment.b.x - segment.a.x),
+            ),
+        0,
+      );
+  function deckHeight(probe, x, z) {
+    const dock = surveyor.site.dock;
+    const local = z - probe.z;
+    if (!probe.missionBay || Math.abs(x - probe.x) > dock.halfWidth) return heightAt(x,z);
+    const track = probe.toeTracks?.[x < probe.x ? 0 : 1];
+    if (track && local < track.headZ && local >= track.headZ - track.span &&
+        Math.abs(x - probe.x - track.pivot.position.x) <= .4) {
+      const top = probe.group.position.y + track.headY +
+        (track.tipY - track.headY) * (track.headZ - local) / track.span;
+      if (local < dock.entryZ) return Math.max(heightAt(x,z), top);
+      const angle = Math.atan2(probe.toeHeight - probe.group.position.y - dock.floorY, probe.run);
+      return Math.max(top, probe.group.position.y + probe.rig.rampHeight(x - probe.x, local, angle, probe.run, 0));
+    }
+    if (local < dock.entryZ) return heightAt(x,z);
+    if (local >= dock.hatchZ) return probe.group.position.y + dock.floorY;
+    const rise = probe.toeHeight - probe.group.position.y - dock.floorY;
+    const localHeight = probe.rig?.rampHeight?.(x - probe.x, local, Math.atan2(rise, probe.run), probe.run, 0)
+      ?? dock.floorY + rise * (dock.hatchZ - local) / probe.run;
+    return probe.group.position.y + localHeight;
+  }
+  // Contact follows both axles as they cross the floor, the leaves and the toe.
+  let lastPowerZ = NaN;
+  const contactPoint = new T.Vector3();
+  const tyreRigs = new Map();
+  for (const [cart, tyres] of [[power, powerTyres], [tool, toolTyres]]) {
+    const rim = [], vertices = tyres.geometry.attributes.position;
+    for (let i=0; i<vertices.count; i++) {
+      const p = new T.Vector3().fromBufferAttribute(vertices, i);
+      if (p.y >= -.04 || rim.some(q=>q.distanceToSquared(p)<1e-7)) continue;
+      rim.push(p);
+    }
+    const centres = [];
+    for (let i=0; i<tyres.count; i++) {
+      tyres.getMatrixAt(i, matrix);
+      centres.push(new T.Vector3().setFromMatrixPosition(matrix));
+    }
+    tyreRigs.set(cart, {tyres,rim,centres});
+  }
+  function fitTransferCart(probe, cart, wheelOffset, amount = 1) {
+    const yaw = cart.rotation.y;
+    cart.rotation.set(0, yaw, 0, "YXZ");
+    const contact = (x,z) => {
+      contactPoint.set(x,-wheelOffset,z).applyQuaternion(cart.quaternion);
+      return deckHeight(probe, cart.position.x + contactPoint.x, cart.position.z + contactPoint.z) - contactPoint.y;
+    };
+    // Pitch changes each axle's horizontal location near the toe. Re-sample
+    // after tilting; the last supporting tyre sets the body's minimum height.
+    for (let pass=0; pass<3; pass++) {
+      const fl = contact(-.65,-.7), fr = contact(.65,-.7), rl = contact(-.65,.7), rr = contact(.65,.7);
+      cart.rotation.x = Math.max(-.55, Math.min(.55, cart.rotation.x + Math.atan((fl+fr-rl-rr)/2.8)));
+      cart.rotation.z = Math.max(-.40, Math.min(.40, cart.rotation.z + Math.atan((fr+rr-fl-rl)/2.6)));
+    }
+    cart.rotation.x *= amount;
+    cart.rotation.z *= amount;
+    const supported = Math.max(contact(-.65,-.7),contact(.65,-.7),contact(-.65,.7),contact(.65,.7));
+    cart.position.y += (supported - cart.position.y) * amount;
+    // A rigid cart cannot follow a twisted surface with four fixed hubs. Seat
+    // each existing wheel on its own rim through the short suspension travel.
+    const {tyres,rim,centres} = tyreRigs.get(cart);
+    const vertical = contactPoint.set(0,1,0).applyQuaternion(cart.quaternion).y;
+    for (let i=0; i<centres.length; i++) {
+      const hub = centres[i];
+      let travel = 0;
+      for (let pass=0; pass<2; pass++) {
+        let correction = -Infinity;
+        for (const point of rim) {
+          contactPoint.copy(point).add(hub);
+          contactPoint.y += travel;
+          contactPoint.applyQuaternion(cart.quaternion).add(cart.position);
+          correction = Math.max(correction, deckHeight(probe,contactPoint.x, contactPoint.z) - contactPoint.y);
+        }
+        travel += correction / vertical;
+      }
+      tyres.setMatrixAt(i, matrix.makeTranslation(hub.x, hub.y + travel * amount, hub.z));
+    }
+    tyres.instanceMatrix.needsUpdate = true;
+  }
   function placeTool(x, z, yaw) {
-    tool.position.set(x, heightAt(x, z) + 0.2, z);
-    tool.rotation.y = yaw;
+    tool.position.set(x, heightAt(x, z) - .02, z);
+    tool.rotation.set(0,yaw,0,"YXZ");
   }
   function cablePayout(t) {
-    const index = cableLegs.findIndex((leg2) => t <= leg2.end + 1.5);
+    const index = cableLegs.findIndex((leg) => t <= leg.end + 1.5);
     const leg = cableLegs[index === -1 ? cableLegs.length - 1 : index];
     return leg.offset + leg.length * phase(t, leg.start, leg.end);
   }
@@ -2020,24 +3583,28 @@ function createInstallation(T, {
       const travel = phase(t, 174, 200);
       placeTool(
         c.x + (-1492 - c.x) * travel,
-        c.z - 7 * phase(t, 167, 174) + (3270 - (c.z - 7)) * travel,
-        cartToPower.legs[0].previousYaw * phase(t, 173, 175)
+        c.z - rollOut * phase(t, 167, 174) + (3270 - (c.z - rollOut)) * travel,
+        cartToPower.legs[0].previousYaw * phase(t, 173, 175),
       );
+      if (t < 178 && c.missionBay) fitTransferCart(c, tool, -.02, 1 - phase(t, 174, 178));
     } else if (t < cableStart) {
       samplePath(cartToPower, t);
       const turn = phase(t, cartToPower.end, cableStart);
       placeTool(route.x, route.z, routeYaw + Math.PI * turn);
     } else if (t < connectionAt + 16) {
+      // The cart stops beside the recovery module. The final lead reaches
+      // the socket without moving the cart through the equipment.
       const distance = Math.min(paidOut, socketDistance);
-      const section = cableSegments.find(
-        (segment) => distance <= segment.offset + segment.length
-      ) ?? cableSegments.at(-1);
-      const p = clamp6((distance - section.offset) / section.length);
-      const index = cableLegs.findIndex((leg2) => t <= leg2.end + 1.5);
+      const section =
+        cableSegments.find(
+          (segment) => distance <= segment.offset + segment.length,
+        ) ?? cableSegments.at(-1);
+      const p = clamp((distance - section.offset) / section.length);
+      const index = cableLegs.findIndex((leg) => t <= leg.end + 1.5);
       const leg = cableLegs.at(index);
       const next = index >= 0 ? cableLegs[index + 1] : null;
       const turn = next ? phase(t, leg.end, next.start) : 0;
-      const yaw = leg.yaw + Math.PI * turn / 2;
+      const yaw = leg.yaw + (Math.PI * turn) / 2;
       const x = section.a.x + (section.b.x - section.a.x) * p;
       const z = section.a.z + (section.b.z - section.a.z) * p;
       placeTool(x, z, yaw);
@@ -2046,19 +3613,21 @@ function createInstallation(T, {
       placeTool(route.x, route.z, routeYaw);
     }
   }
+  // Upgrade old checkpoints without replaying finished work or rolling the resource model back.
   if (validInstallation(saved) && saved.version === 1 && !existing) {
     let mapped = saved.elapsed;
     if (mapped >= LEGACY_INSTALL_READY)
       mapped = readyAt + mapped - LEGACY_INSTALL_READY;
-    else if (mapped >= 270) mapped = connectionAt + (mapped - 270) / 14 * 25;
+    else if (mapped >= 270) mapped = connectionAt + ((mapped - 270) / 14) * 25;
     else if (mapped >= 190) {
-      const i = Math.min(3, Math.floor((mapped - 190) / 20)), p = placements[i];
-      mapped = p.start + (mapped - 190 - i * 20) / 20 * (p.end - p.start);
+      const i = Math.min(3, Math.floor((mapped - 190) / 20)),
+        p = placements[i];
+      mapped = p.start + ((mapped - 190 - i * 20) / 20) * (p.end - p.start);
     }
     clockOffset += mapped - saved.elapsed;
     clock = mapped;
+    recordedClock = mapped;
   }
-  const activeAt = (t) => placements.find((p) => t >= p.start && t < p.end);
   function movePayload(p, t) {
     p.group.rotation.z = 0;
     p.loadAngle = 0;
@@ -2072,13 +3641,18 @@ function createInstallation(T, {
     }
     const carryY = p.carryY;
     if (t < p.haulAt) {
-      const lift = phase(t, p.liftAt, p.slideAt), slide = phase(t, p.slideAt, p.lowerAt), lower = phase(t, p.lowerAt, p.handoffAt);
+      const lift = phase(t, p.liftAt, p.slideAt),
+        slide = phase(t, p.slideAt, p.lowerAt),
+        lower = phase(t, p.lowerAt, p.handoffAt);
       p.group.position.set(
         p.slot.x + (p.unloadX - p.slot.x) * slide,
         (p.slot.y + (p.liftY - p.slot.y) * lift) * (1 - lower) + carryY * lower,
-        p.slot.z
+        p.slot.z,
       );
-      p.loadAngle = p.sway(t - p.slideAt) * (1 - phase(t, p.lowerAt, p.handoffAt));
+      // The roof attachment stays beneath the hook while the suspended mass
+      // lags lateral acceleration. Seating absorbs the response completely.
+      p.loadAngle =
+        p.sway(t - p.slideAt) * (1 - phase(t, p.lowerAt, p.handoffAt));
       p.group.rotation.z = p.loadAngle;
       p.group.position.x += Math.sin(p.loadAngle) * p.roof;
       p.group.position.y += (1 - Math.cos(p.loadAngle)) * p.roof;
@@ -2088,140 +3662,282 @@ function createInstallation(T, {
       p.group.position.set(
         route.x,
         y + (p.home.y - y) * phase(t, p.settleAt + 0.8, p.groundAt),
-        route.z
+        route.z,
       );
     }
   }
+  let lastAssemblyTime = -Infinity, lastActive = null;
   function assembly(t) {
-    const active = activeAt(t), descending = t < CARGO_TOUCHDOWN, fall = 1 - phase(t, 162, CARGO_TOUCHDOWN);
+    t = Math.min(t, placements.at(-1).end);
+    if (t === lastAssemblyTime) return lastActive;
+    lastAssemblyTime = t;
+    const nextLoad = placements.find((p) => t < p.end);
+    const active = nextLoad && t >= nextLoad.start ? nextLoad : undefined;
+    const descending = t < CARGO_TOUCHDOWN,
+      fall = 1 - phase(t, 162, CARGO_TOUCHDOWN);
     cargo.visible = t >= 162;
     cargo.position.set(cx, cy + 240 * fall, cz + 30 * fall);
     updatePropulsion(t, fall);
-    for (const p2 of placements) {
-      p2.group.rotation.z = 0;
-      p2.loadAngle = 0;
+    for (const p of placements) {
+      p.group.rotation.z = 0;
+      p.loadAngle = 0;
       if (descending)
-        p2.group.position.set(
-          p2.slot.x,
-          p2.slot.y + 240 * fall,
-          p2.slot.z + 30 * fall
+        p.group.position.set(
+          p.slot.x,
+          p.slot.y + 240 * fall,
+          p.slot.z + 30 * fall,
         );
-      else movePayload(p2, t);
+      else movePayload(p, t);
     }
     for (let i = 0; i < parts.foundations.length; i++) {
-      const p2 = placements[i];
+      const p = placements[i];
       parts.foundations[i].visible = t >= 162;
-      parts.foundations[i].scale.y = 0.12 + 0.88 * phase(t, p2.settleAt, p2.groundAt);
+      parts.foundations[i].scale.y =
+        0.12 + 0.88 * phase(t, p.settleAt, p.groundAt);
     }
-    for (const p2 of placements)
-      for (const f of p2.levelFeet) {
-        const extension = 0.08 + 0.92 * phase(t, p2.settleAt, p2.groundAt);
+    for (const p of placements)
+      for (const f of p.levelFeet) {
+        const extension = 0.08 + 0.92 * phase(t, p.settleAt, p.groundAt);
         f.mesh.scale.y = f.length * extension;
-        f.mesh.position.y = f.top - f.length * extension / 2;
+        f.mesh.position.y = f.top - (f.length * extension) / 2;
       }
     carrier.visible = t >= 162;
+    bodyLevel = active ? phase(t, active.start, active.liftAt) *
+      (1 - phase(t, active.returnPath.legs[0].end, active.returnPath.legs[0].end + 3)) : 0;
     if (t < CARRIER_RELEASE) {
-      const q = phase(t, CARGO_TOUCHDOWN + 1.6, CARRIER_RELEASE), base = groundSupport(cx, cz - 7);
+      const q = phase(t, CARGO_TOUCHDOWN + 1.6, CARRIER_RELEASE),
+        base = groundSupport(cx, cz - 7);
+      routeYaw = deploy.legs[0].previousYaw;
+      routeDistance = 0;
       poseCarrier(
         cx,
         cz - 7 + 30 * fall,
         cy + 240 * fall + (base - cy) * q,
-        false
+        q,
       );
     } else if (t < placements[0].start) driveCarrier(deploy, t);
     else if (active) {
       if (t < active.haulAt) {
-        const approach = active.index ? placements[active.index - 1].returnPath : deploy;
+        const approach = active.index
+          ? placements[active.index - 1].returnPath
+          : deploy;
         routeYaw = approach.legs.at(-1).yaw;
         routeDistance = approach.wheelOffset + approach.arcTotal;
         poseCarrier(active.unloadX, active.slot.z);
       } else if (t < active.releaseAt + 3) driveCarrier(active.delivery, t);
       else driveCarrier(active.returnPath, t);
     } else {
-      const previous = placements.findLast((p2) => t >= p2.end);
+      const previous = placements.findLast((p) => t >= p.end);
       if (previous) driveCarrier(previous.returnPath, t);
     }
-    portal.scale.y = active ? 0.14 + 0.86 * phase(t, active.lowerAt, active.handoffAt) * (1 - phase(
-      t,
-      active.returnPath.legs[0].end - 1,
-      active.returnPath.legs[0].end + 2
-    )) : 0.14;
+    const clearOfDeck = phase(
+      Math.max(Math.abs(carrier.position.x - cx) - 23.2, Math.abs(carrier.position.z - cz) - 40.8),
+      0,
+      4.0,
+    );
+    const unloaded = 0.03,
+      emptyHeight = 0.63;
+    const workingHeight = active
+      ? (active.roof - active.base + CARRY_HEIGHT + 1.8 - portalBase) / portalTravel
+      : emptyHeight;
+    if (active) {
+      const lifted = phase(t, active.lowerAt, active.handoffAt);
+      const clear = phase(t, active.returnPath.legs[0].end, active.returnPath.legs[0].end + 3);
+      const next = placements[active.index + 1];
+      const approach = next ? 1 - phase(t, next.start - 10, next.start - 3) : 1;
+      portal.scale.y =
+        unloaded +
+        ((workingHeight - unloaded) * lifted * (1 - clear) +
+          (emptyHeight - unloaded) * clear * approach);
+    } else {
+      const raised = phase(t, CARRIER_RELEASE, CARRIER_RELEASE + 3) * clearOfDeck;
+      const approach = nextLoad ? 1 - phase(t, nextLoad.start - 10, nextLoad.start - 3) : 1;
+      portal.scale.y = unloaded + (emptyHeight - unloaded) * raised * approach;
+    }
+    const slingTop = portalBase + portalTravel * portal.scale.y - 0.25;
+    let headClosure = 1;
+    if (active && t < active.haulAt) {
+      const roof = active.group.position.y - carrier.position.y + active.roof;
+      headClosure = t < active.lowerAt ? 0 : phase(slingTop - roof, 0.25, 1.05);
+    } else {
+      const receiving = active ? placements[active.index + 1] : nextLoad;
+      if (receiving) headClosure = 1 - phase(t, receiving.start - 8, receiving.start - 4);
+    }
+    for (const { beam, side } of liftHeads) {
+      const reach = 0.48 + 5.48 * headClosure;
+      beam.scale.x = reach;
+      beam.position.x = side * (5.97 - 0.5 * reach);
+    }
+    for (let i = 0; i < slingRails.length; i++)
+      slingRails[i].position.x = (i ? 1 : -1) * (5.55 - 2.55 * headClosure);
+    const cabRaised = phase(t, CARRIER_RELEASE, CARRIER_RELEASE + 2) * clearOfDeck;
+    cab.position.set(0, 4.03 + 1.22 * cabRaised, 15.16);
+    const support = active
+      ? phase(t, active.handoffAt, active.unhookAt) *
+        (1 - phase(t, active.settleAt - 2, active.settleAt + 0.6))
+      : 0;
+    const shortRig = phase(t, placements[1].releaseAt + 3, placements[1].end - 4);
+    for (const { shoe, side, station } of saddleShoes) {
+      const reach = 0.48 + 3.5 * support;
+      shoe.scale.x = reach;
+      shoe.position.set(
+        side * (5.72 - reach / 2),
+        CARRY_HEIGHT - 0.15 + (active?.index < 2 ? 0.42 : 0) * support,
+        station * (1 - 0.75 * shortRig),
+      );
+    }
+    const deployed =
+      phase(t, CARRIER_RELEASE, placements[0].start - 2) *
+      (1 - phase(t, placements.at(-1).unhookAt + 3, placements.at(-1).haulAt + 13));
+    for (const o of outriggers) {
+      o.ram.visible = o.jack.visible = o.pad.visible = deployed > 0.001;
+      if (!o.ram.visible) continue;
+      o.ram.scale.y = deployed;
+      o.ram.position.copy(o.start).lerp(o.end, deployed / 2);
+      o.pad.position.copy(o.start).lerp(o.end, deployed);
+      const load = phase(deployed, 0.72, 1);
+      const foot = o.pad.position.y + (o.padY - o.pad.position.y) * load;
+      const leg = o.pad.position.y - foot;
+      o.jack.position.copy(o.pad.position);
+      o.jack.position.y -= leg / 2;
+      o.jack.scale.y = Math.max(0.02, leg);
+      o.pad.position.y = foot;
+    }
     for (const line of stowLines) {
       line.visible = t < CARRIER_RELEASE;
       const bottom = carrier.position.y - cargo.position.y + 2.3;
       line.position.y = (6.4 + bottom) / 2;
       line.scale.y = Math.max(0.02, 6.4 - bottom);
     }
-    const p = active || placements.find((item) => t < item.start) || placements.at(-1);
+    const p = nextLoad || placements.at(-1);
     const next = placements[p.index + 1];
     if (t < p.start) {
       const initial = !p.index;
-      const x = initial ? cx + (p.slot.x - cx) * phase(t, CARRIER_RELEASE, p.start) : p.slot.x;
-      const z = initial ? (p.slot.z - cz) * phase(t, CARRIER_RELEASE, p.start) : p.slot.z - cz;
+      const x = initial
+        ? cx + (p.slot.x - cx) * phase(t, CARRIER_RELEASE, p.start)
+        : p.slot.x;
+      const z = initial
+        ? (p.slot.z - cz) * phase(t, CARRIER_RELEASE, p.start)
+        : p.slot.z - cz;
       gantry.position.x = x - cx;
-      setHoist(30, z);
+      setHoist(craneHeight-1.12, z);
     } else if (t < p.unhookAt) {
-      gantry.position.x = p.group.position.x - Math.sin(p.loadAngle) * p.roof - cx;
-      const roof = p.group.position.y - cargo.position.y + Math.cos(p.loadAngle) * p.roof;
+      gantry.position.x =
+        p.group.position.x - Math.sin(p.loadAngle) * p.roof - cx;
+      const roof =
+        p.group.position.y - cargo.position.y + Math.cos(p.loadAngle) * p.roof;
       setHoist(
-        30 + (roof + 0.36 - 30) * phase(t, p.start, p.hookAt),
+        craneHeight-1.12 + (roof + 0.36 - (craneHeight-1.12)) * phase(t, p.start, p.hookAt),
         p.slot.z - cz,
-        0.26 * phase(t, p.handoffAt, p.unhookAt)
+        0.26 * phase(t, p.handoffAt, p.unhookAt),
       );
     } else {
+      // Pay the load onto the carrier before the empty hook returns.
       const roof = p.carryY - cy + p.roof;
       const retract = phase(t, p.unhookAt, p.haulAt);
       const u = phase(t, p.haulAt + 1, p.end);
-      gantry.position.x = p.unloadX - cx + ((next?.slot.x ?? cx) - p.unloadX) * u;
+      gantry.position.x =
+        p.unloadX - cx + ((next?.slot.x ?? cx) - p.unloadX) * u;
       setHoist(
-        roof + 0.36 + (30 - roof - 0.36) * retract,
+        roof + 0.36 + (craneHeight-1.12 - roof - 0.36) * retract,
         p.slot.z - cz + ((next?.slot.z ?? p.slot.z) - p.slot.z) * u,
-        0.26 * (1 - retract)
+        0.26 * (1 - retract),
       );
     }
+    // The payload-side spreaders keep the four winches at x=±3. For smaller
+    // modules the lines angle in toward the x=±2 brackets at the bottom.
+    const short = active && active.index >= 2 ? 1 : 0;
+    const winchStation = 8 - 6 * shortRig;
     for (let i = 0; i < slings.length; i++) {
-      const sling = slings[i], carrying = active && t >= active.handoffAt && t < active.releaseAt + 3;
+      const block = slingBlocks[i];
+      block.position.z = (i % 2 ? 1 : -1) * winchStation;
+      const sling = slings[i],
+        carrying = active && t >= active.handoffAt && t < active.releaseAt + 3;
       sling.group.visible = !!carrying;
       if (!carrying) continue;
-      const top = active.group.position.y - carrier.position.y + active.roof + 0.1;
-      const engaged = phase(t, active.handoffAt, active.unhookAt) * (1 - phase(t, active.releaseAt, active.releaseAt + 3));
-      const bottom = 15.7 + (top - 15.7) * engaged;
+      const top =
+        active.group.position.y - carrier.position.y + active.liftAnchor;
+      const engaged =
+        phase(t, active.handoffAt, active.unhookAt) *
+        (1 - phase(t, active.releaseAt, active.releaseAt + 3));
+      const winchTop = portalBase + block.position.y * portal.scale.y - 0.315 * portal.scale.y;
+      const bottom = winchTop + (top - winchTop) * engaged;
       const grounded = phase(t, active.groundAt - 0.8, active.groundAt + 1);
-      const slack = 0.32 * grounded * (1 - phase(t, active.releaseAt, active.releaseAt + 3));
+      const slack =
+        0.32 *
+        grounded *
+        (1 - phase(t, active.releaseAt, active.releaseAt + 3));
       shapeSuspension(
         sling,
-        (i < 2 ? -1 : 1) * (active.index < 2 ? 3 : 2),
-        15.7,
-        Math.min(15.67, bottom),
-        (i % 2 ? -1 : 1) * (active.index < 2 ? 8 : 2),
-        (i < 2 ? -1 : 1) * slack
+        block.parent.position.x,
+        winchTop,
+        Math.min(winchTop - 0.03, bottom),
+        block.position.z,
+        (i < 2 ? -1 : 1) * slack,
+        (i < 2 ? 1 : -1) * short * engaged,
       );
     }
-    for (const m of locks) m.visible = t < CARGO_TOUCHDOWN;
+    for (const payload of placements) {
+      const released = phase(t, payload.hookAt, payload.liftAt);
+      for (const { jaw, side } of payload.locks) jaw.rotation.z = -side * released * 1.32;
+    }
+    lastActive = active;
     return active;
   }
   function extend(segment, p) {
     segment.mesh.visible = p > 0;
-    segment.mesh.scale.y = Math.max(1e-5, p);
+    segment.mesh.scale.y = Math.max(0.00001, p);
     segment.mesh.position.copy(segment.a).lerp(segment.b, p * 0.5);
   }
-  function landProbe(p, time, start2, inspect = false) {
-    if (!inspect && time < start2 - 3) { p.group.visible = false; return; }
+  function landProbe(p, time, start, inspect = false) {
+    if (!inspect && time < start - 3) { p.group.visible = false; return; }
     p.prepare();
-    const f = phase(time, start2, start2 + 16);
+    const f = phase(time, start, start + 16);
     const altitude = 110 * (1 - f);
-    const settle = time < start2 + 16 ? null : Math.min(1100, (time - start2 - 16) * 1e3);
+    const settle =
+      time < start + 16
+        ? null
+        : Math.min(1100, (time - start - 16) * 1000);
     const drop = p.rig?.setLandingContact(altitude, settle) ?? 0;
     p.group.position.set(p.x, p.ground + altitude - drop, p.z + 20 * (1 - f));
-    p.group.visible = time >= start2;
+    p.group.visible = time >= start;
     if (p.ramp) {
-      const open = phase(time, start2 + 17.5, start2 + 20);
-      p.ramp.rotation.x = Math.PI / 2 + (surveyor.site.dock.openAngle - Math.PI / 2) * open;
-      p.ramp.scale.z = 1 + (surveyor.site.dock.extension - 1) * open;
+      const open = phase(time, start + 17.5, start + 20);
+      const rise = p.toeHeight - p.group.position.y - p.floorY;
+      if (p.poseStairs) {
+        p.poseStairs(open, rise, phase(time, start + 18.6, start + 20), phase(time, start + 21, start + 24));
+        return;
+      }
+      if (p.missionBay) {
+        // The transfer deck emerges horizontally under the door. Park it below
+        // the floor again before returning the heavy work rack to its frame.
+        const door = phase(time, start + 16.8, start + 18.5);
+        const unload = phase(time, start + 18.5, start + 19.35) *
+          (1 - phase(time, start + 34, start + 36));
+        const working = phase(time, start + 36, start + 39);
+        setSurveyBayDeployment(p.missionBay, door, working);
+        const toes = phase(time, start + 19.35, start + 20) * (1 - phase(time, start + 33, start + 34));
+        for (const track of p.toeTracks) {
+          track.pivot.visible = toes > 0;
+          if (!track.pivot.visible) continue;
+          const slide = phase(toes, 0, .64), tilt = phase(toes, .64, 1);
+          track.pivot.rotation.x = track.mainAngle + (track.angle - track.mainAngle) * tilt;
+          track.plate.position.set(0, -.085 * (1 - tilt), track.length * (1 - slide));
+        }
+        p.ramp.visible = unload > 0;
+        if (unload > 0) p.rig?.setRamp(unload, Math.atan2(rise, p.run), p.run, 0, true);
+        return;
+      }
+      const angle = Math.atan2(rise, p.run);
+      const extension = Math.hypot(rise, p.run) / p.nominalLength;
+      p.ramp.rotation.x = Math.PI / 2 + (angle - Math.PI / 2) * open;
+      p.ramp.scale.z = 1 + (extension - 1) * open;
+      if (p.handrails) p.handrails.scale.y = 0.05 + 0.95 * phase(time, start + 18.6, start + 20);
     }
   }
-  function update(elapsed2, model) {
-    clock = Math.max(clock, elapsed2 + clockOffset);
+  function update(elapsed, model) {
+    clock = Math.max(0, elapsed + clockOffset);
+    recordedClock = Math.max(recordedClock, clock);
     if (existing) {
       for (const p of placements) {
         p.group.position.copy(p.home);
@@ -2232,11 +3948,13 @@ function createInstallation(T, {
         f.visible = true;
         f.scale.y = 1;
       }
-      for (const c2 of parts.connections) extend(c2, 1);
+      for (const c of parts.connections) extend(c, 1);
       ready = true;
-      serviceLamp.emissiveIntensity = 0.32 * phase(model.state.time, COMMISSIONING_START, COMMISSIONING_START + 2);
+      serviceLamp.emissiveIntensity =
+        0.32 *
+        phase(model.state.time, COMMISSIONING_START, COMMISSIONING_START + 2);
       root.visible = false;
-      habitat2.group.visible = true;
+      habitat.group.visible = true;
       crewLanded = true;
       stage = "existing";
       if (model.state.eventAt !== null && crewAt === null) crewAt = clock;
@@ -2244,110 +3962,178 @@ function createInstallation(T, {
     }
     const t = clock;
     root.visible = t >= 142;
-    habitat2.group.visible = t >= 162;
+    habitat.group.visible = t >= 162;
     landProbe(b, t, 142);
     landProbe(c, t, 147);
     const active = assembly(t);
-    const pz = b.z - 6 * phase(t, 162, 169);
-    power.position.set(b.x, heightAt(b.x, pz) + 0.2, pz);
+    const pz = b.z - rollOut * phase(t, 162, 169);
+    if (t >= 162 && pz !== lastPowerZ) {
+      power.position.set(b.x, heightAt(b.x, pz), pz);
+      fitTransferCart(b, power, 0);
+      lastPowerZ = pz;
+    }
     power.visible = t >= 162;
-    for (const w of wings)
-      w.hinge.rotation.z = w.side * (Math.PI / 2) * (1 - phase(t, 169, 177));
+    const unfold = phase(t, 169, 177);
+    antenna.scale.y = .26 + .74 * unfold;
+    antennaHead.position.y = antenna.position.y + 1.95 * antenna.scale.y;
+    for (const w of wings) {
+      w.hinge.rotation.z = w.side * (Math.PI / 2) * (1 - unfold);
+      w.tip.rotation.z = -w.side * Math.PI * (1 - unfold);
+    }
     tool.visible = t >= 167;
     const allPlaced = placements.every(
-      (p) => p.group.position.distanceTo(p.home) < 1e-3
+      (p) => p.group.position.distanceTo(p.home) < 0.001,
     );
     for (let i = 0; i < parts.connections.length; i++) {
       const segment = parts.connections[i];
       extend(
         segment,
-        allPlaced ? phase(t, connectionAt + i, connectionAt + 6 + i) : 0
+        allPlaced ? phase(t, connectionAt + i, connectionAt + 6 + i) : 0,
       );
     }
     const paidOut = cablePayout(t);
     for (const segment of cableSegments)
       extend(
         segment,
-        t >= cableEnd ? 1 : clamp6((paidOut - segment.offset) / segment.length)
+        t >= cableEnd ? 1 : clamp((paidOut - segment.offset) / segment.length),
       );
     positionTool(t, paidOut);
-    ready = allPlaced && t >= readyAt && parts.connections.every((c2) => c2.mesh.scale.y === 1) && cableSegments.every((c2) => c2.mesh.scale.y === 1);
-    serviceLamp.emissiveIntensity = ready ? 0.32 * phase(model.state.time, COMMISSIONING_START, COMMISSIONING_START + 2) : 0;
-    if (ready && model.state.eventAt !== null && crewAt === null)
-      crewAt = Math.max(
+    // The cart aligns, advances axially to mate, then leaves the cable connected.
+    const insertion = phase(t, connectionAt + 1, connectionAt + 6) *
+      (1 - phase(t, connectionAt + 11, connectionAt + 15));
+    const alignment = phase(t, connectionAt - 4, connectionAt + 1) *
+      (1 - phase(t, connectionAt + 12, connectionAt + 16));
+    coupling.position.y = 1.61 + alignment * (recovery.home.y + 4.65 - tool.position.y - 1.61);
+    coupling.position.z = -0.85 - insertion * 0.38;
+    const stroke = Math.max(0.08, coupling.position.y - 1.2);
+    actuator.scale.y = stroke;
+    actuator.position.y = 1.2 + stroke * 0.5;
+    checks.power = allPlaced && t >= connectionAt + 8 &&
+      cableSegments.every(segment => segment.mesh.scale.y === 1);
+    const connected = checks.power && parts.connections.every(segment => segment.mesh.scale.y === 1);
+    // Authored acceptance sequence: pressure-difference hold and fan run-up.
+    // Both clocks are relative to final coupling; checkpoint seeks are deterministic.
+    const hold = Math.max(0, Math.min(6, t - connectionAt - 15));
+    const retainedPressure = Math.exp(-0.0015 * hold);
+    checks.seal = connected && hold === 6 && retainedPressure >= 0.98;
+    const fanTime = Math.max(0, t - connectionAt - 21);
+    const airFlow = 1 - Math.exp(-fanTime / 0.85);
+    checks.ventilation = checks.seal && airFlow >= 0.98;
+    ready = checks.ventilation && t >= readyAt;
+    serviceLamp.emissiveIntensity = checks.power ? 0.6 * phase(t, connectionAt + 8, connectionAt + 11) : 0;
+    crewAt = ready && model.state.eventAt !== null
+      ? Math.max(
         readyAt,
-        readyAt + model.state.eventAt - COMMISSIONING_START
-      );
+        readyAt + model.state.eventAt - COMMISSIONING_START,
+      ) : null;
     crew.group.visible = crewAt !== null && t >= crewAt;
     crewLanded = false;
+    hatchOpen = 0;
     if (crewAt !== null) {
       landProbe(crew, t, crewAt);
       crewLanded = t >= crewAt + 20;
+      hatchOpen = phase(t, crewAt + 21, crewAt + 24);
     }
     if (t < 142) {
       stage = "survey";
       caption = "";
     } else if (t < 168) {
       stage = "support-landing";
-      caption = "\uC9C0\uC6D0 \uD0D0\uC0AC\uC120 TR-Q2 \xB7 TR-Q3 \uCC29\uB959";
+      caption = "지원 탐사선 TR-Q2 · TR-Q3 착륙";
     } else if (t < CARGO_TOUCHDOWN) {
       stage = "cargo-landing";
-      caption = "X04 \xB7 X05 \uD654\uBB3C \uD558\uAC15";
+      caption = "X04 · X05 화물 하강";
     } else if (t < placements[0].start) {
       stage = "carrier-deployment";
-      caption = t < CARRIER_RELEASE ? "" : "\uC6B4\uBC18\uCC28 \uC804\uAC1C";
+      caption = t < CARRIER_RELEASE ? "" : "운반차 전개";
     } else if (t < connectionAt) {
       stage = "placement";
       caption = [
-        "\uAC70\uC8FC \uBAA8\uB4C8 01 \uC6B4\uBC18",
-        "\uAC70\uC8FC \uBAA8\uB4C8 02 \uC6B4\uBC18",
-        "\uC790\uC6D0 \uD68C\uC218 \uC124\uBE44 \uBC30\uCE58",
-        "\uC800\uC218\uC870 \uBC30\uCE58"
-      ][active ? active.index : Math.min(3, placements.filter((p) => t >= p.end).length)];
+        "거주 모듈 01 운반",
+        "거주 모듈 02 운반",
+        "자원 회수 설비 배치",
+        "저수조 배치",
+      ][
+        active
+          ? active.index
+          : Math.min(3, placements.filter((p) => t >= p.end).length)
+      ];
     } else if (!ready) {
       stage = "connection";
-      caption = t < connectionAt + 15 ? "\uBC30\uAD00 \xB7 \uC804\uB825\uC120 \uC5F0\uACB0" : "";
-    } else if (crewAt === null) {
+      caption = !checks.power ? "배관과 전력선 연결" :
+        !checks.seal ? "거주 모듈 전원 공급 · 기밀 시험" : "생명유지장치 환기 시험";
+    } else if (crewAt === null || t < crewAt) {
       stage = "commissioning";
-      caption = model.state.stored > 0 ? "\uBB34\uC778 \uC2DC\uD5D8 \uAC00\uB3D9 \xB7 \uBB3C \uD68C\uC218 \uC911" : "\uBB34\uC778 \uC2DC\uD5D8 \uAC00\uB3D9";
+      caption = model.state.stored > 0 ? "무인 시험 가동 · 물 회수 중" : "무인 시험 가동";
     } else if (!crewLanded) {
       stage = "crew-landing";
-      caption = "\uC720\uC778 \uCC29\uB959\uC120 \uC9C4\uC785";
+      caption = "네 번째 행성 · H-01 유인 착륙선 하강";
+    } else if (hatchOpen < 1) {
+      stage = "crew-access";
+      caption = "H-01 · 승하선 계단 고정 및 외부 기밀문 개방";
     } else {
       stage = "operating";
       caption = "";
     }
   }
-  const observer = new T.PerspectiveCamera(), aim = new T.Vector3(), pos = new T.Vector3(), detailAim = new T.Vector3(), detailPos = new T.Vector3();
+  const observer = new T.PerspectiveCamera(),
+    aim = new T.Vector3(),
+    pos = new T.Vector3(),
+    detailAim = new T.Vector3(),
+    detailPos = new T.Vector3(),
+    ferryCloseup = new T.Vector3(crew.x - 9, crew.ground + 5.5, crew.z - 15);
   function frame(camera) {
     if (existing || clock < 142) return;
-    const close = phase(clock, 170, 178), wide = phase(clock, connectionAt + 15, readyAt);
-    const q = close * (1 - wide), portrait = camera.aspect < 1;
+    // An overview keeps A/B/C and the installation site in a single terrain frame.
+    // Move closer only to make the load-to-ground relationship legible.
+    const close = phase(clock, 170, 178),
+      wide = phase(clock, connectionAt + 15, readyAt);
+    const q = close * (1 - wide),
+      portrait = camera.aspect < 1;
     const base = heightAt(-1415, 3335);
     pos.set(-1580 + 30 * q, base + 110 - 30 * q, 3565 - 25 * q);
     aim.set(
       -1415 - 15 * q + 32 * wide,
       base + 34 + 40 * (1 - phase(clock, 178, CARGO_TOUCHDOWN)) * q + 14 * wide,
-      3320 + 45 * q + 68 * wide
+      3320 + 45 * q + 68 * wide,
     );
+    // One fixed oblique view establishes where contact happens.
     const landingView = phase(clock, 163, 169) * (1 - phase(clock, 190, 196));
     detailAim.set(cx, cy + 15, cz);
     detailPos.set(cx - 115, cy + 64, cz + 108);
     aim.lerp(detailAim, landingView);
     pos.lerp(detailPos, landingView);
+
+    // Teach the unloading motion once from a stationary viewpoint.
     const first = placements[0];
-    const loadView = phase(clock, first.start - 6, first.start + 2) * (1 - phase(clock, first.unhookAt, first.haulAt + 8));
+    const loadView =
+      phase(clock, first.start - 6, first.start + 2) *
+      (1 - phase(clock, first.unhookAt, first.haulAt + 8));
     detailAim.set((cx + first.unloadX) / 2, cy + 17, first.slot.z);
     detailPos.set(cx - 81, cy + 43, cz + 79);
     aim.lerp(detailAim, loadView);
     pos.lerp(detailPos, loadView);
-    const connectView = phase(clock, cableEnd - 7, cableEnd) * (1 - phase(clock, connectionAt + 19, readyAt));
+
+    const connectView =
+      phase(clock, cableEnd - 7, cableEnd) *
+      (1 - phase(clock, connectionAt + 19, readyAt));
     detailAim.set(-1425, heightAt(-1425, 3306) + 4, 3306);
     detailPos.set(-1505, detailAim.y + 39, 3369);
     aim.lerp(detailAim, connectView);
     pos.lerp(detailPos, connectView);
+    let cameraClearance = 12;
+    if (crewAt !== null) {
+      const arrivalView = phase(clock, crewAt, crewAt + 5) * (1 - phase(clock, crewAt + 25, crewAt + 30));
+      detailAim.set(crew.x, crew.group.position.y + 3, crew.z);
+      detailPos.set(crew.x - 32, crew.ground + 16, crew.z - 40);
+      const handoff = phase(clock, crewAt + 15, crewAt + 21);
+      detailPos.lerp(ferryCloseup, handoff);
+      cameraClearance -= 8 * handoff * arrivalView;
+      aim.lerp(detailAim, arrivalView);
+      pos.lerp(detailPos, arrivalView);
+    }
     if (portrait) pos.lerpVectors(aim, pos, 1.9);
-    pos.y = Math.max(pos.y, heightAt(pos.x, pos.z) + 12);
+    pos.y = Math.max(pos.y, heightAt(pos.x, pos.z) + cameraClearance);
     observer.position.copy(pos);
     observer.up.set(0, 1, 0);
     observer.lookAt(aim);
@@ -2380,22 +4166,28 @@ function createInstallation(T, {
     get crewLanded() {
       return crewLanded;
     },
+    get crewAccessReady() { return existing || hatchOpen === 1; },
     get caption() {
       return caption;
     },
-    physicsTime(elapsed2, origin2 = 0) {
-      if (existing) return origin2 + elapsed2;
-      return clock >= readyAt && ready ? COMMISSIONING_START + clock - readyAt : 0;
+    physicsTime(elapsed, origin = 0) {
+      if (existing) return origin + elapsed;
+      return clock >= readyAt && ready
+        ? COMMISSIONING_START + clock - readyAt
+        : 0;
     },
     departureAt() {
-      return crewAt === null ? Infinity : Math.max(crewAt + 28, clockOffset) - clockOffset;
+      return crewAt === null
+        ? Infinity
+        : Math.max(crewAt + 32, clockOffset) - clockOffset;
     },
     save() {
-      return { version: 2, existing, elapsed: clock, clockOffset };
+      return { version: 2, existing, elapsed: recordedClock, clockOffset };
     },
     snapshot() {
       return {
         ...this.save(),
+        elapsed: clock,
         readyAt,
         connectionAt,
         plan: placements.map((p) => ({
@@ -2407,46 +4199,49 @@ function createInstallation(T, {
           haulAt: p.haulAt,
           settleAt: p.settleAt,
           releaseAt: p.releaseAt,
-          end: p.end
+          end: p.end,
         })),
         stage,
         ready,
         crewAt,
         crewLanded,
+        hatchOpen,
+        crewAccessReady: existing || hatchOpen === 1,
         commissioned: ready,
+        habitatChecks: { ...checks },
         carrier: carrier.position.toArray(),
         cargo: cargo.position.toArray(),
         loadResponse: {
           angles: placements.map((p) => p.loadAngle || 0),
           hoistSlack: hoist.slack,
-          slingSlack: slings.map((s) => s.group.visible ? s.slack : 0),
+          slingSlack: slings.map((s) => (s.group.visible ? s.slack : 0)),
           wheelDistance: carrierWheelDistance,
           wheelRotations: wheels.map((w) => w.rotation.x),
           arcDistance: deploy.arcTotal,
-          nominalDistance: deploy.total
+          nominalDistance: deploy.total,
         },
         propulsion: {
           clock: propulsion.clock,
           verticalAcceleration: propulsion.verticalAcceleration,
           throttle: propulsion.throttle,
-          pods: propulsion.pods.map((p) => ({ ...p }))
+          pods: propulsion.pods.map((p) => ({ ...p })),
         },
         crewVisible: crew.group.visible,
         modules: placements.map((p) => ({
           name: p.name,
-          atTarget: p.group.position.distanceTo(p.home) < 1e-3,
+          atTarget: p.group.position.distanceTo(p.home) < 0.001,
           position: p.group.position.toArray(),
-          target: p.home.toArray()
+          target: p.home.toArray(),
         })),
         supportCount: 2,
         siteSurveyors: 3,
         totalSurveyors: 4,
         largeCargoSeparate: true,
         installed: placements.filter(
-          (p) => p.group.position.distanceTo(p.home) < 1e-3
-        ).length
+          (p) => p.group.position.distanceTo(p.home) < 0.001,
+        ).length,
       };
-    }
+    },
   };
 }
 
@@ -31178,44 +32973,44 @@ function createEndingVista(scene, surface, tier2, savedView, revisit = false) {
 var SCENE_MODEL_ASSETS = Object.freeze({
   "opening": {
     "high": {
-      "file": "high-215e803546374e48.json",
-      "bytes": 1779315
+      "file": "high-b963f9e0b42fc8a2.json",
+      "bytes": 1486085
     },
     "mid": {
-      "file": "mid-4d5735227fcfc340.json",
-      "bytes": 1779314
+      "file": "mid-ca319f15eb51911e.json",
+      "bytes": 1486084
     },
     "low": {
-      "file": "low-01fac71641db2778.json",
-      "bytes": 1200790
+      "file": "low-8a4263185f8343d0.json",
+      "bytes": 995400
     }
   },
   "transit": {
     "high": {
-      "file": "high-0e3a563f96c21306.json",
-      "bytes": 1342521
+      "file": "high-c0b534690ef3749e.json",
+      "bytes": 862769
     },
     "mid": {
-      "file": "mid-bf1c9ee580decf65.json",
-      "bytes": 1213640
+      "file": "mid-579b068ec9ea19d9.json",
+      "bytes": 652959
     },
     "low": {
-      "file": "low-6cb8c5ddf470ecad.json",
-      "bytes": 650598
+      "file": "low-951a91503295e463.json",
+      "bytes": 404990
     }
   },
   "arrival": {
     "high": {
-      "file": "high-a88769b2ea4fd64a.json",
-      "bytes": 1389595
+      "file": "high-038cabd0fe405029.json",
+      "bytes": 908168
     },
     "mid": {
-      "file": "mid-82d7fe49c2141933.json",
-      "bytes": 1258533
+      "file": "mid-3de8906ba8d11b5f.json",
+      "bytes": 693159
     },
     "low": {
-      "file": "low-da447e3466450bbb.json",
-      "bytes": 697671
+      "file": "low-23954d0d953ab84a.json",
+      "bytes": 441729
     }
   }
 });
@@ -31754,6 +33549,7 @@ function sourceMaterial(batch, tier2 = "mid") {
   const [r, g, b] = batch.rgb;
   const kind = {
     white: "ceramic",
+    aluminum: "metal",
     steel: "metal",
     titanium: "metal",
     foil: "foil",
@@ -32122,9 +33918,218 @@ function unpackModelValues(packed, divisor) {
   for (let i = 0; i < packed.length; i++) values[i] = packed[i] / divisor;
   return values;
 }
+const createSurveyRamp = (() => {
+// Each manufactured plate nests below the preceding one, including its curbs.
+const PLATE = 2.74, TRAVEL = 2.4, STEP = .018;
+const ease = (value) => {
+  const t = Math.max(0, Math.min(1, value));
+  return t * t * (3 - 2 * t);
+};
+
+function createSurveyRamp(pivot, dock) {
+  if (!pivot) return null;
+  let sections = pivot.children.filter(child => child.name === "survey-ramp-section");
+  if (!sections.length) {
+    const original = new Group();
+    original.name = "survey-ramp-section";
+    for (const mesh of [...pivot.children]) {
+      if (!dock.rampPlateLength) {
+        // Previous files baked all extended leaves into each material batch,
+        // with the root plate first. Retain its complete triangles and UVs.
+        const old = mesh.geometry, position = old.attributes.position;
+        let count = 0;
+        while (count < position.count && Math.min(position.getZ(count), position.getZ(count + 1), position.getZ(count + 2)) >= -PLATE - .001)
+          count += 3;
+        if (count > 0 && count < position.count) {
+          const compact = new BufferGeometry();
+          for (const [name, attribute] of Object.entries(old.attributes)) {
+            compact.setAttribute(name, new BufferAttribute(attribute.array.slice(0, count * attribute.itemSize), attribute.itemSize, attribute.normalized));
+          }
+          mesh.geometry = compact;
+          old.dispose();
+        }
+      }
+      original.add(mesh);
+    }
+    pivot.add(original);
+    sections = [original];
+  }
+
+  const nominalRun = dock.hatchZ - dock.entryZ;
+  let lastProgress, lastAngle, lastRun, lastRoll, lastDrawer;
+  function pose(progress, angle = dock.openAngle, run = nominalRun, roll = dock.crossRoll ?? 0, drawer = false) {
+    const p = Math.max(0, Math.min(1, progress));
+    if (p === lastProgress && angle === lastAngle && run === lastRun && roll === lastRoll && drawer === lastDrawer) return;
+    lastProgress = p; lastAngle = angle; lastRun = run; lastRoll = roll; lastDrawer = drawer;
+    const fold = drawer ? ease((p - .36) / .28) : ease(p / .48);
+    const slide = drawer ? ease((p - .64) / .36) : ease((p - .52) / .48);
+    const first = drawer ? PLATE * (1 - ease(p / .36)) : 0;
+    const raise = drawer ? -.16 * (1 - fold) : 0;
+    const targetLength = run / Math.cos(angle);
+    const count = Math.max(1, Math.ceil((targetLength - PLATE) / TRAVEL));
+    while (sections.length <= count) {
+      const plate = sections[0].clone();
+      pivot.add(plate);
+      sections.push(plate);
+    }
+    const step = Math.max(0, targetLength - PLATE) / count;
+    // A global Z rotation cross-levels the toe after the X pitch rotates.
+    pivot.rotation.set((drawer ? 0 : Math.PI / 2) * (1 - fold) + angle * fold, 0, roll * fold, "ZXY");
+    for (let i = 0; i < sections.length; i++) {
+      sections[i].visible = i <= count;
+      sections[i].position.set(0, raise - STEP * i, first - i * step * slide);
+    }
+  }
+
+  function height(x, z, angle = dock.openAngle, run = nominalRun, roll = dock.crossRoll ?? 0) {
+    const length = run / Math.cos(angle);
+    const count = Math.max(1, Math.ceil((length - PLATE) / TRAVEL));
+    const step = Math.max(0, length - PLATE) / count;
+    const d = dock.hatchZ - z;
+    let plate = 0;
+    while (plate < count && d > (PLATE + step * plate) * Math.cos(angle) + STEP * plate * Math.sin(angle)) plate++;
+    return dock.floorY + x * Math.tan(roll) + (d * Math.tan(angle) - STEP * plate / Math.cos(angle)) / Math.cos(roll);
+  }
+
+  return { pose, height };
+}
+
+return createSurveyRamp;
+})();
+
+// Packed survey geometry keeps the two end faces of each folded cassette
+// together. Identify them by their opposite winding and the formed edge,
+// so the coating stops at the actual joint, including on older model files.
+function coatSurveyPanels(geometry) {
+  const p = geometry.attributes.position, n = geometry.attributes.normal;
+  if (geometry.index || !p || !n) return false;
+  const xyz = p.array, nx = n.array;
+  const same = (a, b) => xyz[a] === xyz[b] && xyz[a + 1] === xyz[b + 1] && xyz[a + 2] === xyz[b + 2];
+  let values, tiles = 0;
+  for (let i = 0; i + 179 < xyz.length; i += 9) {
+    if (xyz[i + 1] < 4.1 || !same(i, i + 9) || !same(i + 3, i + 15) ||
+        !same(i + 18, i + 27) || !same(i + 24, i + 30)) continue;
+    const depth = Math.hypot(xyz[i] - xyz[i + 18], xyz[i + 1] - xyz[i + 19], xyz[i + 2] - xyz[i + 20]);
+    const opposed = nx[i] * nx[i + 18] + nx[i + 1] * nx[i + 19] + nx[i + 2] * nx[i + 20];
+    if (depth < .003 || depth > .11 || opposed > -.93) continue;
+    if (!values) values = new Uint8Array(xyz.length).fill(255);
+    const x = (xyz[i + 18] + xyz[i + 24]) * .5, y = (xyz[i + 19] + xyz[i + 25]) * .5;
+    const z = (xyz[i + 20] + xyz[i + 26]) * .5;
+    const lot = Math.abs(Math.round(x * 7) * 17 + Math.round(y * 6) * 11 + Math.round(z * 9) * 13) % 17;
+    // A few replacement covers retain a cooler topcoat. The recessed return
+    // collects more fines than the face, while the folded lip stays exposed.
+    const face = lot < 3 ? [.80, .86, .91] : [.98 - lot * .005, .965 - lot * .006, .93 - lot * .007];
+    for (let j = 0; j < 60; j++) {
+      const edge = j < 6 || (j >= 12 && j < 36) ? .73 : j >= 36 ? .92 : 1;
+      for (let c = 0; c < 3; c++) values[i + j * 3 + c] = Math.round(255 * face[c] * edge);
+    }
+    tiles++;
+    i += 171;
+  }
+  if (!tiles) return false;
+  geometry.setAttribute("color", new BufferAttribute(values, 3, true));
+  geometry.userData.coatedCassettes = tiles;
+  return true;
+}
+
+// The removable battery lids and side covers use an anodized return flange.
+// Work is concentrated near the release tab and the folded perimeter.
+function coatRoverCovers(geometry) {
+  const p = geometry.attributes.position;
+  let pigment;
+  for (let i=0; i<p.count; i++) {
+    const x=p.getX(i), y=p.getY(i), z=p.getZ(i), ax=Math.abs(x);
+    const lid = Math.abs(y-.215)<.018 && Math.abs(ax-.273)<.191 && Math.abs(z-.059)<.241;
+    const side = Math.abs(ax-.637)<.047 && Math.abs(y-.025)<.115 && Math.min(Math.abs(z+.255),Math.abs(z-.608))<.176;
+    if (!lid && !side) continue;
+    if (!pigment) pigment = new Uint8Array(p.count * 3).fill(255);
+    const rim = lid ? Math.max(Math.abs(ax-.273)/.186,Math.abs(z-.059)/.235) :
+      Math.max(Math.min(Math.abs(z+.255),Math.abs(z-.608))/.170,Math.abs(y-.025)/.108);
+    const burnish = Math.min(1,Math.max(0,(rim-.74)/.24));
+    const cool = lid ? x<0 : z>0;
+    const face = cool ? [.72,.80,.83] : [.94,.89,.78];
+    for (let c=0;c<3;c++) pigment[3*i+c]=255*(face[c]*(1-burnish)+[.58,.64,.67][c]*burnish);
+  }
+  if (!pigment) return false;
+  geometry.setAttribute("color", new BufferAttribute(pigment,3,true));
+  return true;
+}
+
+const rampFinishes = new Map();
+function surveyRampFinish(tier = "mid") {
+  if (rampFinishes.has(tier)) return rampFinishes.get(tier);
+  const size = tier === "low" ? 64 : tier === "high" ? 256 : 128;
+  const color = new Uint8Array(size * size * 4), surface = new Uint8Array(color.length);
+  const ease = (a,b,v) => { const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t); };
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const u = (x + .5) / size, v = (y + .5) / size;
+    const across = (u - .5) * 3.14, along = v * 2.74;
+    // The 0.285 m wheels follow two 0.69 m half-track paths. Exposed
+    // anti-slip teeth polish across the direction of travel; the valleys stay dark.
+    const lane = 1 - ease(.092, .165, Math.abs(Math.abs(across) - .69));
+    const roll = Math.sin(2*Math.PI*(along/0.124 + .24*Math.abs(across)));
+    const tooth = ease(.10,.78,roll);
+    const grain = .5 + .5 * Math.sin(291*across + 3*Math.sin(11*along));
+    const pass = .74 + .26*Math.sin(7*along + 2*Math.sin(14*across));
+    const wear = lane * pass * (.35 + .65*tooth);
+    const zone = ease(.018,.13,along) * (1-ease(2.60,2.735,along));
+    const grip = (1-ease(1.21,1.43,Math.abs(across))) * zone;
+    const tone = .44 + grip * (.05*tooth + wear*(.29 + .13*grain));
+    const i = (y*size+x)*4;
+    color[i]=255*tone; color[i+1]=255*(tone+.017*wear*zone);color[i+2]=255*(tone+.023*wear*zone);color[i+3]=255;
+    surface[i]=255*(.42 + grip*(.20*tooth-.06*wear));surface[i+1]=255*(.96-grip*wear*.48);surface[i+2]=0;surface[i+3]=255;
+  }
+  const tex = (bytes) => {
+    const map = new DataTexture(bytes,size,size);map.magFilter=LinearFilter;
+    map.minFilter=LinearMipmapLinearFilter;map.generateMipmaps=true;map.needsUpdate=true;
+    map.anisotropy=tier==="high"?4:2;return map;
+  };
+  const maps={color:tex(color),surface:tex(surface)};rampFinishes.set(tier,maps);return maps;
+}
+
+// Only the upward rolling surface is worked. The underside and the curb
+// sample a quiet corner even when the complete ramp rotates into its hatch.
+function surveyRampUV(geometry) {
+  const p=geometry.attributes.position,n=geometry.attributes.normal,uv=new Float32Array(p.count*2);
+  for(let i=0;i<p.count;i++) if(n.getY(i)>.80){
+    uv[2*i]=.5+p.getX(i)/3.14;uv[2*i+1]=-p.getZ(i)/2.74;
+  }
+  geometry.setAttribute("uv",new BufferAttribute(uv,2));
+  return geometry;
+}
+
+function finishPackedRamp(mesh, tier) {
+  const m=mesh.material, maps=surveyRampFinish(tier);
+  surveyRampUV(mesh.geometry);
+  m.map=maps.color; m.color.multiplyScalar(1/.44);m.roughness=.84;m.roughnessMap=maps.surface;
+  m.bumpMap=tier==="low"?null:maps.surface;m.bumpScale=.0022;
+  m.userData.rollingSurface=true;
+}
+
+// The wheel casting rotates around local X. Fines collect in the recess,
+ // while crown contact and machining bands remain fixed to the hardware.
+function coatSurveyWheel(mesh, wheelRadius, front, rim) {
+  const p = mesh.geometry.getAttribute("position");
+  const pigment = new Uint8Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const radius = Math.hypot(p.getY(i), p.getZ(i)) / wheelRadius;
+    const drum = MathUtils.smoothstep(radius, .76, .88);
+    const crown = MathUtils.smoothstep(radius, .92, .995);
+    const fines = drum * (1 - crown) * (front ? 1 : .78);
+    const turn = rim ? Math.sin(radius * 95) * .025 : 0;
+    const metal = .90 + .10*crown + turn;
+    pigment[i*3] = 255*Math.min(1,metal - fines*.14);
+    pigment[i*3+1] = 255*Math.min(1,metal - fines*.25);
+    pigment[i*3+2] = 255*Math.min(1,metal - fines*.35);
+  }
+  mesh.geometry.setAttribute("color", new BufferAttribute(pigment, 3, true));
+  mesh.material.vertexColors = true;
+  mesh.material.roughness = Math.max(.38, mesh.material.roughness * (rim ? .86 : .94));
+}
+
+
 function decodeVehicle(models, kind, tier2) {
   const site = models[tier2].site;
-  const rollAxis = new Vector3(0, 0, 1), rollRotation = new Quaternion();
   const group = new Group(), wheels = /* @__PURE__ */ new Map(), jointParts = /* @__PURE__ */ new Map(), jointBatches = /* @__PURE__ */ new Map(), meshes = [];
   const rigSpec = kind === "rover" ? models[tier2].roverRig : null;
   const wheelRadius = rigSpec?.wheelRadius ?? 0.29;
@@ -32151,6 +34156,13 @@ function decodeVehicle(models, kind, tier2) {
         tier2
       )
     );
+    if (kind === "rover" && b.part >= 0 && b.part < 6 && b.profile === "aluminum")
+      coatSurveyWheel(m, wheelRadius, b.part < 2, b.rgb[0] > .20);
+    if (kind === "rover" && b.part === -1 && b.profile === "white" && b.rgb[0] > .7)
+      m.material.vertexColors = coatRoverCovers(g);
+    if (kind === "lander" && b.part === -1 && b.profile === "white")
+      m.material.vertexColors = coatSurveyPanels(g);
+    if (kind === "lander" && b.part === 100 && !b.profile) finishPackedRamp(m, tier2);
     m.castShadow = m.receiveShadow = true;
     if (b.part >= 200 && b.jointMatrix) {
       if (!jointParts.has(b.part)) {
@@ -32266,12 +34278,17 @@ function decodeVehicle(models, kind, tier2) {
     markSurveyor(group, meshes, tier2);
     markSurveyorEngine(group, meshes, tier2);
   }
+  const rampPivot = wheels.get(100);
+  const ramp = createSurveyRamp(rampPivot, site.dock);
   return {
     group,
     site,
+    setRamp: ramp?.pose,
+    rampHeight: ramp?.height,
     wheelRadius,
     cloneLandingRig({ x, z, ground, heightAt }) {
       const copy = group.clone(true);
+      const copyRamp = createSurveyRamp(copy.children[group.children.indexOf(rampPivot)], site.dock);
       const parts = new Map(
         Array.from(jointParts.values(), (part) => [part, part.clone()])
       );
@@ -32318,6 +34335,8 @@ function decodeVehicle(models, kind, tier2) {
       let lastAltitude = NaN, lastMilliseconds = NaN, lastDrop = 0;
       return {
         group: copy,
+        setRamp: copyRamp?.pose,
+        rampHeight: copyRamp?.height,
         setLandingContact(altitude = 0, milliseconds = null) {
           if (!legs.length) return 0;
           if (altitude === lastAltitude && milliseconds === lastMilliseconds)
@@ -32402,20 +34421,6 @@ function decodeVehicle(models, kind, tier2) {
       rotation: wheels.get(id).rotation.x,
       offset: wheels.get(id).position.y - rest.y
     })),
-    setRamp(progress) {
-      const pivot = wheels.get(100);
-      if (!pivot) return;
-      const p = MathUtils.clamp(progress, 0, 1), e = p * p * (3 - 2 * p);
-      const dock = site.dock;
-      pivot.rotation.set(
-        Math.PI / 2 + (dock.openAngle - Math.PI / 2) * e,
-        0,
-        0
-      );
-      rollRotation.setFromAxisAngle(rollAxis, (dock.crossRoll ?? 0) * e);
-      pivot.quaternion.premultiply(rollRotation);
-      pivot.scale.z = 1 + (dock.extension - 1) * e;
-    },
     spin(distance, heading = 0, reset = false) {
       const yaw = lastHeading === null || reset ? 0 : Math.atan2(
         Math.sin(heading - lastHeading),
@@ -35124,6 +37129,15 @@ function createHabitatWorld(scene, surface, tier2, checkpoint, options = {}) {
     cylinder.position.set(x, y, z);
     cylinder.castShadow = cylinder.receiveShadow = true;
     group.add(cylinder);
+    // The same restraint stations travel from X04 to the ground transporter.
+    const collarGeometry = new CylinderGeometry(4.12, 4.12, 0.56, 16);
+    for (const station of [-8, 8]) {
+      const collar = new Mesh(collarGeometry, dark);
+      collar.rotation.x = Math.PI / 2;
+      collar.position.set(x, y, z + station);
+      collar.castShadow = collar.receiveShadow = true;
+      group.add(collar);
+    }
     for (const dz2 of [-12.05, 12.05]) {
       box(4.5, 5, 0.24, dark, x, y, z + dz2);
       box(3, 3.8, 0.28, metal, x, y - 0.2, z + dz2);
@@ -35229,33 +37243,57 @@ function createHabitatWorld(scene, surface, tier2, checkpoint, options = {}) {
   surface.group.add(posts);
   const observation = createBasinObservation();
   const look = new Vector3();
-  let tick = -1, slot = 0, clock = model.state.time;
+  let tick = -1,
+    slot = 0,
+    clock = model.state.time;
+  let display = model, review = null;
   function upload() {
     slot = 1 - slot;
     const data = arrays[slot];
     for (let k = 0; k < GRID * GRID; k++) {
-      data[k * 4] = model.fields.water[k] - model.liquid[k];
-      data[k * 4 + 1] = model.liquid[k];
-      data[k * 4 + 2] = model.fields.sediment[k] - model.sedimentOrigin[k];
-      data[k * 4 + 3] = model.wetHistory[k];
+      data[k * 4] = display.fields.water[k] - display.liquid[k];
+      data[k * 4 + 1] = display.liquid[k];
+      data[k * 4 + 2] = display.fields.sediment[k] - display.sedimentOrigin[k];
+      data[k * 4 + 3] = display.wetHistory[k];
     }
     textures[slot].needsUpdate = true;
     uniforms.basinPrevious.value = textures[1 - slot];
     uniforms.basinCurrent.value = textures[slot];
-    tick = model.state.steps;
+    tick = display.state.steps;
   }
   upload();
   arrays[1 - slot].set(arrays[slot]);
   textures[1 - slot].needsUpdate = true;
-  function update(time) {
-    clock = Math.max(model.state.time, time);
-    model.advance(clock);
-    if (tick !== model.state.steps) upload();
-    uniforms.basinMix.value = Math.min(1, (clock - model.state.time) / STEP);
+  function update(time, replay = false) {
+    const previous = display, previousTick = tick;
+    if (replay && time < model.state.time - 1e-7) {
+      // Rebuild a separate deterministic view. A rewind leaves the survey's
+      // conserved water, heat, sediment and archived observations intact.
+      if (!review || time < review.state.time - 1e-7) {
+        const seed = checkpoint && time >= checkpoint.state.time ? checkpoint : null;
+        review = createBasinModel(groundHeight, seed, options);
+      }
+      display = review;
+    } else {
+      display = model;
+      review = null;
+    }
+    clock = Math.max(display.state.time, time);
+    display.advance(clock);
+    if (previous !== display || tick !== display.state.steps) {
+      upload();
+      // Discontinuous seeks have no adjacent frame to interpolate from.
+      if (previous !== display || Math.abs(tick - previousTick) > 1) {
+        arrays[1-slot].set(arrays[slot]);
+        textures[1-slot].needsUpdate = true;
+      }
+    }
+    uniforms.basinMix.value = Math.min(1, (clock - display.state.time) / STEP);
     group.visible = time >= 34 && model.equipped;
-    rotor.rotation.x = model.state.pumped * 0.7;
-    light.emissiveIntensity = time < 64 ? 0 : 0.14 * Math.min(1, (time - 64) / 18);
-    gauge.scale.y = 0.08 + Math.min(1, model.state.stored / 65) * 0.92;
+    rotor.rotation.x = display.state.pumped * 0.7;
+    light.emissiveIntensity =
+      time < 64 ? 0 : 0.14 * Math.min(1, (time - 64) / 18);
+    gauge.scale.y = 0.08 + Math.min(1, display.state.stored / 65) * 0.92;
   }
   function frame(camera, blend = 1, liveTarget = null) {
     const p = smooth2(blend);
@@ -35276,6 +37314,7 @@ function createHabitatWorld(scene, surface, tier2, checkpoint, options = {}) {
   }
   return {
     model,
+    get displayModel() { return display; },
     update,
     frame,
     freezeObservedSurface() {
@@ -35301,7 +37340,7 @@ function createHabitatWorld(scene, surface, tier2, checkpoint, options = {}) {
       };
     },
 save: model.save,
-    snapshot: model.snapshot,
+    snapshot: () => display.snapshot(),
     group,
     installationParts: { payloads, foundations, connections }
   };
@@ -53932,7 +55971,9 @@ function readPostMission() {
       (t) => t !== void 0 && (!Number.isFinite(t) || t < 0)
     ) || !POST_PHASES[s.phase].openEnded && s.elapsed > POST_PHASES[s.phase].duration)
       return null;
-    if (s.evidence && (!/^[0-9a-f]{6}$/i.test(s.seed) || !Number.isFinite(s.evidence.temperature) || !Number.isFinite(s.evidence.energy) || !Number.isFinite(s.evidence.radiation) || s.evidence.samples !== 6 || s.evidence.water !== true || s.evidence.nodes !== 3))
+    if (s.evidence && (!/^[0-9a-f]{6}$/i.test(s.seed) || !Number.isFinite(s.evidence.temperature) || !Number.isFinite(s.evidence.energy) || !Number.isFinite(s.evidence.radiation) || (s.evidence.surveyProtocol === "surface-comparison" ?
+          !validDecision(s.evidence.settlementDecision) :
+          (s.evidence.samples !== 6 || s.evidence.water !== true || s.evidence.nodes !== 3))))
       return null;
     if (s.evidence?.settlementDecision != null && !validDecision(s.evidence.settlementDecision))
       return null;
@@ -54070,7 +56111,7 @@ function installContextRecovery(renderer2, pause2) {
     message.textContent = "\uD654\uBA74 \uC5F0\uACB0\uC744 \uBCF5\uAD6C\uD558\uACE0 \uC788\uC2B5\uB2C8\uB2E4. \uC7A0\uC2DC\uB9CC \uAE30\uB2E4\uB824 \uC8FC\uC138\uC694.";
     const retry = document.createElement("button");
     retry.type = "button";
-    retry.textContent = "\uB2E4\uC2DC \uC5F0\uACB0";
+    retry.textContent = "새로고침";
     retry.style.cssText = "min-height:44px;padding:10px 18px;border:1px solid currentColor";
     retry.addEventListener("click", reload);
     error2.replaceChildren(message, retry);
@@ -54104,6 +56145,7 @@ var sound = document.getElementById("sound");
 var path = (file) => location.pathname.includes("/works/first_dawn/") ? "../terra_incognita/" + file : file;
 var origin = state.endingOrigin ?? state.basin?.state.time ?? 0;
 var seconds = state.elapsed;
+var recordedSeconds = seconds;
 var paused = false;
 var lastSaved = -1;
 var recovery;
@@ -54144,11 +56186,11 @@ var smooth4 = (x) => {
   return x * x * (3 - 2 * x);
 };
 function persist() {
-  state.elapsed = seconds;
+  state.elapsed = recordedSeconds;
   state.endingOrigin = origin;
   if (habitat) {
     state.basin = habitat.save();
-    state.outcome = habitat.snapshot();
+    state.outcome = habitat.model.snapshot();
     void placeRecorder?.persist();
   }
   const saved = savePostMission(state);
@@ -54169,8 +56211,10 @@ function resume() {
 try {
   let render = function(t) {
     seconds = Math.max(0, t);
+    recordedSeconds = Math.max(recordedSeconds, seconds);
+    const reviewing = seconds < recordedSeconds - 1e-7;
     const habitatTime = origin + seconds;
-    habitat.update(habitatTime);
+    habitat.update(habitatTime, reviewing);
     vista.frame(camera, seconds);
     environment.update(habitatTime, true, camera, 108);
     const dusk = smooth4((seconds - 12) / 40);
@@ -54196,9 +56240,9 @@ try {
     const archiveHidden = seconds < 24;
     if (archive.hidden !== archiveHidden) archive.hidden = archiveHidden;
     if (cut.style.opacity !== "0") cut.style.opacity = "0";
-    audio.setEnvironment(habitat.model.state);
+    audio.setEnvironment(habitat.displayModel.state);
     audio.update(seconds);
-    placeRecorder.update();
+    if (!reviewing) placeRecorder.update();
     setEndingTerrain(true);
     try { renderer.render(scene, camera); } finally { setEndingTerrain(false); }
   }, tick = function(now2) {

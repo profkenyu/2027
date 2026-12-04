@@ -1381,7 +1381,7 @@ body[data-return-base] .topbar {
         >
           <div class="preview-heading"
             ><h2 id="fa-preview-title"></h2
-            ><button type="button" id="fa-preview-close" aria-label="관측 미리보기 닫기"
+            ><button type="button" id="fa-preview-close" hidden aria-label="관측 미리보기 닫기"
               >닫기</button
             ></div
           >
@@ -1534,6 +1534,7 @@ body[data-return-base] .topbar {
           sceneSeconds: "장면 경과 시간",
         };
         var names = {
+          "SURFACE OBSERVATION": "지표 관측",
           "OBSERVATION / SAMPLE RETURN": "지표 관측 · 시료 회수",
           "TRANSPORT / SUPPLY": "로버 운송 · 탐사 지원",
           "HABITATION / CONTINUOUS LOAD": "장기 항해 · 거주 설비 운용",
@@ -1974,7 +1975,7 @@ var bundledPlaceRecords = (() => {
     const caption = document.createElement("figcaption");
     caption.setAttribute("aria-live", "polite");
     const note = document.createElement("p");
-    note.textContent = "사진을 누르는 동안 개입 이전의 모습이 보입니다. 손을 떼면 최근 기록으로 돌아옵니다. 키보드로는 Enter 또는 Space를 누릅니다.";
+    note.textContent = "사진을 누르는 동안 개입 이전의 모습이 보입니다. 손을 떼면 최근 기록으로 돌아옵니다. Enter 키나 스페이스바를 누르고 있는 동안 이전 사진이 보입니다.";
     let pointer = null, key = null;
     function showBefore(held) {
       previous.hidden = !held;
@@ -2387,7 +2388,7 @@ var bundledPlaceRecords = (() => {
         detail.append(
           el(
             "p",
-            "행성 1의 재료 기록, 행성 2의 수화광물 신호, 행성 3의 Si·Fe·Ti·Mg 원료 기록을 종합했습니다. 행성 4에서는 H·O·C·N·P·S 자원을 확인하고 함대에 항법 좌표를 송신했습니다. 지원 탐사선과 화물착륙선이 지정 구역에 설비를 설치하고, 무인 시험 가동을 마친 뒤 유인 착륙선이 진입합니다. 광물 식별 결과, 수분 관측 신호, 세 지점의 지질 비교 기록으로 운전 조건을 정했습니다. 탐사 자료와 설비 설정의 대응 관계는 작품의 가정이며 실제 설비의 성능 예측값은 아닙니다."
+            "첫 번째 행성의 지형과 경사, 두 번째 행성의 수화광물 신호, 세 번째 행성의 암반 균열을 비교했습니다. 네 번째 행성에서 정착 예정지의 좌표를 함대에 송신했습니다. 화물 착륙 플랫폼이 거주 모듈을 내려놓으면 TR-Q2가 전력을 공급하고 TR-Q3가 설비를 연결합니다. 거주 모듈의 기밀과 생명유지 장치를 확인한 뒤에 유인 착륙선 H-01이 첫 정착 인원을 데려옵니다. 이 작품에서는 앞선 관측 기록을 바탕으로 설비의 운전 조건을 정합니다."
           )
         );
         detail.append(
@@ -2430,7 +2431,7 @@ var bundledPlaceRecords = (() => {
       section.append(
         el(
           "p",
-          "최초 조작 전·가동 기록과 최근 32개 경과를 보관합니다. 브라우저 데이터 삭제 시 지워지며, 다른 기기와 자동 공유되지 않습니다."
+          "처음 조작하기 전과 설비 가동을 시작할 때의 사진을 보관합니다. 이후 촬영분은 최근 32장까지 남습니다. 브라우저 데이터 삭제 시 지워지며, 다른 기기와 자동 공유되지 않습니다."
         )
       );
       section.dataset.records = String(frames.length);
@@ -3390,7 +3391,7 @@ var { mountPlaceArchive, bindArchiveTransfers } = bundledPlaceRecords;
         }
         var FIELD_ARCHIVE_VERSION = 4;
         var DEFAULT_FIELD_ARCHIVE_KEY = "terra-incognita:field-archive:v4";
-        var FIELD_ARCHIVE_CAPACITY = 32;
+        var FIELD_ARCHIVE_CAPACITY = 39;
         var finite = (value, fallback = 0) =>
           Number.isFinite(Number(value)) ? Number(value) : fallback;
         var clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -3673,8 +3674,8 @@ var { mountPlaceArchive, bindArchiveTransfers } = bundledPlaceRecords;
               planet: archiveEnglish(station.planet),
               world: archiveEnglish(station.world),
               label: archiveEnglish(station.label),
-              x: number(station.x),
-              z: number(station.z),
+              x: station.x == null ? null : number(station.x),
+              z: station.z == null ? null : number(station.z),
               data: archiveData(record?.data),
               status: record
                 ? archiveImage(record.image)
@@ -3876,9 +3877,9 @@ var { mountPlaceArchive, bindArchiveTransfers } = bundledPlaceRecords;
                 !Number.isFinite(s.evidence.temperature) ||
                 !Number.isFinite(s.evidence.energy) ||
                 !Number.isFinite(s.evidence.radiation) ||
-                s.evidence.samples !== 6 ||
-                s.evidence.water !== true ||
-                s.evidence.nodes !== 3)
+                (s.evidence.surveyProtocol === "surface-comparison" ?
+          !validDecision(s.evidence.settlementDecision) :
+          (s.evidence.samples !== 6 || s.evidence.water !== true || s.evidence.nodes !== 3)))
             )
               return null;
             if (
@@ -3904,205 +3905,23 @@ var { mountPlaceArchive, bindArchiveTransfers } = bundledPlaceRecords;
         }
         (() => {
           const FALLBACK = [
-            [
-              "P01-001",
-              "terra",
-              "PLANET 01",
-              "SHEAR WORLD",
-              "IRON–NICKEL ALLOY SAMPLE · SITE 1",
-              231.6,
-              543.4,
-              0,
-            ],
-            [
-              "P01-002",
-              "terra",
-              "PLANET 01",
-              "SHEAR WORLD",
-              "IRON–NICKEL ALLOY SAMPLE · SITE 2",
-              247,
-              519,
-              1,
-            ],
-            [
-              "P01-003",
-              "terra",
-              "PLANET 01",
-              "SHEAR WORLD",
-              "SILICATE CERAMIC SAMPLE · SITE 1",
-              199.1,
-              516.1,
-              2,
-            ],
-            [
-              "P01-004",
-              "terra",
-              "PLANET 01",
-              "SHEAR WORLD",
-              "SILICATE CERAMIC SAMPLE · SITE 2",
-              185,
-              536,
-              3,
-            ],
-            [
-              "P01-005",
-              "terra",
-              "PLANET 01",
-              "SHEAR WORLD",
-              "CARBON COMPOSITE SAMPLE · SITE 1",
-              209.9,
-              471.4,
-              4,
-            ],
-            [
-              "P01-006",
-              "terra",
-              "PLANET 01",
-              "SHEAR WORLD",
-              "CARBON COMPOSITE SAMPLE · SITE 2",
-              190,
-              484,
-              5,
-            ],
-            [
-              "P01-007",
-              "terra",
-              "PLANET 01",
-              "SHEAR WORLD",
-              "CONDUCTIVE LATTICE SAMPLE · SITE 1",
-              168.5,
-              445.3,
-              6,
-            ],
-            [
-              "P01-008",
-              "terra",
-              "PLANET 01",
-              "SHEAR WORLD",
-              "CONDUCTIVE LATTICE SAMPLE · SITE 2",
-              151,
-              466,
-              7,
-            ],
-            [
-              "P01-009",
-              "terra",
-              "PLANET 01",
-              "SHEAR WORLD",
-              "MOLECULAR NITROGEN (N₂) FROST · SITE 1",
-              173.9,
-              391.9,
-              8,
-            ],
-            [
-              "P01-010",
-              "terra",
-              "PLANET 01",
-              "SHEAR WORLD",
-              "MOLECULAR NITROGEN (N₂) FROST · SITE 2",
-              153,
-              403,
-              9,
-            ],
-            [
-              "P01-011",
-              "terra",
-              "PLANET 01",
-              "SHEAR WORLD",
-              "ETHANOL CRYSTALLINE PHASE · SITE 1",
-              127.7,
-              352.8,
-              10,
-            ],
-            [
-              "P01-012",
-              "terra",
-              "PLANET 01",
-              "SHEAR WORLD",
-              "ETHANOL CRYSTALLINE PHASE · SITE 2",
-              111,
-              371,
-              11,
-            ],
+            ["P01-FLAT", "terra", "PLANET 01", "SHEAR WORLD", "PLAIN TRANSECT", null, null, 0],
+            ["P01-SHEAR", "terra", "PLANET 01", "SHEAR WORLD", "SHEAR LAMINAE", null, null, 1],
             ["P02-001", "desert", "PLANET 02", "YARDANG FIELD", "LANDING DATUM", 96, 520, 0],
-            ["P02-002", "desert", "PLANET 02", "YARDANG FIELD", "YARDANG INGRESS", 88, 503, 1],
+            ["P02-002", "desert", "PLANET 02", "YARDANG FIELD", "RIDGE REFERENCE", 88, 503, 1],
             ["P02-003", "desert", "PLANET 02", "YARDANG FIELD", "ERODED PASSAGE", 79, 486, 2],
             ["P02-004", "desert", "PLANET 02", "YARDANG FIELD", "WIND-SHADOW CUT", 70, 468, 3],
-            [
-              "P02-005",
-              "desert",
-              "PLANET 02",
-              "YARDANG FIELD",
-              "HYDRATION-SIGNAL TRANSECT",
-              62,
-              450,
-              4,
-            ],
-            [
-              "P02-006",
-              "desert",
-              "PLANET 02",
-              "YARDANG FIELD",
-              "SPECTRAL TARGET APPROACH",
-              56,
-              438,
-              5,
-            ],
-            [
-              "P02-007",
-              "desert",
-              "PLANET 02",
-              "YARDANG FIELD",
-              "HYDRATION-SIGNAL SITE",
-              52,
-              428,
-              6,
-            ],
+            ["P02-005", "desert", "PLANET 02", "YARDANG FIELD", "HYDRATION-SIGNAL TRANSECT", 62, 450, 4],
+            ["P02-006", "desert", "PLANET 02", "YARDANG FIELD", "SPECTRAL TARGET APPROACH", 56, 438, 5],
+            ["P02-007", "desert", "PLANET 02", "YARDANG FIELD", "WIND SHADOW", 52, 428, 6],
             ["P03-001", "granite", "PLANET 03", "JOINTED GRANITE", "LANDING DATUM", 120, 460, 0],
-            [
-              "P03-002",
-              "granite",
-              "PLANET 03",
-              "JOINTED GRANITE",
-              "Si / SILICATE RESOURCE",
-              107,
-              431,
-              1,
-            ],
-            ["P03-003", "granite", "PLANET 03", "JOINTED GRANITE", "SURVEY TRANSECT", 124, 402, 2],
-            [
-              "P03-004",
-              "granite",
-              "PLANET 03",
-              "JOINTED GRANITE",
-              "Fe · Ti / OXIDE RESOURCE",
-              150,
-              383,
-              3,
-            ],
-            [
-              "P03-005",
-              "granite",
-              "PLANET 03",
-              "JOINTED GRANITE",
-              "Mg / SILICATE RESOURCE",
-              170,
-              345,
-              4,
-            ],
+            ["P03-002", "granite", "PLANET 03", "JOINTED GRANITE", "BEDROCK A / SILICATE SIGNATURE", null, null, 1],
+            ["P03-003", "granite", "PLANET 03", "JOINTED GRANITE", "SURVEY TRANSECT", null, null, 2],
+            ["P03-004", "granite", "PLANET 03", "JOINTED GRANITE", "BEDROCK B / OXIDE SIGNATURE", null, null, 3],
+            ["P03-005", "granite", "PLANET 03", "JOINTED GRANITE", "BEDROCK C / Mg-SILICATE SIGNATURE", null, null, 4],
           ].map(([id, body, planet, world, label, x, z, order]) => ({
-            id,
-            body,
-            planet,
-            world,
-            label,
-            x,
-            z,
-            order,
-            resourceItem: body === "terra" ? Math.floor(order / 2) : null,
-            resourceVariant: body === "terra" ? order % 2 : null,
+            id, body, planet, world, label, x, z, order,
             archiveRole: "unresolved",
-            potentialCount: 0,
             resolved: false,
             capture: archiveCaptureProfile({ id, body, order }),
           }));
@@ -4129,16 +3948,32 @@ var { mountPlaceArchive, bindArchiveTransfers } = bundledPlaceRecords;
           const source = readFieldArchive(storage);
           const bodyOrder = ["terra", "desert", "granite", "candidate"];
           const fallbackById = byId(FALLBACK);
-          const storedStations = source.stations
-            .filter((station) => fallbackById.has(station.id))
-            .map((station) => ({
-              ...fallbackById.get(station.id),
-              ...station,
-              body: fallbackById.get(station.id).body,
-              planet: fallbackById.get(station.id).planet,
-              world: fallbackById.get(station.id).world,
-              label: archiveEnglish(station.label, fallbackById.get(station.id).label),
-            }));
+          const storedRecords = byId(source.records);
+          const registered = byId(source.stations);
+          const storedStations = [];
+          // Legacy resource photographs belong to their original coordinates and titles.
+          for (const [id, entry] of new Map([...storedRecords, ...registered])) {
+            const record = storedRecords.get(id);
+            const fallback = fallbackById.get(id);
+            const historical = /^P(?:02-00[27]|03-00[245])-LEGACY$/.test(id);
+            const legacy = historical || /^P01-0(?:0[1-9]|1[0-2])$/.test(id);
+            if (!fallback && !(legacy && (record || entry.resolved || entry.archiveRole === "potential"))) continue;
+            const station = registered.get(id) || record;
+            storedStations.push({
+              ...fallback, ...station,
+              body: fallback?.body ?? station.body,
+              planet: fallback?.planet ?? station.planet,
+              world: fallback?.world ?? station.world,
+              label: archiveEnglish(station.label, fallback?.label ?? "HISTORICAL SURVEY SITE"),
+              order: fallback?.order ?? (historical ? 10 + station.order : 2 + Number(id.slice(-3))),
+            });
+          }
+          const isFollowUp = (station) => {
+            const mission = source.missions?.[station.body];
+            return (mission?.kind === "surface-transect" || mission?.kind === "bedrock-survey") &&
+              mission.selectedId === station.id &&
+              Array.isArray(mission.observations) && mission.observations.some((o) => o?.id === station.id);
+          };
           const stations = [...byId([...FALLBACK, ...storedStations]).values()].sort(
             (a, b) => bodyOrder.indexOf(a.body) - bodyOrder.indexOf(b.body) || a.order - b.order,
           );
@@ -4197,13 +4032,20 @@ var { mountPlaceArchive, bindArchiveTransfers } = bundledPlaceRecords;
           const emptyStatus = empty.querySelector("span");
           const count = document.getElementById("fa-count");
           const preview = document.getElementById("fa-preview");
+          const previewClose = document.getElementById("fa-preview-close");
+          const previewTitle = document.getElementById("fa-preview-title");
+          const previewCoordinates = document.getElementById("fa-preview-coordinates");
           const frameSurface = preview.querySelector(".frame");
           const selection = document.getElementById("fa-selection");
           let filter = "all";
           let selected = null;
+          let pinnedId = null;
+          let restoringFocus = false;
           let recordNodes = new Map();
           const coord = (station) =>
-            `X ${Number(station.x).toFixed(1)}  /  Z ${Number(station.z).toFixed(1)}`;
+            Number.isFinite(station.x) && Number.isFinite(station.z)
+              ? `X ${station.x.toFixed(1)}  /  Z ${station.z.toFixed(1)}`
+              : "COORDINATES PENDING";
           function filtered() {
             return stations.filter((station) => filter === "all" || station.body === filter);
           }
@@ -4229,6 +4071,8 @@ var { mountPlaceArchive, bindArchiveTransfers } = bundledPlaceRecords;
           }
           function select(station, node) {
             selected = station;
+            previewTitle.textContent = `${station.planet} · ${station.label}`;
+            previewCoordinates.textContent = coord(station) + (isFollowUp(station) ? " · 후속 조사 지점" : "");
             const record = recordsById.get(station.id);
             const capture = archiveCaptureProfile(record ?? station);
             for (const [id, recordNode] of recordNodes)
@@ -4268,10 +4112,15 @@ var { mountPlaceArchive, bindArchiveTransfers } = bundledPlaceRecords;
                   .join(" · ")
               : "";
             preview.classList.add("on");
+            preview.setAttribute("aria-hidden", "false");
+            previewClose.hidden = false;
             positionPreview(node);
           }
           function clearPreview() {
             selected = null;
+            pinnedId = null;
+            previewClose.hidden = true;
+            preview.setAttribute("aria-hidden", "true");
             for (const node of recordNodes.values()) node.setAttribute("aria-pressed", "false");
             image.removeAttribute("src");
             image.classList.remove("on");
@@ -4282,6 +4131,21 @@ var { mountPlaceArchive, bindArchiveTransfers } = bundledPlaceRecords;
             preview.classList.remove("on");
             selection.classList.remove("on");
           }
+          function closePreview() {
+            const trigger = selected && recordNodes.get(selected.id);
+            if (!trigger) return;
+            restoringFocus = true;
+            trigger.focus({ preventScroll: true });
+            restoringFocus = false;
+            clearPreview();
+          }
+          previewClose.addEventListener("click", closePreview);
+          document.addEventListener("keydown", (event) => {
+            if (event.key === "Escape" && selected) {
+              event.preventDefault();
+              closePreview();
+            }
+          });
           function render() {
             const visible = filtered();
             if (!visible.some((station) => station.id === selected?.id)) selected = null;
@@ -4298,7 +4162,7 @@ var { mountPlaceArchive, bindArchiveTransfers } = bundledPlaceRecords;
                         : "unresolved";
                   const number2 = stationNumbers.get(station.id);
                   const status =
-                    role === "evidence"
+                    isFollowUp(station) ? "FOLLOW-UP" : station.id.endsWith("-LEGACY") ? "EARLIER RECORD" : role === "evidence"
                       ? "SAMPLE"
                       : role === "potential"
                         ? "CANDIDATE"
@@ -4308,7 +4172,7 @@ var { mountPlaceArchive, bindArchiveTransfers } = bundledPlaceRecords;
                             : "DATA ONLY"
                           : "—";
                   const spoken =
-                    role === "evidence"
+                    isFollowUp(station) ? "selected for follow-up survey" : station.id.endsWith("-LEGACY") ? "earlier survey record" : role === "evidence"
                       ? "sample record"
                       : role === "potential"
                         ? `model candidate ${station.potentialCount || 0}`
@@ -4326,14 +4190,23 @@ var { mountPlaceArchive, bindArchiveTransfers } = bundledPlaceRecords;
             for (const [id, node] of recordNodes) {
               const station = stationsById.get(id);
               node.addEventListener("pointerenter", (event) => {
-                if (event.pointerType === "mouse") select(station, node);
+                if (event.pointerType === "mouse" && !pinnedId) select(station, node);
               });
-              node.addEventListener("focus", () => select(station, node));
-              node.addEventListener("click", () => select(station, node));
+              node.addEventListener("focus", () => {
+                if (!restoringFocus && !pinnedId && node.matches(":focus-visible")) select(station, node);
+              });
+              node.addEventListener("click", () => {
+                if (pinnedId === id) {
+                  closePreview();
+                } else {
+                  pinnedId = id;
+                  select(station, node);
+                }
+              });
             }
             count.textContent = `${String(records.length).padStart(2, "0")} / ${String(stations.length).padStart(2, "0")} OBSERVATIONS RECORDED`;
             document.getElementById("fa-footer").textContent = records.length
-              ? `${records.length} records / ${records.filter((r) => archiveImage(r.image)).length} images retained for this session.${source.transmission?.status === "received" ? " · FLEET RECEIVED" : ""}`
+              ? `${records.length} records / ${records.filter((r) => archiveImage(r.image)).length} images retained for this session.${source.transmission?.status === "received" ? " · DATA RECEIVED BY FLEET" : ""}`
               : "No field observations in this session.";
             if (selected) select(selected, recordNodes.get(selected.id));
             else clearPreview();
@@ -4341,6 +4214,7 @@ var { mountPlaceArchive, bindArchiveTransfers } = bundledPlaceRecords;
           ledger.addEventListener("pointerleave", (event) => {
             if (
               event.pointerType === "mouse" &&
+              !pinnedId &&
               !document.activeElement?.classList.contains("record")
             )
               clearPreview();
@@ -4673,7 +4547,7 @@ body .visitor-vehicle-index a{flex:none;white-space:nowrap}
             if (Object.hasOwn(names, from)) {
               const apply = () => {
                 if (returnLink.getAttribute("href") !== from) returnLink.setAttribute("href", from);
-                const label = names[from] + "으로 돌아가기";
+                const label = names[from] + (from === "index.html" || from.endsWith("/occlusion.html") ? "으로 돌아가기" : "로 돌아가기");
                 returnLink.setAttribute("aria-label", label);
               };
               apply();

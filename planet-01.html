@@ -2445,49 +2445,21 @@ body[data-return-base] .topbar {
     <canvas
       id="gl"
       role="img"
-      aria-label="네 행성의 물질·수분·지질 기억을 자율 로버가 통과하는 실시간 WebGPU 작품 BEYOND THE KNOWN - A Terraforming Project"
+      aria-label="BEYOND THE KNOWN · 로버로 완만한 지표와 전단층을 비교해 다음 조사 지점을 고르는 작품"
     ></canvas>
     <div id="ti-terminal-screen" aria-hidden="true"></div>
     <div id="ti-terminal-cue" role="status" aria-live="polite" aria-hidden="true">
-      <b>Mission Archive</b>통신 대역폭 제한 · 기록 모드로 전환<br />Low-bandwidth telemetry link
-      restored
+      <b>Mission Archive</b>통신 대역폭 제한 · 기록 모드로 전환<br />Telemetry bandwidth limited · Switching to archive mode
     </div>
     <div id="ti-sensor" aria-hidden="true"></div>
     <div
       id="ti-monitor"
       role="img"
-      aria-label="네 행성의 착륙선 재구성, 로버 위치와 지질 기억을 표시하는 녹색 형광체 임무 모니터"
+      aria-label="로버의 현재 위치와 지표 관측 지점을 표시하는 탐사 지도"
     >
       <canvas id="ti-minimap" width="308" height="352" aria-hidden="true"></canvas>
     </div>
     <div id="survey-log" aria-hidden="true"></div>
-    <div
-      id="ti-restoration"
-      role="status"
-      aria-live="polite"
-      aria-label="착륙선 구조재와 원료 회수 진행 상황"
-    >
-      <div class="head" aria-hidden="true">
-        <span>TI–01 / 착륙선 구성재 등록</span
-        ><span id="ti-restoration-progress">외피 구조재 0 / 4 · 원료 0 / 2</span>
-      </div>
-      <div class="registration-field" aria-hidden="true">
-        <div class="registration-bank">
-          <div id="ti-restoration-cells"><i></i><i></i><i></i><i></i></div>
-          <div id="ti-raw-material-gauges">
-            <div class="raw-material-gauge"></div>
-            <div class="raw-material-gauge"></div>
-          </div>
-        </div>
-        <div class="registration-readout">
-          <span id="ti-registration-phase">계획 04 → 확인 00</span>
-          <strong id="ti-registration-sample">현장 시료</strong>
-          <span id="ti-registration-fixed-code" aria-hidden="true"></span>
-          <small id="ti-registration-module">구성재 등록 · 대기</small>
-        </div>
-      </div>
-      <div id="ti-restoration-label"> 설계 상태 · 외피 구조재 4종과 원료 2종 필요 </div>
-    </div>
     <div class="bar t"></div>
     <div class="bar b"></div>
     <div id="ti-copyright">©2026 KIM GUNWOO. ALL RIGHTS RESERVED.</div>
@@ -2666,7 +2638,7 @@ body[data-return-base] .topbar {
         window.TI_BOOT.beat("module");
       })();
     </script>
-    <script defer src="./planet-engine.js?v=9ab2f2fd9ae2b800"></script>
+    <script defer src="./planet-engine.js?v=613393feae39bf2e"></script>
     <nav id="journey-links" aria-label="소리와 외장 보기"
       ><button id="ti-sound" type="button" aria-pressed="false" data-audio-state="start">
         <svg class="ti-utility-icon" viewBox="0 0 24 24" aria-hidden="true">

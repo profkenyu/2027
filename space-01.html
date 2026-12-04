@@ -485,44 +485,44 @@ const { PCFShadowMap, DoubleSide, ACESFilmicToneMapping, EquirectangularReflecti
       var SCENE_MODEL_ASSETS = Object.freeze({
         opening: {
           high: {
-            file: "high-215e803546374e48.json",
-            bytes: 1779315,
+            file: "high-b963f9e0b42fc8a2.json",
+            bytes: 1486085,
           },
           mid: {
-            file: "mid-4d5735227fcfc340.json",
-            bytes: 1779314,
+            file: "mid-ca319f15eb51911e.json",
+            bytes: 1486084,
           },
           low: {
-            file: "low-01fac71641db2778.json",
-            bytes: 1200790,
+            file: "low-8a4263185f8343d0.json",
+            bytes: 995400,
           },
         },
         transit: {
           high: {
-            file: "high-0e3a563f96c21306.json",
-            bytes: 1342521,
+            file: "high-c0b534690ef3749e.json",
+            bytes: 862769,
           },
           mid: {
-            file: "mid-bf1c9ee580decf65.json",
-            bytes: 1213640,
+            file: "mid-579b068ec9ea19d9.json",
+            bytes: 652959,
           },
           low: {
-            file: "low-6cb8c5ddf470ecad.json",
-            bytes: 650598,
+            file: "low-951a91503295e463.json",
+            bytes: 404990,
           },
         },
         arrival: {
           high: {
-            file: "high-a88769b2ea4fd64a.json",
-            bytes: 1389595,
+            file: "high-038cabd0fe405029.json",
+            bytes: 908168,
           },
           mid: {
-            file: "mid-82d7fe49c2141933.json",
-            bytes: 1258533,
+            file: "mid-3de8906ba8d11b5f.json",
+            bytes: 693159,
           },
           low: {
-            file: "low-da447e3466450bbb.json",
-            bytes: 697671,
+            file: "low-23954d0d953ab84a.json",
+            bytes: 441729,
           },
         },
       });
@@ -1367,6 +1367,7 @@ vHullPosition=position;`,
           kind =
             {
               white: "ceramic",
+              aluminum: "metal",
               steel: "metal",
               titanium: "metal",
               foil: "foil",
@@ -1616,7 +1617,7 @@ vHullPosition=position;`,
         }
         return (gpuType !== void 0 && (result.gpuType = gpuType), result);
       }
-      var SHOULDER_RADII = Object.freeze([3.18, 3.18, 3.18, 3.18, 3.6, 3.6]);
+      var LANDING_MOUNTS = [45, 135, 225, 315].map(degrees => ({angle: degrees * Math.PI / 180, radius: 3.78}));
       function addFlightDetails(group, tier2) {
         let silver = flightMaterial([0.31, 0.33, 0.34], "metal"),
           foil = flightMaterial([0.34, 0.23, 0.09], "foil"),
@@ -1685,16 +1686,15 @@ vHullPosition=position;`,
           }
           add(dark, new CylinderGeometry(0.155, 0.155, 0.11, 16), [x, 0.86, z]);
         }
-        for (let i = 0; i < 6; i++) {
-          let a = (i * Math.PI) / 3,
-            ring = new TorusGeometry(0.265, 0.022, 6, tier2 === "low" ? 16 : 32);
+        for (const {angle: a, radius} of LANDING_MOUNTS) {
+          const ring = new TorusGeometry(0.265, 0.022, 6, tier2 === "low" ? 16 : 32);
           add(
             silver,
             ring,
             [
-              Math.cos(a) * (SHOULDER_RADII[i] + 0.02),
+              Math.cos(a) * (radius + 0.02),
               2.24,
-              Math.sin(a) * (SHOULDER_RADII[i] + 0.02),
+              Math.sin(a) * (radius + 0.02),
             ],
             Math.PI / 2 - a,
           );
@@ -1771,8 +1771,8 @@ function unpackModelValues(packed, divisor) {
         Math.min(1, Math.max(0, ((passage2 - 1) * 64 + t2) / 128));
       function transitValveAge(t, index) { return t - (index === 0 ? 40 : 47.6); }
 function createTransitExhaust(group, tier) {
-  const collar = new CylinderGeometry(0.096, 0.061, 0.30, tier === "low" ? 8 : 14, 1, true);
-  collar.translate(0, -0.15, 0);
+  const collar = new CylinderGeometry(0.096, 0.061, 0.56, tier === "low" ? 8 : 14, 1, true);
+  collar.translate(0, -0.28, 0);
   const metal = new MeshStandardMaterial({
     color: 0x5b6064, roughness: 0.62, metalness: 0.64, side: DoubleSide,
   });
@@ -1781,7 +1781,8 @@ function createTransitExhaust(group, tier) {
   const jets = [-1, 1].map(side => {
     const port = new Mesh(collar, metal);
     port.name = "survey-attitude-outlet";
-    port.position.set(side * 2.87, 4.8, 1.8);
+    // The collar crosses the sloped shoulder. Its entire lip clears the flight hull.
+    port.position.set(side * 3.39, 4.8, 1.8);
     port.rotation.z = -side * Math.PI / 2;
     group.add(port);
     const gas = new ShaderMaterial({
@@ -1881,6 +1882,43 @@ function retainShearSediment(material) {
   material.customProgramCacheKey = () => key + "-shear-sediment";
 }
 
+
+// Packed survey geometry keeps the two end faces of each folded cassette
+// together. Identify them by their opposite winding and the formed edge,
+// so the coating stops at the actual joint, including on older model files.
+function coatSurveyPanels(geometry) {
+  const p = geometry.attributes.position, n = geometry.attributes.normal;
+  if (geometry.index || !p || !n) return false;
+  const xyz = p.array, nx = n.array;
+  const same = (a, b) => xyz[a] === xyz[b] && xyz[a + 1] === xyz[b + 1] && xyz[a + 2] === xyz[b + 2];
+  let values, tiles = 0;
+  for (let i = 0; i + 179 < xyz.length; i += 9) {
+    if (xyz[i + 1] < 4.1 || !same(i, i + 9) || !same(i + 3, i + 15) ||
+        !same(i + 18, i + 27) || !same(i + 24, i + 30)) continue;
+    const depth = Math.hypot(xyz[i] - xyz[i + 18], xyz[i + 1] - xyz[i + 19], xyz[i + 2] - xyz[i + 20]);
+    const opposed = nx[i] * nx[i + 18] + nx[i + 1] * nx[i + 19] + nx[i + 2] * nx[i + 20];
+    if (depth < .003 || depth > .11 || opposed > -.93) continue;
+    if (!values) values = new Uint8Array(xyz.length).fill(255);
+    const x = (xyz[i + 18] + xyz[i + 24]) * .5, y = (xyz[i + 19] + xyz[i + 25]) * .5;
+    const z = (xyz[i + 20] + xyz[i + 26]) * .5;
+    const lot = Math.abs(Math.round(x * 7) * 17 + Math.round(y * 6) * 11 + Math.round(z * 9) * 13) % 17;
+    // A few replacement covers retain a cooler topcoat. The recessed return
+    // collects more fines than the face, while the folded lip stays exposed.
+    const face = lot < 3 ? [.80, .86, .91] : [.98 - lot * .005, .965 - lot * .006, .93 - lot * .007];
+    for (let j = 0; j < 60; j++) {
+      const edge = j < 6 || (j >= 12 && j < 36) ? .73 : j >= 36 ? .92 : 1;
+      for (let c = 0; c < 3; c++) values[i + j * 3 + c] = Math.round(255 * face[c] * edge);
+    }
+    tiles++;
+    i += 171;
+  }
+  if (!tiles) return false;
+  geometry.setAttribute("color", new BufferAttribute(values, 3, true));
+  geometry.userData.coatedCassettes = tiles;
+  return true;
+}
+
+
 function createSurveyor(tier2, passage2 = 1, batches) {
         let group = new Group();
         group.name = "survey-lander-flight";
@@ -1907,6 +1945,7 @@ function createSurveyor(tier2, passage2 = 1, batches) {
               ),
               material,
             );
+          if (batch.profile === "white") mesh.material.vertexColors = coatSurveyPanels(mesh.geometry);
           ((mesh.castShadow = !0), (mesh.receiveShadow = !0), group.add(mesh));
         }
         let markingTargets = group.children.slice();
@@ -1920,7 +1959,7 @@ function createSurveyor(tier2, passage2 = 1, batches) {
           radiators = hardware.radiators;
         group.add(hardware.group);
         const updateJets = createTransitExhaust(group, tier2);
-let exposureUniforms = new Set();
+        const exposureUniforms = new Set();
         return (
           group.traverse((o) => {
             for (let m of Array.isArray(o.material) ? o.material : [o.material])
@@ -1933,7 +1972,8 @@ let exposureUniforms = new Set();
               materials: exposureUniforms.size,
             }),
             update(t2, response2) {
-              for (let uniform of exposureUniforms) uniform.value = exposureAt(t2, passage2);
+              const exposure = exposureAt(t2, passage2);
+              for (const uniform of exposureUniforms) uniform.value = exposure;
               let deployment =
                 MathUtils.smoothstep(t2, 20, 34) *
                 (1 - MathUtils.smoothstep(t2, 52, 62)) *
@@ -2932,7 +2972,7 @@ let exposureUniforms = new Set();
             message.textContent = "화면 연결을 복구하고 있습니다. 잠시만 기다려 주세요.";
             let retry = document.createElement("button");
             ((retry.type = "button"),
-              (retry.textContent = "다시 연결"),
+              (retry.textContent = "새로고침"),
               (retry.style.cssText =
                 "min-height:44px;padding:10px 18px;border:1px solid currentColor"),
               retry.addEventListener("click", reload),

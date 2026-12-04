@@ -434,7 +434,7 @@ body[data-return-base] .topbar {
       <span lang="en">A Terraforming Project</span><span lang="ko">테라포밍 프로젝트</span>
     </div>
     <div id="line">
-      <span lang="en">We begin here now</span><span lang="ko">우리는 이제 여기서 시작한다</span>
+      <span lang="en">Here and now, we begin.</span><span lang="ko">지금, 이곳에서 우리는 시작한다.</span>
     </div>
     <footer>
       <span id="credit">© 2026 KIM GUNWOO</span>
@@ -31041,90 +31041,103 @@ function restoreRingWearCoordinates(ark) {
   });
 }
 
-      function createFleetLOD(fleet2, tier2) {
-        let threshold = { low: 200, mid: 140, high: 100 }[tier2],
-          data = fleet2.map((ship) => {
-            let radius = new Box3().setFromObject(ship).getBoundingSphere(new Sphere()).radius,
-              owners = [],
-              near = [],
-              far = [],
-              fine = [];
-            ship.traverse((object) => {
-              object.isGroup && owners.push(object);
-            });
-            for (let owner of owners) {
-              let batches = new Map();
-              for (let mesh of [...owner.children]) {
-                if (!mesh.isMesh) continue;
-                if (
-                  mesh.userData.distantOmit ||
-                  mesh.name === "mission-markings" ||
-                  mesh.name === "ring-module-markings"
-                ) {
-                  fine.push(mesh);
-                  continue;
-                }
-                if (
-                  (mesh.isInstancedMesh || mesh.userData.fabrication) ||
-                  Array.isArray(mesh.material) ||
-                  mesh.material.transparent ||
-                  !mesh.visible
-                )
-                  continue;
-                let attributes = Object.entries(mesh.geometry.attributes)
-                    .sort(([a], [b]) => a.localeCompare(b))
-                    .map(
-                      ([name, attribute]) =>
-                        `${name}/${attribute.itemSize}/${attribute.normalized}/${attribute.array.constructor.name}`,
-                    )
-                    .join(","),
-                  key2 = mesh.material.uuid + ":" + !!mesh.geometry.index + ":" + attributes;
-                (batches.has(key2) || batches.set(key2, []), batches.get(key2).push(mesh));
-              }
-              for (let meshes of batches.values()) {
-                if (meshes.length < 2) continue;
-                let geometries = meshes.map((mesh) => {
-                    mesh.updateMatrix();
-                    let geometry = mesh.geometry.clone().applyMatrix4(mesh.matrix);
-                    return (geometry.clearGroups(), geometry);
-                  }),
-                  merged = mergeGeometries(geometries);
-                if ((geometries.forEach((geometry) => geometry.dispose()), !merged)) continue;
-                let proxy = new Mesh(merged, meshes[0].material);
-                ((proxy.name = "distant-hull-batch"),
-                  (proxy.castShadow = meshes.some((mesh) => mesh.castShadow)),
-                  (proxy.receiveShadow = meshes.some((mesh) => mesh.receiveShadow)),
-                  (proxy.visible = !1),
-                  (proxy.userData.blueprintOmit = !0),
-                  owner.add(proxy),
-                  near.push(...meshes),
-                  far.push(proxy));
-              }
+      function createFleetLOD(fleet, tier) {
+        const threshold = { low: 200, mid: 140, high: 100 }[tier];
+        // The cylinder/clevis diameter and service strokes fall below one pixel at
+        // the far cutoff. Keep both wing skins, the full spine and the bearing mounts.
+        const smallHardware = new Set(["wing-actuator-barrels", "wing-actuator-rods",
+          "wing-moving-knuckles-and-clevises", "wing-actuator-fixed-clevises", "wing-access-seams"]);
+        const data = fleet.map((ship) => {
+          const radius = new Box3()
+            .setFromObject(ship)
+            .getBoundingSphere(new Sphere()).radius;
+          const owners = [],
+            near = [],
+            far = [],
+            fine = new Set();
+          ship.traverse((object) => {
+            if (object.isGroup) owners.push(object);
+            if (object.visible && (object.isMesh || object.isLineSegments) &&
+                (object.userData.distantOmit || object.userData.vehicleMarking || smallHardware.has(object.name))) {
+              fine.add(object);
             }
-            return { ship, radius, near, far, fine, distant: !1 };
-          }),
-          position = new Vector3();
+          });
+          for (const owner of owners) {
+            const batches = new Map();
+            for (const mesh of [...owner.children]) {
+              if (!mesh.isMesh || fine.has(mesh)) continue;
+              if (
+                mesh.isInstancedMesh ||
+                mesh.userData.fabrication ||
+                Array.isArray(mesh.material) ||
+                mesh.material.transparent ||
+                !mesh.visible
+              )
+                continue;
+              const attributes = Object.entries(mesh.geometry.attributes)
+                .sort(([a], [b]) => a.localeCompare(b))
+                .map(
+                  ([name, attribute]) =>
+                    `${name}/${attribute.itemSize}/${attribute.normalized}/${attribute.array.constructor.name}`,
+                )
+                .join(",");
+              const key =
+                [[mesh.material.uuid, mesh.castShadow, mesh.receiveShadow, !!mesh.geometry.index], attributes].join(":");
+              if (!batches.has(key)) batches.set(key, []);
+              batches.get(key).push(mesh);
+            }
+            for (const meshes of batches.values()) {
+              if (meshes.length < 2) continue;
+              const geometries = meshes.map((mesh) => {
+                mesh.updateMatrix();
+                const geometry = mesh.geometry.clone().applyMatrix4(mesh.matrix);
+                geometry.clearGroups();
+                return geometry;
+              });
+              const merged = mergeGeometries(geometries);
+              geometries.forEach((geometry) => geometry.dispose());
+              if (!merged) continue;
+              const proxy = new Mesh(merged, meshes[0].material);
+              proxy.name = "distant-hull-batch";
+              proxy.castShadow = meshes[0].castShadow;
+              proxy.receiveShadow = meshes[0].receiveShadow;
+              proxy.visible = false;
+              proxy.userData.blueprintOmit = true;
+              owner.add(proxy);
+              near.push(...meshes);
+              far.push(proxy);
+            }
+          }
+          return { ship, radius, near, far, fine: [...fine], distant: false };
+        });
+        const position = new Vector3();
         return {
-          update(camera2, height, subject = -1) {
-            fleet2.forEach((ship, index) => {
-              let entry = data[index];
+          update(camera, height, subject = -1) {
+            fleet.forEach((ship, index) => {
+              const entry = data[index];
               ship.getWorldPosition(position);
-              let scale = Math.max(ship.scale.x, ship.scale.y, ship.scale.z),
-                pixels =
-                  (entry.radius * scale * camera2.projectionMatrix.elements[5] * height) /
-                  Math.max(1, position.distanceTo(camera2.position)),
-                distant = index !== subject && pixels < threshold;
-              distant !== entry.distant &&
-                ((entry.distant = distant),
-                entry.near.forEach((mesh) => {
-                  mesh.visible = !distant;
-                }),
-                entry.fine.forEach((mesh) => {
-                  mesh.visible = !distant;
-                }),
-                entry.far.forEach((mesh) => {
-                  mesh.visible = distant;
-                }));
+              const scale = Math.max(ship.scale.x, ship.scale.y, ship.scale.z);
+              const pixels =
+                (entry.radius *
+                  scale *
+                  camera.projectionMatrix.elements[5] *
+                  height) /
+                Math.max(1, position.distanceTo(camera.position));
+              // A returning close-up takes full detail immediately; ordinary distance
+              // transitions have a dead band so small camera movements cannot flicker.
+              const cutoff = entry.distant ? threshold * 1.1 : threshold;
+              const distant = index !== subject && pixels < cutoff;
+              if (distant === entry.distant) return;
+              entry.distant = distant;
+              entry.near.forEach((mesh) => {
+                mesh.visible = !distant;
+              });
+              entry.fine.forEach((mesh) => {
+                mesh.visible = !distant;
+              });
+              entry.far.forEach((mesh) => {
+                mesh.visible = distant;
+              });
             });
           },
           snapshot: () =>
@@ -31213,44 +31226,44 @@ function restoreRingWearCoordinates(ark) {
       var SCENE_MODEL_ASSETS = Object.freeze({
         opening: {
           high: {
-            file: "high-215e803546374e48.json",
-            bytes: 1779315,
+            file: "high-b963f9e0b42fc8a2.json",
+            bytes: 1486085,
           },
           mid: {
-            file: "mid-4d5735227fcfc340.json",
-            bytes: 1779314,
+            file: "mid-ca319f15eb51911e.json",
+            bytes: 1486084,
           },
           low: {
-            file: "low-01fac71641db2778.json",
-            bytes: 1200790,
+            file: "low-8a4263185f8343d0.json",
+            bytes: 995400,
           },
         },
         transit: {
           high: {
-            file: "high-0e3a563f96c21306.json",
-            bytes: 1342521,
+            file: "high-c0b534690ef3749e.json",
+            bytes: 862769,
           },
           mid: {
-            file: "mid-bf1c9ee580decf65.json",
-            bytes: 1213640,
+            file: "mid-579b068ec9ea19d9.json",
+            bytes: 652959,
           },
           low: {
-            file: "low-6cb8c5ddf470ecad.json",
-            bytes: 650598,
+            file: "low-951a91503295e463.json",
+            bytes: 404990,
           },
         },
         arrival: {
           high: {
-            file: "high-a88769b2ea4fd64a.json",
-            bytes: 1389595,
+            file: "high-038cabd0fe405029.json",
+            bytes: 908168,
           },
           mid: {
-            file: "mid-82d7fe49c2141933.json",
-            bytes: 1258533,
+            file: "mid-3de8906ba8d11b5f.json",
+            bytes: 693159,
           },
           low: {
-            file: "low-da447e3466450bbb.json",
-            bytes: 697671,
+            file: "low-23954d0d953ab84a.json",
+            bytes: 441729,
           },
         },
       });
@@ -34945,6 +34958,7 @@ function shipMaterial(kind, tier2, options = {}) {
         ((seed ^ (seed >>> 14)) >>> 0) / 4294967296
       );
       function createFleet(tier, count = 5, readableAccess = false) {
+        // Physical surface response: ceramic shielding, recessed metal and MLI.
         const toon = (color, extra = {}) =>
           new MeshStandardMaterial({
             color,
@@ -34952,10 +34966,10 @@ function shipMaterial(kind, tier2, options = {}) {
             metalness: 0.18,
             ...extra,
           });
-        const armour = shipMaterial("white", tier, { vertexColors: true });
+        const armour = shipMaterial("white", tier, { color: 0xf1e8d8, vertexColors: true });
         const steel = shipMaterial("steel", tier),
           dark = shipMaterial("thermal", tier),
-          ivory = shipMaterial("white", tier);
+          ivory = shipMaterial("white", tier, { color: 0xefe7d9 });
         const foil = shipMaterial("foil", tier),
           radiatorSurface = shipMaterial("titanium", tier, {
             color: 0x63717e,
@@ -34969,6 +34983,7 @@ function shipMaterial(kind, tier2, options = {}) {
           ior: 1.46,
           clearcoat: tier === "low" ? 0 : 0.8,
           clearcoatRoughness: 0.12,
+          // Opaque dark interior approximation avoids transparent sorting and reveals no hollow hull.
           transmission: 0,
         });
         const engine = toon(0x15252b, {
@@ -34997,7 +35012,146 @@ function shipMaterial(kind, tier2, options = {}) {
             roughness: 0.7,
           }),
         ];
-        let sharedPressureGeometry, sharedPressureFittings;
+        const bayLightMaterial = materialList.length - 1;
+        // Fixed, aft-facing propulsion clusters. These proportions and finishes are
+        // visual designs for the exhibition. Each outlet also locates its own light.
+        const sternLayouts = [
+          [[-72,0,21],[-38,14,10],[-38,-14,10],[38,14,10],[38,-14,10],[72,0,21]],
+          [[-38,0,22],[38,0,22]],
+          [[-69,0,15],[-23,0,15],[23,0,15],[69,0,15]],
+          [[-54,-3,13],[0,1,23],[54,-3,13]],
+          [[-38,15,12.5],[38,15,12.5],[-38,-15,12.5],[38,-15,12.5]],
+        ];
+        const bellMetal = shipMaterial("titanium", tier, {
+          color: 0xe8e3d6, vertexColors: true, roughness: .56, metalness: .65,
+        });
+        const refractory = shipMaterial("thermal", tier, {
+          color: 0xc1bfbd, vertexColors: true, roughness: .87, metalness: .17,
+        });
+        const buildStern = (root, index, surround, aftZ) => {
+          const jackets = [], liners = [];
+          const backZ = aftZ + 6;
+          const outlets = sternLayouts[index].map(([x,y,radius]) => {
+            const exit = aftZ - 5 - radius*1.12;
+            return {x, y, radius, exit, depth:backZ-exit, coreZ:backZ-.35};
+          });
+          function colorize(geometry, colorAt) {
+            const position = geometry.attributes.position;
+            const colors = new Float32Array(position.count*3);
+            const tint = new Color();
+            for (let i = 0; i < position.count; i++) {
+              tint.set(colorAt(i)).toArray(colors, i*3);
+            }
+            geometry.setAttribute("color", new BufferAttribute(colors,3));
+            return geometry;
+          }
+          const polygon = (points) => new Shape(points.map(([x,y]) => new Vector2(x,y)));
+          // The ceramic perimeter frames a segmented metallic heat shield. Its deep
+          // backing closes the gaps between removable sectors while leaving the bores open.
+          const edge = surround.map(([x,y]) => [x*.91,y*.90]);
+          const perimeter = polygon(surround);
+          perimeter.holes.push(polygon(edge));
+          const plate = (shape, z, tint, sockets = []) => {
+            const geometry = new ShapeGeometry(shape, tier === "low" ? 8 : 16);
+            // ShapeGeometry faces +Z; the aft-facing shield needs outward winding.
+            const indices = geometry.index.array;
+            for (let i = 0; i < indices.length; i += 3)
+              [indices[i+1],indices[i+2]] = [indices[i+2],indices[i+1]];
+            geometry.computeVertexNormals();
+            const pos = geometry.attributes.position, uv = geometry.attributes.uv;
+            for (let i = 0; i < pos.count; i++) uv.setXY(i,pos.getX(i)/55,pos.getY(i)/55);
+            geometry.translate(0,0,z);
+            if (tint !== undefined) {
+              const fresh = new Color(tint), stained = new Color(0x776e64);
+              const sample = new Color();
+              colorize(geometry, i => {
+                let contact = 0;
+                for (const {x,y,radius} of sockets) {
+                  const dx = pos.getX(i)-x, dy = pos.getY(i)-y;
+                  const falloff = Math.max(0, 1-Math.max(0,Math.hypot(dx,dy)/radius-.72)/.95);
+                  contact = Math.max(contact, falloff*(.58+.13*Math.cos(Math.atan2(dy,dx)*2+index)));
+                }
+                return sample.copy(fresh).lerp(stained, contact);
+              });
+            }
+            return geometry;
+          };
+          const rim = new Mesh(plate(perimeter,aftZ), ivory);
+          rim.name = "aft-armour-perimeter";
+          rim.castShadow = rim.receiveShadow = true;
+          rim.userData.blueprintPart = 3;
+          root.add(rim);
+          const punch = (sheet, engines, ratio) => {
+            for (const {x,y,radius} of engines) {
+              const hole = new Path();
+              hole.absarc(x,y,radius*ratio,0,Math.PI*2,true);
+              sheet.holes.push(hole);
+            }
+            return sheet;
+          };
+          liners.push(plate(punch(polygon(edge),outlets,.49),aftZ+1.6,0x666361));
+          const clipAt = (points, stop, keep) => {
+            const clipped = [];
+            for (let i=0; i<points.length; i++) {
+              const a = points[i], b = points[(i+1)%points.length];
+              const aIn = (a[0]-stop)*keep >= 0, bIn = (b[0]-stop)*keep >= 0;
+              if (aIn) clipped.push(a);
+              if (aIn !== bIn) clipped.push([stop,a[1]+(b[1]-a[1])*(stop-a[0])/(b[0]-a[0])]);
+            }
+            return clipped;
+          };
+          const seams = [[0],[0],[-46,0,46],[-31,31],[0]][index];
+          const ends = [-200,...seams,200];
+          for (let i=1; i<ends.length; i++) {
+            const low = ends[i-1]+.72, high = ends[i]-.72;
+            const panel = clipAt(clipAt(edge, low, 1), high, -1);
+            const apertures = outlets.filter(o => o.x>low && o.x<high);
+            jackets.push(plate(punch(polygon(panel),apertures,.73), aftZ-.12,
+              i%2 ? 0xa7aaa5 : 0xa0a4a1, apertures));
+          }
+          for (const {x,y,radius,exit,depth} of outlets) {
+            const sectors = ({low:16,mid:24,high:32}[tier]) - (radius < 14 ? 4 : 0);
+            const turn = (sections) => {
+              const profile = sections.map(([r,z]) => new Vector2(radius*r,z));
+              const geometry = new LatheGeometry(profile,sectors);
+              colorize(geometry, i => sections[i%sections.length][2]);
+              geometry.rotateX(Math.PI/2);
+              geometry.translate(x,y,exit);
+              geometry.normalizeNormals();
+              return geometry;
+            };
+            // The rounded mouth turns into the brushed jacket. A broad weld and the
+            // mounting collar interrupt its profile; the hot liner recedes to the core.
+            const shell = [[.936,0,0xc2a993],[.982,0,0xd2bb9e],[1,depth*.024,0xb7a89e],
+              [.99,depth*.068,0x7d7874],[.86,depth*.20,0x898381],
+              [.68,depth*.402,0x9c978e],[.688,depth*.412,0xb4aa9b],
+              [.663,depth*.435,0xa79f92],[.65,depth*.44,0xa29c90],[.54,depth*.62,0xb8b3a4],
+              [.50,depth*.76,0xa89c8f],[.54,depth,0x807f79]];
+            jackets.push(turn(shell));
+            const flange = aftZ-exit;
+            jackets.push(turn([[.52,flange-.6,0x8a8882],[.62,flange-2.2,0x9a958b],
+              [.75,flange-2.2,0xb1aaa0],[.84,flange-1.4,0xa6a095],[.85,flange+.35,0x776f68]]));
+            const inside = [[.50,depth,0x47413d],[.478,depth*.82,0x59524d],
+              [.49,depth*.65,0x665c53],[.60,depth*.45,0x72645b],
+              [.81,depth*.20,0x8b7868],[.924,depth*.04,0xac9280],[.936,0,0xb5a28f]];
+            liners.push(turn(inside));
+            const rear = new CircleGeometry(radius*.505,sectors);
+            rear.rotateY(Math.PI);
+            rear.translate(x,y,backZ);
+            liners.push(colorize(rear, () => 0x554b44));
+          }
+          for (const [pieces,material,name] of [[jackets,bellMetal,"cluster-nozzle-jackets"],
+            [liners,refractory,"cluster-nozzle-liners"]]) {
+            const geometry = mergeGeometries(pieces);
+            pieces.forEach(piece => piece.dispose());
+            const mesh = new Mesh(geometry,material);
+            mesh.name = name;
+            mesh.castShadow = mesh.receiveShadow = true;
+            mesh.userData.blueprintPart = 3;
+            root.add(mesh);
+          }
+          return outlets;
+        };
         const create = (index) => {
           const root = new Group();
           root.name = `ark-${index + 1}`;
@@ -35005,29 +35159,21 @@ function shipMaterial(kind, tier2, options = {}) {
             detail = tier === "high" ? 5 : tier === "mid" ? 3 : 1;
           const carrier = index === 0,
             capsule = index === 3;
+          // Stern to bow, in model space. The broad aft shoulders and straight taper
+          // give the five ships their shared faceted wedge silhouette.
           const profile = capsule
-            ? [
-                [-520, 35, 28],
-                [-430, 100, 76],
-                [-240, 125, 86],
-                [70, 125, 86],
-                [350, 86, 60],
-                [520, 18, 18],
-              ]
-            : [
-                [-520, carrier ? 125 : 70, 34],
-                [-420, carrier ? 198 : 155, 56],
-                [-220, carrier ? 215 : 185, 62],
-                [80, carrier ? 180 : 122, 47],
-                [330, carrier ? 100 : 57, 27],
-                [525, carrier ? 38 : 10, 12],
-              ];
+            ? [[-520,120,40],[-405,159,62],[-248,158,68],[138,137,62],[319,83,43],[525,20,14]]
+            : [[-520,carrier ? 150 : 122,34],[-420,carrier ? 205 : 164,45],
+               [-220,carrier ? 220 : 177,49],[80,carrier ? 153 : 120,37],
+               [330,carrier ? 83 : 64,23],[525,carrier ? 32 : 19,11]];
           const section = (z) => {
             const k = Math.min(
               profile.length - 2,
               Math.max(
                 0,
-                profile.findIndex((p, i) => i < profile.length - 1 && z <= profile[i + 1][0]),
+                profile.findIndex(
+                  (p, i) => i < profile.length - 1 && z <= profile[i + 1][0],
+                ),
               ),
             );
             const a = profile[k],
@@ -35040,7 +35186,11 @@ function shipMaterial(kind, tier2, options = {}) {
           };
           const deck = (x, z) => {
             const { w, h } = section(z);
-            return h * (1 - 0.58 * MathUtils.clamp((Math.abs(x) / w - 0.72) / 0.28, 0, 1));
+            return (
+              h *
+              (1 -
+                0.58 * MathUtils.clamp((Math.abs(x) / w - 0.72) / 0.28, 0, 1))
+            );
           };
           const joints = [];
           let serviceBays = 0,
@@ -35055,7 +35205,9 @@ function shipMaterial(kind, tier2, options = {}) {
               q || quaternion.identity(),
               new Vector3(sx, sy, sz),
             );
-            (Math.min(sx, sy, sz) <= 2.4 ? fineInstances : instances)[m].push(matrix.clone());
+            (Math.min(sx, sy, sz) <= 2.4 ? fineInstances : instances)[m].push(
+              matrix.clone(),
+            );
           };
           const ring = (w, h) => [
             [-w * 0.72, h],
@@ -35081,8 +35233,11 @@ function shipMaterial(kind, tier2, options = {}) {
               MathUtils.lerp(a[0], b[0], t),
             );
           };
+          // Closed bevelled plates. Their face normals catch real grazing illumination.
           const plate = (corners, colour, thickness, facing, material = 0, cornerLight) => {
-            const centre = corners.reduce((v, p) => v.add(p), new Vector3()).multiplyScalar(0.25);
+            const centre = corners
+              .reduce((v, p) => v.add(p), new Vector3())
+              .multiplyScalar(0.25);
             const n = new Vector3()
               .subVectors(corners[1], corners[0])
               .cross(new Vector3().subVectors(corners[3], corners[0]))
@@ -35108,8 +35263,8 @@ function shipMaterial(kind, tier2, options = {}) {
               thickness === 0
                 ? [0, 1, 2, 0, 2, 3]
                 : [
-                    0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7,
-                    2, 7, 6, 3, 0, 4, 3, 4, 7,
+                    0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1,
+                    6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7,
                   ],
             );
             const flat = g.toNonIndexed();
@@ -35137,11 +35292,15 @@ function shipMaterial(kind, tier2, options = {}) {
               const p = flat.attributes.position;
               uvs.push(p.getZ(i) / 90, (p.getX(i) + p.getY(i)) / 70);
             }
+            // Finish variation is constant per fabricated plate, with a brushed axial direction.
+            // Keep the plate's value independent of mesh order and quality tier.
             const finish =
               0.5 +
               0.5 *
                 Math.sin(
-                  Math.round(centre.z) * 0.031 + Math.abs(centre.x) * 0.017 + centre.y * 0.029,
+                  Math.round(centre.z) * 0.031 +
+                    Math.abs(centre.x) * 0.017 +
+                    centre.y * 0.029,
                 );
             flat.setAttribute(
               "shieldFinish",
@@ -35156,7 +35315,14 @@ function shipMaterial(kind, tier2, options = {}) {
             return { centre, n };
           };
           // Clear the same opening in the structural skin and shield tiles.
-          const bay = { section: 2, u0: 0.67, u1: 0.96, v0: 4.37, v1: 4.63, depth: 31 };
+          const bay = {
+            section: 2,
+            u0: 0.67,
+            u1: 0.96,
+            v0: 4.37,
+            v1: 4.63,
+            depth: 31,
+          };
           const bayProfile = profile[bay.section];
           const bayLength = profile[bay.section + 1][0] - bayProfile[0];
           const bayStart = bayProfile[0] + bayLength * bay.u0;
@@ -35173,40 +35339,64 @@ function shipMaterial(kind, tier2, options = {}) {
               [bay.u1, u1, v0, v1],
               [bay.u0, bay.u1, v0, bay.v0],
               [bay.u0, bay.u1, bay.v1, v1],
-            ]) plate(quad(a, b, ua, ub, va, vb), colour, thickness);
+            ])
+              plate(quad(a, b, ua, ub, va, vb), colour, thickness);
           };
           const buildMaintenanceBay = (a, b) => {
             const slope = (a[2] - b[2]) / (b[0] - a[0]);
             const outward = new Vector3(0, -1, slope).normalize();
             const contour = (uInset, vInset, depth) =>
-              quad(a, b, bay.u0 + uInset, bay.u1 - uInset, bay.v0 + vInset, bay.v1 - vInset)
-                .map((p) => p.addScaledVector(outward, -depth));
+              quad(
+                a,
+                b,
+                bay.u0 + uInset,
+                bay.u1 - uInset,
+                bay.v0 + vInset,
+                bay.v1 - vInset,
+              ).map((p) => p.addScaledVector(outward, -depth));
             const lip = contour(0, 0, -2.4);
             const throat = contour(0.013, 0.018, 5.5);
             const back = contour(0.024, 0.033, bay.depth);
-            const centre = back.reduce((sum, p) => sum.add(p), new Vector3()).multiplyScalar(0.25);
+            const centre = back
+              .reduce((sum, p) => sum.add(p), new Vector3())
+              .multiplyScalar(0.25);
             const join = (outer, inner, color, material, outerLight, innerLight) => {
               for (let i = 0; i < 4; i++) {
                 const next = (i + 1) % 4;
-                const facing = centre.clone().sub(outer[i]).add(centre).sub(outer[next]);
-                plate([outer[i], outer[next], inner[next], inner[i]], color, 0, facing, material,
-                  [outerLight, outerLight, innerLight, innerLight]);
+                const facing = centre
+                  .clone()
+                  .sub(outer[i])
+                  .add(centre)
+                  .sub(outer[next]);
+                plate(
+                  [outer[i], outer[next], inner[next], inner[i]],
+                  color,
+                  0,
+                  facing,
+                  material,
+                  [outerLight, outerLight, innerLight, innerLight],
+                );
               }
             };
             join(lip, throat, readableAccess ? 0x9ba4aa : 0x87929a, 2, 0.98, 0.8);
             join(throat, back, 0x454e52, 3, 0.8, 0.54);
             plate(back, 0x4d5657, 0, outward, 3, [0.54, 0.54, 0.54, 0.54]);
-
-            const orientation = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.atan(slope));
+      
+            const orientation = new Quaternion().setFromAxisAngle(
+              new Vector3(1, 0, 0),
+              -Math.atan(slope),
+            );
             const put = (material, x, y, z, w, h, d) => {
-              const p = new Vector3(x, y, z).applyQuaternion(orientation).add(centre);
+              const p = new Vector3(x, y, z)
+                .applyQuaternion(orientation)
+                .add(centre);
               add(material, p.x, p.y, p.z, w, h, d, orientation);
             };
             for (const x of [-21, 21]) {
               put(0, x, -2.5, 0, 2.6, 5, 64);
               for (const z of [-27, 0, 27]) put(0, x, -4, z, 6, 8, 3.6);
               put(1, x * 0.74, -2.7, 18, 10, 5.4, 19);
-              put(9, x, -5.2, -18, 2.5, 0.6, 8);
+              put(bayLightMaterial, x, -5.2, -18, 2.5, 0.6, 8);
             }
             // The forward tread is coated. The opposite rung stays bare steel.
             for (const z of [-27, 27])
@@ -35216,6 +35406,31 @@ function shipMaterial(kind, tier2, options = {}) {
             const a = profile[s],
               b = profile[s + 1];
             for (let face = 0; face < 8; face++) {
+              if (capsule && s >= 1 && s <= 3 && face >= 1 && face <= 3) {
+                // Cut the same opening through the starboard shoulder, wall and chine.
+                // Only the lips, end returns and inset pressure bulkhead cross this bay.
+                const from = s === 1 ? 0.32 : 0, to = s === 3 ? 0.55 : 1;
+                const upper = 1.17, lower = 3.82;
+                const panel = (u0, u1, v0, v1) => {
+                  if (u1 > u0 && v1 > v0) plate(quad(a, b, u0, u1, v0, v1), 0xe3dccf, 1.2);
+                };
+                panel(0, from, face, face + 1);
+                panel(to, 1, face, face + 1);
+                if (face === 1) panel(from, to, face, upper);
+                if (face === 3) panel(from, to, lower, face + 1);
+                if (face === 2) {
+                  const [ut, vt, vb, ub] = quad(a, b, from, to, upper, lower);
+                  const recess = (p) => new Vector3(22, p.y, p.z);
+                  const [it, jt, jb, ib] = [ut, vt, vb, ub].map(recess);
+                  plate([it, jt, jb, ib], 0x383e3d, 0, new Vector3(1,0,0));
+                  plate([ut, vt, jt, it], 0x717571, 0, new Vector3(0,-1,0));
+                  plate([ub, ib, jb, vb], 0x6c716c, 0, new Vector3(0,1,0));
+                  if (s === 1) plate([ut,it,ib,ub], 0x747974, 0, new Vector3(0,0,1));
+                  if (s === 3) plate([vt,vb,jb,jt], 0x747974, 0, new Vector3(0,0,-1));
+                }
+                continue;
+              }
+              // Keep the shield opening aligned with the recess in the structural skin.
               const underside = face === 4;
               const bayFace = carrier && underside && s === bay.section;
               if (bayFace) {
@@ -35223,8 +35438,11 @@ function shipMaterial(kind, tier2, options = {}) {
                 buildMaintenanceBay(a, b);
                 serviceBays++;
               } else plate(quad(a, b, 0, 1, face, face + 1), 0x313a3e, 0);
-              const cuts = bayFace ? [0, 0.24, 0.32, 0.68, 0.76, 1]
-                : underside ? [0, 0.24, 0.43, 0.57, 0.76, 1] : [0, 0.5, 1];
+              const cuts = bayFace
+                ? [0, 0.24, 0.32, 0.68, 0.76, 1]
+                : underside
+                  ? [0, 0.24, 0.43, 0.57, 0.76, 1]
+                  : [0, 0.5, 1];
               const longitudinal =
                 s === 0 ? [0, 0.38, 1] : s === 1 ? [0, 0.28, 0.72, 1] : [0, 0.62, 1];
               for (let col = 0; col < longitudinal.length - 1; col++)
@@ -35239,9 +35457,22 @@ function shipMaterial(kind, tier2, options = {}) {
                   const shade =
                     (servicePanel ? 0.74 : 0.85) +
                     0.035 *
-                      Math.sin(s * 1.7 + col * 0.83 + Math.min(row, cuts.length - 2 - row) * 0.71);
+                      Math.sin(
+                        s * 1.7 +
+                          col * 0.83 +
+                          Math.min(row, cuts.length - 2 - row) * 0.71,
+                      );
                   if (bayFace && col === 1 && central) {
-                    plateAroundBay(a, b, u0, u1, v0, v1, new Color().setScalar(shade), 2.4);
+                    plateAroundBay(
+                      a,
+                      b,
+                      u0,
+                      u1,
+                      v0,
+                      v1,
+                      new Color().setScalar(shade),
+                      2.4,
+                    );
                     continue;
                   }
                   const corners = [
@@ -35254,6 +35485,8 @@ function shipMaterial(kind, tier2, options = {}) {
                     (face === 2 || face === 6) && s === 1 && col === 0 && row === 0;
                   let centre, n;
                   if (serviceBay) {
+                    // Closed backing remains the pressure wall; four raised shield strips
+                    // reveal real depth, with rails bridging to the exposed subframe.
                     const um0 = u0 + (u1 - u0) * 0.14,
                       um1 = u1 - (u1 - u0) * 0.14;
                     const vm0 = v0 + (v1 - v0) * 0.22,
@@ -35275,13 +35508,19 @@ function shipMaterial(kind, tier2, options = {}) {
                         new Color().setScalar(shade),
                         4.2,
                       );
-                    centre = corners.reduce((v, p) => v.add(p), new Vector3()).multiplyScalar(0.25);
+                    centre = corners
+                      .reduce((v, p) => v.add(p), new Vector3())
+                      .multiplyScalar(0.25);
                     n = new Vector3()
                       .subVectors(corners[1], corners[0])
                       .cross(new Vector3().subVectors(corners[3], corners[0]))
                       .normalize();
-                    if (n.dot(new Vector3(centre.x, centre.y, 0)) < 0) n.negate();
-                    const q = new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), n);
+                    if (n.dot(new Vector3(centre.x, centre.y, 0)) < 0)
+                      n.negate();
+                    const q = new Quaternion().setFromUnitVectors(
+                      new Vector3(0, 0, 1),
+                      n,
+                    );
                     for (const dy of [-3, 3]) {
                       const p = centre.clone().addScaledVector(n, 1.9);
                       p.y += dy;
@@ -35294,21 +35533,44 @@ function shipMaterial(kind, tier2, options = {}) {
                       new Color().setScalar(central ? 0.72 : shade),
                       central ? 0.7 : 1.05,
                     ));
-                  if ((face === 2 || face === 6) && s === 2 && col === 0 && row === 0) {
-                    const q = new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), n);
+                  if (
+                    (face === 2 || face === 6) &&
+                    s === 2 &&
+                    col === 0 &&
+                    row === 0
+                  ) {
+                    const q = new Quaternion().setFromUnitVectors(
+                      new Vector3(0, 0, 1),
+                      n,
+                    );
                     serviceHatch(
-                      (kind, ...args) => add({ steel: 0, dark: 1, paint: 2, titanium: 7 }[kind], ...args),
+                      (kind, ...args) =>
+                        add({ steel: 0, dark: 1, paint: 2, titanium: 7 }[kind], ...args),
                       centre.clone().addScaledVector(n, 1.12),
                       q,
-                      tier, readableAccess && index === 0 && face === 2,
+                      tier,
+                      readableAccess && index === 0 && face === 2,
                       readableAccess && index === 0,
                     );
                     accessHatches++;
                   }
-                  if (!central && !serviceBay && (underside || s === 0) && face !== 0) {
-                    const q = new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), n);
+                  // Flush fasteners belong to the detachable shield plate, not a random grid.
+                  // Broad fields remain quiet; the belly and aft service zone get the fittings.
+                  if (
+                    !central &&
+                    !serviceBay &&
+                    (underside || s === 0) &&
+                    face !== 0
+                  ) {
+                    const q = new Quaternion().setFromUnitVectors(
+                      new Vector3(0, 0, 1),
+                      n,
+                    );
                     for (const u of [u0 + (u1 - u0) * 0.09, u1 - (u1 - u0) * 0.09])
-                      for (const v of [v0 + (v1 - v0) * 0.12, v1 - (v1 - v0) * 0.12]) {
+                      for (const v of [
+                        v0 + (v1 - v0) * 0.12,
+                        v1 - (v1 - v0) * 0.12,
+                      ]) {
                         const p = facet(a, b, u, v).addScaledVector(n, 1.22);
                         add(
                           0,
@@ -35322,8 +35584,12 @@ function shipMaterial(kind, tier2, options = {}) {
                         );
                       }
                   }
+                  // Habitation strips lie on the side walls rather than floating in space.
                   if (face === 2 || face === 6) {
-                    const q = new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), n);
+                    const q = new Quaternion().setFromUnitVectors(
+                      new Vector3(0, 0, 1),
+                      n,
+                    );
                     for (let j = 0; j < 3; j++)
                       if (rand() > 0.3) {
                         const p = centre.clone().addScaledVector(n, 1.9);
@@ -35334,16 +35600,14 @@ function shipMaterial(kind, tier2, options = {}) {
                 }
             }
           }
-          for (const end of [profile[0], profile.at(-1)]) {
+          // Armoured closure at each end, with a recessed forward navigation bay.
+          {
+            const end = profile.at(-1);
             const shape = new Shape();
             ring(end[1], end[2]).forEach(([x, y], i) =>
               i ? shape.lineTo(x, y) : shape.moveTo(x, y),
             );
             shape.closePath();
-            if (end === profile[0])
-              shape.holes.push(
-                outletShape(end[1] * 0.66 - end[2] * 0.7 * 0.17, end[2] * 0.7 * 0.83),
-              );
             const g = new ShapeGeometry(shape);
             g.translate(0, 0, end[0]);
             const mesh = new Mesh(g, ivory);
@@ -35351,6 +35615,9 @@ function shipMaterial(kind, tier2, options = {}) {
             mesh.material.side = DoubleSide;
             root.add(mesh);
           }
+          // A single low V cabin replaces the overlapping stepped deckhouse.
+          // Structural keel, docking recesses, tanks, radiator fins and service conduits.
+          // Cap the keel on both sides of the carrier's recessed bay.
           const keelStation = (z) => {
             const { w, h } = section(z);
             return [z, w, h];
@@ -35384,11 +35651,16 @@ function shipMaterial(kind, tier2, options = {}) {
                   indices.push(a, c, b, a, d, c);
                 }
               const last = first + (stations.length - 1) * 4;
-              indices.push(first, first + 1, first + 2, first, first + 2, first + 3,
-                last, last + 2, last + 1, last, last + 3, last + 2);
+              indices.push(
+                first, first + 1, first + 2, first, first + 2, first + 3,
+                last, last + 2, last + 1, last, last + 3, last + 2,
+              );
             }
             const g = new BufferGeometry();
-            g.setAttribute("position", new Float32BufferAttribute(positions, 3));
+            g.setAttribute(
+              "position",
+              new Float32BufferAttribute(positions, 3),
+            );
             g.setIndex(indices);
             const flat = g.toNonIndexed();
             g.dispose();
@@ -35405,7 +35677,8 @@ function shipMaterial(kind, tier2, options = {}) {
           };
           keel(22, 0.8, 2.5, dark, "continuous-keel-recess");
           keel(6, 2.5, 3.4, steel, "continuous-keel-spine");
-          for (const side of [-1, 1]) keel(1.8, 1, 3.9, steel, "keel-edge-rail", side * 10.5);
+          for (const side of [-1, 1])
+            keel(1.8, 1, 3.9, steel, "keel-edge-rail", side * 10.5);
           for (const z of [-390, -290, -190, -90, 10, 210, 310, 410]) {
             if (carrier && z > bayStart && z < bayEnd) continue;
             const h = section(z).h;
@@ -35423,294 +35696,302 @@ function shipMaterial(kind, tier2, options = {}) {
           const nose = profile.at(-1)[0];
           add(1, 0, 4, nose, Math.min(48, profile.at(-1)[1] * 1.4), 14, 4);
           add(0, 0, 5, nose + 2, 26, 2, 2);
-          for (let j = 0; j < 7; j++) add(3, (j - 3) * 3.4, 5, nose + 3.2, 1.5, 0.6, 0.2);
+          for (let j = 0; j < 7; j++)
+            add(3, (j - 3) * 3.4, 5, nose + 3.2, 1.5, 0.6, 0.2);
+          // Pressure vessels sit above a recessed service deck, joined by actual
+          // beams. Repetition expresses habitation capacity rather than surface noise.
           const beam = (a, b, r = 1.6) => {
             const av = new Vector3(...a),
               bv = new Vector3(...b),
               d = bv.clone().sub(av);
             matrix.compose(
               av.add(bv).multiplyScalar(0.5),
-              new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), d.clone().normalize()),
+              new Quaternion().setFromUnitVectors(
+                new Vector3(0, 1, 0),
+                d.clone().normalize(),
+              ),
               new Vector3(r, d.length(), r),
             );
             pipes.push(matrix.clone());
           };
+          // Payload frames follow the upper deck, not the sloping outer shoulder.
+          // Geometry fitting is a visual construction rule, not a structural load model.
           const missionPayloads = [];
-          const payloadFrames = [],
-            seatPositions = [],
-            seatIndices = [];
+          const payloadFrames = [], seatPositions = [], seatIndices = [];
           const payloadFrame = (x, z, width, length) => {
             const half = length / 2;
             const slope = (deck(x, z + half) - deck(x, z - half)) / length;
             const rotation = new Quaternion().setFromAxisAngle(
-              new Vector3(1, 0, 0),
-              -Math.atan(slope),
+              new Vector3(1, 0, 0), -Math.atan(slope),
             );
-            const cosine = Math.cos(Math.atan(slope)),
-              sine = -slope * cosine;
-            const stations = [
-              -half,
-              half,
-              ...profile.map(([pz]) => (pz - z) / cosine).filter((dz) => dz > -half && dz < half),
-            ].sort((a, b) => a - b);
+            const cosine = Math.cos(Math.atan(slope)), sine = -slope * cosine;
+            // Include every hull break in the fit so a case cannot cut through a ridge.
+            const stations = [-half, half, ...profile.map(([pz]) => (pz - z) / cosine)
+              .filter((dz) => dz > -half && dz < half)].sort((a, b) => a - b);
             let base = -Infinity;
             for (const dx of [-width / 2, 0, width / 2])
               for (const dz of stations)
                 base = Math.max(base, deck(x + dx, z + cosine * dz) + sine * dz);
             base += 3.5;
-            const at = (dx, dy, dz) =>
-              new Vector3(x + dx, base + cosine * dy - sine * dz, z + sine * dy + cosine * dz);
+            const at = (dx, dy, dz) => new Vector3(
+              x + dx, base + cosine * dy - sine * dz, z + sine * dy + cosine * dz,
+            );
             const boxAt = (material, dx, dy, dz, sx, sy, sz) => {
               const p = at(dx, dy, dz);
               add(material, p.x, p.y, p.z, sx, sy, sz, rotation);
             };
+            // Two low continuous shoes meet the faceted hull along their whole length.
+            // Their upper faces follow the payload and their lower faces follow the deck.
             for (const side of [-1, 1]) {
-              const centre = side * width * 0.32,
-                railHalf = width * 0.075;
+              const centre = side * width * 0.32, railHalf = width * 0.075;
               for (let k = 0; k < stations.length - 1; k++) {
                 const points = [];
                 for (const dz of [stations[k], stations[k + 1]])
                   for (const dx of [centre - railHalf, centre + railHalf]) {
                     const top = at(dx, -1, dz);
                     points.push(new Vector3(top.x, deck(top.x, top.z) - 0.8, top.z), top);
-                    joints.push({
-                      kind: "payload-shoe",
-                      bottom: deck(top.x, top.z) - 0.8,
-                      deck: deck(top.x, top.z),
-                      top: top.y,
-                      target: top.y,
-                    });
+                    joints.push({kind: "payload-shoe", bottom: deck(top.x, top.z) - 0.8,
+                      deck: deck(top.x, top.z), top: top.y, target: top.y});
                   }
                 const start = seatPositions.length / 3;
                 points.forEach((p) => seatPositions.push(p.x, p.y, p.z));
-                for (const face of [
-                  [0, 4, 6, 2],
-                  [1, 3, 7, 5],
-                  [0, 1, 5, 4],
-                  [2, 6, 7, 3],
-                  [0, 2, 3, 1],
-                  [4, 5, 7, 6],
-                ])
-                  seatIndices.push(
-                    start + face[0],
-                    start + face[2],
-                    start + face[1],
-                    start + face[0],
-                    start + face[3],
-                    start + face[2],
-                  );
+                for (const face of [[0,4,6,2],[1,3,7,5],[0,1,5,4],
+                  [2,6,7,3],[0,2,3,1],[4,5,7,6]])
+                  seatIndices.push(start + face[0], start + face[2], start + face[1],
+                    start + face[0], start + face[3], start + face[2]);
               }
             }
             const footprint = [];
             for (const dx of [-width / 2, width / 2])
               for (const dz of stations) footprint.push(at(dx, 0, dz).toArray());
-            payloadFrames.push({
-              position: [x, base, z],
-              rotation: rotation.toArray(),
-              size: [width, length],
-              footprint,
-            });
-            return { at, boxAt, rotation, base };
+            payloadFrames.push({position: [x, base, z], rotation: rotation.toArray(),
+              size: [width, length], footprint});
+            return {at, boxAt, rotation, base};
           };
-          const payloadRole = carrier
-            ? "heavy-cargo"
-            : index === 2
-              ? "spares-cassettes"
-              : index === 4
-                ? "settlement-equipment"
-                : "pressure-modules";
-          if (index === 2) {
-            const payload = carrier
-              ? { count: 3, start: -330, step: 185, width: 70, height: 24, length: 124 }
-              : index === 2
-                ? { count: 4, start: -340, step: 130, width: 38, height: 32, length: 82 }
-                : { count: 2, start: -270, step: 260, width: 52, height: 42, length: 176 };
-            for (const side of [-1, 1]) {
-              for (let j = 0; j < payload.count - (carrier || index === 4 ? 1 : 0); j++) {
-                const z = payload.start + j * payload.step,
-                  half = payload.length / 2,
-                  x =
-                    side *
-                    Math.min(
-                      carrier ? 139 : 95,
-                      section(z - half).w * 0.68,
-                      section(z + half).w * 0.68,
-                    ),
-                  bottom = Math.max(deck(x, z - half), deck(x, z + half)) + 6,
-                  y = bottom + payload.height / 2;
-                for (const dz of [-half * 0.7, half * 0.7]) {
-                  const seat = deck(x, z + dz) - 2;
-                  add(0, x, (seat + bottom) / 2, z + dz, payload.width * 0.68, bottom - seat, 7);
-                  joints.push({
-                    kind: "payload",
-                    bottom: seat,
-                    deck: deck(x, z + dz),
-                    top: bottom,
-                    target: bottom,
-                  });
+          const payloadRole = ["heavy-cargo", "crew-transfer", "spares-cassettes",
+            "pressure-modules", "settlement-equipment"][index];
+          const part = (name, geometry, material, x, y, z) => {
+            const mesh = new Mesh(geometry, material);
+            mesh.name = name;
+            mesh.position.set(x, y, z);
+            mesh.castShadow = mesh.receiveShadow = true;
+            mesh.userData.blueprintPart = 1;
+            root.add(mesh);
+            return mesh;
+          };
+          const supportBox = (x, z, w, h, length) => {
+            const frame = payloadFrame(x, z, w, length);
+            frame.boxAt(1, 0, 0, 0, w, 3, length);
+            frame.boxAt(2, 0, h / 2, 0, w - 2, h, length - 2);
+            return frame;
+          };
+          let cargoRoof = deck(0, -290);
+          if (carrier || index === 1) {
+            for (const side of [-1, 1]) supportBox(side * 74, -366, 44, 12, 74);
+          }
+          if (carrier) {
+            const length = 334, z = -193, y = -section(z).h - 34;
+            // The cargo skid has a two-leaf access hatch between its lifting frames.
+            // Build the reveal into the shell so the underside stays legible at grazing angles.
+            const positions = [], colors = [], uvs = [];
+            const paint = 0xf2eee5, guard = 0xb1b9b7, recess = 0x455259;
+            const face = (points, hex) => {
+              const tint = new Color(hex);
+              const normal = new Vector3().subVectors(points[1], points[0])
+                .cross(new Vector3().subVectors(points[2], points[0]));
+              const x = Math.abs(normal.x), ny = Math.abs(normal.y), nz = Math.abs(normal.z);
+              for (let k = 1; k + 1 < points.length; k++) {
+                for (const p of [points[0], points[k], points[k + 1]]) {
+                  positions.push(p.x, p.y, p.z);
+                  colors.push(tint.r, tint.g, tint.b);
+                  uvs.push((x > ny && x > nz ? p.z : p.x) / 80, (ny >= x && ny >= nz ? p.z : p.y) / 80);
                 }
-                add(1, x, bottom + 1, z, payload.width + 4, 3, payload.length + 4);
-                add(2, x, y, z, payload.width, payload.height, payload.length);
-                for (const dx of [-payload.width * 0.43, payload.width * 0.43])
-                  add(0, x + dx, bottom - 1, z, 3, 4, payload.length + 10);
-                for (const dz of [-half * 0.8, half * 0.8])
-                  add(0, x, bottom + payload.height + 0.7, z + dz, payload.width + 1.4, 1.4, 3.2);
-                if (carrier) {
-                  add(0, x, bottom + payload.height + 1.1, z, 3, 2.2, payload.length - 8);
-                  for (const end of [-1, 1])
-                    add(1, x, y - 2, z + end * (half + 0.08), payload.width * 0.42, 8, 0.3);
-                } else if (index === 2) {
-                  add(
-                    1,
-                    x + side * (payload.width / 2 + 0.08),
-                    y + 2,
-                    z,
-                    0.3,
-                    1.8,
-                    payload.length - 8,
-                  );
-                  for (const end of [-1, 1]) {
-                    add(0, x, y, z + end * (half + 0.25), 11, 8, 1.2);
-                    add(1, x, y, z + end * (half + 0.9), 7, 3, 0.3);
-                  }
-                } else {
-                  const outer = x + side * (payload.width / 2 + 0.25);
-                  add(1, outer, y, z, 0.8, payload.height - 10, payload.length - 18);
-                  for (let k = 0; k < 4; k++)
-                    add(
-                      0,
-                      outer + side * 0.55,
-                      y,
-                      z + ((k - 1.5) * (payload.length - 28)) / 4,
-                      1,
-                      payload.height - 8,
-                      2.2,
-                    );
-                  add(
-                    0,
-                    x,
-                    bottom + payload.height + 1.8,
-                    z,
-                    payload.width * 0.72,
-                    3.6,
-                    payload.length * 0.56,
-                  );
-                }
-                missionPayloads.push({
-                  role: payloadRole,
-                  side,
-                  position: [x, y, z],
-                  size: [payload.width, payload.height, payload.length],
-                  bottom,
+              }
+            };
+            const outline = (left, right, low, high, cut) => [
+              [left+cut,low], [right-cut,low], [right,low+cut], [right,high-cut],
+              [right-cut,high], [left+cut,high], [left,high-cut], [left,low+cut],
+            ];
+            const walls = (a, b, tint, omit = []) => {
+              for (let i = 0; i < a.length; i++) {
+                const next = (i + 1) % a.length;
+                if (!omit.includes(i)) face([a[i], a[next], b[next], b[i]], tint);
+              }
+            };
+            // A captive fastener sits inside its countersink. Triangulate the host
+            // face with the holes removed so even a low, grazing view sees one surface.
+            const fastenedFace = (panel, finish, centres, forward = false) => {
+              const plane = forward ? panel[0].z : panel[0].y;
+              const project = (p) => new Vector2(p.x, forward ? p.y : p.z);
+              const point = (u,v,depth) => forward
+                ? new Vector3(u, v, plane-depth)
+                : new Vector3(u, plane+depth, v);
+              const holes = centres.map(([u,v]) => {
+                const ring = (radius, depth, sides) => Array.from({length:sides}, (_, i) => {
+                  const angle = 2*Math.PI*i/sides;
+                  return point(u+radius*Math.cos(angle), v+radius*Math.sin(angle), depth);
                 });
+                const bore = ring(2.15,0,12), head = ring(1.65,.46,12);
+                const key = ring(.74,.46,6), floor = ring(.64,1.05,6);
+                walls(bore, head, 0x869294);
+                for (let i = 0; i < key.length; i++) {
+                  const j = (i+1)%key.length;
+                  face([head[2*i], head[2*i+1], head[2*j], key[j], key[i]], 0xbac1bc);
+                }
+                walls(key, floor, 0x788486);
+                face(floor, 0x737e80);
+                return bore;
+              });
+              const vertices = panel.concat(...holes);
+              for (const triangle of ShapeUtils.triangulateShape(panel.map(project), holes.map(h => h.map(project))))
+                face(triangle.map(i => vertices[i]), finish);
+            };
+            const sectionAt = (halfWidth, halfHeight, cut, station, offset = 0) =>
+              outline(offset-halfWidth, offset+halfWidth, -halfHeight, halfHeight, cut)
+                .map(([px,py]) => new Vector3(px, py, station));
+            const aft = sectionAt(68, 22, 10, -length/2);
+            const aftShoulder = sectionAt(74, 28, 14, -148);
+            const foreShoulder = sectionAt(74, 28, 14, 146);
+            const fore = sectionAt(66, 22, 10, length/2);
+            walls(aft, aftShoulder, guard);
+            walls(aftShoulder, foreShoulder, paint, [0,2]);
+            walls(foreShoulder, fore, guard);
+            face([...aft].reverse(), guard);
+            // An offset recessed coupling cover identifies the forward end.
+            const socket = sectionAt(45, 14, 7, length/2, 9);
+            const socketBack = sectionAt(39, 9, 5, length/2-5, 9);
+            walls(fore, socket, paint);
+            walls(socket, socketBack, recess);
+            fastenedFace(socketBack, guard, [[-20,0],[38,0]], true);
+            // A handling pocket in the starboard sill ends before either lifting frame.
+            const sidePanel = (px, outlineYZ) => outlineYZ.map(([py,pz]) => new Vector3(px,py,pz));
+            const sill = [aftShoulder[2], aftShoulder[3], foreShoulder[3], foreShoulder[2]];
+            const pocket = sidePanel(74, [[-10,-83],[10,-95],[10,88],[-10,67]]);
+            const pocketBack = sidePanel(68, [[-6,-79],[6,-85],[6,77],[-6,64]]);
+            walls(sill, pocket, paint);
+            walls(pocket, pocketBack, recess);
+            face(pocketBack, guard);
+      
+            const belly = (px, pz, py) => new Vector3(px, py, pz);
+            const bellyRing = (left, right, low, high, cut, depth) =>
+              outline(left, right, low, high, cut).map(([px,pz]) => belly(px, pz, depth));
+            const skin = bellyRing(-60,60,-148,146,10,-28);
+            const rim = bellyRing(-43,52,-94,127,13,-28);
+            const seal = bellyRing(-38,47,-89,122,10,-21);
+            const cover = bellyRing(-35,44,-86,119,10,-24);
+            for (const [corner, px, pz] of [[0,-60,-148], [2,60,-148], [4,60,146], [6,-60,146]])
+              face([skin[(corner+7)%8], belly(px,pz,-28), skin[corner]], paint);
+            walls(skin, rim, paint);
+            walls(rim, seal, recess);
+            walls(seal, cover, guard);
+            // Both leaves meet at a dogleg. The folded edges descend into the joint.
+            // This is an actual gap with a closed back rather than a line on a flat face.
+            const leafRows = (px, joint) => {
+              const corner = Math.max(0, -25-px, px-34);
+              return [[-86+corner,-24], [joint-2,-24], [joint-.7,-20],
+                [joint+.7,-20], [joint+2,-24], [119-corner,-24]]
+                .map(([pz,py]) => belly(px,pz,py));
+            };
+            const columns = [[-35,15],[-25,15],[1,15],[22,45],[34,45],[44,45]];
+            const finishes = [0xd0d6d3, guard, recess, guard, 0xe7e6dc];
+            for (let i = 1; i < columns.length; i++) {
+              const left = leafRows(...columns[i-1]), right = leafRows(...columns[i]);
+              for (let j = 0; j < finishes.length; j++) {
+                const strip = [left[j], right[j], right[j+1], left[j+1]];
+                if (i === 1 && (j === 0 || j === 4))
+                  fastenedFace(strip, finishes[j], [[-30, j === 0 ? -55 : 84]]);
+                else face(strip, finishes[j]);
               }
             }
-          } else if (payloadRole !== "pressure-modules") {
-            const cargo = carrier
-              ? { count: 2, start: -330, step: 185, x: 102, width: 70, height: 24, length: 124 }
-              : { count: 1, start: -230, step: 260, x: 93, width: 52, height: 42, length: 176 };
-            for (const side of [-1, 1])
-              for (let j = 0; j < cargo.count; j++) {
-                const z = cargo.start + j * cargo.step,
-                  x = side * cargo.x;
-                const frame = payloadFrame(x, z, cargo.width + 4, cargo.length + 4);
-                const put = frame.boxAt,
-                  half = cargo.length / 2;
-                put(1, 0, 0, 0, cargo.width + 4, 4, cargo.length + 4);
-                put(2, 0, cargo.height / 2, 0, cargo.width, cargo.height, cargo.length);
-                for (const dx of [-cargo.width * 0.43, cargo.width * 0.43])
-                  put(0, dx, 0, 0, 3, 4, cargo.length + 6);
-                for (const dz of [-half * 0.8, half * 0.8])
-                  put(0, 0, cargo.height + 0.7, dz, cargo.width + 1.4, 1.4, 3.2);
-                if (carrier) {
-                  put(0, 0, cargo.height + 1.1, 0, 3, 2.2, cargo.length - 8);
-                  for (const end of [-1, 1])
-                    put(
-                      1,
-                      0,
-                      cargo.height / 2 - 2,
-                      end * (half + 0.08),
-                      cargo.width * 0.42,
-                      8,
-                      0.3,
-                    );
-                } else {
-                  const outer = side * (cargo.width / 2 + 0.25);
-                  put(1, outer, cargo.height / 2, 0, 0.8, cargo.height - 10, cargo.length - 18);
-                  for (let k = 0; k < 4; k++)
-                    put(
-                      0,
-                      outer + side * 0.55,
-                      cargo.height / 2,
-                      ((k - 1.5) * (cargo.length - 28)) / 4,
-                      1,
-                      cargo.height - 8,
-                      2.2,
-                    );
-                  put(0, 0, cargo.height + 1.8, 0, cargo.width * 0.72, 3.6, cargo.length * 0.56);
-                }
-                missionPayloads.push({
-                  role: payloadRole,
-                  side,
-                  position: frame.at(0, cargo.height / 2, 0).toArray(),
-                  size: [cargo.width, cargo.height, cargo.length],
-                  bottom: frame.base,
-                  rotation: frame.rotation.toArray(),
-                });
-              }
-          } else {
-            sharedPressureGeometry ??= pressureVesselGeometry(12, 66, tier);
-            sharedPressureFittings ??= pressureVesselFittings(12, 66, tier);
-            const pressureDetails = [],
-              placement = new Matrix4();
-            const pressureModules = new InstancedMesh(sharedPressureGeometry, ivory, 8);
-            pressureModules.name = "pressure-module";
-            pressureModules.castShadow = pressureModules.receiveShadow = true;
-            pressureModules.userData.blueprintPart = 1;
-            pressureModules.userData.moduleCount = 8;
-            const unitScale = new Vector3(1, 1, 1);
-            let moduleIndex = 0;
+            face(leafRows(...columns[0]).slice(1,5), recess);
+            face(leafRows(...columns.at(-1)).slice(1,5).reverse(), recess);
+            // Two tapered lifting dogs bridge the long hatch edge. Their feet meet
+            // both the mounting lip and the inset cover, leaving the seal visible.
+            for (const station of [-63,81]) {
+              const foot = bellyRing(30,58,station-7,station+7,3,-23.5);
+              const crown = bellyRing(33,55,station-4,station+4,2,-30.5);
+              walls(foot, crown, guard);
+              face([...foot].reverse(), recess);
+              fastenedFace(crown, 0x959f9e, [[38,station],[50,station]]);
+            }
+            const container = new BufferGeometry();
+            container.setAttribute("position", new Float32BufferAttribute(positions,3));
+            container.setAttribute("color", new Float32BufferAttribute(colors,3));
+            container.setAttribute("uv", new Float32BufferAttribute(uvs,2));
+            container.computeVertexNormals();
+            part("heavy-ventral-cargo-container", container, armour, 0,y,z);
             for (const side of [-1, 1]) {
-              const stations = capsule ? [-375, -196, -116, -36] : [-340, -240, -140, -40];
-              for (let j = 0; j < stations.length; j++) {
-                const z = stations[j],
-                  x = side * (capsule ? (j === 0 ? 54 : 70) : 80);
-                const frame = payloadFrame(x, z, 31, 75),
-                  put = frame.boxAt;
-                const position = frame.at(0, 12, 0);
-                placement.compose(position, frame.rotation, unitScale);
-                pressureModules.setMatrixAt(moduleIndex++, placement);
-                missionPayloads.push({
-                  role: payloadRole,
-                  side,
-                  position: position.toArray(),
-                  size: [24, 24, 66],
-                  bottom: frame.base,
-                  rotation: frame.rotation.toArray(),
-                });
-                for (const source of sharedPressureFittings) {
-                  const g = source.clone();
-                  g.applyQuaternion(frame.rotation);
-                  g.translate(...position.toArray());
-                  pressureDetails.push(g);
-                }
-                put(1, 0, 0, 0, 31, 4, 75);
-                for (const dz of [-19, 19]) put(0, 0, 23, dz, 24, 2, 3);
-                if (j === 0 || j === stations.length - 1) {
-                  put(5, 0, 14, 32.5, 10, 10, 1.4);
-                  for (const sideX of [-1, 1]) put(0, sideX * 5.7, 14, 32.8, 1, 10, 1.5);
-                }
-                for (const dz of [-25, 25])
-                  for (const sideX of [-1, 1]) put(0, sideX * 11.8, 12, dz, 2, 4, 3);
-                put(0, 0, 25, 0, 27, 1.5, 58);
-                put(2, 0, 28, 0, 29, 2, 55);
-                for (const dz of [-26, 26]) put(0, 0, 29.4, dz, 30, 0.8, 2.4);
+              add(0,side*79,y+16,z,10,13,length+26);
+              add(1,side*75,y-22,z,7,8,length+9);
+              for (const dz of [-120,120]) {
+                const hull = -section(z+dz).h;
+                add(0,side*79,(hull+y+16)/2,z+dz,12,hull-y-12,17);
+                add(0,side*76,y-3,z+dz,15,47,13);
+                add(7,side*70,y-27,z+dz,20,7,13);
               }
             }
-            pressureModules.instanceMatrix.needsUpdate = true;
-            pressureModules.computeBoundingSphere();
-            root.add(pressureModules);
-            root.add(mergedShipDetail(pressureDetails, steel, "pressure-module-welds", 1));
+            add(1,0,y,z-length/2-2,102,26,4);
+            missionPayloads.push({role:payloadRole,position:[0,y,z],size:[148,56,length]});
+          } else if (index === 2) {
+            for (const side of [-1,1]) {
+              for (const station of [-380,-234,-88,58]) {
+                const x=side*(station<0?81:63), w=44, length=88;
+                const frame=payloadFrame(x,station,w+5,length+7), put=frame.boxAt;
+                put(1,0,0,0,w+5,4,length+7);
+                for (const dx of [-19,19]) put(0,dx,4,0,4,6,length+7);
+                put(7,0,6,-length/2,w,6,5);
+                if (side===1 && station===58) continue;
+                put(2,0,19,0,w,32,length);
+                for(const dz of [-30,30]) put(0,0,35,dz,w+1,2.3,3.5);
+                put(1,0,18,length/2+0.4,14,7,1.2);
+                missionPayloads.push({role:payloadRole,position:frame.at(0,19,0).toArray(),size:[w,32,length]});
+              }
+            }
+          } else if (capsule) {
+            // One removable pressure vessel sits inside the hewn-out starboard bay.
+            const x=86, y=0, z=-47, radius=45, length=454;
+            const module = part("pressure-module",pressureVesselGeometry(radius,length,tier),ivory,x,y,z);
+            module.userData.moduleCount=1;
+            const fittings=pressureVesselFittings(radius,length,tier);
+            for(const dz of [-144,144]) {
+              const profile=[[44.2,-6],[47,-6],[49,-4],[49,4],[47,6],[44.2,6],[44.2,-6]];
+              const collar=new LatheGeometry(profile.map(([r,d])=>new Vector2(r,d)),tier==="low"?16:32);
+              collar.rotateX(Math.PI/2); collar.translate(0,0,dz); fittings.push(collar);
+              add(1,x,-48,z+dz,56,8,20);
+              for(const side of [-1,1]) add(0,x+side*29,-41,z+dz,8,18,17);
+            }
+            const face=new CylinderGeometry(25,27,5,tier==="low"?16:32);
+            face.rotateX(Math.PI/2); face.translate(0,0,length/2-1.7); fittings.push(face);
+            const seal=new TorusGeometry(20,1.7,6,tier==="low"?16:32);
+            seal.translate(0,0,length/2+1.2); fittings.push(seal);
+            const clamps=mergedShipDetail(fittings,steel,"pressure-module-welds",1);
+            clamps.position.copy(module.position); root.add(clamps);
+            missionPayloads.push({role:payloadRole,position:[x,y,z],size:[radius*2,radius*2,length]});
+          } else if (index === 4) {
+            // A single open gantry carries the pump assembly and one lifting beam.
+            const frame=payloadFrame(0,-8,89,396), put=frame.boxAt;
+            put(1,0,1,0,89,6,396);
+            for(const dx of [-39,39]) put(0,dx,6,0,6,8,394);
+            for(const dz of [-165,165]) {
+              for(const dx of [-37,37]) put(0,dx,33,dz,7,61,11);
+              put(0,0,62,dz,81,9,12);
+            }
+            put(0,0,64,0,15,15,354);
+            for(const dz of [-110,110]) {
+              const eye=new TorusGeometry(7,2,6,tier==="low"?12:18);
+              const p=frame.at(0,76,dz);
+              part("skid-hoist-eye",eye,steel,p.x,p.y,p.z).quaternion.copy(frame.rotation);
+            }
+            put(2,0,27,-110,65,43,95);
+            put(1,34,27,-110,2.4,34,85);
+            for(let j=0;j<9;j++) put(0,36.2,27,-144+j*8.5,4.4,32,2.8);
+            for(const dx of [-20,20]) {
+              beam(frame.at(dx,15,-65).toArray(),frame.at(dx,15,144).toArray(),3);
+              for(const dz of [-63,141]) put(7,dx,15,dz,10,10,7);
+            }
+            put(1,0,15,146,57,20,20);
+            cargoRoof=frame.at(0,78,-105).y;
+            missionPayloads.push({role:payloadRole,position:frame.at(0,32,0).toArray(),size:[89,64,396]});
           }
           if (seatPositions.length) {
             const seats = new BufferGeometry();
@@ -35719,8 +36000,7 @@ function shipMaterial(kind, tier2, options = {}) {
             const flat = seats.toNonIndexed();
             seats.dispose();
             flat.computeVertexNormals();
-            const uv = [],
-              p = flat.attributes.position;
+            const uv = [], p = flat.attributes.position;
             for (let i = 0; i < p.count; i++) uv.push(p.getX(i) / 40, p.getZ(i) / 40);
             flat.setAttribute("uv", new Float32BufferAttribute(uv, 2));
             const shoes = new Mesh(flat, steel);
@@ -35728,41 +36008,19 @@ function shipMaterial(kind, tier2, options = {}) {
             shoes.castShadow = shoes.receiveShadow = true;
             root.add(shoes);
           }
+          // Bridge assembly: the four revised cargo carriers have horizontal panoramic
+          // glazing; X03 retains its approved forward-facing service cabin.
           let bridgeProfile;
           if (index !== 2) {
             const bridgeZ = -290;
             const base = Math.min(deck(0, -315), deck(0, -265)) - 1.5;
-            const cargoRoof = Math.max(
-              ...payloadFrames.map((frame) => {
-                const top = payloadRole === "pressure-modules" ? 31 : carrier ? 27 : 46;
-                const rotation = new Quaternion().fromArray(frame.rotation);
-                return Math.max(
-                  ...[-1, 1].map(
-                    (end) =>
-                      new Vector3(0, top, (end * frame.size[1]) / 2).applyQuaternion(rotation).y +
-                      frame.position[1],
-                  ),
-                );
-              }),
-            );
-            const eyeY = Math.max(deck(0, bridgeZ) + 35, cargoRoof + 9);
-            const windowBottom = eyeY - 7,
-              windowTop = eyeY + 9,
-              roof = windowTop + 3.2;
-            const plan = [
-              [-58, -25],
-              [58, -25],
-              [64, -13],
-              [64, 15],
-              [0, 37],
-              [-64, 15],
-              [-64, -13],
-            ];
+            const eyeY = deck(0, bridgeZ) + (index === 1 ? 20 : 24);
+            const windowBottom = eyeY - 5, windowTop = eyeY + 5, roof = windowTop + 3.2;
+            // A shallow V still addresses the bow, while the rear and both flanks are
+            // glazed too. The sight plane clears the highest container by nine units.
+            const plan = [[-58,-25],[58,-25],[64,-13],[64,15],[0,37],[-64,15],[-64,-13]];
             const loft = (name, levels, material, capped = true) => {
-              const positions = [],
-                indices = [],
-                uv = [],
-                n = plan.length;
+              const positions = [], indices = [], uv = [], n = plan.length;
               for (const [height, scale] of levels)
                 for (const [px, pz] of plan) {
                   positions.push(px * scale, height, bridgeZ + pz * scale);
@@ -35770,8 +36028,7 @@ function shipMaterial(kind, tier2, options = {}) {
                 }
               for (let level = 0; level < levels.length - 1; level++)
                 for (let j = 0; j < n; j++) {
-                  const a = level * n + j,
-                    b = level * n + ((j + 1) % n);
+                  const a = level * n + j, b = level * n + (j + 1) % n;
                   indices.push(a, a + n, b, b, a + n, b + n);
                 }
               if (capped) {
@@ -35784,166 +36041,136 @@ function shipMaterial(kind, tier2, options = {}) {
               geometry.setAttribute("uv", new Float32BufferAttribute(uv, 2));
               geometry.setIndex(indices);
               const flat = geometry.toNonIndexed();
-              geometry.dispose();
-              flat.computeVertexNormals();
+              geometry.dispose();flat.computeVertexNormals();
               const mesh = new Mesh(flat, material);
-              mesh.name = name;
-              mesh.castShadow = mesh.receiveShadow = true;
-              root.add(mesh);
-              return mesh;
+              mesh.name = name;mesh.castShadow = mesh.receiveShadow = true;
+              root.add(mesh);return mesh;
             };
-            loft(
-              "panoramic-bridge-faired-support",
-              [
-                [base, 0.82],
-                [windowBottom - 4, 0.74],
-              ],
-              ivory,
-            );
-            loft(
-              "panoramic-bridge-lower-cowl",
-              [
-                [windowBottom - 4.5, 0.74],
-                [windowBottom, 1],
-              ],
-              ivory,
-            );
+            loft("panoramic-bridge-faired-support", [[base, 0.82], [windowBottom - 4, 0.74]], ivory);
+            loft("panoramic-bridge-lower-cowl", [[windowBottom - 4.5, 0.74], [windowBottom, 1]], ivory);
             const glazing = new MeshPhysicalMaterial({
-              color: 0x15313e,
-              metalness: 0.2,
-              roughness: 0.14,
-              clearcoat: tier === "low" ? 0 : 1,
-              clearcoatRoughness: 0.08,
+              color: 0x15313e, metalness: 0.2, roughness: 0.14,
+              clearcoat: tier === "low" ? 0 : 1, clearcoatRoughness: 0.08,
             });
-            loft(
-              "panoramic-bridge-360-glazing",
-              [
-                [windowBottom - 0.1, 1],
-                [windowTop + 0.1, 0.965],
-              ],
-              glazing,
-              false,
-            );
-            loft(
-              "panoramic-bridge-roof",
-              [
-                [windowTop, 0.98],
-                [roof, 0.92],
-              ],
-              ivory,
-            );
+            // Closed exterior glass band, with no opaque cabin wall behind it.
+            // Opaque shading avoids transmission passes; it represents tinted glass.
+            loft("panoramic-bridge-360-glazing", [[windowBottom - 0.1, 1], [windowTop + 0.1, 0.965]], glazing, false);
+            loft("panoramic-bridge-roof", [[windowTop, 0.98], [roof, 0.92]], ivory);
             for (const [px, pz] of plan)
-              beam(
-                [px, windowBottom - 0.3, bridgeZ + pz],
-                [px * 0.965, windowTop + 0.3, bridgeZ + pz * 0.965],
-                0.65,
-              );
-            joints.push({
-              kind: "bridge",
-              bottom: base,
-              deck: deck(0, bridgeZ),
-              top: windowBottom - 4,
-              target: windowBottom - 4,
-            });
-            const mastZ = -410,
-              mastDeck = deck(0, mastZ);
+              beam([px, windowBottom - 0.3, bridgeZ + pz],
+                [px * 0.965, windowTop + 0.3, bridgeZ + pz * 0.965], 0.65);
+            joints.push({kind: "bridge", bottom: base, deck: deck(0, bridgeZ),
+              top: windowBottom - 4, target: windowBottom - 4});
+            // Communications equipment stays on the aft deck below the sight plane.
+            const mastZ = -410, mastDeck = deck(0, mastZ);
             beam([0, mastDeck - 0.5, mastZ], [0, mastDeck + 15, mastZ], 1);
-            const dish = new Mesh(new SphereGeometry(7, 12, 6, 0, Math.PI * 2, 0, 0.9), steel);
+            const dish = new Mesh(
+              new SphereGeometry(7, 12, 6, 0, Math.PI * 2, 0, 0.9), steel,
+            );
             dish.rotation.x = Math.PI / 2;
-            dish.position.set(0, mastDeck + 10, mastZ);
-            root.add(dish);
-            bridgeProfile = {
-              base,
-              roof,
-              deck: deck(0, bridgeZ),
-              clearance: windowBottom - 4 - deck(0, bridgeZ),
-              panoramic: true,
-              horizontalCoverageDegrees: 360,
-              eyeY,
-              cargoRoof,
-              sightlineClearance: eyeY - cargoRoof,
-              windowBottom,
-              windowTop,
-              windowFacets: plan.length,
-            };
+            dish.position.set(0, mastDeck + 10, mastZ);root.add(dish);
+            bridgeProfile = {base, roof, deck: deck(0, bridgeZ), clearance: windowBottom - 4 - deck(0, bridgeZ),
+              panoramic: true, horizontalCoverageDegrees: 360, eyeY, cargoRoof,
+              sightlineClearance: eyeY - cargoRoof, windowBottom, windowTop, windowFacets: plan.length};
           } else {
-            const bridgeBase = Math.min(deck(0, -315), deck(0, -265)) - 1.5;
-            const bridgeTop = Math.max(deck(0, -315), deck(0, -265)) + 4;
-            const bridgeY = bridgeTop + 8.5,
-              bridgeRoof = bridgeY + 9.5;
-            add(0, 0, (bridgeBase + bridgeTop) / 2, -290, 108, bridgeTop - bridgeBase, 45);
-            joints.push({
-              kind: "bridge",
-              bottom: bridgeBase,
-              deck: deck(0, -290),
-              top: bridgeTop,
-              target: bridgeY - 9.5,
-            });
-            const cabinPlan = new Shape();
-            cabinPlan.moveTo(-64, -315);
-            cabinPlan.lineTo(64, -315);
-            cabinPlan.lineTo(64, -272);
-            cabinPlan.lineTo(0, -250);
-            cabinPlan.lineTo(-64, -272);
-            cabinPlan.closePath();
-            const cabinGeometry = new ExtrudeGeometry(cabinPlan, {
-              depth: 19,
-              bevelEnabled: false,
-              steps: 1,
-            });
-            cabinGeometry.rotateX(Math.PI / 2);
-            cabinGeometry.translate(0, bridgeRoof, 0);
-            const cabin = new Mesh(cabinGeometry, ivory);
-            cabin.name = "shallow-v-bridge-shell";
-            cabin.castShadow = cabin.receiveShadow = true;
-            root.add(cabin);
-            const glazingMaterial = new MeshPhysicalMaterial({
-              color: 0x15313e,
-              metalness: 0.3,
-              roughness: 0.14,
-              clearcoat: 1,
-              clearcoatRoughness: 0.08,
-            });
-            for (const side of [-1, 1]) {
-              const x0 = side * 1.2,
-                x1 = side * 60;
-              const z0 = -250 + (22 * -Math.abs(x0)) / 64 + 0.25;
-              const z1 = -250 + (22 * -Math.abs(x1)) / 64 + 0.25;
-              const bottom = bridgeRoof - 15.5,
-                top = bridgeRoof - 2.8;
-              const geometry = new BufferGeometry();
-              geometry.setAttribute(
-                "position",
-                new Float32BufferAttribute(
-                  [x0, bottom, z0, x1, bottom, z1, x1, top, z1, x0, top, z0],
-                  3,
-                ),
-              );
-              geometry.setIndex(side === 1 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]);
-              geometry.setAttribute("uv", new Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
-              geometry.computeVertexNormals();
-              const pane = new Mesh(geometry, glazingMaterial);
-              pane.name = "v-bridge-forward-glazing";
-              root.add(pane);
-            }
-            beam([-45, bridgeRoof - 1, -290], [-45, bridgeRoof + 14, -290], 1);
-            beam([40, bridgeRoof - 1, -290], [40, bridgeRoof + 13, -290], 1);
-            const dish = new Mesh(new SphereGeometry(7, 12, 6, 0, Math.PI * 2, 0, 0.9), steel);
-            dish.rotation.x = Math.PI / 2;
-            dish.position.set(40, bridgeRoof + 8, -290);
-            root.add(dish);
-            bridgeProfile = {
-              base: bridgeBase,
-              roof: bridgeRoof,
-              deck: deck(0, -290),
-              clearance: bridgeY - 9.5 - deck(0, -290),
-            };
+          // Low observation cabin seated across the sloping deck: no exposed tower.
+          // The broad plinth intersects the hull at both ends and meets the cabin.
+          const bridgeBase = Math.min(deck(0, -315), deck(0, -265)) - 1.5;
+          const bridgeTop = Math.max(deck(0, -315), deck(0, -265)) + 4;
+          const bridgeY = bridgeTop + 8.5,
+            bridgeRoof = bridgeY + 9.5;
+          add(
+            0,
+            0,
+            (bridgeBase + bridgeTop) / 2,
+            -290,
+            108,
+            bridgeTop - bridgeBase,
+            45,
+          );
+          joints.push({
+            kind: "bridge",
+            bottom: bridgeBase,
+            deck: deck(0, -290),
+            top: bridgeTop,
+            target: bridgeY - 9.5,
+          });
+          // Shallow V in plan: the low cabin follows the hull rather than forming a tower.
+          // Glazing is seated just outside the pressure shell, with a narrow structural rim.
+          const cabinPlan = new Shape();
+          cabinPlan.moveTo(-64, -315);
+          cabinPlan.lineTo(64, -315);
+          cabinPlan.lineTo(64, -272);
+          cabinPlan.lineTo(0, -250);
+          cabinPlan.lineTo(-64, -272);
+          cabinPlan.closePath();
+          const cabinGeometry = new ExtrudeGeometry(cabinPlan, {
+            depth: 19,
+            bevelEnabled: false,
+            steps: 1,
+          });
+          cabinGeometry.rotateX(Math.PI / 2);
+          cabinGeometry.translate(0, bridgeRoof, 0);
+          const cabin = new Mesh(cabinGeometry, ivory);
+          cabin.name = "shallow-v-bridge-shell";
+          cabin.castShadow = cabin.receiveShadow = true;
+          root.add(cabin);
+          const glazingMaterial = new MeshPhysicalMaterial({
+            color: 0x15313e,
+            metalness: 0.3,
+            roughness: 0.14,
+            clearcoat: 1,
+            clearcoatRoughness: 0.08,
+          });
+          for (const side of [-1, 1]) {
+            const x0 = side * 1.2,
+              x1 = side * 60;
+            const z0 = -250 + (22 * -Math.abs(x0)) / 64 + 0.25;
+            const z1 = -250 + (22 * -Math.abs(x1)) / 64 + 0.25;
+            const bottom = bridgeRoof - 15.5,
+              top = bridgeRoof - 2.8;
+            const geometry = new BufferGeometry();
+            geometry.setAttribute(
+              "position",
+              new Float32BufferAttribute(
+                [x0, bottom, z0, x1, bottom, z1, x1, top, z1, x0, top, z0],
+                3,
+              ),
+            );
+            geometry.setIndex(side === 1 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]);
+            geometry.setAttribute(
+              "uv",
+              new Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2),
+            );
+            geometry.computeVertexNormals();
+            const pane = new Mesh(geometry, glazingMaterial);
+            pane.name = "v-bridge-forward-glazing";
+            root.add(pane);
           }
+          beam([-45, bridgeRoof - 1, -290], [-45, bridgeRoof + 14, -290], 1);
+          beam([40, bridgeRoof - 1, -290], [40, bridgeRoof + 13, -290], 1);
+          const dish = new Mesh(
+            new SphereGeometry(7, 12, 6, 0, Math.PI * 2, 0, 0.9),
+            steel,
+          );
+          dish.rotation.x = Math.PI / 2;
+          dish.position.set(40, bridgeRoof + 8, -290);
+          root.add(dish);
+          bridgeProfile = {
+            base: bridgeBase,
+            roof: bridgeRoof,
+            deck: deck(0, -290),
+            clearance: bridgeY - 9.5 - deck(0, -290),
+          };
+          }
+          // Two recessed maintenance corridors follow the changing hull section.
+          // Cross-bracing is tied to the deck slope, never randomly scattered greeble.
           for (const side of [-1, 1])
             for (let j = 0; j < 8; j++) {
               const z = -90 + j * 64;
               const k = profile.findIndex(
-                (v, i) => i < profile.length - 1 && z >= v[0] && z < profile[i + 1][0],
+                (v, i) =>
+                  i < profile.length - 1 && z >= v[0] && z < profile[i + 1][0],
               );
               const a = profile[k],
                 b = profile[k + 1],
@@ -35951,20 +36178,36 @@ function shipMaterial(kind, tier2, options = {}) {
               const h = MathUtils.lerp(a[2], b[2], t),
                 w = MathUtils.lerp(a[1], b[1], t);
               const slope = Math.atan2(b[2] - a[2], b[0] - a[0]);
-              const q = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -slope);
+              const q = new Quaternion().setFromAxisAngle(
+                new Vector3(1, 0, 0),
+                -slope,
+              );
               const x = side * w * 0.43;
               add(1, x, h + 0.4, z, Math.max(7, w * 0.13), 1.2, 57, q);
               add(0, x, h + 1.3, z, 2, 1.3, 51, q);
               for (const dz of [-20, 20])
-                add(2, x, h + 2 - dz * Math.sin(-slope), z + dz, Math.max(8, w * 0.14), 1.2, 2, q);
+                add(
+                  2,
+                  x,
+                  h + 2 - dz * Math.sin(-slope),
+                  z + dz,
+                  Math.max(8, w * 0.14),
+                  1.2,
+                  2,
+                  q,
+                );
             }
+          // Underbody service covers seat against the local lower hull.
           for (const side of [-1, 1])
             for (let j = 0; j < 4; j++) {
               const z = -355 + j * 66,
                 x = side * Math.min(70, section(z).w * 0.5),
                 h = section(z).h;
               const slope = (section(z + 1).h - section(z - 1).h) / 2;
-              const q = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.atan(slope));
+              const q = new Quaternion().setFromAxisAngle(
+                new Vector3(1, 0, 0),
+                Math.atan(slope),
+              );
               add(1, x, -h - 1.3, z, 47, 3.8, 49, q);
               add(2, x, -h - 3.1, z, 41, 1.4, 43, q);
               for (const dx of [-17, 17])
@@ -35972,6 +36215,7 @@ function shipMaterial(kind, tier2, options = {}) {
                   const p = new Vector3(dx, -4.0, dz).applyQuaternion(q);
                   add(0, x + p.x, -h + p.y, z + p.z, 1.9, 0.7, 1.9, q);
                 }
+              // Paired hinge and latch remain flush against the sloping hull.
               for (const dz of [-13, 13]) {
                 const p = new Vector3(21, -3.3, dz).applyQuaternion(q);
                 add(0, x + p.x, -h + p.y, z + p.z, 2.2, 1.0, 5, q);
@@ -35984,17 +36228,26 @@ function shipMaterial(kind, tier2, options = {}) {
           hatchFrame.name = "integrated-docking-seat";
           hatchFrame.position.set(0, hatchY, hatchZ);
           hatchFrame.rotation.x = Math.atan(slope);
-          const seat = new Mesh(new CylinderGeometry(23, 23, 2.2, tier === "low" ? 24 : 40), steel);
+          const seat = new Mesh(
+            new CylinderGeometry(23, 23, 2.2, tier === "low" ? 24 : 40),
+            steel,
+          );
           seat.position.y = -1.5;
           hatchFrame.add(seat);
-          const hatch = new Mesh(new CylinderGeometry(17, 17, 2.5, tier === "low" ? 24 : 40), dark);
+          const hatch = new Mesh(
+            new CylinderGeometry(17, 17, 2.5, tier === "low" ? 24 : 40),
+            dark,
+          );
           hatch.position.y = -3;
           hatchFrame.add(hatch);
           // A satin finish broadens the reflection around the dark pressure seal.
           const collarFinish = carrier && readableAccess
             ? Object.assign(steel.clone(), { roughness: 0.45, metalness: 0.62 })
             : steel;
-          const collar = new Mesh(new TorusGeometry(19.2, 1.3, 6, tier === "low" ? 24 : 40), collarFinish);
+          const collar = new Mesh(
+            new TorusGeometry(19.2, 1.3, 6, tier === "low" ? 24 : 40),
+            collarFinish,
+          );
           collar.rotation.x = Math.PI / 2;
           collar.position.y = -3.5;
           hatchFrame.add(collar);
@@ -36010,6 +36263,7 @@ function shipMaterial(kind, tier2, options = {}) {
           }
           locks.computeBoundingSphere();
           hatchFrame.add(locks);
+          // A closed pressure door sits behind the docking seal; no empty black aperture.
           const door = new Mesh(
             new CylinderGeometry(15.6, 15.6, 0.9, tier === "low" ? 24 : 40),
             ivory,
@@ -36018,19 +36272,39 @@ function shipMaterial(kind, tier2, options = {}) {
           door.castShadow = door.receiveShadow = true;
           door.name = "recessed-docking-pressure-door";
           hatchFrame.add(door);
-          const doorMetal = [new BoxGeometry(19, 1.1, 2.2).translate(0, -5.15, 0)];
+          const doorMetal = [
+            new BoxGeometry(19, 1.1, 2.2).translate(0, -5.15, 0),
+          ];
           for (const x of [-12, 12])
             doorMetal.push(new BoxGeometry(2.4, 1.3, 6).translate(x, -4.95, 0));
           hatchFrame.add(mergedShipDetail(doorMetal, steel, "docking-door-locks", 4));
           root.add(hatchFrame);
+          if (index === 1) {
+            // Match the station to the taper of the starboard side rather than seating a flat
+            // cylinder against a vertical plane. The common ventral service hatch stays accessible.
+            const crewDock = hatchFrame.clone();
+            crewDock.name = "H-01-crew-transfer-port";
+            const station = -22, width = section(station).w;
+            const taper = (section(station + 1).w - section(station - 1).w) / 2;
+            const normal = new Vector3(1, 0, -taper).normalize();
+            crewDock.quaternion.setFromUnitVectors(new Vector3(0, -1, 0), normal);
+            crewDock.position.set(width - 1, 0, station);
+            crewDock.scale.setScalar(1.22);
+            root.add(crewDock);
+          }
           const deployables = [];
+          const radiatorZ = -335, radiatorLength = 235;
           for (const side of [-1, 1]) {
-            const rootWidth = Math.max(section(-415).w, section(-220).w, section(-85).w) + 26;
-            const position = new Vector3(side * rootWidth, 4, -250);
-            beam([side * (section(-250).w - 8), 4, -250], [position.x + side * 4, 4, -250], 5);
-            for (const dz of [-105.6, 105.6])
+            const rootWidth = Math.max(section(-435).w, section(-335).w, section(-235).w) + 14;
+            const position = new Vector3(side * rootWidth, 4, radiatorZ);
+            beam(
+              [side * (section(-335).w - 8), 4, -335],
+              [position.x + side * 4, 4, -250],
+              5,
+            );
+            for (const dz of [-75, 75])
               beam(
-                [side * (section(-250 + dz).w - 8), 4, -250 + dz],
+                [side * (section(-335 + dz).w - 8), 4, -335 + dz],
                 [position.x - side * 19, 4, -250 + dz],
                 5,
               );
@@ -36042,48 +36316,54 @@ function shipMaterial(kind, tier2, options = {}) {
                 surface: radiatorSurface,
                 metal: steel,
                 tier,
-                width: 116,
-                length: 330,
+                width: 90,
+                length: radiatorLength,
                 index,
               }),
             );
           }
-          const aft = section(-520);
-          root.userData.engineOutlets = [
-            flushOutlet(root, 0, 0, -520.3, aft.w * 0.66, aft.h * 0.7, steel),
-          ];
-          const jets = createAttitudeJets(
-            root,
-            tier,
-            [
-              [310, section(310).w - 0.7],
-              [-445, section(-445).w - 0.7],
-            ],
-            carrier ? "carrier" : capsule ? "capsule" : "escort",
-          );
+          const [aftZ,aftWidth,aftHeight] = profile[0];
+          root.userData.engineOutlets = buildStern(root,index,ring(aftWidth,aftHeight),aftZ);
+          const jetProfile = carrier ? "carrier" : capsule ? "capsule" : "escort";
+          // The jets aim laterally. Reserve the full radial envelope of a released
+          // puff aft of the hinge sweep, including a small lip clearance.
+          const aftJetZ = radiatorZ - radiatorLength / 2 - ATTITUDE_PROFILES[jetProfile].width - 2.5;
+          const jets = createAttitudeJets(root, tier, [
+            [310, section(310).w - 0.7],
+            [aftJetZ, section(aftJetZ).w - 0.7],
+          ], jetProfile);
           const geometry = mergeGeometries(meshParts);
           meshParts.forEach((g) => g.dispose());
           const body = new Mesh(geometry, armour);
           body.name = "shield-hull";
           body.castShadow = body.receiveShadow = true;
           root.add(body);
+          // Actual bevels and recessed seams define the hull; no coplanar line overlay.
           instances.forEach((list, i) => {
-      if (!list.length) return;
-      const formed = i === 0 || i === 7;
-      const mesh = formed ? formedMemberBatch(list, materialList[i], tier) : new InstancedMesh(i === 3 ? unitBox : box, materialList[i], list.length);
-      if (!formed) list.forEach((m, j) => mesh.setMatrixAt(j, m));
-      mesh.castShadow = mesh.receiveShadow = i !== 3 && i !== 9;
-      if (mesh.isInstancedMesh) {
-        mesh.instanceMatrix.needsUpdate = true;
-        mesh.computeBoundingSphere();
-      }
-      root.add(mesh);
-    });
+            if (!list.length) return;
+            // Keep the existing material batches and envelopes. Metal frames use
+            // real member dimensions so long rails do not acquire stretched corners.
+            const formed = i === 0 || i === 7;
+            const mesh = formed
+              ? formedMemberBatch(list, materialList[i], tier)
+              : new InstancedMesh(i === 3 ? unitBox : box, materialList[i], list.length);
+            if (!formed) list.forEach((m, j) => mesh.setMatrixAt(j, m));
+            mesh.castShadow = mesh.receiveShadow = i !== 3 && i !== bayLightMaterial;
+            if (mesh.isInstancedMesh) {
+              mesh.instanceMatrix.needsUpdate = true;
+              mesh.computeBoundingSphere();
+            }
+            root.add(mesh);
+          });
           fineInstances.forEach((list, i) => {
             if (!list.length) return;
-            const mesh = new InstancedMesh(unitBox, materialList[i], list.length);
+            const mesh = new InstancedMesh(
+              unitBox,
+              materialList[i],
+              list.length,
+            );
             list.forEach((m, j) => mesh.setMatrixAt(j, m));
-            mesh.castShadow = mesh.receiveShadow = i !== 3 && i !== 9;
+            mesh.castShadow = mesh.receiveShadow = i !== 3 && i !== bayLightMaterial;
             mesh.computeBoundingSphere();
             mesh.userData.distantOmit = true;
             root.add(mesh);
@@ -36100,7 +36380,10 @@ function shipMaterial(kind, tier2, options = {}) {
             serviceBays,
             accessHatches,
             panels: meshParts.length,
-            instances: [...instances, ...fineInstances].reduce((n, v) => n + v.length, 0),
+            instances: [...instances, ...fineInstances].reduce(
+              (n, v) => n + v.length,
+              0,
+            ),
             jets,
             kind: carrier ? "carrier" : capsule ? "habitat" : "migration",
             payloadRole,
@@ -36113,7 +36396,6 @@ function shipMaterial(kind, tier2, options = {}) {
           return root;
         };
         const fleet = Array.from({ length: count }, (_, i) => create(i));
-        sharedPressureFittings?.forEach((geometry) => geometry.dispose());
         return fleet;
       }
       var TAIL_RCS_STATION = Object.freeze([-366, 215.5]);
@@ -36446,14 +36728,18 @@ function shipMaterial(kind, tier2, options = {}) {
       }
       function createReferenceArk(tier, readableAccess = false) {
         const detail = { high: 64, mid: 40, low: 24 }[tier];
+        // Narrow edge highlights reveal structure during the close ring passage.
+        // Low retains the silhouette while omitting bevel tessellation.
         const box =
-          tier === "low" ? new BoxGeometry(1, 1, 1) : new RoundedBoxGeometry(1, 1, 1, 1, 0.025);
+          tier === "low"
+            ? new BoxGeometry(1, 1, 1)
+            : new RoundedBoxGeometry(1, 1, 1, 1, 0.025);
         const radial = tier === "high" ? 24 : tier === "mid" ? 16 : 12;
         const mats = [
-          shipMaterial("white", tier),
+          shipMaterial("white", tier, { color: 0xf1e8d8 }),
           shipMaterial("thermal", tier),
           shipMaterial("steel", tier),
-          shipMaterial("white", tier, { color: 0xc6c9c5 }),
+          shipMaterial("white", tier, { color: 0xe0d9ca }),
           new MeshStandardMaterial({
             color: 0x9bafb6,
             emissive: 0x8caebc,
@@ -36462,6 +36748,7 @@ function shipMaterial(kind, tier2, options = {}) {
           }),
           shipMaterial("foil", tier),
         ];
+      
         {
           const ship = new Group();
           ship.name = "sf-migration-ark";
@@ -36476,7 +36763,11 @@ function shipMaterial(kind, tier2, options = {}) {
             partParent = ship;
           const habitatRings = [];
           function block(mat, x, y, z, w, h, d, q) {
-            matrix.compose(new Vector3(x, y, z), q || new Quaternion(), new Vector3(w, h, d));
+            matrix.compose(
+              new Vector3(x, y, z),
+              q || new Quaternion(),
+              new Vector3(w, h, d),
+            );
             batches[mat].push(matrix.clone());
             batchOwners[mat].push(partParent);
             batchParts[mat].push(blueprintPart);
@@ -36492,7 +36783,10 @@ function shipMaterial(kind, tier2, options = {}) {
               r,
               delta.length(),
               r,
-              new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), delta.normalize()),
+              new Quaternion().setFromUnitVectors(
+                new Vector3(0, 1, 0),
+                delta.normalize(),
+              ),
             );
           }
           function mesh(geo, mat, x, y, z) {
@@ -36504,53 +36798,68 @@ function shipMaterial(kind, tier2, options = {}) {
             partParent.add(m);
             return m;
           }
-          block(1, 0, 0, 0, 64, 64, 1010);
-          block(0, 0, 35, 15, 36, 9, 900);
-          for (const side of [-1, 1]) {
-            beam([side * 36, -28, -465], [side * 36, -28, 455], 5);
-            for (let z = -450; z < 450; z += 60) {
-              beam([side * 37, -30, z], [side * 37, 30, z + 60], 3);
-              block(2, side * 39, 0, z, 5, 65, 7);
+          // A fixed open box truss passes through both rotating journals.
+          // The axial spine terminates at the mounting flange, clear of the nozzle bore.
+          block(1, 0, 0, 9, 18, 14, 952);
+          for(const side of [-1,1]) {
+            for(const level of [-1,1]) beam([side*28,level*25,-453],[side*28,level*25,445],5);
+            for(let z=-440,j=0;z<420;z+=72,j++) {
+              const rise=j%2===0 ? 25 : -25;
+              beam([side*28,rise,z],[side*28,-rise,z+72],3.2);
+              block(2,side*28,0,z,4.2,50,4.2);
             }
           }
-          for (let j = 0; j < 4; j++) {
-            let g = new CylinderGeometry(55 - j * 8, 65 - j * 7, 40, 8);
-            g.rotateX(Math.PI / 2);
-            mesh(g, j % 2 ? 3 : 0, 0, 0, 440 + j * 31);
-          }
+          block(0,0,28,12,61,5.5,864);
+          const noseProfile=[[0,388],[49,388],[65,415],[64,452],[44,514],[24,553],[0,553]];
+          const nose = new LatheGeometry(noseProfile.map(([r,z])=>new Vector2(r,z)),12);
+          nose.rotateX(Math.PI/2);
+          mesh(nose,0,0,0,0).name="faceted-forward-pressure-section";
+          const dockingSeal = mesh(new TorusGeometry(17, 2.1, 6, radial), 2, 0, 0, 553.6);
+          dockingSeal.name = "stationary-axial-docking-collar";
+          const hatch = new CylinderGeometry(14.7, 14.7, 1.8, radial);
+          hatch.rotateX(Math.PI / 2);
+          mesh(hatch, 1, 0, 0, 553.4).name = "stationary-axial-pressure-hatch";
           block(1, 0, 48, 437, 65, 7, 26);
           block(4, 0, 49, 451, 43, 2, 1);
           blueprintPart = 1;
           const pressureDetails = [];
-          for (const side of [-1, 1])
-            for (let j = 0; j < 5; j++) {
-              const z = -205 + j * 117,
-                x = side * 86;
-              beam([side * 27, 0, z], [x, 0, z], 9);
-              const geo = pressureVesselGeometry(29, 94, tier);
-              mesh(geo, 3, x, 0, z).name = "pressure-module";
-              for (const g of pressureVesselFittings(29, 94, tier, true)) {
-                g.translate(x, 0, z);
-                pressureDetails.push(g);
-              }
-              block(1, x, 29, z, 28, 4, 72);
-              block(0, x, 32, z, 17, 3, 65);
-              for (let k = 0; k < 5; k++)
-                if (j !== 2 || k === 2) block(4, x + side * 28.6, 7, z - 30 + k * 14, 1, 0.8, 1.8);
-              block(5, x, 30, z - 23, 18, 1, 8);
-              if (j === 0 || j === 4) {
-                block(5, x, 0, z + 46.4, 23, 24, 1.2);
-                for (const dx of [-12.5, 12.5]) block(2, x + dx, 0, z + 46.7, 1.2, 24, 1.0);
-              }
-              for (const dz of [-(47 - 29 * 0.44 - 3), 47 - 29 * 0.44 - 3])
-                for (const a of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
-                  block(2, x + Math.cos(a) * 30.3, Math.sin(a) * 30.3, z + dz, 2.4, 2.4, 6.8);
-                }
-              beam([x + side * 17, -23, z - 42], [x + side * 17, -23, z + 42], 2.2);
-              for (const dz of [-36, 36]) block(2, x, 33, z + dz, 34, 2, 3);
+          // Three exposed pressure cylinders on each side leave free annular paths
+          // around the two spoke planes. Both ends remain attached to the fixed truss.
+          const tankGeometry = pressureVesselGeometry(33,136,tier);
+          const alloy = shipMaterial("titanium", tier, {
+            color: 0xe5e3da, roughness: .48, metalness: .54, vertexColors: true,
+          });
+          // The formed heads and wrapped barrel share a weld land at each shoulder.
+          const vesselPos = tankGeometry.attributes.position;
+          const shellColours = new Float32Array(vesselPos.count*3);
+          const wrap = new Color(0xdddcd1), head = new Color(0xa9b3b6), finish = new Color();
+          for (let i=0; i<vesselPos.count; i++) {
+            const station = Math.abs(vesselPos.getZ(i));
+            const blend = MathUtils.smoothstep(station,51,58);
+            finish.copy(wrap).lerp(head,blend).toArray(shellColours,i*3);
+          }
+          tankGeometry.setAttribute("color",new Float32BufferAttribute(shellColours,3));
+          for(const side of [-1,1]) for(const z of [-240,-28,207]) {
+            const x=side*69, y=-5;
+            const tank=mesh(tankGeometry,3,x,y,z);
+            tank.name="pressure-module";
+            tank.material = alloy;
+            for(const fitting of pressureVesselFittings(33,136,tier,true)) {
+              fitting.translate(x,y,z);
+              pressureDetails.push(fitting);
             }
+            for(const dz of [-46,46]) {
+              beam([side*25,-15,z+dz],[x,-21,z+dz],7);
+              block(1,x,-35,z+dz,28,5,11);
+            }
+          }
           ship.add(
-            mergedShipDetail(pressureDetails, mats[2], "pressure-module-straps-and-welds", 1),
+            mergedShipDetail(
+              pressureDetails,
+              mats[2],
+              "pressure-module-straps-and-welds",
+              1,
+            ),
           );
           blueprintPart = 0;
           const bearings = [];
@@ -36585,7 +36894,10 @@ function shipMaterial(kind, tier2, options = {}) {
                 { high: 20, mid: 16, low: 10 }[tier],
               );
               tube.applyQuaternion(
-                new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), delta.normalize()),
+                new Quaternion().setFromUnitVectors(
+                  new Vector3(0, 1, 0),
+                  delta.normalize(),
+                ),
               );
               tube.translate(...a.toArray());
               spokes.push(tube);
@@ -36593,22 +36905,42 @@ function shipMaterial(kind, tier2, options = {}) {
             mesh(new TorusGeometry(rim(176), 10, 6, detail), 1, 0, 0, z);
             mesh(new TorusGeometry(rim(193), 3, 5, detail), 2, 0, 0, z);
             const segments = tier === "low" ? 16 : 24;
+            // One matte datum cassette on each ring tracks the motion against the fixed hub.
+            const datumIndex = ringIndex === 0 ? 1 : segments / 2 - 1;
+            const datumPaint = new Color(ringIndex === 0 ? 0x936d59 : 0x60818c);
             for (let j = 0; j < segments; j++) {
               const a = (j / segments) * Math.PI * 2,
-                q = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), a);
+                q = new Quaternion().setFromAxisAngle(
+                  new Vector3(0, 0, 1),
+                  a,
+                );
               const arc = (Math.PI * 2) / segments - 0.013;
               const openBay = j % (segments / 4) === 0;
               const shieldPieces = openBay
                 ? [
-                    [161.5, 168, a, arc],
-                    [184, 190.5, a, arc],
-                    [168, 184, a - arc * 0.4, arc * 0.2],
-                    [168, 184, a + arc * 0.4, arc * 0.2],
+                    [161.5, 170, a, arc],
+                    [182, 190.5, a, arc],
+                    [170, 182, a - arc * 0.33, arc * 0.34],
+                    [170, 182, a + arc * 0.33, arc * 0.34],
                   ]
-                : [[161.5, 190.5, a, arc]];
+                : [[161.5,190.5,a-arc*.21,arc*.58-.006],
+                   [161.5,190.5,a+arc*.29,arc*.42-.006]];
+              if (!openBay) {
+                // The narrow sheet-metal joint exposes a recessed dark closure strip.
+                const closure = ringShieldGeometry(rim(162),rim(190),32,a+arc*.08,.021,tier);
+                backs.push(closure.translate(0,0,z));
+              }
               for (const [inner, outer, angle, width] of shieldPieces) {
-                const shield = ringShieldGeometry(rim(inner), rim(outer), 35, angle, width, tier);
+                const shield = ringShieldGeometry(
+                  rim(inner),
+                  rim(outer),
+                  35,
+                  angle,
+                  width,
+                  tier,
+                );
                 shield.translate(0, 0, z);
+                // One restrained finish value per fabricated cassette, including its rim strips.
                 const finish = 0.5 + 0.18 * Math.sin(j * 2.399 + ringIndex * 1.73);
                 shield.setAttribute(
                   "shieldFinish",
@@ -36617,10 +36949,22 @@ function shipMaterial(kind, tier2, options = {}) {
                     1,
                   ),
                 );
+                const colors = new Float32Array(shield.attributes.position.count * 3).fill(1);
+                const panelShade = j === datumIndex ? datumPaint :
+                  new Color(!openBay && angle > a ? 0xe1e3df : 0xf2f0e8);
+                for (let k=0; k<colors.length; k+=3) panelShade.toArray(colors,k);
+                shield.setAttribute("color", new Float32BufferAttribute(colors, 3));
                 shields.push(shield);
               }
               if (openBay) {
-                const backing = ringShieldGeometry(rim(166), rim(186), 23, a, arc * 0.76, tier);
+                const backing = ringShieldGeometry(
+                  rim(166),
+                  rim(186),
+                  23,
+                  a,
+                  arc * 0.76,
+                  tier,
+                );
                 backing.translate(0, 0, z);
                 backs.push(backing);
                 for (const sign of [-1, 1]) {
@@ -36635,24 +36979,46 @@ function shipMaterial(kind, tier2, options = {}) {
                       : q
                           .clone()
                           .multiply(
-                            new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI),
+                            new Quaternion().setFromAxisAngle(
+                              new Vector3(0, 1, 0),
+                              Math.PI,
+                            ),
                           );
                   serviceHatch(
-                    (kind, ...args) => block({ steel: 2, dark: 1, paint: 3 }[kind], ...args),
+                    (kind, ...args) =>
+                      block({ steel: 2, dark: 1, paint: 3 }[kind], ...args),
                     p,
                     faceQ,
-                    tier, readableAccess && ringIndex === 1 && j === segments / 2 && sign === -1,
+                    tier,
+                    readableAccess && ringIndex === 1 && j === segments / 2 && sign === -1,
                   );
                   accessHatches++;
                 }
                 serviceBays++;
               }
-              const band = ringShieldGeometry(rim(190.5), rim(192.3), 31, a, arc - 0.018, tier);
+              const band = ringShieldGeometry(
+                rim(190.5),
+                rim(192.3),
+                31,
+                a,
+                arc - 0.018,
+                tier,
+              );
               band.translate(0, 0, z);
               edgeBands.push(band);
+              // Recessed service plate and paired latches share the cassette orientation.
               const equipmentSector = j % (segments / 4) === Math.floor(segments / 8);
               if (!openBay && equipmentSector) {
-                block(1, rim(176) * Math.cos(a), rim(176) * Math.sin(a), z + 17.8, 11, 16, 1.0, q);
+                block(
+                  1,
+                  rim(176) * Math.cos(a),
+                  rim(176) * Math.sin(a),
+                  z + 17.8,
+                  11,
+                  16,
+                  1.0,
+                  q,
+                );
                 block(
                   3,
                   rim(176) * Math.cos(a),
@@ -36675,9 +37041,19 @@ function shipMaterial(kind, tier2, options = {}) {
                       0.8,
                       q,
                     );
-                block(4, rim(176) * Math.cos(a), rim(176) * Math.sin(a), z + 18, 3, 0.65, 1, q);
+                block(
+                  4,
+                  rim(176) * Math.cos(a),
+                  rim(176) * Math.sin(a),
+                  z + 18,
+                  3,
+                  0.65,
+                  1,
+                  q,
+                );
               }
             }
+            // Each spoke seats into an annular hub and a rim shoe, closing its load path.
             for (const dz of [-9, 9]) {
               const hub = ringShieldGeometry(56, 68, 4, 0, Math.PI * 2, tier);
               hub.translate(0, 0, z + dz);
@@ -36686,126 +37062,222 @@ function shipMaterial(kind, tier2, options = {}) {
             for (let j = 0; j < 6; j++) {
               const a = (j * Math.PI) / 3;
               const at = (r) => [r * Math.cos(a), r * Math.sin(a), z];
+              // Round tubular spokes and seated sleeves rotate with the ring. The
+              // sleeve touches both hub plates; the pipe stays inside their gap.
               pipe(at(60), at(rim(170)), 4.8, 3.5);
               for (const r of [63, rim(164)]) pipe(at(r - 6), at(r + 6), 9.2, 4.75);
             }
-            const tubularSpokes = mergedShipDetail(spokes, mats[2], "tubular-ring-spokes", 0);
+            const tubularSpokes = mergedShipDetail(
+              spokes,
+              mats[2],
+              "tubular-ring-spokes",
+              0,
+            );
             tubularSpokes.userData.spokeCount = 6;
             tubularSpokes.userData.section = "circular-hollow";
             ring.add(tubularSpokes);
             ring.add(mergedShipDetail(hubs, mats[2], "habitat-spoke-hubs", 0));
-            ring.add(mergedShipDetail(backs, mats[1], "recessed-ring-pressure-backs", 0));
-            const cassetteShields = mergedShipDetail(shields, mats[0], "curved-habitat-shields", 0);
+            const backing = mergedShipDetail(backs, mats[1], "recessed-ring-pressure-backs", 0);
+            backing.userData.blueprintOmit = true; // Covered by the exterior shield in the assembly drawing.
+            ring.add(backing);
+            const skin = mats[0].clone();
+            skin.vertexColors = true;
+            const cassetteShields = mergedShipDetail(shields, skin, "curved-habitat-shields", 0);
             if (readableAccess && ringIndex === 1) cassetteShields.userData.inspectionBayCount = segments;
             ring.add(cassetteShields);
-            ring.add(mergedShipDetail(edgeBands, mats[3], "habitat-shield-edge-bands", 0));
+            const edgeTrim = mergedShipDetail(edgeBands, mats[3], "habitat-shield-edge-bands", 0);
+            edgeTrim.userData.blueprintOmit = true;
+            ring.add(edgeTrim);
+            // Fixed journal and four adapters close the load path to the axial frame.
+            // A radial gap separates this housing from the rotating hub's inner edge.
             const bearing = ringShieldGeometry(48, 55.2, 20, 0, Math.PI * 2, tier);
             bearing.translate(0, 0, z);
             bearings.push(bearing);
             partParent = ship;
             for (let j = 0; j < 4; j++) {
               const a = (j * Math.PI) / 2,
-                q = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), a);
-              block(2, 41 * Math.cos(a), 41 * Math.sin(a), z, 20, 8, 16, q);
+                q = new Quaternion().setFromAxisAngle(
+                  new Vector3(0, 0, 1),
+                  a,
+                );
+              // Radius 5 seats in the fixed 18 × 14 axial spine; radius 51 seats
+              // inside the journal. No part of this support crosses the rotor bore.
+              block(2, 28 * Math.cos(a), 28 * Math.sin(a), z, 46, 8, 16, q);
             }
           }
-          ship.add(mergedShipDetail(bearings, mats[1], "stationary-ring-bearing-housings", 0));
+          ship.add(
+            mergedShipDetail(
+              bearings,
+              mats[1],
+              "stationary-ring-bearing-housings",
+              0,
+            ),
+          );
           const seals = [];
           for (const z of HABITAT_RING_Z) {
             for (const dz of [-10.2, 10.2]) {
+              // Stationary retaining lips retain radial clearance from the rotating 56-unit bore.
               const lip = ringShieldGeometry(52, 55.5, 1.2, 0, Math.PI * 2, tier);
               lip.translate(0, 0, z + dz);
               seals.push(lip);
             }
           }
+          // Fixed dark journal, narrow metal retaining lips and the brighter rotating
+          // hub reveal the existing bearing clearance without enlarging the mechanism.
           ship.add(mergedShipDetail(seals, mats[2], "stationary-hub-seal-lips", 0));
           partParent = ship;
           blueprintPart = 3;
-          block(1, 0, 0, -401, 130, 110, 163);
-          block(0, 0, 60, -403, 104, 10, 139);
-          const jets = createAttitudeJets(ship, tier, [[471, 51.5], TAIL_RCS_STATION], "habitat");
-          for (const side of [-1, 1]) {
-            beam([side * 40, -16, -315], [side * 142, -16, -390], 18);
-            beam([side * 40, 16, -460], [side * 142, 16, -465], 14);
-            const pod = new CylinderGeometry(43, 37, 166, radial);
-            pod.rotateX(Math.PI / 2);
-            mesh(pod, 2, side * 142, 0, -413.5);
-            for (let k = 0; k < 5; k++) block(0, side * 142, 41, -350 - k * 31, 44, 7, 20);
+          const propulsionProfile=[[39,-478],[44,-478],[58,-457],[62,-410],[57,-370],[38,-343],[0,-343]];
+          const propulsion=new LatheGeometry(propulsionProfile.map(([r,z])=>new Vector2(r,z)),radial);
+          propulsion.rotateX(Math.PI/2);
+          mesh(propulsion,1,0,0,0).name="axial-propulsion-jacket";
+          for(const z of [-389,-420,-451]) {
+            const band=new TorusGeometry(z===-451?58:62,2.3,6,radial);
+            mesh(band,2,0,0,z);
           }
-          const thrustFace = outletShape(60, 36);
-          for (const y of [-18, 18])
-            for (const x of [-36, 0, 36]) {
-              const opening = new Path();
-              opening.absarc(x, y, 14 * 0.83, 0, Math.PI * 2, true);
-              thrustFace.holes.push(opening);
-            }
-          const thrustBulkhead = new ExtrudeGeometry(thrustFace, {
-            depth: 18,
-            steps: 1,
-            bevelEnabled: false,
-            curveSegments: tier === "low" ? 8 : 16,
+          // A common thrust frame seats the primary bell and eight smaller axial
+          // engines. The independent attitude valves remain forward on the hull.
+          const primary = { role: "primary", x: 0, y: 0, radius: 49, depth: 60,
+            exit: -534, coreZ: -491, maxPlumeLength: 330 };
+          const outlets = [primary];
+          const nozzle = nozzleAssembly(tier, primary.radius, primary.depth, mats[2], mats[1]);
+          nozzle.position.z = primary.exit + primary.depth;
+          nozzle.traverse(node => {
+            node.userData.blueprintPart = 3;
+            if (node.name === "nozzle-bolted-flange" || node.name === "nozzle-jacket-bands")
+              node.userData.blueprintOmit = true;
           });
-          mesh(thrustBulkhead, 2, 0, -8, -514).name = "integrated-thrust-bulkhead";
-          ship.userData.engineOutlets = [];
-          for (const x of [-142, 142]) {
-            const nozzle = nozzleAssembly(tier, 32, 28.5, mats[2], mats[1]);
-            nozzle.position.set(x, 0, -496.5);
-            nozzle.traverse((node) => {
-              node.userData.blueprintPart = blueprintPart;
-            });
-            ship.add(nozzle);
-            ship.userData.engineOutlets.push({
-              x,
-              y: 0,
-              radius: 32,
-              exit: -525,
-              depth: 28.5,
-            });
+          ship.add(nozzle);
+      
+          const hotMetal = shipMaterial("titanium", tier, {
+            color: 0xe5e1d8, roughness: .45, metalness: .72, vertexColors: true,
+          });
+          const bell = nozzle.getObjectByName("engine-nozzle");
+          bell.material[0] = hotMetal;
+          bell.material[1].vertexColors = true;
+          const mainPositions = bell.geometry.attributes.position;
+          const mainColor = new Float32Array(mainPositions.count * 3);
+          const cool = new Color(0xe1e1de), oxide = new Color(0x937c70);
+          const heated = new Color();
+          for (let i = 0; i < mainPositions.count; i++) {
+            const station = -mainPositions.getZ(i) / primary.depth;
+            const angle = Math.atan2(mainPositions.getY(i), mainPositions.getX(i));
+            const band = Math.exp(-((station - .82) ** 2) / .017) * (.78 + .16 * Math.cos(4 * angle));
+            heated.copy(cool).lerp(oxide, band).toArray(mainColor, i * 3);
           }
-          for (const y of [-26, 10]) {
-            for (const x of [-36, 0, 36]) {
-              ship.userData.engineOutlets.push(
-                flushOutlet(ship, x, y, -514.3, 14, 14, mats[2], tier === "low" ? 16 : 32),
-              );
+          bell.geometry.setAttribute("color", new Float32BufferAttribute(mainColor, 3));
+      
+          const faces = [], liners = [], seats = [];
+          const assistSegments = { high: 28, mid: 20, low: 14 }[tier];
+          // Go down the outer jacket to the rolled lip and back up the bore. The
+          // liner and its recessed injector face have real depth when the engines idle.
+          const assistSection = [
+            [5.7,0,0xaba99e], [6.25,4,0xc2c3be], [6.15,10,0xada99d],
+            [7.7,19,0xb4aca3], [9.6,26.8,0x93817c], [11.65,32.15,0x9a8573],
+            [11.8,32.8,0xc6b9a5], [11.55,33,0xd2c9b4], [10.65,32.8,0xb5a88c],
+            [10.4,31.8,0x544f50], [8.15,24,0x403b3a], [5.9,15,0x474341],
+            [3.85,6,0x312f2d], [3.85,0,0x302e2d], [5.7,0,0x6b6763],
+          ];
+          const assistBell = new LatheGeometry(
+            assistSection.map(([r,z]) => new Vector2(r,z)), assistSegments);
+          assistBell.rotateX(-Math.PI / 2);
+          const tint = assistSection.map(s => new Color(s[2]));
+          const colours = new Float32Array(assistBell.attributes.position.count * 3);
+          for (let i = 0; i < assistBell.attributes.position.count; i++)
+            tint[i % tint.length].toArray(colours, i * 3);
+          assistBell.setAttribute("color", new Float32BufferAttribute(colours,3));
+      
+          // Clipped panel shoulders leave expansion joints between the eight sectors.
+          // An extruded hole in each sector locates its engine; the plate cannot cap its bore.
+          const frameProfile = [
+            [42,-14.2], [58,-21.4], [76,-20.4], [86,-12.5],
+            [86,12.5], [76,20.4], [58,21.4], [42,14.2],
+          ];
+          const frameSector = new Shape(frameProfile.map(([r,t]) => new Vector2(r,t)));
+          const opening = new Path();
+          opening.absarc(72,0,7.65,0,Math.PI*2,true);
+          frameSector.holes.push(opening);
+          const sectorGeometry = new ExtrudeGeometry(frameSector, {
+            depth: 8, bevelEnabled: true, bevelSegments: 1,
+            bevelSize: .5, bevelThickness: .5, curveSegments: tier === "low" ? 6 : 10,
+          });
+          const uv = sectorGeometry.attributes.uv;
+          for (let i=0; i<uv.count; i++) uv.setXY(i,uv.getX(i)/40,uv.getY(i)/40);
+      
+          for (let i=0; i<8; i++) {
+            const angle = (i + .5) * Math.PI / 4;
+            const x = 72 * Math.cos(angle), y = 72 * Math.sin(angle);
+            outlets.push({ role: "axial-assist", x, y, radius: 11.8, depth: 33,
+              exit: -502, coreZ: -480.5, coreWidth: 8.5, coreHeight: 8.5, maxPlumeLength: 86 });
+            faces.push(sectorGeometry.clone().rotateZ(angle).translate(0,0,-469));
+            liners.push(assistBell.clone().translate(x,y,-469));
+            const flange = new LatheGeometry(
+              [[7.8,-5.5],[7.8,.3],[7,1.6],[5.8,1.6],[4.05,.4],[4.05,-5.5],[7.8,-5.5]]
+                .map(([r,depth])=>new Vector2(r,depth)), assistSegments);
+            seats.push(flange.rotateX(-Math.PI/2).translate(x,y,-469));
+            const injector = new CylinderGeometry(3.9,3.9,1.25,assistSegments);
+            injector.rotateX(Math.PI/2);
+            seats.push(injector.translate(x,y,-467.3));
+            // One pair of opposed fasteners ties the outer edge into its load frame.
+            for (const side of [-1,1]) {
+              const bolt = new CylinderGeometry(1.5,1.6,1.25,6);
+              bolt.rotateX(Math.PI/2);
+              seats.push(bolt.translate(78*Math.cos(angle)-side*11*Math.sin(angle),
+                78*Math.sin(angle)+side*11*Math.cos(angle),-469.85));
             }
           }
-          addCruciformTail(ship, tier);
-          const deployables = [];
-          blueprintPart = 4;
-          block(2, 0, 72, 285, 19, 92, 24);
-          block(3, 0, 115, 285, 51, 12, 33);
-          block(1, 0, 115, 303, 45, 5, 2);
-          block(4, 0, 115, 304.2, 33, 1, 1);
-          beam([0, 120, 280], [0, 153, 280], 1.3);
+          sectorGeometry.dispose();
+          assistBell.dispose();
+          const frameFinish = shipMaterial("titanium",tier,{
+            color:0xb8b9b1, roughness:.54, metalness:.64,
+          });
+          ship.add(mergedShipDetail(faces, frameFinish, "aft-segmented-thrust-frame", 3));
+          ship.add(mergedShipDetail(liners, hotMetal, "eight-axial-assist-bells", 3));
+          const injectorSeats = mergedShipDetail(seats, mats[1], "axial-engine-seats-and-injectors", 3);
+          injectorSeats.userData.blueprintOmit = true;
+          ship.add(injectorSeats);
+          ship.userData.engineOutlets = outlets;
+          const tail=addCruciformTail(ship,tier);
+          tail.traverse(node => { if (node.isMesh) node.userData.blueprintPart = 2; });
+          tail.scale.setScalar(0.30);
+          tail.position.z=-290;
+          const jets=createAttitudeJets(ship,tier,[[471,56],[-400,63.8]],"habitat");
+          const deployables=[];
+          blueprintPart=4;
+          // The restrained cruciform equipment head is seated above the forward spar.
+          block(1,0,64,300,17,70,22);
+          block(0,0,102,300,78,16,19);
+          block(0,0,103,300,19,20,69);
+          block(3,0,112,300,20,19,22);
           const fineBox = new BoxGeometry(1, 1, 1);
           batches.forEach((arr, k) => {
-      for (const owner of [ship, ...habitatRings])
-        for (const fine of [false, true]) {
-          const selected = arr.map((m, i) => i).filter(
-            (i) => batchFine[k][i] === fine && batchOwners[k][i] === owner
-          );
-          if (!selected.length) continue;
-          const formed = !fine && k === 2;
-          const inst = formed ? formedMemberBatch(
-            selected.map((i) => arr[i]),
-            mats[k],
-            tier,
-            selected.map((i) => batchParts[k][i])
-          ) : new InstancedMesh(fine ? fineBox : box, mats[k], selected.length);
-          inst.userData.blueprintParts = selected.map((i) => batchParts[k][i]);
-          inst.userData.blueprintFine = selected.map((i) => batchFine[k][i]);
-          inst.userData.blueprintBox = true;
-          inst.userData.distantOmit = fine;
-          inst.userData.blueprintOmit = k === 4;
-          if (!formed) {
-            selected.forEach((i, j) => inst.setMatrixAt(j, arr[i]));
-            inst.instanceMatrix.needsUpdate = true;
-          }
-          inst.castShadow = inst.receiveShadow = k !== 4;
-          if (inst.isInstancedMesh) inst.computeBoundingSphere();
-          owner.add(inst);
-        }
-    });
+            for (const owner of [ship, ...habitatRings])
+              for (const fine of [false, true]) {
+                const selected = arr
+                  .map((m, i) => i)
+                  .filter(
+                    (i) => batchFine[k][i] === fine && batchOwners[k][i] === owner,
+                  );
+                if (!selected.length) continue;
+                const formed = !fine && k === 2;
+                const inst = formed
+                  ? formedMemberBatch(selected.map((i) => arr[i]), mats[k], tier,
+                      selected.map((i) => batchParts[k][i]))
+                  : new InstancedMesh(fine ? fineBox : box, mats[k], selected.length);
+                inst.userData.blueprintParts = selected.map((i) => batchParts[k][i]);
+                inst.userData.blueprintFine = selected.map((i) => batchFine[k][i]);
+                inst.userData.blueprintBox = true;
+                inst.userData.distantOmit = fine;
+                inst.userData.blueprintOmit = k === 4;
+                if (!formed) {
+                  selected.forEach((i, j) => inst.setMatrixAt(j, arr[i]));
+                  inst.instanceMatrix.needsUpdate = true;
+                }
+                inst.castShadow = inst.receiveShadow = k !== 4;
+                if (inst.isInstancedMesh) inst.computeBoundingSphere();
+                owner.add(inst);
+              }
+          });
           ship.userData = {
             engineOutlets: ship.userData.engineOutlets,
             jets,
@@ -57789,9 +58261,9 @@ return createVesselAudio;
                 !Number.isFinite(s.evidence.temperature) ||
                 !Number.isFinite(s.evidence.energy) ||
                 !Number.isFinite(s.evidence.radiation) ||
-                s.evidence.samples !== 6 ||
-                s.evidence.water !== !0 ||
-                s.evidence.nodes !== 3)) ||
+                (s.evidence.surveyProtocol === "surface-comparison" ?
+          !validDecision(s.evidence.settlementDecision) :
+          (s.evidence.samples !== 6 || s.evidence.water !== true || s.evidence.nodes !== 3)))) ||
             (s.evidence?.settlementDecision != null &&
               !validDecision(s.evidence.settlementDecision))
           )
@@ -58048,12 +58520,16 @@ function mobilePlumeMaterial(clock, brightness, colorGradient, engineDrive = { v
       .replace(
         "#include <project_vertex>",
         `
-        vec4 axisPosition=modelViewMatrix*vec4(0.,0.,transformed.z,1.);
-        vec3 axisDirection=modelViewMatrix[2].xyz;
+        mat4 plumeView=modelViewMatrix;
+        #ifdef USE_INSTANCING
+          plumeView *= instanceMatrix;
+        #endif
+        vec4 axisPosition=plumeView*vec4(0.,0.,transformed.z,1.);
+        vec3 axisDirection=plumeView[2].xyz;
         vec3 across=cross(axisDirection,-axisPosition.xyz);
         float acrossLength=length(across);
         across=acrossLength>1.e-5?across/acrossLength:vec3(1.,0.,0.);
-        float halfWidth=length(vec2(dot(modelViewMatrix[0].xyz,across),dot(modelViewMatrix[1].xyz,across)));
+        float halfWidth=length(vec2(dot(plumeView[0].xyz,across),dot(plumeView[1].xyz,across)));
         vec4 mvPosition=axisPosition;
         mvPosition.xyz+=across*transformed.x*halfWidth;
         gl_Position=projectionMatrix*mvPosition;`,
@@ -58071,7 +58547,7 @@ function mobilePlumeMaterial(clock, brightness, colorGradient, engineDrive = { v
     );
   };
   material.customProgramCacheKey = () =>
-    `mobile-plume-v2-${brightness}-${colorGradient}`;
+    `mobile-plume-v3-${brightness}-${colorGradient}`;
   return material;
 }
 
@@ -58190,7 +58666,7 @@ function installVoyageEngineGlow(
     );
     shader.vertexShader = shader.vertexShader.replace(
       "#include <project_vertex>",
-      "#include <project_vertex>\nvPlumeNormal=normalize(normalMatrix*normal);vPlumeView=-mvPosition.xyz;",
+      "#include <project_vertex>\nvec3 radialNormal = normal;\n#ifdef USE_INSTANCING\nmat3 axes = mat3(instanceMatrix);\nradialNormal = axes * (radialNormal / vec3(dot(axes[0],axes[0]), dot(axes[1],axes[1]), dot(axes[2],axes[2])));\n#endif\nvPlumeNormal=normalize(normalMatrix*radialNormal);vPlumeView=-mvPosition.xyz;",
     );
     shader.fragmentShader =
       plumeFlow + plumeRadiance + `\nvarying vec2 vEngineUV;
@@ -58210,7 +58686,7 @@ function installVoyageEngineGlow(
     );
   };
   plume.customProgramCacheKey = () =>
-    `soft-engine-envelope-v2-${tailFalloff}-${plumeBrightness}-${colorGradient}`;
+    `soft-engine-envelope-v3-${tailFalloff}-${plumeBrightness}-${colorGradient}`;
   const emissionMaterial =
     tier === "low"
       ? mobilePlumeMaterial(flowUniforms.engineClock, plumeBrightness, colorGradient,
@@ -58226,55 +58702,54 @@ function installVoyageEngineGlow(
       )
         part.visible = false;
     });
-    for (const [index, outlet] of ship.userData.engineOutlets.entries()) {
-      const {
-        x,
-        y,
-        radius,
-        exit,
-        flush,
-        width = radius,
-        height = radius,
-        sides,
-      } = outlet;
-      const rectangular = sides === 4;
-      const coreWidth = outlet.coreWidth ?? width;
-      const coreHeight = outlet.coreHeight ?? height;
+    // Fixed nozzles share a hull transform. Each batch draws all lit throats or
+    // all exhaust envelopes in that hull without allocating per-frame matrices.
+    const outlets = ship.userData.engineOutlets;
+    for (const rectangular of [false, true]) {
+      const group = outlets.filter(outlet => (outlet.sides === 4) === rectangular);
+      if (!group.length) continue;
       const opening = new ShapeGeometry(
-        outletShape(coreWidth, coreHeight, rectangular ? 4 : segments),
-        segments / 4,
+        outletShape(1, 1, rectangular ? 4 : segments), segments / 4,
       );
-      const p = opening.attributes.position,
-        uv = opening.attributes.uv;
-      for (let i = 0; i < p.count; i++)
-        uv.setXY(
-          i,
-          0.5 + p.getX(i) / (2 * coreWidth),
-          0.5 + p.getY(i) / (2 * coreHeight),
-        );
-      const disc = new Mesh(opening, rectangular ? rectCore : core);
-      disc.name = "voyage-engine-core";
-      disc.rotation.y = Math.PI;
-      disc.position.set(x, y, outlet.coreZ ?? exit + outlet.depth * 0.62);
-      disc.scale.setScalar(flush ? 1 : 0.48);
-      ship.add(disc);
-      const length = radius * lengthScale;
-      const exhaust = new Mesh(
-        tier === "low"
-          ? mobilePlumeGeometry(shipIndex * 1.37 + index * 0.61, tailFalloff)
-          : plumeGeometry(
-              segments,
-              axial,
-              rectangular,
-              shipIndex * 1.37 + index * 0.61,
-            ),
-        emissionMaterial,
-      );
-      exhaust.name = "voyage-engine-plume";
-      exhaust.position.set(x, y, exit - length * 0.5);
-      exhaust.scale.set(width, height, length);
-      ship.add(exhaust);
-      nozzles++;
+      const positions = opening.getAttribute("position");
+      const uv = opening.getAttribute("uv");
+      for (let i = 0; i < positions.count; i++)
+        uv.setXY(i, .5 + positions.getX(i) / 2, .5 + positions.getY(i) / 2);
+      const envelope = tier === "low"
+        ? mobilePlumeGeometry(0, tailFalloff)
+        : plumeGeometry(segments, axial, rectangular, 0);
+      const seeds = Float32Array.from(group, outlet =>
+        shipIndex * 1.37 + outlets.indexOf(outlet) * .61);
+      envelope.setAttribute("engineSeed", new InstancedBufferAttribute(seeds, 1));
+      const discs = new InstancedMesh(opening, rectangular ? rectCore : core, group.length);
+      const jets = new InstancedMesh(envelope, emissionMaterial, group.length);
+      discs.name = "voyage-engine-core";
+      jets.name = "voyage-engine-plume";
+      const pose = new Object3D();
+      const bounds = new Box3();
+      const corner = new Vector3();
+      group.forEach((outlet, i) => {
+        const { x, y, radius, exit, width = radius, height = radius } = outlet;
+        const scale = outlet.flush ? 1 : .48;
+        pose.position.set(x, y, outlet.coreZ ?? exit + outlet.depth * .62);
+        pose.rotation.y = Math.PI;
+        pose.scale.set((outlet.coreWidth ?? width) * scale, (outlet.coreHeight ?? height) * scale, 1);
+        pose.updateMatrix();
+        discs.setMatrixAt(i, pose.matrix);
+        const length = Math.min(radius * lengthScale, outlet.maxPlumeLength ?? Infinity);
+        pose.rotation.y = 0;
+        pose.position.set(x, y, exit - length / 2);
+        pose.scale.set(width, height, length);
+        pose.updateMatrix();
+        jets.setMatrixAt(i, pose.matrix);
+        // The LOW ribbon rotates towards the viewer in the XY plane.
+        const extent = 1.6 * Math.max(width, height);
+        bounds.expandByPoint(corner.set(x - extent, y - extent, exit - length));
+        bounds.expandByPoint(corner.set(x + extent, y + extent, exit));
+      });
+      jets.boundingSphere = bounds.getBoundingSphere(new Sphere());
+      ship.add(discs, jets);
+      nozzles += group.length;
     }
   });
   return {
@@ -58297,6 +58772,42 @@ function installVoyageEngineGlow(
   };
 }
 
+// Generate one fixed hull-space field per layout. Check distances first so
+// angular heat staining is evaluated only at the nearest physical bell lip.
+function nozzleHeatField(outlets) {
+  if (!outlets.length) return "vec2 voyageEngines(vec3 p) { return vec2(10000.,0.); }";
+  const exits = outlets.map(o => o.exit);
+  const number = value => value.toFixed(4);
+  const lips = outlets.map(o => {
+    const aspect = (o.height ?? o.radius) / (o.width ?? o.radius);
+    return `nearestLip(p, vec4(${[o.x,o.y,o.exit,(o.height ?? o.radius)*.96].map(number).join(", ")}), ${number(aspect)}, ${o.sides === 4 ? "true" : "false"}, nearest, lip);`;
+  }).join("\n");
+  return `
+    void nearestLip(vec3 p, vec4 mount, float aspect, bool rectangular,
+                    inout float nearest, inout vec4 lip) {
+      vec3 local = p - mount.xyz;
+      local.x *= aspect;
+      float radial = rectangular ? max(abs(local.x),abs(local.y)) : length(local.xy);
+      vec2 offset = vec2(radial - mount.w, local.z);
+      float d2 = dot(offset,offset);
+      if (d2 < nearest) { nearest=d2; lip=vec4(local.xy,offset); }
+    }
+    vec2 voyageEngines(vec3 p) {
+      if (p.z < ${number(Math.min(...exits)-230)} || p.z > ${number(Math.max(...exits)+230)}) return vec2(10000.,0.);
+      float nearest=1.e8;
+      vec4 lip=vec4(0.);
+      ${lips}
+      float heat=0.;
+      if (nearest < 225.) {
+        float angle=atan(lip.y,lip.x);
+        float heatedArc=smoothstep(.32,.8,.5+.29*sin(3.*angle+voyageSeed)+.21*sin(7.*angle-.7*voyageSeed));
+        vec2 normalized=lip.zw/vec2(mix(.9,1.9,heatedArc),5.);
+        heat=exp(-dot(normalized,normalized))*heatedArc;
+      }
+      return vec2(sqrt(nearest),heat);
+    }`;
+}
+
 function installVoyageAgeing(fleet2, tier2) {
 const leadShadowUniform = { value: 0 };
 
@@ -58317,7 +58828,8 @@ const leadShadowUniform = { value: 0 };
             ((h.role = roles[i]), i === 2 && (h.deposit *= 1.12), i === 5 && (h.heat *= 0.88));
           }),
           fleet2.forEach((ship, index) => {
-            ship.updateMatrixWorld(!0);
+            const engineHeatSource = nozzleHeatField(ship.userData.engineOutlets);
+    ship.updateMatrixWorld(!0);
             let inverse = ship.matrixWorld.clone().invert();
             ship.traverse((mesh) => {
               if (!mesh.isMesh) return;
@@ -58420,32 +58932,7 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
             uniform float voyageReference;
             // Localised residues and heat cycling are an authored year-long voyage cue.
             // They are not a simulated temperature or a prediction of material lifetime.
-            vec2 voyageNozzleField(vec3 p, vec2 centre, float radius, float rectangular) {
-              vec2 local=abs(p.xy-centre);
-              float radial=mix(length(local),max(local.x,local.y),rectangular);
-              float ringDistance=length(vec2(radial-radius,p.z+563.0));
-              vec2 direction=(p.xy-centre)/max(radial,.001);
-              float angle=atan(direction.y,direction.x);
-              float phase=voyageSeed*.71+centre.x*.043+centre.y*.17;
-              float variation=.5+.29*sin(angle*3.0+phase)+.21*sin(angle*7.0-phase*1.7);
-              float hotPatch=smoothstep(.38,.78,variation);
-              float lipZ=-563.0;
-              float width=mix(.85,1.8,hotPatch);
-              float heat=exp(-pow((radial-radius)/width,2.0)-pow((p.z-lipZ)/5.0,2.0))*hotPatch;
-              return vec2(ringDistance,heat);
-            }
-            vec2 voyageEngines(vec3 p) {
-              vec2 field=vec2(10000.0,0.0);
-              ${ship.userData.engineOutlets.map(
-                (o) => `{
-                vec3 q=vec3((p.x-(${o.x.toFixed(3)}))*${((o.height ?? o.radius) / (o.width ?? o.radius)).toFixed(5)},p.y-(${o.y.toFixed(3)}),p.z-(${o.exit.toFixed(3)})-563.0);
-                vec2 f=voyageNozzleField(q,vec2(0.0),${(o.radius * 0.88).toFixed(3)},${o.sides === 4 ? "1.0" : "0.0"});
-                field=vec2(min(field.x,f.x),max(field.y,f.y));
-              }`,
-              ).join(`
-`)}
-              return field;
-            }
+            ${engineHeatSource}
             varying vec3 vVoyagePart;
             varying vec3 vVoyageHull;
             float voyageHash(vec3 p) {
@@ -58578,6 +59065,14 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
                           `
             #include <roughnessmap_fragment>
             ${plateFinish ? "roughnessFactor=clamp(roughnessFactor+(vShieldFinish-.5)*.24,.48,.94);" : ""}
+            ${plateFinish ? `
+            // Rolled sheet stock catches grazing light along the manufacturing direction.
+            // Average the grain away as the projected panel gets smaller.
+            float stockPhase = vVoyageHull.z * .36 + vShieldFinish * 21.0;
+            float stockFilter = 1.0-smoothstep(.35,2.3,fwidth(stockPhase));
+            float rollCut = .60*sin(stockPhase+3.9*ageBroad)+.40*sin(stockPhase*2.31+.7*ageGrain);
+            roughnessFactor = clamp(roughnessFactor + .065*rollCut*stockFilter, .28,.97);
+            ` : ""}
             roughnessFactor = min(1.0, roughnessFactor + ageDeposit*.055 + agePit*.09 + engineResidue*.085 - ageChip*.17);
             ${closeHullWear ? "roughnessFactor = clamp(roughnessFactor + wearResidue*.09 + wearPit*.05 - wearScratch*.12, .22, .96);" : ""}
             ${shieldSurface ? `
@@ -58668,10 +59163,7 @@ if (index === 0) {
                     material.onBeforeCompile = (shader) => {
                       (detailed(shader),
                         (shader.fragmentShader = shader.fragmentShader
-                          .replace(
-                            "vec2 field=vec2(10000.0,0.0);",
-                            "vec2 field=vec2(10000.0,0.0); if(p.z>-430.0)return field;",
-                          )
+                          
                           .replace(
                             "float ageGrain = voyageNoise(ageP * .32);",
                             "float ageGrain = ageBroad;",
@@ -58694,7 +59186,7 @@ if (index === 0) {
                   }
                   return (
                     (material.customProgramCacheKey = () =>
-                      "voyage-ageing-v15-lead-shadow-" +
+                      "voyage-ageing-v16-rolled-sheet-" +
                       index +
                       "-" +
                       detail +
@@ -58751,7 +59243,7 @@ leadShadowUniform.value = phase2 === "migration" ? 1 : 0;
             message.textContent = "화면 연결을 복구하고 있습니다. 잠시만 기다려 주세요.";
             let retry = document.createElement("button");
             ((retry.type = "button"),
-              (retry.textContent = "다시 연결"),
+              (retry.textContent = "새로고침"),
               (retry.style.cssText =
                 "min-height:44px;padding:10px 18px;border:1px solid currentColor"),
               retry.addEventListener("click", reload),
