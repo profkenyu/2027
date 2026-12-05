@@ -62805,57 +62805,69 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
     }),
     fract5 = (x) => x - Math.floor(x),
     hash10 = (x, y) => fract5(Math.sin(x * 127.1 + y * 311.7) * 43758.5453),
-    clamp9 = (x) => Math.max(0, Math.min(1, x)),
-    noise = (u, v, cells) => {
-      let x = u * cells,
-        y = v * cells,
-        ix = Math.floor(x),
-        iy = Math.floor(y),
-        f = fract5(x),
-        g = fract5(y),
-        a = f * f * (3 - 2 * f),
-        b = g * g * (3 - 2 * g),
-        h = (x2, y2) => hash10(((x2 % cells) + cells) % cells, ((y2 % cells) + cells) % cells);
-      return (
-        (1 - b) * ((1 - a) * h(ix, iy) + a * h(ix + 1, iy)) +
-        b * ((1 - a) * h(ix, iy + 1) + a * h(ix + 1, iy + 1))
-      );
-    };
+    clamp9 = (x) => Math.max(0, Math.min(1, x));
+  let finishLattice;
+  function getFinishLattice() {
+    if (finishLattice) return finishLattice;
+    finishLattice = new Uint16Array(128 * 128);
+    for (let y = 0; y < 128; y++)
+      for (let x = 0; x < 128; x++)
+        finishLattice[y * 128 + x] = Math.round(
+          fract5(Math.sin(x * 127.1 + y * 311.7) * 43758.5453) * 65535,
+        );
+    return finishLattice;
+  }
+  function surfaceFinishNoise(field, u, v, cells) {
+    const x = u * cells, y = v * cells;
+    const ix = Math.floor(x), iy = Math.floor(y);
+    const fx = x - ix, fy = y - iy;
+    const a = fx * fx * (3 - 2 * fx), b = fy * fy * (3 - 2 * fy);
+    const nextX = ix + 1 === cells ? 0 : ix + 1;
+    const row = iy * 128, nextRow = iy + 1 === cells ? 0 : row + 128;
+    const top = field[row + ix] * (1 - a) + field[row + nextX] * a;
+    const bottom = field[nextRow + ix] * (1 - a) + field[nextRow + nextX] * a;
+    return (top + (bottom - top) * b) / 65535;
+  }
   function aerospaceTextures(kind, tier = "mid") {
     let key3 = kind + ":" + tier;
     if (cache3.has(key3)) return cache3.get(key3);
     let size = { high: 512, mid: 256, low: 128 }[tier] ?? 256,
       color3 = new Uint8Array(size * size * 4),
       data = new Uint8Array(size * size * 4);
+    const lattice = getFinishLattice();
     for (let y = 0; y < size; y++)
       for (let x = 0; x < size; x++) {
-        let u = (x + 0.5) / size,
+        const u = (x + 0.5) / size,
           v = (y + 0.5) / size,
-          n = hash10(Math.floor(u * 128), Math.floor(v * 128)),
-          broad = noise(u, v, 8),
-          fine = noise(u, v, 48),
-          finishField = noise(fract5(u + 0.317), fract5(v + 0.619), 13),
-          tone = 1,
+          n = lattice[Math.floor(v * 128) * 128 + Math.floor(u * 128)] / 65535;
+        const broad = surfaceFinishNoise(lattice, u, v, 8),
+          fine = surfaceFinishNoise(lattice, u, v, 48),
+          finishField = surfaceFinishNoise(lattice, fract5(u + 0.317), fract5(v + 0.619), 13);
+        let tone = 1,
           height = 0.5,
           rough = 0.9,
           tint = 0;
         if (kind === "foil") {
-          let warp = (broad - 0.5) * 0.65,
-            fold = Math.sin(2 * Math.PI * (u * 4 + v * 2 + warp)),
-            cross3 = Math.sin(2 * Math.PI * (v * 9 - u * 3 + warp * 0.55)),
-            crease = Math.exp(-Math.abs(fold) * 15),
-            crinkle = Math.exp(-Math.abs(cross3) * 12);
-          ((height = clamp9(
+          // Broad tension folds intersect smaller compressed creases. Lighting is
+          // derived from relief; dark diagonal bands are never painted into albedo.
+          const warp = (broad - 0.5) * 0.65;
+          const fold = Math.sin(2 * Math.PI * (u * 4 + v * 2 + warp));
+          const cross = Math.sin(2 * Math.PI * (v * 9 - u * 3 + warp * 0.55));
+          const crease = Math.exp(-Math.abs(fold) * 15),
+            crinkle = Math.exp(-Math.abs(cross) * 12);
+          height = clamp9(
             0.5 +
               fold * 0.19 +
-              cross3 * 0.065 -
+              cross * 0.065 -
               crease * 0.2 -
               crinkle * 0.065 +
               (fine - 0.5) * 0.05,
-          )),
-            (tone = 0.955 + (broad - 0.5) * 0.025),
-            (rough = clamp9(0.72 + (broad - 0.5) * 0.23 + crease * 0.16 + crinkle * 0.08)),
-            (tint = (broad - 0.5) * 0.025));
+          );
+          tone = 0.956 + (broad - 0.5) * 0.03;
+          rough = clamp9(
+            0.72 + (broad - 0.5) * 0.23 + crease * 0.19 + crinkle * 0.11 + (finishField - 0.5) * 0.09,
+          );
+          tint = (broad - 0.5) * 0.025;
         } else if (
           kind === "aluminum" ||
           kind === "steel" ||
@@ -62863,48 +62875,64 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
           kind === "ship-steel" ||
           kind === "ship-titanium"
         ) {
-          let brush = (noise(u, v, 64) - 0.5) * 0.04 + (noise(0, v, 64) - 0.5) * 0.32,
-            machining = (noise(0, v, 64) - 0.5) * 0.32,
-            scratch =
-              Math.pow(Math.max(0, Math.sin(2 * Math.PI * (v * 23 + u))), 42) *
-              Math.max(0, broad - 0.57);
-          ((tone = 0.962 + (broad - 0.5) * 0.04 - scratch * 0.06),
-            (height =
-              0.5 + brush * 0.033 + machining * 0.02 + (fine - 0.5) * 0.01 - scratch * 0.08),
-            (rough = clamp9(
-              (kind.endsWith("steel") ? 0.82 : 0.9) +
-                brush * 0.13 +
-                (finishField - 0.5) * 0.13 +
-                scratch * 0.18,
-            )),
-            (tint = (broad - 0.5) * 0.016));
+          // Brushing is carried mainly by relief and roughness, not painted highlights.
+          // Irregular machining passes replace a repeated sinusoidal rib pattern.
+          // Independent finish variation changes reflection without painting stains.
+          const machining = (surfaceFinishNoise(lattice, 0, v, 64) - 0.5) * 0.32;
+          const brush = (surfaceFinishNoise(lattice, u, v, 64) - 0.5) * 0.04 + machining;
+          const scratch =
+            Math.pow(Math.max(0, Math.sin(2 * Math.PI * (v * 23 + u))), 42) *
+            Math.max(0, broad - 0.57);
+          tone = 0.962 + (broad - 0.5) * 0.04 - scratch * 0.06;
+          height =
+            0.5 +
+            brush * 0.033 +
+            machining * 0.02 +
+            (fine - 0.5) * 0.01 -
+            scratch * 0.08;
+          rough = clamp9(
+            (kind.endsWith("steel") ? 0.82 : 0.9) +
+              brush * 0.32 +
+              (finishField - 0.5) * 0.17 +
+              scratch * 0.18,
+          );
+          tint = (broad - 0.5) * (kind.includes("titanium") ? 0.042 : 0.014);
         } else if (kind === "thermal") {
-          let pore = Math.max(0, (fine - 0.71) / 0.29);
-          ((tone = 0.96 + (broad - 0.5) * 0.025 - pore * 0.025),
-            (height = 0.5 + (fine - 0.5) * 0.022 - pore * 0.035),
-            (rough = clamp9(0.96 + n * 0.025 + pore * 0.015)));
+          // Thermal hardware is not all tiled: actual shield seams belong to geometry.
+          // A fine porous coating avoids false hexagons crossing hinges and housings.
+          const pore = Math.max(0, (fine - 0.71) / 0.29);
+          tone = 0.96 + (broad - 0.5) * 0.025 - pore * 0.025;
+          height = 0.5 + (fine - 0.5) * 0.022 - pore * 0.035;
+          rough = clamp9(0.94 + (finishField - 0.5) * 0.08 + n * 0.035 + pore * 0.05);
         } else if (kind === "radiator") {
-          let channel = Math.abs(fract5(v * 12) - 0.5) > 0.465;
-          ((tone = channel ? 0.66 : 0.955 + (broad - 0.5) * 0.025),
-            (height = channel ? 0.27 : 0.52 + (fine - 0.5) * 0.012),
-            (rough = 0.91 + (broad - 0.5) * 0.09));
-        } else
-          kind === "rubber"
-            ? ((tone = 0.94 + (broad - 0.5) * 0.045),
-              (height = 0.5 + (fine - 0.5) * 0.08),
-              (rough = 0.96 + n * 0.035))
-            : ((tone = 0.973 + (broad - 0.5) * 0.035),
-              (height = 0.5 + (fine - 0.5) * 0.042 + (n - 0.5) * 0.008),
-              (rough = 0.95 + (finishField - 0.5) * 0.07 + (fine - 0.5) * 0.035));
-        let i = (y * size + x) * 4;
-        ((color3[i] = Math.round(clamp9(tone + tint) * 255)),
-          (color3[i + 1] = Math.round(clamp9(tone) * 255)),
-          (color3[i + 2] = Math.round(clamp9(tone - tint) * 255)),
-          (color3[i + 3] = 255),
-          (data[i] = Math.round(clamp9(height) * 255)),
-          (data[i + 1] = Math.round(clamp9(rough) * 255)),
-          (data[i + 2] = 0),
-          (data[i + 3] = 255));
+          const channel = Math.abs(fract5(v * 12) - 0.5) > 0.465;
+          tone = channel ? 0.66 : 0.955 + (broad - 0.5) * 0.025;
+          height = channel ? 0.27 : 0.52 + (fine - 0.5) * 0.012;
+          rough = 0.91 + (broad - 0.5) * 0.09;
+        } else if (kind === "rubber") {
+          tone = 0.94 + (broad - 0.5) * 0.05 + (fine - 0.5) * 0.02;
+          height = 0.5 + (fine - 0.5) * 0.08;
+          rough = 0.96 + n * 0.035;
+        } else {
+          // Continuous coating: panel joints belong to geometry, not a repeating
+          // texture grid crossing doors, curved tank heads and instrument housings.
+          tone = 0.973 + (broad - 0.5) * 0.035;
+          const stipple = fine - 0.5;
+          height = 0.5 + stipple * 0.075 + (n - 0.5) * 0.012;
+          rough = 0.92 + (finishField - 0.5) * 0.145 + stipple * 0.07;
+          tint = (broad - 0.5) * 0.014;
+        }
+        const i = (y * size + x) * 4;
+        color3[i] = Math.round(clamp9(tone + tint) * 255);
+        color3[i + 1] = Math.round(clamp9(tone) * 255);
+        color3[i + 2] = Math.round(clamp9(tone - tint) * 255);
+        color3[i + 3] = 255;
+        data[i] = Math.round(clamp9(height) * 255);
+        data[i + 1] = Math.round(clamp9(rough) * 255);
+        // Spare channel: irregular coverage of a thin film. Only flown craft
+        // opt into this mask. Clear optics and unexposed fittings retain their finish.
+        data[i + 2] = Math.round(255 * clamp9((broad * 0.8 + finishField * 0.2 - 0.29) * 1.95));
+        data[i + 3] = 255;
       }
     let make = (bytes, srgb) => {
         let t = new DataTexture(bytes, size, size);
@@ -63040,16 +63068,17 @@ function finishPackedRamp(mesh, tier) {
         positionLocal2.zy,
         select2(n.y.greaterThan(n.z), positionLocal2.xz, positionLocal2.xy),
       ).mul(scale2),
-      finish = AEROSPACE_FINISH[kind];
+      finish = AEROSPACE_FINISH[kind], packedCoating = texture2(maps.data, coords);
     return {
       normal:
         tier === "low"
           ? normalWorld2
-          : bumpMap2(texture2(maps.data, coords).r, float2(finish.bump)).transformDirection(
+          : bumpMap2(packedCoating.r, float2(finish.bump)).transformDirection(
               cameraWorldMatrix2,
             ),
       color: texture2(maps.color, coords).rgb,
-      roughness: texture2(maps.data, coords).g.mul(finish.roughness),
+      roughness: packedCoating.g.mul(finish.roughness),
+      film: packedCoating.b,
       metalness: float2(finish.metalness),
       resolution: maps.size,
     };
@@ -63856,7 +63885,18 @@ function finishPackedRamp(mesh, tier) {
       new Quaternion().setFromEuler(new Euler(...r)),
       new Vector3(...s),
     );
-  function buildWheel() {
+  function mirrorTyre(tyre) {
+  const mirrored = tyre.clone().scale(-1, 1, 1);
+  // Reflection reverses winding. Keep the outer face and its normal together.
+  const triangles = mirrored.index.array;
+  for (let i = 0; i < triangles.length; i += 3) {
+    const b = triangles[i + 1];
+    triangles[i + 1] = triangles[i + 2];
+    triangles[i + 2] = b;
+  }
+  return mirrored;
+}
+function buildWheel() {
     let R = D.wheelR,
       W = D.wheelW,
       tier = cfg().tier,
@@ -64312,6 +64352,7 @@ function finishPackedRamp(mesh, tier) {
       noseHardware.add(new TorusGeometry(0.058, 0.012, 6, 18), xf([x, deck - 0.205, -LEN * 0.63]));
     (frontDetail.add(new Mesh(noseHardware.build(), metal)), chassis.add(frontDetail));
     let wheelGeo = buildWheel(),
+      leftTyre = mirrorTyre(wheelGeo.tyre),
       grid = C.clipmap.grid,
       segments = grid >= 600 ? 14 : grid >= 450 ? 10 : 6,
       wheels = [];
@@ -64320,7 +64361,7 @@ function finishPackedRamp(mesh, tier) {
         let lz = -dz,
           w = transferTag(new Group(), "wheel", null, !0),
           tyre = transferTag(
-            new Mesh(wheelGeo.tyre, dz === D.axles[0] ? frontTread : wheelTread),
+            new Mesh(dx < 0 ? leftTyre : wheelGeo.tyre, dz === D.axles[0] ? frontTread : wheelTread),
             "wheel",
             2368809,
           ),
@@ -65100,7 +65141,9 @@ return class LanderExhaust {
                 .sub(smoothstep3(0.4, 3.7, positionLocal2.y))
                 .mul(landerExposure)
             : float2(0),
-          surface = mix2(rawSurface, vec32(...C.color.dust), deposit),
+          travelFilm = finish ? finish.film.mul(float2(1).sub(smoothstep3(0.4, 4.8, positionLocal2.y)).mul(.028).add(.02)) : float2(0),
+          flightSurface = rawSurface.mul(vec32(1).sub(vec32(.36, .43, .5).mul(travelFilm))),
+          surface = mix2(flightSurface, vec32(...C.color.dust), deposit),
           optical = !profile && gloss >= 70 && rgb[2] > rgb[0] * 2,
           fresnel = pow5(float2(1).sub(abs2(dot2(n, v))), float2(5))
             .mul(0.96)

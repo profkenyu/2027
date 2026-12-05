@@ -31226,16 +31226,16 @@ function restoreRingWearCoordinates(ark) {
       var SCENE_MODEL_ASSETS = Object.freeze({
         opening: {
           high: {
-            file: "high-925cf85d5153bdf9.json",
-            bytes: 1487645,
-          },
-          mid: {
-            file: "mid-9ebd8f52e3c0a387.json",
+            file: "high-fb03bbc38bbf2952.json",
             bytes: 1487644,
           },
+          mid: {
+            file: "mid-3cb1aee1b6cc90da.json",
+            bytes: 1487643,
+          },
           low: {
-            file: "low-89dca2b918e15fe3.json",
-            bytes: 996480,
+            file: "low-85a72f4cb9683d69.json",
+            bytes: 996479,
           },
         },
         transit: {
@@ -31451,57 +31451,69 @@ function restoreRingWearCoordinates(ark) {
         }),
         fract = (x) => x - Math.floor(x),
         hash = (x, y) => fract(Math.sin(x * 127.1 + y * 311.7) * 43758.5453),
-        clamp2 = (x) => Math.max(0, Math.min(1, x)),
-        noise = (u, v, cells) => {
-          let x = u * cells,
-            y = v * cells,
-            ix = Math.floor(x),
-            iy = Math.floor(y),
-            f = fract(x),
-            g = fract(y),
-            a = f * f * (3 - 2 * f),
-            b = g * g * (3 - 2 * g),
-            h = (x2, y2) => hash(((x2 % cells) + cells) % cells, ((y2 % cells) + cells) % cells);
-          return (
-            (1 - b) * ((1 - a) * h(ix, iy) + a * h(ix + 1, iy)) +
-            b * ((1 - a) * h(ix, iy + 1) + a * h(ix + 1, iy + 1))
-          );
-        };
+        clamp2 = (x) => Math.max(0, Math.min(1, x));
+      let finishLattice;
+      function getFinishLattice() {
+        if (finishLattice) return finishLattice;
+        finishLattice = new Uint16Array(128 * 128);
+        for (let y = 0; y < 128; y++)
+          for (let x = 0; x < 128; x++)
+            finishLattice[y * 128 + x] = Math.round(
+              fract(Math.sin(x * 127.1 + y * 311.7) * 43758.5453) * 65535,
+            );
+        return finishLattice;
+      }
+      function surfaceFinishNoise(field, u, v, cells) {
+        const x = u * cells, y = v * cells;
+        const ix = Math.floor(x), iy = Math.floor(y);
+        const fx = x - ix, fy = y - iy;
+        const a = fx * fx * (3 - 2 * fx), b = fy * fy * (3 - 2 * fy);
+        const nextX = ix + 1 === cells ? 0 : ix + 1;
+        const row = iy * 128, nextRow = iy + 1 === cells ? 0 : row + 128;
+        const top = field[row + ix] * (1 - a) + field[row + nextX] * a;
+        const bottom = field[nextRow + ix] * (1 - a) + field[nextRow + nextX] * a;
+        return (top + (bottom - top) * b) / 65535;
+      }
       function aerospaceTextures(kind, tier2 = "mid") {
         let key2 = kind + ":" + tier2;
         if (cache.has(key2)) return cache.get(key2);
         let size = { high: 512, mid: 256, low: 128 }[tier2] ?? 256,
           color = new Uint8Array(size * size * 4),
           data = new Uint8Array(size * size * 4);
+        const lattice = getFinishLattice();
         for (let y = 0; y < size; y++)
           for (let x = 0; x < size; x++) {
-            let u = (x + 0.5) / size,
+            const u = (x + 0.5) / size,
               v = (y + 0.5) / size,
-              n = hash(Math.floor(u * 128), Math.floor(v * 128)),
-              broad = noise(u, v, 8),
-              fine = noise(u, v, 48),
-              finishField = noise(fract(u + 0.317), fract(v + 0.619), 13),
-              tone = 1,
+              n = lattice[Math.floor(v * 128) * 128 + Math.floor(u * 128)] / 65535;
+            const broad = surfaceFinishNoise(lattice, u, v, 8),
+              fine = surfaceFinishNoise(lattice, u, v, 48),
+              finishField = surfaceFinishNoise(lattice, fract(u + 0.317), fract(v + 0.619), 13);
+            let tone = 1,
               height = 0.5,
               rough = 0.9,
               tint = 0;
             if (kind === "foil") {
-              let warp = (broad - 0.5) * 0.65,
-                fold = Math.sin(2 * Math.PI * (u * 4 + v * 2 + warp)),
-                cross = Math.sin(2 * Math.PI * (v * 9 - u * 3 + warp * 0.55)),
-                crease = Math.exp(-Math.abs(fold) * 15),
+              // Broad tension folds intersect smaller compressed creases. Lighting is
+              // derived from relief; dark diagonal bands are never painted into albedo.
+              const warp = (broad - 0.5) * 0.65;
+              const fold = Math.sin(2 * Math.PI * (u * 4 + v * 2 + warp));
+              const cross = Math.sin(2 * Math.PI * (v * 9 - u * 3 + warp * 0.55));
+              const crease = Math.exp(-Math.abs(fold) * 15),
                 crinkle = Math.exp(-Math.abs(cross) * 12);
-              ((height = clamp2(
+              height = clamp2(
                 0.5 +
                   fold * 0.19 +
                   cross * 0.065 -
                   crease * 0.2 -
                   crinkle * 0.065 +
                   (fine - 0.5) * 0.05,
-              )),
-                (tone = 0.955 + (broad - 0.5) * 0.025),
-                (rough = clamp2(0.72 + (broad - 0.5) * 0.23 + crease * 0.16 + crinkle * 0.08)),
-                (tint = (broad - 0.5) * 0.025));
+              );
+              tone = 0.956 + (broad - 0.5) * 0.03;
+              rough = clamp2(
+                0.72 + (broad - 0.5) * 0.23 + crease * 0.19 + crinkle * 0.11 + (finishField - 0.5) * 0.09,
+              );
+              tint = (broad - 0.5) * 0.025;
             } else if (
               kind === "aluminum" ||
               kind === "steel" ||
@@ -31509,48 +31521,64 @@ function restoreRingWearCoordinates(ark) {
               kind === "ship-steel" ||
               kind === "ship-titanium"
             ) {
-              let brush = (noise(u, v, 64) - 0.5) * 0.04 + (noise(0, v, 64) - 0.5) * 0.32,
-                machining = (noise(0, v, 64) - 0.5) * 0.32,
-                scratch =
-                  Math.pow(Math.max(0, Math.sin(2 * Math.PI * (v * 23 + u))), 42) *
-                  Math.max(0, broad - 0.57);
-              ((tone = 0.962 + (broad - 0.5) * 0.04 - scratch * 0.06),
-                (height =
-                  0.5 + brush * 0.033 + machining * 0.02 + (fine - 0.5) * 0.01 - scratch * 0.08),
-                (rough = clamp2(
-                  (kind.endsWith("steel") ? 0.82 : 0.9) +
-                    brush * 0.13 +
-                    (finishField - 0.5) * 0.13 +
-                    scratch * 0.18,
-                )),
-                (tint = (broad - 0.5) * 0.016));
+              // Brushing is carried mainly by relief and roughness, not painted highlights.
+              // Irregular machining passes replace a repeated sinusoidal rib pattern.
+              // Independent finish variation changes reflection without painting stains.
+              const machining = (surfaceFinishNoise(lattice, 0, v, 64) - 0.5) * 0.32;
+              const brush = (surfaceFinishNoise(lattice, u, v, 64) - 0.5) * 0.04 + machining;
+              const scratch =
+                Math.pow(Math.max(0, Math.sin(2 * Math.PI * (v * 23 + u))), 42) *
+                Math.max(0, broad - 0.57);
+              tone = 0.962 + (broad - 0.5) * 0.04 - scratch * 0.06;
+              height =
+                0.5 +
+                brush * 0.033 +
+                machining * 0.02 +
+                (fine - 0.5) * 0.01 -
+                scratch * 0.08;
+              rough = clamp2(
+                (kind.endsWith("steel") ? 0.82 : 0.9) +
+                  brush * 0.32 +
+                  (finishField - 0.5) * 0.17 +
+                  scratch * 0.18,
+              );
+              tint = (broad - 0.5) * (kind.includes("titanium") ? 0.042 : 0.014);
             } else if (kind === "thermal") {
-              let pore = Math.max(0, (fine - 0.71) / 0.29);
-              ((tone = 0.96 + (broad - 0.5) * 0.025 - pore * 0.025),
-                (height = 0.5 + (fine - 0.5) * 0.022 - pore * 0.035),
-                (rough = clamp2(0.96 + n * 0.025 + pore * 0.015)));
+              // Thermal hardware is not all tiled: actual shield seams belong to geometry.
+              // A fine porous coating avoids false hexagons crossing hinges and housings.
+              const pore = Math.max(0, (fine - 0.71) / 0.29);
+              tone = 0.96 + (broad - 0.5) * 0.025 - pore * 0.025;
+              height = 0.5 + (fine - 0.5) * 0.022 - pore * 0.035;
+              rough = clamp2(0.94 + (finishField - 0.5) * 0.08 + n * 0.035 + pore * 0.05);
             } else if (kind === "radiator") {
-              let channel = Math.abs(fract(v * 12) - 0.5) > 0.465;
-              ((tone = channel ? 0.66 : 0.955 + (broad - 0.5) * 0.025),
-                (height = channel ? 0.27 : 0.52 + (fine - 0.5) * 0.012),
-                (rough = 0.91 + (broad - 0.5) * 0.09));
-            } else
-              kind === "rubber"
-                ? ((tone = 0.94 + (broad - 0.5) * 0.045),
-                  (height = 0.5 + (fine - 0.5) * 0.08),
-                  (rough = 0.96 + n * 0.035))
-                : ((tone = 0.973 + (broad - 0.5) * 0.035),
-                  (height = 0.5 + (fine - 0.5) * 0.042 + (n - 0.5) * 8e-3),
-                  (rough = 0.95 + (finishField - 0.5) * 0.07 + (fine - 0.5) * 0.035));
-            let i = (y * size + x) * 4;
-            ((color[i] = Math.round(clamp2(tone + tint) * 255)),
-              (color[i + 1] = Math.round(clamp2(tone) * 255)),
-              (color[i + 2] = Math.round(clamp2(tone - tint) * 255)),
-              (color[i + 3] = 255),
-              (data[i] = Math.round(clamp2(height) * 255)),
-              (data[i + 1] = Math.round(clamp2(rough) * 255)),
-              (data[i + 2] = 0),
-              (data[i + 3] = 255));
+              const channel = Math.abs(fract(v * 12) - 0.5) > 0.465;
+              tone = channel ? 0.66 : 0.955 + (broad - 0.5) * 0.025;
+              height = channel ? 0.27 : 0.52 + (fine - 0.5) * 0.012;
+              rough = 0.91 + (broad - 0.5) * 0.09;
+            } else if (kind === "rubber") {
+              tone = 0.94 + (broad - 0.5) * 0.05 + (fine - 0.5) * 0.02;
+              height = 0.5 + (fine - 0.5) * 0.08;
+              rough = 0.96 + n * 0.035;
+            } else {
+              // Continuous coating: panel joints belong to geometry, not a repeating
+              // texture grid crossing doors, curved tank heads and instrument housings.
+              tone = 0.973 + (broad - 0.5) * 0.035;
+              const stipple = fine - 0.5;
+              height = 0.5 + stipple * 0.075 + (n - 0.5) * 0.012;
+              rough = 0.92 + (finishField - 0.5) * 0.145 + stipple * 0.07;
+              tint = (broad - 0.5) * 0.014;
+            }
+            const i = (y * size + x) * 4;
+            color[i] = Math.round(clamp2(tone + tint) * 255);
+            color[i + 1] = Math.round(clamp2(tone) * 255);
+            color[i + 2] = Math.round(clamp2(tone - tint) * 255);
+            color[i + 3] = 255;
+            data[i] = Math.round(clamp2(height) * 255);
+            data[i + 1] = Math.round(clamp2(rough) * 255);
+            // Spare channel: irregular coverage of a thin film. Only flown craft
+            // opt into this mask. Clear optics and unexposed fittings retain their finish.
+            data[i + 2] = Math.round(255 * clamp2((broad * 0.8 + finishField * 0.2 - 0.29) * 1.95));
+            data[i + 3] = 255;
           }
         let make = (bytes, srgb) => {
             let t = new DataTexture(bytes, size, size);
@@ -36646,7 +36674,7 @@ function shipMaterial(kind, tier2, options = {}) {
               (c.fillStyle = "#f1f3f2"),
               (c.textAlign = "center"),
               (c.textBaseline = "middle"),
-              (c.font = "700 27px Arial, sans-serif"),
+              (c.font = "700 13.5px Arial, sans-serif"),
               c.fillText(
                 `${i < 24 ? "A" : "B"}${String((i % 24) + 1).padStart(2, "0")}`,
                 x + 32,
@@ -37151,7 +37179,7 @@ function shipMaterial(kind, tier2, options = {}) {
           // A common thrust frame seats the primary bell and eight smaller axial
           // engines. The independent attitude valves remain forward on the hull.
           const primary = { role: "primary", x: 0, y: 0, radius: 49, depth: 60,
-            exit: -534, coreZ: -491, maxPlumeLength: 330 };
+            exit: -534, coreZ: -491, maxPlumeLength: 500 };
           const outlets = [primary];
           const nozzle = nozzleAssembly(tier, primary.radius, primary.depth, mats[2], mats[1]);
           nozzle.position.z = primary.exit + primary.depth;
@@ -37221,7 +37249,7 @@ function shipMaterial(kind, tier2, options = {}) {
             const angle = (i + .5) * Math.PI / 4;
             const x = 72 * Math.cos(angle), y = 72 * Math.sin(angle);
             outlets.push({ role: "axial-assist", x, y, radius: 11.8, depth: 33,
-              exit: -502, coreZ: -480.5, coreWidth: 8.5, coreHeight: 8.5, maxPlumeLength: 86 });
+              exit: -502, coreZ: -480.5, coreWidth: 8.5, coreHeight: 8.5, maxPlumeLength: 112 });
             faces.push(sectorGeometry.clone().rotateZ(angle).translate(0,0,-469));
             liners.push(assistBell.clone().translate(x,y,-469));
             const flange = new LatheGeometry(
@@ -58476,21 +58504,35 @@ const plumeFlow = `
   uniform float engineDrive;
   uniform float wakeDrive;
   uniform float engineClock;
-  vec2 gasState(float t, float seed, float density) {
-    float drive = mix(engineDrive, wakeDrive, smoothstep(0.0, 0.65, t));
-    float heat = exp(-4.4 * t / (0.68 + 0.72 * drive));
-    float wake = smoothstep(0.01, 0.32, t);
-    float flow = 1.0 + wake * (0.052 * sin(8.0*t - 1.4*engineClock + seed)
-                           + 0.024 * sin(15.0*t - 2.3*engineClock + seed*1.7));
-    return vec2(heat, density * flow * drive * smoothstep(0.0, 0.12, drive));
+  attribute float engineSeed;
+  attribute float bellSpread;
+  float localDrive(float t) {
+    return mix(engineDrive, wakeDrive, smoothstep(0.0, 0.72, t));
+  }
+  void shapeJet(inout vec3 p, float t, float drive) {
+    // Lock the bright base to its actual exit. Only the downstream column
+    // spreads and retreats as the supply pressure falls.
+    float aperture = mix(.98, 1.12 + bellSpread, smoothstep(0., .82, t));
+    p.xy *= aperture;
+    p.z = .5 - t * mix(.48, 1., sqrt(drive));
+  }
+  vec2 gasState(float t, float drive, float density) {
+    float heat = exp(-2.8*t / (.65 + .82*drive + .34*bellSpread));
+    float shear = smoothstep(.05,.42,t);
+    float modulation = 1. + shear*(.063*sin(9.*t - 2.2*engineClock + engineSeed)
+                                 + .032*sin(17.*t - 3.5*engineClock + 1.7*engineSeed));
+    return vec2(heat, density * drive * (1. + .6*heat) * modulation);
   }
 `;
 const plumeRadiance = `
   vec4 jetColumn(float chord, vec2 gas) {
+    // A narrow incandescent stream dissolves into a low-opacity blue-grey sheath.
     float axis = chord * chord;
     float core = axis * axis * gas.x;
-    vec3 colour = mix(vec3(0.23,0.36,0.43), vec3(0.84,0.92,0.95), core);
-    return vec4(colour, gas.y * (0.58*chord + 0.80*core));
+    // Blue at the edge, clear cyan through the column and warm white on-axis.
+    vec3 colour = mix(vec3(.12,.31,.65), vec3(.48,.78,1.), axis);
+    colour = mix(colour, vec3(1.,.94,.80), core);
+    return vec4(colour, gas.y*(.84*chord + 1.15*core));
   }
 `;
 
@@ -58539,7 +58581,7 @@ function mobilePlumeGeometry(seed, falloff, axial = 12) {
 function mobilePlumeMaterial(clock, brightness, colorGradient, engineDrive = { value: 0.24 }, wakeDrive = engineDrive) {
   const material = new MeshBasicMaterial({
     transparent: true,
-    opacity: 0.18,
+    opacity: 0.36,
     depthWrite: false,
     forceSinglePass: true,
     side: DoubleSide,
@@ -58549,7 +58591,7 @@ function mobilePlumeMaterial(clock, brightness, colorGradient, engineDrive = { v
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { engineClock: clock, engineDrive, wakeDrive });
     shader.vertexShader =
-      plumeFlow + `\nattribute float plumeDensity; attribute float engineSeed;
+      plumeFlow + `\nattribute float plumeDensity;
       varying vec2 vEngineUV; varying vec2 vGasState;\n` +
       shader.vertexShader;
     shader.vertexShader = shader.vertexShader
@@ -58557,7 +58599,10 @@ function mobilePlumeMaterial(clock, brightness, colorGradient, engineDrive = { v
         "#include <begin_vertex>",
         `#include <begin_vertex>
         vEngineUV=uv;
-        vGasState=gasState(1.-uv.y, engineSeed, plumeDensity);`,
+        float t = 1. - uv.y;
+        float drive = localDrive(t);
+        shapeJet(transformed, t, drive);
+        vGasState=gasState(t,drive,plumeDensity);`,
       )
       .replace(
         "#include <project_vertex>",
@@ -58589,7 +58634,7 @@ function mobilePlumeMaterial(clock, brightness, colorGradient, engineDrive = { v
     );
   };
   material.customProgramCacheKey = () =>
-    `mobile-plume-throttle-v4-${brightness}-${colorGradient}`;
+    `mobile-plume-throttle-v6-${brightness}-${colorGradient}`;
   return material;
 }
 
@@ -58642,6 +58687,7 @@ function installVoyageEngineGlow(
     plumeBrightness = brightness,
     colorGradient = true,
     driveAt = fleetTrimDrive,
+    cruiseEmission = false,
   } = {},
 ) {
   const segments = { low: 20, mid: 28, high: 40 }[tier];
@@ -58652,7 +58698,7 @@ function installVoyageEngineGlow(
     function coreMaterial() {
       const material = new MeshBasicMaterial({
         transparent: true,
-        opacity: 0.88,
+        opacity: 0.98,
         depthWrite: false,
         toneMapped: false,
         polygonOffset: true,
@@ -58674,14 +58720,18 @@ function installVoyageEngineGlow(
           #include <color_fragment>
           vec2 q=abs((vEngineUV-.5)*2.0);
           float radius=${rectangular ? "pow(pow(q.x,6.0)+pow(q.y,6.0),1.0/6.0)" : "length(q)"};
-          float hot=exp(-5.5*radius*radius / (.87+.58*engineDrive));
-          diffuseColor.rgb=mix(vec3(.19,.34,.43),vec3(.84,.93,1.0),hot)*${brightness.toFixed(3)};
-          diffuseColor.a*=engineDrive*(.28+.72*hot)*(1.0-smoothstep(.42,1.0,radius));
+          // A rearward view looks into the incandescent throat. Use a broad,
+          // pressure-dependent hot zone and let its recessed lip darken the edge.
+          float shoulder=1.-smoothstep(.15+.22*engineDrive,.96,radius);
+          float hot=shoulder*shoulder;
+          vec3 throat=mix(vec3(.18,.41,.67),vec3(.97,.89,.71),shoulder);
+          diffuseColor.rgb=mix(throat,vec3(1.,.98,.94),hot)*${brightness.toFixed(3)};
+          diffuseColor.a*=sqrt(engineDrive)*(.46+.54*shoulder)*(1.-smoothstep(.75,1.,radius));
         `,
         );
       };
       material.customProgramCacheKey = () =>
-        `recessed-engine-core-v5-${rectangular}-${brightness}`;
+        `recessed-engine-core-v7-${rectangular}-${brightness}`;
       return material;
     }
     const core = coreMaterial();
@@ -58692,7 +58742,7 @@ function installVoyageEngineGlow(
     }
     const plume = new MeshBasicMaterial({
       transparent: true,
-      opacity: 0.18,
+      opacity: 0.36,
       depthWrite: false,
       side: FrontSide,
       blending: AdditiveBlending,
@@ -58701,36 +58751,39 @@ function installVoyageEngineGlow(
     plume.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, flowUniforms);
       shader.vertexShader =
-        `attribute float engineSeed;
-        varying vec2 vEngineUV; varying vec3 vPlumeNormal; varying vec3 vPlumeView;
-        varying float vEngineSeed;\n` + shader.vertexShader;
+        plumeFlow + `
+        varying vec3 vPlumeNormal; varying vec3 vPlumeView; varying vec2 vGasState;\n` +
+        shader.vertexShader;
       shader.vertexShader = shader.vertexShader.replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\nvEngineUV=uv;vEngineSeed=engineSeed;",
+        `#include <begin_vertex>
+        float t=clamp(1.-uv.y,0.,1.);
+        float density=pow(1.-t,1.35)*exp(-${tailFalloff.toFixed(3)}*t)/(1.+1.7*t);
+        float drive=localDrive(t);
+        shapeJet(transformed,t,drive);
+        vGasState=gasState(t,drive,density);`,
       );
       shader.vertexShader = shader.vertexShader.replace(
         "#include <project_vertex>",
         "#include <project_vertex>\nvec3 radialNormal = normal;\n#ifdef USE_INSTANCING\nmat3 axes = mat3(instanceMatrix);\nradialNormal = axes * (radialNormal / vec3(dot(axes[0],axes[0]), dot(axes[1],axes[1]), dot(axes[2],axes[2])));\n#endif\nvPlumeNormal=normalize(normalMatrix*radialNormal);vPlumeView=-mvPosition.xyz;",
       );
       shader.fragmentShader =
-        plumeFlow + plumeRadiance + `\nvarying vec2 vEngineUV;
-        varying vec3 vPlumeNormal; varying vec3 vPlumeView; varying float vEngineSeed;\n` +
+        plumeRadiance + `\nvarying vec2 vGasState;
+        varying vec3 vPlumeNormal; varying vec3 vPlumeView;\n` +
         shader.fragmentShader;
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <color_fragment>",
         `
         #include <color_fragment>
-        float t=clamp(1.0-vEngineUV.y,0.0,1.0);
         float facing=abs(dot(normalize(vPlumeNormal),normalize(vPlumeView)));
-        float density=pow(1.-t,1.35)*exp(-${tailFalloff.toFixed(3)}*t)/(1.+1.7*t);
-        vec4 light=jetColumn(facing*facing, gasState(t, vEngineSeed, density));
+        vec4 light=jetColumn(facing*facing,vGasState);
         diffuseColor.rgb=${colorGradient ? "light.rgb" : "vec3(.48,.61,.69)"}*${plumeBrightness.toFixed(3)};
         diffuseColor.a*=light.a;
       `,
       );
     };
     plume.customProgramCacheKey = () =>
-      `soft-engine-envelope-v4-${tailFalloff}-${plumeBrightness}-${colorGradient}`;
+      `soft-engine-envelope-v6-${tailFalloff}-${plumeBrightness}-${colorGradient}`;
     return { core, emissionMaterial: plume };
   }
   let nozzles = 0;
@@ -58764,6 +58817,11 @@ function installVoyageEngineGlow(
       const seeds = Float32Array.from(group, outlet =>
         shipIndex * 1.37 + outlets.indexOf(outlet) * .61);
       envelope.setAttribute("engineSeed", new InstancedBufferAttribute(seeds, 1));
+      // A deep auxiliary bell gives a tighter jet than a broad main outlet.
+      // Derive the visual envelope from the model, including mixed clusters.
+      const spreads = Float32Array.from(group, outlet =>
+        MathUtils.clamp(outlet.radius / outlet.depth - .58, -.19, .22));
+      envelope.setAttribute("bellSpread", new InstancedBufferAttribute(spreads, 1));
       const discs = new InstancedMesh(opening, core, group.length);
       const jets = new InstancedMesh(envelope, emissionMaterial, group.length);
       discs.name = "voyage-engine-core";
@@ -58773,20 +58831,29 @@ function installVoyageEngineGlow(
       const corner = new Vector3();
       group.forEach((outlet, i) => {
         const { x, y, radius, exit, width = radius, height = radius } = outlet;
-        const scale = outlet.flush ? 1 : .48;
-        pose.position.set(x, y, outlet.coreZ ?? exit + outlet.depth * .62);
+        const scale = outlet.flush ? 1 : outlet.role === "primary" ? .8 : outlet.role === "axial-assist" ? .56 : .64;
+        // In open-space shots this disc integrates the light through the first
+        // cross-section of escaping gas. The physical throat stays recessed.
+        const opticalDepth = cruiseEmission ? exit - .16 * radius : (outlet.coreZ ?? exit + outlet.depth * .62);
+        pose.position.set(x, y, opticalDepth);
         pose.rotation.y = Math.PI;
-        pose.scale.set((outlet.coreWidth ?? width) * scale, (outlet.coreHeight ?? height) * scale, 1);
+        if (cruiseEmission) {
+          const mouth = outlet.role === "axial-assist" ? .80 : .97;
+          pose.scale.set(width * mouth, height * mouth, 1);
+        } else {
+          pose.scale.set((outlet.coreWidth ?? width) * scale, (outlet.coreHeight ?? height) * scale, 1);
+        }
         pose.updateMatrix();
         discs.setMatrixAt(i, pose.matrix);
-        const length = Math.min(radius * lengthScale, outlet.maxPlumeLength ?? radius * 12);
+        const burnLength = Math.min(radius * lengthScale, outlet.maxPlumeLength ?? radius * 17);
+        const length = burnLength * (cruiseEmission ? 2.15 : 1);
         pose.rotation.y = 0;
         pose.position.set(x, y, exit - length / 2);
         pose.scale.set(width, height, length);
         pose.updateMatrix();
         jets.setMatrixAt(i, pose.matrix);
         // The LOW ribbon rotates towards the viewer in the XY plane.
-        const extent = 1.6 * Math.max(width, height);
+        const extent = 1.6 * (1.12 + Math.max(0, spreads[i])) * Math.max(width, height);
         bounds.expandByPoint(corner.set(x - extent, y - extent, exit - length));
         bounds.expandByPoint(corner.set(x + extent, y + extent, exit));
       });
@@ -58798,9 +58865,10 @@ function installVoyageEngineGlow(
   });
   return {
     nozzles,
-    mode: "recessed-outlets-soft-expanding-emission",
+    mode: cruiseEmission ? "luminous-exit-persistent-wake" : "recessed-outlets-soft-expanding-emission",
+    cruiseEmission,
     coreDepthRatio: 0.62,
-    coreRadiusRatio: 0.48,
+    coreRadiusRatio: 0.64,
     segments,
     profile: tier === "low" ? "mobile-ribbon" : "emission-shell",
     lengthScale,
@@ -58812,12 +58880,17 @@ function installVoyageEngineGlow(
       engineClock.value = seconds;
       for (const { discs, jets, flow, shipIndex } of banks) {
         const drive = driveAt(seconds, shipIndex);
-        const wake = driveAt(seconds - 0.42, shipIndex);
-        flow.engineDrive.value = drive;
-        flow.wakeDrive.value = wake;
-        flow.throatHeat.value = Math.max(drive, wake * 0.17);
+        // A spatial afterimage follows the flight clock as well as direct seeks.
+        // Light at the lip follows the current burn. Farther down the column
+        // it follows progressively older gas, above a quiet cruise emission.
+        const recent = driveAt(seconds - .42, shipIndex);
+        const wake = cruiseEmission ? Math.max(recent, .84 * driveAt(seconds - 1.25, shipIndex),
+          .57 * driveAt(seconds - 2.4, shipIndex), .29 * driveAt(seconds - 3.6, shipIndex)) : recent;
+        flow.engineDrive.value = cruiseEmission ? .27 + .73 * drive : drive;
+        flow.wakeDrive.value = cruiseEmission ? .27 + .73 * wake : wake;
+        flow.throatHeat.value = cruiseEmission ? .39 + .61 * drive : Math.max(drive, wake * .17);
         discs.visible = flow.throatHeat.value > 0.0001;
-        jets.visible = Math.max(drive, wake) > 0.0001;
+        jets.visible = Math.max(flow.engineDrive.value, flow.wakeDrive.value) > 0.0001;
       }
     },
   };
@@ -59026,6 +59099,12 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
             float ageDeposit = smoothstep(.44,.73,ageBroad + (ageGrain-.5)*.18)*ageZone*voyageHistory.z*voyageDeposit;
             // Restrained, uneven discolouration; no terrestrial rust or liquid streaks.
             vec3 ageTint = mix(vec3(1.0),vec3(.40,.37,.32),ageDeposit);
+            // Broken thin deposits catch on exposed panel returns. Their reflectance
+            // changes before their colour does. All patterns are fixed to the hull.
+            float filmPatch = smoothstep(.39,.76,ageBroad + .16*(ageGrain-.5));
+            float filmFacing = smoothstep(.12,.83,normalize(vVoyageNormal).z);
+            float filmCover = filmPatch * (.18 + .33*filmFacing + .49*ageEdgeMask) * voyageDeposit;
+            diffuseColor.rgb *= vec3(1.) - filmCover * vec3(.022,.029,.034);
             // Sparse projected pits: forward-facing shield surfaces receive more exposure.
             // The direction is authored (+Z travel), not a meteoroid flux prediction.
             vec3 ageN=normalize(vVoyageNormal),ageAbsN=abs(ageN);
@@ -59124,6 +59203,10 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
             float rollCut = .60*sin(stockPhase+3.9*ageBroad)+.40*sin(stockPhase*2.31+.7*ageGrain);
             roughnessFactor = clamp(roughnessFactor + .065*rollCut*stockFilter, .28,.97);
             ` : ""}
+            // Ceramic skins retain a diffuse grain while tracked alloy picks up
+            // a finer change in the width of its highlights.
+            roughnessFactor = clamp(roughnessFactor + filmCover*.054
+              + (ageGrain-.5)*${finishKind === "white" ? ".067" : finishKind === "steel" || finishKind === "titanium" ? ".095" : ".032"}, .14, 1.);
             roughnessFactor = min(1.0, roughnessFactor + ageDeposit*.055 + agePit*.09 + engineResidue*.085 - ageChip*.17);
             ${closeHullWear ? "roughnessFactor = clamp(roughnessFactor + wearResidue*.09 + wearPit*.05 - wearScratch*.12, .22, .96);" : ""}
             ${shieldSurface ? `
@@ -59237,7 +59320,7 @@ if (index === 0) {
                   }
                   return (
                     (material.customProgramCacheKey = () =>
-                      "voyage-ageing-v16-rolled-sheet-" +
+                      "voyage-ageing-v17-flight-film-" +
                       index +
                       "-" +
                       detail +
@@ -59779,10 +59862,11 @@ leadShadowUniform.value = phase2 === "migration" ? 1 : 0;
             tier,
             phase === "migration"
               ? {
+                  cruiseEmission: true,
                   lengthScale: 168.75,
-                  tailFalloff: 1.6,
+                  tailFalloff: 0.42,
                   brightness: 1.15,
-                  plumeBrightness: 1.38,
+                  plumeBrightness: 1.65,
                   colorGradient: !0,
                 }
               : { lengthScale: 7.5, plumeBrightness: 1.2, driveAt: arrivalMainDrive },

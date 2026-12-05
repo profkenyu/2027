@@ -2951,7 +2951,12 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
               shell.push(...a, ...c, ...b, ...b, ...c, ...d);
               faceUV.push(0,0, 0,1, 1,0, 1,0, 0,1, 1,1);
               const lot=(i*7+r*3)%13, tone=lot<2?[.71,.81,.87]:[.96-lot*.008,.94-lot*.009,.89-lot*.010];
-              for(let k=0;k<6;k++) coat.push(...tone);
+              // Thin residue below the bay sill and aft service-panel lips.
+              const deposit = (r <= 2 ? .025 : .009) * (.55 + .45 * Math.cos(i * 1.7 + r));
+              for (const corner of [0, 2, 1, 1, 2, 3]) {
+                const film = deposit * (corner < 2 ? 1 : .15) * (corner % 2 ? .58 : 1);
+                coat.push(tone[0] * (1 - film * .72), tone[1] * (1 - film), tone[2] * (1 - film * 1.14));
+              }
             }
             shell.push(0, sections[0][0], 0, ...rings[0][i], ...rings[0][j]);
             const top = rings.at(-1);
