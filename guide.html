@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f7f2">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta name="description" content="네 후보 행성을 탐사하는 로버의 조작법과 이주·정착까지의 관람 순서, 관측과 항해 연작의 전체 사이트맵.">
+  <title>초보자를 위한 우주 탐사 가이드 · BEYOND THE KNOWN</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f7f7f2;
+      --ink: #172120;
+      --muted: #54615d;
+      --teal: #18574f;
+      --rule: #cbd0c8;
+      --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.65 system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; word-break: keep-all; overflow-wrap: anywhere; }
+    h1, h2, h3, p, figure, ol, ul, dl, dd { margin: 0; }
+    a { color: inherit; text-underline-offset: .24em; }
+    a:hover { color: var(--teal); text-decoration: underline; }
+    a:focus-visible { outline: 2px solid var(--teal); outline-offset: 4px; }
+    .shell { width: min(1152px, 90%); margin-inline: auto; }
+    .skip { position: absolute; left: 1rem; top: -6rem; background: var(--paper); padding: .6rem; }
+    .skip:focus { top: .4rem; z-index: 2; }
+    .mast, .footer { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding-block: .6rem; }
+    .mast { border-bottom: 1px solid var(--ink); }
+    .brand, .section-id, .plate-code { font: 600 .77rem/1.5 var(--mono); letter-spacing: .11em; }
+    .mast a, .footer a { display: inline-flex; align-items: center; min-height: 44px; font-size: .86rem; }
+    .hero { display: grid; grid-template-columns: 1.13fr .87fr; gap: clamp(2rem, 6vw, 5rem); align-items: center; padding: clamp(2rem, 6vw, 5.2rem) 0; }
+    h1 { margin-bottom: 1.1rem; font-size: clamp(2.05rem, 4.7vw, 4.25rem); line-height: 1.13; letter-spacing: -.07em; }
+    h1 span { display: block; font-size: .58em; font-weight: 500; letter-spacing: -.045em; margin-bottom: .28em; }
+    .lead { max-width: 34em; font-size: clamp(1rem, 1.4vw, 1.15rem); }
+    figure img { width: 100%; max-height: 290px; object-fit: contain; display: block; background: #292826; }
+    figcaption { display: flex; gap: .8rem; padding-top: .5rem; align-items: baseline; color: var(--muted); font-size: .84rem; }
+    .plate-code, .section-id { color: var(--teal); }
+    .index { display: flex; flex-wrap: wrap; gap: 0 clamp(1.2rem, 3vw, 3rem); border-block: 1px solid var(--ink); }
+    .index a { display: inline-flex; align-items: center; min-height: 48px; font-size: .93rem; font-weight: 650; }
+    .chapter { border-bottom: 1px solid var(--rule); padding-block: clamp(2.25rem, 5vw, 4.5rem); }
+    .section-id { margin-bottom: .3rem; }
+    h2 { font-size: clamp(1.6rem, 3vw, 2.35rem); line-height: 1.25; letter-spacing: -.045em; }
+    h3 { font-size: 1.12rem; line-height: 1.4; letter-spacing: -.025em; }
+    .intro { margin-top: .65rem; max-width: 48em; color: var(--muted); }
+    .instructions, .series, .route { display: grid; gap: clamp(1.25rem, 3.5vw, 3rem); margin-top: 1.65rem; }
+    .instructions, .route { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .series { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .instructions > div { border-top: 2px solid var(--teal); padding-top: .85rem; }
+    .instructions p { margin-top: .55rem; font-size: .96rem; }
+    kbd { padding: .04em .28em; border: 1px solid #adb8b0; border-radius: 3px; font: .83em var(--mono); white-space: nowrap; }
+    .route ol { margin-top: .75rem; padding-left: 2rem; list-style-type: decimal-leading-zero; }
+    .route li::marker { font: .78rem var(--mono); color: var(--teal); }
+    .route li, .series li, .reference { border-top: 1px solid var(--rule); }
+    .work { display: block; padding: .68rem .1rem; text-decoration: none; }
+    .work strong { display: block; font-weight: 650; line-height: 1.45; text-decoration: underline; text-decoration-color: #a1afa6; text-underline-offset: .22em; }
+    .work span { display: block; font-size: .91rem; color: var(--muted); margin-top: .27rem; }
+    .work:hover { text-decoration: none; }
+    .work:hover strong { color: var(--teal); text-decoration-color: currentColor; }
+    .decision { margin-top: 1.3rem; padding: .85rem 1.05rem; background: #e8eee7; border-left: 3px solid var(--teal); font-size: .94rem; }
+    .series ul, .reference-list { list-style: none; padding: 0; }
+    .series ul { margin-top: .75rem; }
+    .reference-list { margin-top: 1.2rem; }
+    .reference > a { display: grid; grid-template-columns: minmax(13rem, .8fr) 2fr; gap: 1rem; align-items: baseline; }
+    .reference > a span { margin: 0; }
+    .scale-links { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
+    .scale-links a { display: inline-flex; align-items: center; min-height: 44px; color: var(--teal); font-size: .9rem; }
+    .onsite { margin-top: 1.2rem; font-size: .92rem; color: var(--muted); }
+    .onsite strong { color: var(--ink); }
+    .footer { padding-block: 1rem 2rem; font-size: .8rem; color: var(--muted); }
+    @media (max-width: 760px) {
+      .hero { grid-template-columns: 1.1fr .9fr; gap: 1.25rem; }
+      .instructions, .route { grid-template-columns: 1fr; }
+      .instructions { gap: 1rem; }
+      .instructions > div { border-top-width: 1px; }
+      .work { padding-block: .62rem; }
+    }
+    @media (max-width: 560px) {
+      .hero, .series { grid-template-columns: 1fr; }
+      .hero figure { max-width: 350px; }
+      .hero img { max-height: 190px; background: #292826; }
+      .reference > a { grid-template-columns: 1fr; gap: .25rem; }
+      .footer { align-items: baseline; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#guide">본문으로 건너뛰기</a>
+  <header class="shell mast">
+    <span class="brand" lang="en">BEYOND THE KNOWN</span>
+    <a href="index.html?intro=skip">START 화면으로</a>
+  </header>
+  <main class="shell" id="guide">
+    <div class="hero">
+      <div>
+        <h1><span>초보자를 위한</span> 우주 탐사 가이드</h1>
+        <p class="lead">사람이 이주할 곳을 찾기 위해 로버가 먼저 네 행성을 탐사합니다. 처음에는 로버가 고른 길을 따라가 보세요. 바퀴가 멈춘 곳마다 무엇을 관측하는지 살피면, 마지막 행성에서 내릴 선택이 보입니다.</p>
+      </div>
+      <figure>
+        <img src="assets/preview/rover-fd0f0452e3ca.webp" width="1320" height="864" alt="여섯 바퀴로 이동하고 차체 위의 두 카메라로 지표를 살피는 탐사 로버">
+        <figcaption><span class="plate-code">TR-R01</span> 탐사선 TR-Q1에 실려 네 행성을 방문하는 로버</figcaption>
+      </figure>
+    </div>
+    <nav class="index" aria-label="가이드 목차">
+      <a href="#controls">처음 관람할 때</a><a href="#sitemap">본편 사이트맵</a>
+      <a href="#series">독립 작품</a><a href="#resources">기록과 기체</a>
+    </nav>
+    <section class="chapter" id="controls" aria-labelledby="controls-title">
+      <h2 id="controls-title">처음 관람할 때</h2>
+      <div class="instructions">
+        <div>
+          <h3>자동 탐사로 시작하기</h3>
+          <p>오프닝에서 <b>START</b>를 누르면 워프를 지나 첫 행성에 도착합니다. 조작하지 않아도 로버가 움직입니다. 로버가 멈추면 카메라가 향하는 지표를 살펴보세요.</p>
+        </div>
+        <div>
+          <h3>키보드로 운전하기</h3>
+          <p>행성 1~3에서는 <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> 또는 방향키로 운전합니다. <kbd>C</kbd>는 시점 변경, <kbd>Space</kbd>는 자동 탐사 복귀입니다. 현재 행성 탐사를 마치려면 <kbd>=</kbd>를 누르세요.</p>
+        </div>
+        <div>
+          <h3>터치 화면에서 운전하기</h3>
+          <p>행성 1~3에서는 <b>MANUAL</b>을 누르고 기기를 기울이거나 조향 패드를 드래그하세요. <b>AUTO</b>로 자동 탐사에 복귀합니다. 행성 4에서는 위아래로 밀어 달리고 좌우로 방향을 바꿉니다. 빠르게 세 번 터치하면 탐사가 끝납니다.</p>
+        </div>
+      </div>
+    </section>
+    <section class="chapter" id="sitemap" aria-labelledby="sitemap-title">
+      <p class="section-id" lang="en">SITEMAP</p>
+      <h2 id="sitemap-title">본편 관람 순서</h2>
+      <p class="intro">처음부터 보려면 오프닝을, 다시 보고 싶은 장면이 있다면 그 제목을 누르세요.</p>
+      <div class="route">
+        <div>
+          <h3>첫 두 행성</h3>
+          <ol>
+            <li><a class="work" href="index.html"><strong>오프닝</strong><span>설계도에 나타난 로버의 바퀴와 카메라를 보고 출발합니다.</span></a></li>
+            <li><a class="work" href="planet-01.html"><strong>행성 1 · 지표의 경사</strong><span>두 지점의 사진과 기울기를 비교해 로버가 지나갈 길을 살핍니다.</span></a></li>
+            <li><a class="work" href="space-01.html"><strong>첫 번째 항행</strong><span>로버를 실은 TR-Q1의 선체에서 시선이 서서히 멀어집니다.</span></a></li>
+            <li><a class="work" href="planet-02.html"><strong>행성 2 · 물의 흔적</strong><span>능선과 바람그늘에서 반사된 빛을 비교해 암석에 남은 물의 흔적을 찾습니다.</span></a></li>
+          </ol>
+        </div>
+        <div>
+          <h3>다음 두 행성</h3>
+          <ol start="5">
+            <li><a class="work" href="space-02.html"><strong>두 번째 항행</strong><span>탐사선 하부의 그늘과 그 너머로 움직이는 행성을 번갈아 보세요.</span></a></li>
+            <li><a class="work" href="planet-03.html"><strong>행성 3 · 갈라진 암반</strong><span>세 곳에서 촬영한 바위를 보고 균열이 이어지는 자리를 찾습니다.</span></a></li>
+            <li><a class="work" href="space-03.html"><strong>세 번째 항행</strong><span>기체가 시야를 벗어난 뒤에도 화면에 남는 행성의 가장자리를 따라갑니다.</span></a></li>
+            <li><a class="work" href="planet-04.html"><strong>행성 4 · 마지막 후보지</strong><span>분지의 관측 지점을 돌며 설비를 놓을 저지대와 보존할 동쪽 지층을 살핍니다.</span></a></li>
+          </ol>
+        </div>
+        <div>
+          <h3>이주와 정착</h3>
+          <ol start="9">
+            <li><a class="work" href="migration.html"><strong>이주선 함대</strong><span>성간 이주선과 지원 함선으로 이뤄진 여섯 척의 함대가 사람과 거주 모듈, 정착 설비를 싣고 항해합니다.</span></a></li>
+            <li data-guide-arrival><a class="work" href="arrival.html"><strong>도착 · 첫 새벽</strong><span>함대가 도착합니다. 시설이 들어서기 전, 빈 분지와 동쪽 능선의 위치를 눈에 담아 두세요.</span></a></li>
+            <li data-guide-terraform><a class="work" href="terraform.html"><strong>정착 준비</strong><span>무인 기체가 거주 모듈을 설치합니다. 전력과 환기를 확인한 뒤 첫 대원이 착륙합니다.</span></a></li>
+            <li><a class="work" href="end.html"><strong>엔딩</strong><span>카메라가 정착지를 떠나면서 설비를 보던 자리에 밤하늘이 펼쳐집니다.</span></a></li>
+          </ol>
+        </div>
+      </div>
+      <p class="decision"><strong>행성 4에서 길이 갈립니다.</strong> ‘기록을 남기고 탐사 종료’를 누르면 관측 기록을 남기고 여정을 마칩니다. ‘이곳을 첫 정착 시도지로 선택’을 누르면 이주선 함대의 항해가 이어집니다.</p>
+    </section>
+    <section class="chapter" id="series" aria-labelledby="series-title">
+      <h2 id="series-title">독립 작품</h2>
+      <p class="intro">원하는 작품부터 열어 보세요. 화면을 밀거나 누른 뒤 손을 떼면, 내 움직임이 빛과 항로에 어떤 흔적을 남겼는지 볼 수 있습니다. 휴대전화에서는 가로 화면을 권합니다.</p>
+      <div class="series">
+        <div>
+          <h3>관측의 조건</h3>
+          <ul>
+            <li><a class="work" href="observe/fold.html"><strong>FOLD</strong><span>화면을 위로 밀었다가 아래로 당겨 두 갈래의 빛이 겹치고 다시 벌어지는 지점을 찾아보세요.</span></a></li>
+            <li><a class="work" href="observe/frame_drag.html"><strong>FRAME DRAG</strong><span>바깥층을 왼쪽으로 밀고 기다려 보세요. 손을 놓은 뒤에도 층 사이에 틈이 남습니다.</span></a></li>
+            <li data-guide-echo><a class="work" href="observe/echo.html"><strong>ECHO</strong><span>관측점을 옮긴 뒤 손을 떼세요. 늦게 도착한 두 신호가 어디에서 겹치는지 살펴보세요.</span></a></li>
+            <li><a class="work" href="observe/occlusion.html"><strong>OCCLUSION</strong><span>화면을 길게 누르고 어둠의 가장자리를 보세요. 다시 누르면 어느 쪽 빛이 먼저 돌아올까요?</span></a></li>
+          </ul>
+        </div>
+        <div>
+          <h3>항해의 조건</h3>
+          <ul>
+            <li data-guide-transfer><a class="work" href="voyage/transfer.html"><strong>TRANSFER</strong><span>짧게 드래그해 추진한 뒤 손을 떼세요. 예상 궤도와 실제 항적을 비교해 보세요.</span></a></li>
+            <li><a class="work" href="voyage/delay.html"><strong>DELAY</strong><span>짧게, 길게, 다시 짧게 누르세요. 떠난 신호가 어떤 박자로 돌아오는지 기다려 보세요.</span></a></li>
+            <li><a class="work" href="voyage/abyss.html"><strong>ABYSS</strong><span>중심으로 조금 밀었다가 물러서 보세요. 더 깊이 들어갔을 때도 되돌아올 수 있을까요?</span></a></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+    <section class="chapter" id="resources" aria-labelledby="resources-title">
+      <h2 id="resources-title">기록과 기체</h2>
+      <ul class="reference-list">
+        <li class="reference"><a class="work" href="field-archive.html?from=guide.html"><strong>FIELD ARCHIVE · 탐사 기록실</strong><span>행성과 좌표를 골라 로버가 남긴 사진을 봅니다. 기체의 작업 기록과 정착 전후의 풍경도 이곳에서 비교할 수 있습니다.</span></a></li>
+        <li class="reference">
+          <a class="work" href="preview.html?from=guide.html"><strong>PREVIEW · 기체 도감</strong><span>행성 간 탐사선과 로버, 정착 지원 장비의 역할을 살펴보세요. 그다음에는 함대를 이루는 성간 이주선과 지원 함선의 크기를 비교해 보세요.</span></a>
+          <nav class="scale-links" aria-label="기체 크기 비교 도판 바로가기">
+            <a href="preview.html?from=guide.html#scale-ground" aria-label="01 행성 운용체 크기 비교">01 · 행성 운용체</a>
+            <a href="preview.html?from=guide.html#scale-fleet" aria-label="02 이주선 함대 크기 비교">02 · 이주선 함대</a>
+          </nav>
+        </li>
+      </ul>
+      <p class="onsite"><strong>전시장 체험 · A WORLD, STILL UNKNOWN.</strong> 전시장 iMac에서는 행성을 골라 로버의 1인칭 시점으로 달릴 수 있습니다. 흰 수평선과 청록색 기울기선을 비교하면서 지형을 읽어 보세요.</p>
+    </section>
+  </main>
+  <footer class="shell footer"><span>김건우 제20회 개인전</span><a href="#guide">가이드 맨 위로</a></footer>
+</body>
+</html>

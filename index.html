@@ -620,7 +620,7 @@
         transform: none;
         width: 100%;
         max-width: none;
-        margin-top: clamp(17px, 2.7vh, 26px);
+        margin-top: 4px;
         font-family: "Noto Sans KR", "Apple SD Gothic Neo", sans-serif;
         font-size: 12px;
         line-height: 1.45;
@@ -768,7 +768,7 @@
           width: 100%;
           margin: 0;
           grid-column: 2;
-          grid-row: 3 / 6;
+          grid-row: 4 / 7;
         }
         body.ti-mobile #ti-prologue .controls .mobile-controls {
           grid-template-columns: 1fr;
@@ -783,12 +783,17 @@
           margin-top: 3px;
           line-height: 1.4;
         }
+        body.ti-mobile #ti-guide-link {
+          grid-column: 2;
+          grid-row: 3;
+          margin-top: 0;
+        }
         body.ti-mobile #ti-restart {
           position: relative;
           right: auto;
           bottom: auto;
           grid-column: 2;
-          grid-row: 6;
+          grid-row: 7;
           margin: 8px auto 0;
         }
       }
@@ -807,6 +812,31 @@
       }
       #opening-error[hidden] {
         display: none;
+      }
+      #ti-guide-link {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: fit-content;
+        max-width: 100%;
+        min-height: 44px;
+        margin: 6px auto 0;
+        padding: 0 4px;
+        color: #becbc9;
+        font: 400 13px/1.5 "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+        text-align: center;
+        text-decoration: underline;
+        text-decoration-color: #738785;
+        text-underline-offset: 4px;
+        word-break: keep-all;
+      }
+      #ti-guide-link:hover, #ti-guide-link:focus-visible {
+        color: #e4f5f1;
+        text-decoration-color: currentColor;
+      }
+      #ti-guide-link:focus-visible {
+        outline: 1px solid currentColor;
+        outline-offset: -1px;
       }
       #ti-restart {
         display: block;
@@ -1107,6 +1137,7 @@ body[data-return-base] .topbar {
         <button id="ti-mobile-start" class="skip" type="button" disabled>
           <span>START</span>
         </button>
+        <a id="ti-guide-link" href="guide.html">초보자를 위한 우주 탐사 가이드</a>
         <button
           id="ti-restart"
           type="button"
@@ -19942,7 +19973,7 @@ animejs/dist/modules/index.js:
       <a
       id="vehicle-preview-link"
       href="preview.html?from=index.html"
-      aria-label="로버 · 탐사선 · 이주선 외장 보기"
+      aria-label="행성 운용체와 이주선 함대 도감 보기"
       >PREVIEW</a
     ></nav><script id="visitor-navigation">
       (function enhanceVisitorNavigation() {
