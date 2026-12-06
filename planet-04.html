@@ -243,6 +243,10 @@
         }
       }
       body[data-limb-entry] #intro { opacity: 0; transition: none; }
+      /* The veil and the title fade on separate curves: the words leave while the
+         ground behind them is still dark, so they never sit on the bright basin. */
+      #intro { background: rgb(3 5 7 / calc(0.85 * var(--intro-veil, 1))); }
+      #intro > div { opacity: var(--intro-text, 1); }
     </style>
     <style>
       #vehicle-preview-link {
@@ -398,6 +402,7 @@ body[data-return-base] .topbar {
   padding-inline: max(var(--pad), calc((100% - 1320px) / 2 + var(--pad)));
 }
 </style>
+    <script src="venue.js" defer></script>
 </head>
   <body>
     <div class="matte top"></div>
@@ -53089,6 +53094,7 @@ function showCandidateReview() {
   const choose = document.createElement("button");
   choose.type = "button";
   choose.textContent = "이곳을 첫 정착 시도지로 선택";
+    choose.dataset.venueAuto = "settle";
   choose.addEventListener("click", () => go(true));
   const finish = document.createElement("button");
   finish.type = "button";
@@ -53378,7 +53384,12 @@ function render(dt = 0, vehicleStateReady = false) {
   const opacity = limbEntry ? MathUtils.smoothstep(state.seconds, 1.9, 3.5) * (1 - MathUtils.smoothstep(state.seconds, 6, 9)) : 1 - MathUtils.smoothstep(state.seconds, 4, 9);
   if (opacity !== introOpacity) {
     introOpacity = opacity;
-    intro.style.opacity = String(opacity);
+    intro.style.opacity = opacity > 0.001 ? "1" : "0";
+    intro.style.setProperty("--intro-veil", opacity.toFixed(3));
+    intro.style.setProperty(
+      "--intro-text",
+      MathUtils.clamp(opacity * 2.5 - 1.5, 0, 1).toFixed(3),
+    );
   }
 }
 function pause() {

@@ -56340,6 +56340,7 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
         ],
       },
       why = reasons[reason] ?? reasons.api;
+    if (unreachedSurface(why)) return;
     document.body.innerHTML = `
     <div class="bar t"></div><div class="bar b"></div>
     <div style="position:fixed;inset:0;background:#050506;display:flex;flex-direction:column;
@@ -56353,6 +56354,74 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
       ${recoveryNavigation()}
     </div>`;
     bindRecovery();
+  }
+  // Without WebGPU the surface field cannot be computed. Instead of a technical
+  // dead end, the planet stays dark (or plays a recorded survey if one is placed at
+  // assets/fallback/planet-0N.mp4) and the voyage continues to the next passage.
+  function unreachedSurface(why) {
+    let match = location.pathname.match(/planet-0([1-3])\.html$/);
+    if (!match) return !1;
+    let n = match[1],
+      next = new URL(`space-0${n}.html`, location.href);
+    next.search = location.search;
+    let reduced = matchMedia?.("(prefers-reduced-motion: reduce)").matches,
+      HOLD = 14e3,
+      leaving = !1,
+      timer = 0,
+      go = () => {
+        leaving || ((leaving = !0), clearTimeout(timer), location.assign(next.href));
+      };
+    document.title = `BEYOND THE KNOWN - A Terraforming Project · Planet 0${n}`;
+    document.body.innerHTML = `
+    <div class="bar t"></div><div class="bar b"></div>
+    <video id="ti-unreached-record" muted playsinline preload="auto"
+      style="position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#050506;opacity:0;transition:opacity 2.4s ease"></video>
+    <section id="ti-unreached" aria-live="polite" style="position:fixed;inset:0;background:transparent;display:flex;flex-direction:column;
+      justify-content:center;padding:0 12vw;gap:12px;pointer-events:none;
+      font-family:'Noto Sans KR','Apple SD Gothic Neo',sans-serif;color:#8a9099;transition:justify-content 0s">
+      <div style="font-family:'DM Mono',ui-monospace,monospace;font-size:10px;letter-spacing:.22em;color:#6c727a">PLANET 0${n} · NO SURFACE SIGNAL</div>
+      <p style="margin:0;font-size:14px;line-height:2;color:#d9dde2;max-width:34em;word-break:keep-all">이 기기에서는 행성의 지표를 계산할 수 없습니다.<br>로버가 닿지 못한 땅은 어둠으로 남겨 두고, 다음 항행으로 이어집니다.</p>
+      <p style="margin:0;font-size:11px;line-height:1.8;color:#6c727a;max-width:52ch">This device cannot compute the planet’s surface. The unreached ground stays dark, and the voyage continues.</p>
+      <div aria-hidden="true" style="width:120px;height:1px;background:#1d2126;margin-top:6px"><div id="ti-unreached-time" style="width:0;height:1px;background:#8a9099"></div></div>
+      <nav aria-label="탐사 이어가기" style="display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:4px;pointer-events:auto;font-size:12px">
+        <a id="ti-unreached-next" href="${next.href}" style="display:inline-flex;align-items:center;min-height:44px;color:#d9dde2">다음 항행으로</a>
+        <button id="ti-retry" type="button" style="min-height:44px;padding:0;background:transparent;border:0;color:#8a9099;font:inherit;cursor:pointer">다시 시도</button>
+        <a href="index.html?intro=skip" style="display:inline-flex;align-items:center;min-height:44px;color:#8a9099">처음으로</a>
+      </nav>
+      <div id="fh-gate" style="font-family:'DM Mono',ui-monospace,monospace;font-size:9px;letter-spacing:.16em;color:#3a3f45">${why[0]} · WEBGPU REQUIRED</div>
+    </section>`;
+    bindRecovery();
+    document.getElementById("ti-unreached-next").addEventListener("click", (event) => {
+      (event.preventDefault(), go());
+    });
+    let bar = document.getElementById("ti-unreached-time"),
+      countdown = () => {
+        (clearTimeout(timer), (timer = setTimeout(go, HOLD)));
+        bar &&
+          !reduced &&
+          bar.animate([{ width: "0" }, { width: "100%" }], { duration: HOLD, fill: "forwards" });
+      },
+      video = document.getElementById("ti-unreached-record"),
+      panel = document.getElementById("ti-unreached"),
+      fallbackTimer = setTimeout(countdown, 2500);
+    return (
+      video.addEventListener("playing", () => {
+        (clearTimeout(fallbackTimer),
+          clearTimeout(timer),
+          (video.style.opacity = "1"),
+          (panel.style.justifyContent = "flex-end"),
+          (panel.style.paddingBottom = "12vh"),
+          (panel.style.background = "linear-gradient(transparent 55%, rgba(5,5,6,.72))"));
+      }),
+      video.addEventListener("ended", go),
+      video.addEventListener("error", () => {
+        (clearTimeout(fallbackTimer), countdown());
+      }),
+      (video.src = `assets/fallback/planet-0${n}.mp4`),
+      video.play?.().catch(() => {}),
+      console.warn("[BEYOND THE KNOWN] WebGPU unavailable:", why[0]),
+      !0
+    );
   }
   function fatal(err, where = "") {
     window.TI_READY = !0;
