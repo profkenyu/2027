@@ -1155,17 +1155,6 @@
         will-change: transform, filter;
         animation: ti-entry-receiver-lock 3s steps(1, end) both;
       }
-      body.ti-ground-arrival {
-        --ti-arrival-fade: 0.55s;
-      }
-      body.ti-ground-arrival #gl,
-      body.ti-ground-arrival #ti-entry-veil::before {
-        animation: none;
-        will-change: auto;
-      }
-      body.ti-ground-arrival #ti-entry-veil::before {
-        opacity: 0;
-      }
       @keyframes ti-entry-static {
         0% {
           transform: translateY(-1px);
@@ -2565,8 +2554,8 @@ body[data-return-base] .topbar {
       (function () {
         var a = document.getElementById("arrive"),
           d = document.getElementById("depart");
-        window.TI_REVEAL_PLANET = function () {
-          a.style.transition = "opacity var(--ti-arrival-fade, 1.2s) ease";
+        window.TI_REVEAL_PLANET = function (fresh) {
+          a.style.transition = fresh ? "opacity .55s ease" : "opacity 1.2s ease";
           a.style.opacity = "0";
         };
         addEventListener("pageshow", function (e) {

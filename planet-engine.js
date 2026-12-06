@@ -61400,7 +61400,6 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
     },
     CAMERA_SHOTS = Object.freeze({
       WIDE: "01 · ULTRAWIDE / ROVER + WIRE LANDER",
-      GROUND: "OPENING · FRONT WHEEL / LANDING SITE",
       REAR: "OP · REAR / ROVER FOLLOW",
       MAST: "OP · ROVER POV / 8MM WIDE",
       MACRO: "02 · MACRO / WHEEL + SPECIMEN",
@@ -61616,13 +61615,12 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
       setIntro(active) {
         ((this.introActive = !!active), active && (this.manualShot = null));
       }
-      setOpening(active, groundArrival = null) {
-        this.groundArrival = groundArrival;
+      setOpening(active) {
         ((this.openingActive = !!active), active && (this.manualShot = null));
       }
       desiredShot() {
         if (this.introActive) return "rear";
-        if (this.openingActive) return this.groundArrival ? "ground" : "wide";
+        if (this.openingActive) return "wide";
         if (this.voyage.active)
           return ["lift", "transit", "descent"].includes(this.voyage.phase) ? "ascent" : "return";
         if (this.docking.started) return "return";
@@ -61648,7 +61646,7 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
             : "rear";
       }
       transitionKind(from, to) {
-        return from === "ground" || to === "ground" || to === "rear" ||
+        return to === "rear" ||
           to === "mast" ||
           to === "macro" ||
           to === "tele" ||
@@ -61711,7 +61709,6 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
         }
         if (((this.rover.group.visible = this.docking.phase !== "docked"), shot === "rear"))
           this.rear(now2);
-        else if (shot === "ground") this.groundLevelOpening(now2);
         else if (shot === "macro") this.macro(now2);
         else if (shot === "tele") this.telephoto(now2);
         else if (shot === "return")
@@ -61729,7 +61726,7 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
               (this.camera.fov = MathUtils.lerp(rearFov, this.camera.fov, blend)));
           } else this.lowSide(now2);
         else shot === "ascent" ? this.underside(now2) : this.ultrawide(now2);
-        (shot !== "ground" && this.applyPortraitSafeFrame(shot),
+        (this.applyPortraitSafeFrame(shot),
           this.camera.position.copy(this._camera),
           this.camera.up.set(0, 1, 0),
           this.camera.lookAt(this._aim),
@@ -61761,109 +61758,6 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
             .add(this.camera.position),
           this.focus.copy(this._aim),
           (this.rover.group.visible = !1));
-      }
-      frameLandingSite(aspect) {
-        const close = Math.max(3.5, 2.38 / aspect);
-        let frame = this.landingAngle(aspect, close, 1.4);
-        // Keep the close shot whenever possible. A crest between the two
-        // vehicles occasionally needs a longer sightline from higher ground.
-        for (const [scale, lift] of [[1.6, 1.4], [2.5, 4.0], [3.2, 4.0]]) {
-          if (frame.framingError === 0) break;
-          const candidate = this.landingAngle(aspect, close * scale, lift);
-          if (candidate.framingError < frame.framingError) frame = candidate;
-        }
-        return frame;
-      }
-      landingAngle(aspect, distance, maxLift) {
-        const { track, wheelBase } = cfg().vehicle.chassis;
-        const rover = this.rover.pos;
-        const lander = this.lander.group.position;
-        const heading = this.rover.heading;
-        const forward = new Vector3(-Math.sin(heading), 0, -Math.cos(heading));
-        const roverRight = new Vector3(-forward.z, 0, forward.x);
-        const bearing = new Vector3(lander.x - rover.x, 0, lander.z - rover.z).normalize();
-        const fov = 62;
-        const tanV = Math.tan(MathUtils.degToRad(fov / 2));
-        const tanH = tanV * aspect;
-        // Plan the sightlines to the wheel and lander at 25% and 70% of frame width.
-        const landerAngle = Math.atan(0.40 * tanH);
-        const separation = landerAngle + Math.atan(0.50 * tanH);
-        const wheelSight = bearing.clone().applyAxisAngle(arrivalUp, separation);
-        const nearSide = wheelSight.dot(roverRight) > 0 ? -1 : 1;
-        const wheel = new Vector3(rover.x, 0, rover.z)
-          .addScaledVector(forward, wheelBase).addScaledVector(roverRight, nearSide * track);
-        bearing.set(lander.x - wheel.x, 0, lander.z - wheel.z);
-        const correction = Math.asin(Math.min(0.95, distance * Math.sin(separation) / bearing.length()));
-        wheelSight.copy(bearing).normalize().applyAxisAngle(arrivalUp, separation + correction);
-        const eye = wheel.clone().addScaledVector(wheelSight, -distance);
-        const gaze = new Vector3(lander.x - eye.x, 0, lander.z - eye.z)
-          .normalize().applyAxisAngle(arrivalUp, landerAngle);
-        const rail = new Vector3(gaze.z, 0, -gaze.x).multiplyScalar(Math.min(0.42, distance * tanH * 0.18));
-        eye.y = 0.62 + Math.max(
-          this.heightAt(eye.x, eye.z),
-          this.heightAt(eye.x + rail.x / 2, eye.z + rail.z / 2),
-          this.heightAt(eye.x + rail.x, eye.z + rail.z),
-        );
-        // If the site is in a hollow, lift only enough to see the upper hull.
-        const maxEyeY = eye.y + maxLift;
-        const hullY = lander.y + 4.5;
-        let roofClearanceY = -Infinity;
-        const samples = maxLift > 1.4 ? 48 : 24;
-        for (let i = 1; i < samples; i++) {
-          const t = i / samples;
-          const x = MathUtils.lerp(eye.x, lander.x, t);
-          const z = MathUtils.lerp(eye.z, lander.z, t);
-          const ground = this.heightAt(x, z) + 0.12;
-          const requiredY = (ground - t * hullY) / (1 - t);
-          roofClearanceY = Math.max(roofClearanceY, (ground - t * (lander.y + 5.45)) / (1 - t));
-          eye.y = Math.min(maxEyeY, Math.max(eye.y, requiredY));
-        }
-
-        // Sample the generated ground once per framing, along the index warp's
-        // final screen ray (0.535, 0.466). Its highest slope is the visible ridge.
-        const ridgeAngle = Math.atan(0.070 * tanH);
-        const ridgeRay = gaze.clone().applyAxisAngle(arrivalUp, -ridgeAngle);
-        const halfSpan = cfg().clipmap.span * 0.48;
-        const edgeDistance = (offset, dir) => Math.abs(dir) < 1e-6
-          ? Infinity : (halfSpan - Math.sign(dir) * offset) / Math.abs(dir);
-        const far = Math.min(edgeDistance(eye.x - rover.x, ridgeRay.x), edgeDistance(eye.z - rover.z, ridgeRay.z));
-        const ridge = [];
-        for (let d = 1; d <= far; d += Math.max(0.55, d * 0.035)) {
-          const y = this.heightAt(eye.x + ridgeRay.x * d, eye.z + ridgeRay.z * d);
-          ridge.push({ d, y });
-        }
-        const pitchAt = (height) => {
-          let slope = -Infinity;
-          for (const { d, y } of ridge) slope = Math.max(slope, (y - height) / d);
-          return Math.atan2(slope, Math.cos(ridgeAngle)) - Math.atan(0.068 * tanV);
-        };
-        // On downhill ground the skyline can fall below the wheel. Adjust the
-        // rail height against both bearings, keeping the hub in the foreground.
-        const hubY = this.heightAt(wheel.x, wheel.z) + cfg().vehicle.chassis.wheelR;
-        const depth = (wheel.x - eye.x) * gaze.x + (wheel.z - eye.z) * gaze.z;
-        const hubAngle = Math.atan(-0.24 * tanV); // at least 62% down the frame
-        let pitch = pitchAt(eye.y);
-        for (let i = 0; i < 3; i++) {
-          const requiredY = Math.min(maxEyeY + 0.4, hubY - depth * Math.tan(pitch + hubAngle));
-          if (requiredY <= eye.y + 0.005) break;
-          eye.y = requiredY;
-          pitch = pitchAt(eye.y);
-        }
-        gaze.y = Math.tan(pitch);
-        const hubScreenY = 0.5 - Math.tan(Math.atan2(hubY - eye.y, depth) - pitch) / (2 * tanV);
-        const framingError = Math.max(0, hubScreenY - 0.86, 0.55 - hubScreenY)
-          + Math.max(0, roofClearanceY - eye.y) / distance;
-        return { aspect, eye, gaze, rail, fov, framingError };
-      }
-      groundLevelOpening(now2) {
-        const shot = this.groundArrival;
-        const aspect = this.camera.aspect;
-        if (shot.frame?.aspect !== aspect) shot.frame = this.frameLandingSite(aspect);
-        const { eye, gaze, rail, fov } = shot.frame;
-        const glide = this.reducedMotion ? 0 : MathUtils.smootherstep(now2 - shot.t0, 1000, 5500);
-        this._camera.copy(eye).addScaledVector(rail, glide);
-        this._aim.copy(this._camera).addScaledVector(gaze, 3.5);
-        this.camera.fov = fov;
       }
       ultrawide(now2) {
         let l = this.lander.group.position,
@@ -70180,7 +70074,6 @@ function candidateEvidence(missions = {}) {
       released = !1,
       missionCompletionRequested = !1,
       prologuePhase = "boot",
-      entryRevealRequested = !1,
       soundControl = null,
       fieldArchiveControl = null,
       greenControl = null,
@@ -71047,30 +70940,29 @@ function candidateEvidence(missions = {}) {
       controlsReady: document.body.classList.contains("ti-prologue-released"),
       soundDisabled: soundControl.disabled,
     });
-    function beginPlanetExperience(groundArrival = false) {
-      document.body.classList.toggle("ti-ground-arrival", groundArrival);
-      ((entryRevealRequested = !0),
-        window.TI_REVEAL_PLANET?.(),
-        (prologuePhase = "released"),
-        (released = !0),
-        setExperienceControlsReady(!0),
-        shotDirector.setIntro(!1),
-        (rover.auto = !1),
-        (rover.missionHold = !0),
-        (rover.scriptedDrive = { throttle: 0, steer: 0 }),
-        rover.setViewMode("rear"));
-      let now2 = performance.now();
-      ((openingShot = { t0: now2 }),
-        shotDirector.setOpening(!0, groundArrival ? openingShot : null),
-        entryRevealRequested &&
-          (document.body.classList.remove("ti-entry-blackout"),
-          document.body.classList.add("ti-entry-revealing"),
-          animeRituals.beginManualReceiverLock()),
-        (driveReleaseAt = now2 + (groundArrival ? OPENING_CAMERA_MS : BLUEPRINT_BREATH_MS)),
-        lander.purge?.reset(now2),
-        (nextAutoPauseAt = driveReleaseAt + 32e3),
-        (kiosk.last = now2),
-        archiveMode && showArchiveCue());
+    function beginPlanetExperience(fresh = false) {
+      window.TI_REVEAL_PLANET?.(fresh);
+      prologuePhase = "released";
+      released = true;
+      setExperienceControlsReady(true);
+      shotDirector.setIntro(false);
+      rover.auto = false;
+      rover.missionHold = true;
+      rover.scriptedDrive = { throttle: 0, steer: 0 };
+      rover.setViewMode("rear");
+      const now2 = performance.now();
+      openingShot = { t0: now2 };
+      shotDirector.setOpening(true);
+      document.body.classList.remove("ti-entry-blackout");
+      if (!fresh) {
+        document.body.classList.add("ti-entry-revealing");
+        animeRituals.beginManualReceiverLock();
+      }
+      driveReleaseAt = now2 + BLUEPRINT_BREATH_MS;
+      lander.purge?.reset(now2);
+      nextAutoPauseAt = driveReleaseAt + 32e3;
+      kiosk.last = now2;
+      if (archiveMode) showArchiveCue();
     }
     function activateArrivalMission(key3, now2) {
       let planet = PLANETS[key3];

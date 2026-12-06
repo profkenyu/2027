@@ -2554,8 +2554,8 @@ body[data-return-base] .topbar {
       (function () {
         var a = document.getElementById("arrive"),
           d = document.getElementById("depart");
-        window.TI_REVEAL_PLANET = function () {
-          a.style.transition = "opacity 1.2s ease";
+        window.TI_REVEAL_PLANET = function (fresh) {
+          a.style.transition = fresh ? "opacity .55s ease" : "opacity 1.2s ease";
           a.style.opacity = "0";
         };
         addEventListener("pageshow", function (e) {
