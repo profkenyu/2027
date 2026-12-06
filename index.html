@@ -234,10 +234,26 @@
         font-size: clamp(14px, 1.5vw, 20px);
         font-weight: 700;
         letter-spacing: 0.28em;
-        color: #c0152a;
+        color: #e4e7ea;
         text-transform: none;
         line-height: 1.7;
         overflow-wrap: anywhere;
+      }
+      #ti-prologue h1 .ti-title-line {
+        display: block;
+      }
+      #ti-prologue h1 .ti-title-line + .ti-title-line {
+        margin-bottom: clamp(6px, 1.1vh, 12px);
+        font-weight: 400;
+        color: #9aa1a8;
+      }
+      #ti-prologue h1 .ti-title-sep {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
       }
       #ti-prologue.ti-title-rebinding h1 {
         opacity: var(--ti-title-heading, 0);
@@ -254,8 +270,8 @@
       }
       #ti-prologue .en {
         margin-top: clamp(14px, 2.4vh, 22px);
-        font-family: "Cormorant Garamond", "Times New Roman", serif;
-        font-size: clamp(14px, 1.25vw, 17px);
+        font-family: "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", Arial, sans-serif;
+        font-size: clamp(13px, 1.15vw, 15.5px);
         font-weight: 300;
         line-height: 1.7;
         letter-spacing: 0.015em;
@@ -1078,6 +1094,7 @@ body[data-return-base] .topbar {
   padding-inline: max(var(--pad), calc((100% - 1320px) / 2 + var(--pad)));
 }
 </style>
+    <script src="venue.js" defer></script>
 </head>
   <body
     ><img
@@ -1094,7 +1111,7 @@ body[data-return-base] .topbar {
     <div id="depart"></div>
     <section id="ti-prologue" aria-label="BEYOND THE KNOWN - A Terraforming Project prologue">
       <div class="inner">
-        <h1>BEYOND THE KNOWN - A Terraforming Project</h1>
+        <h1><span class="ti-title-line">BEYOND THE KNOWN</span><span class="ti-title-sep"> - </span><span class="ti-title-line">A Terraforming Project</span></h1>
         <p class="ko">
           인류는 이주 가능성을 살피기 위해 네 후보 행성에 무인 탐사선을 보낸다. 로버가 수집한 지표
           탐사 기록은 정착 가능성을 판단하는 근거가 된다.
