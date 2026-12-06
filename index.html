@@ -341,6 +341,9 @@
       body.ti-blueprints-out #ti-prologue {
         background: #050506;
       }
+      body.ti-bay-pov-hold.ti-prologue-reading #ti-prologue {
+        background: rgba(5, 5, 6, 0.56);
+      }
       #ti-prologue #ti-start,
       #ti-prologue #ti-mobile-start {
         --start-size: 72px;
@@ -971,24 +974,6 @@
       body #ti-restart {
         font-size: 10px;
       }
-      body #ti-opening-blueprints .bp-head,
-      body #ti-opening-blueprints .bp-view-label,
-      body #ti-opening-blueprints .bp-index,
-      body #ti-opening-blueprints .bp-summary,
-      body #ti-opening-blueprints dt,
-      body #ti-opening-blueprints dd,
-      body #ti-opening-blueprints .bp-parts,
-      body #ti-opening-blueprints .bp-foot,
-      body #ti-opening-blueprints .bp-noise::before,
-      body #ti-opening-blueprints .bp-noise::after {
-        font-size: var(--site-type-min);
-      }
-      body #ti-opening-blueprints .bp-spec {
-        overflow: auto;
-      }
-      body #ti-opening-blueprints .bp-spec > * {
-        flex-shrink: 0;
-      }
       @media (max-height: 700px) {
         body #ti-prologue h1 {
           font-size: 9.5px;
@@ -1199,50 +1184,73 @@ body[data-return-base] .topbar {
             : "mid";
       }
 
-      // exhibition-source/works/opening/bay-sequence.js
-      var project = (x, y, z) => [x * 0.62 + z * 0.785, -y * 0.875 + x * 0.38 - z * 0.3],
-        smooth = (a, b, t) => {
+      // exhibition-source/works/opening/bay-pov-sequence.js
+      // TR-Q1 wireframe -> hull dissolves -> TR-R01 revealed -> camera to rover rear -> mast POV -> pan to ramp.
+      // Raw WebGL line renderer: one buffer, one draw call, per-group alpha/colour uniforms.
+      var smooth = (a, b, t) => {
           let n = Math.max(0, Math.min(1, (t - a) / (b - a)));
           return n * n * (3 - 2 * n);
-        };
-      function box(x0, y0, z0, x1, y1, z1) {
-        let p = Array.from({ length: 8 }, (_, i) =>
-            project(i & 1 ? x1 : x0, i & 2 ? y1 : y0, i & 4 ? z1 : z0),
-          ),
-          path = new Path2D();
-        for (let i = 0; i < 8; i++)
-          for (let bit of [1, 2, 4]) i & bit || (path.moveTo(...p[i]), path.lineTo(...p[i | bit]));
-        return path;
+        },
+        POV_DURATION = 9600,
+        // group ids: 0-5 wheels, 6 rover body, 7 mast, 8 lander core, 9 legs, 10 hull, 11 bay + ramp
+        POV_COLORS = [
+          "#789c9f", "#789c9f", "#789c9f", "#aad6d7", "#aad6d7", "#aad6d7",
+          "#8fb2b6", "#bdedeb", "#5d8489", "#4b7176", "#477379", "#a7c4c8",
+        ].map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)),
+        POV_LENS = { k1: 0.18, k2: 0.02 },
+        // Camera keys in bay space (rover stowed facing the bulkhead, rear to the ramp).
+        POV_KEYS = [
+          { t: 0, p: [17.5, 9.2, -20.5], a: [0, 3.7, -1.6], fov: 34 },
+          { t: 4300, p: [6.2, 5.9, -7.4], a: [0, 2.95, -0.55], fov: 38 },
+          { t: 6300, p: [0.0, 4.3, -3.55], a: [0, 3.35, 0.4], fov: 48 },
+          { t: 7700, p: null, a: null, fov: 72 },
+        ];
+      function povHermite(keys, t) {
+        // monotone cubic time -> key index (zero slope at both ends: camera eases in and out)
+        let n = keys.length;
+        if (t <= keys[0].t) return 0;
+        if (t >= keys[n - 1].t) return n - 1;
+        let i = 0;
+        while (t > keys[i + 1].t) i++;
+        let h = keys[i + 1].t - keys[i].t,
+          s = (t - keys[i].t) / h,
+          slope = (j) => (j <= 0 || j >= n - 1 ? 0 : 2 / (keys[j + 1].t - keys[j - 1].t)),
+          m0 = slope(i) * h,
+          m1 = slope(i + 1) * h,
+          s2 = s * s,
+          s3 = s2 * s;
+        return i + (s3 - 2 * s2 + s) * m0 + (-2 * s3 + 3 * s2) + (s3 - s2) * m1;
       }
-      function geometry(model, transform, group) {
-        let paths = /* @__PURE__ */ new Map(),
-          c = model.coords;
-        for (let i = 0; i < model.segmentParts.length; i++) {
-          let j = i * 6,
-            category = group(
-              model.segmentParts[i],
-              c[j],
-              c[j + 1],
-              c[j + 2],
-              c[j + 3],
-              c[j + 4],
-              c[j + 5],
-            );
-          if (category == null) continue;
-          paths.has(category) || paths.set(category, new Path2D());
-          let p = paths.get(category);
-          (p.moveTo(...project(...transform(c[j], c[j + 1], c[j + 2]))),
-            p.lineTo(...project(...transform(c[j + 3], c[j + 4], c[j + 5]))));
-        }
-        return paths;
+      function povCatmull(pts, u) {
+        let n = pts.length - 1,
+          i = Math.min(n - 1, Math.max(0, Math.floor(u))),
+          s = u - i,
+          p0 = pts[Math.max(0, i - 1)],
+          p1 = pts[i],
+          p2 = pts[i + 1],
+          p3 = pts[Math.min(n, i + 2)],
+          s2 = s * s,
+          s3 = s2 * s;
+        return p1.map(
+          (_, k) =>
+            0.5 *
+            (2 * p1[k] +
+              (-p0[k] + p2[k]) * s +
+              (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * s2 +
+              (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * s3),
+        );
       }
+      var povSub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
+        povNorm = (a) => {
+          let l = Math.hypot(...a) || 1;
+          return [a[0] / l, a[1] / l, a[2] / l];
+        },
+        povCross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+        povDot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
       var OpeningBlueprintSequence = class {
         constructor({ preparedModels, tier: tier2 }) {
           ((this.models = Object.fromEntries(
-            Object.entries(preparedModels).map(([k, { segments, dimensions }]) => [
-              k,
-              { segments, dimensions },
-            ]),
+            Object.entries(preparedModels).map(([k, { segments, dimensions }]) => [k, { segments, dimensions }]),
           )),
             (this.tier = tier2),
             (this.draws = 0),
@@ -1250,74 +1258,178 @@ body[data-return-base] .topbar {
             (this.reduced = matchMedia("(prefers-reduced-motion: reduce)").matches),
             (this.el = document.createElement("section")),
             (this.el.id = "ti-opening-blueprints"),
-            this.el.setAttribute(
-              "aria-label",
-              "TR-Q1의 닫힌 격납실, TR-R01의 여섯 바퀴와 관측 마스트",
-            ),
+            this.el.setAttribute("aria-label", "TR-Q1 탐사선의 선이 흐려지고, 격납된 TR-R01의 마스트 시점으로 램프 너머를 바라본다"),
             (this.el.style.cssText =
               "position:fixed;inset:0;background:#060b0d;z-index:12;pointer-events:none;color:#a0cad1"),
             (this.canvas = document.createElement("canvas")),
             (this.canvas.style.cssText = "display:block;width:100%;height:100%"),
-            this.el.append(this.canvas),
+            (this.lens = document.createElement("div")),
+            (this.lens.style.cssText =
+              "position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,transparent 52%,rgba(2,4,5,.55) 100%)"),
+            (this.label = document.createElement("div")),
+            (this.label.style.cssText =
+              "position:absolute;left:max(20px,7.5vw);top:max(31px,13vh);font:11px/24px ui-monospace,monospace;color:#abd1d4;opacity:.86;white-space:pre"),
+            this.el.append(this.canvas, this.lens, this.label),
             document.body.prepend(this.el));
-          let lander = preparedModels.lander;
-          ((this.structure = geometry(
-            lander,
-            (x, y, z) => [x, y, z],
-            (part, x, y, z, x2, y2, z2) =>
-              part === 1 ||
-              part === 2 ||
-              [x, x2].some((a) => Math.abs(a) > 1.86) ||
-              Math.min(z, z2) < -3.78 - 0.02 ||
-              Math.max(z, z2) > 0.8 + 0.4 ||
-              Math.min(y, y2) < 1.92 ||
-              Math.max(y, y2) > 5.1
-                ? null
-                : "bulkhead",
-          )),
-            (this.rover = geometry(
-              preparedModels.rover,
-              (x, y, z) => [-x, y + 0.57 + 2.04, -z - 0.58],
-              (part, x, y, z, x2, y2, z2) => {
-                if (part === 1) {
-                  let mid = (z + z2) / 2;
-                  return (mid > 0.4 ? 0 : mid < -0.4 ? 2 : 1) + (x + x2 > 0 ? 3 : 0);
-                }
-                return part === 3 ? "mast" : "body";
-              },
-            )),
-            (this.closure = box(-1.57, 2.04, -3.78 - 0.12, 1.57, 2.04 + 2.74, -3.78)),
-            (this.rampFace = new Path2D()),
-            this.rampFace.moveTo(...project(-1.57, 2.04, -3.78 - 0.12)));
-          for (let [x, y] of [
-            [1.57, 2.04],
-            [1.57, 2.04 + 2.74],
-            [-1.57, 2.04 + 2.74],
-          ])
-            this.rampFace.lineTo(...project(x, y, -3.78 - 0.12));
-          (this.rampFace.closePath(),
-            (this.deck = box(-1.63, 2.04 - 0.1, -3.78 - 0.1, 1.63, 2.04, 0.8 + 0.1)),
-            (this.ceiling = box(-1.63, 4.9, -3.78 - 0.1, 1.63, 5, 0.8 + 0.1)),
-            (this.bulkhead = box(-1.58, 2.04, 0.8, 1.58, 4.98, 0.8 + 0.1)),
-            (this.ribs = []));
-          for (let x of [-1.47, 1.47])
-            this.ribs.push(box(x - 0.05, 2.04, -3.78 - 0.13, x + 0.05, 2.04 + 2.74, -3.78));
-          for (let i = -3; i <= 3; i++)
-            this.ribs.push(
-              box(
-                i * 0.42 - 0.18,
-                2.04 - 0.15,
-                -3.78 - 0.06,
-                i * 0.42 + 0.18,
-                2.04 - 0.05,
-                -3.78 + 0.1,
-              ),
-            );
-          ((this.resize = () => {
-            this.paint(this.elapsed);
-          }),
+          let gl = (this.gl = this.canvas.getContext("webgl", {
+            antialias: tier2 !== "low",
+            alpha: !1,
+            depth: !1,
+            premultipliedAlpha: !1,
+            powerPreference: tier2 === "high" ? "high-performance" : "low-power",
+          }));
+          if (!gl) throw new Error("WebGL unavailable for opening sequence");
+          this._build(preparedModels);
+          ((this.resize = () => this.paint(this.elapsed)),
             (this.observer = new ResizeObserver(this.resize)),
             this.observer.observe(this.canvas));
+        }
+        _build(models) {
+          let gl = this.gl,
+            rover = models.rover,
+            lander = models.lander,
+            total = rover.segmentParts.length + lander.segmentParts.length,
+            data = new Float32Array(total * 2 * 4),
+            o = 0,
+            head = [0, 0, 0],
+            headY = -1e9,
+            push = (x, y, z, g) => {
+              ((data[o++] = x), (data[o++] = y), (data[o++] = z), (data[o++] = g));
+            };
+          // rover: same stowage transform as the engine (heading = lander + PI)
+          let rc = rover.coords;
+          for (let i = 0; i < rover.segmentParts.length; i++) {
+            let j = i * 6,
+              part = rover.segmentParts[i],
+              g = 6;
+            if (part === 1) {
+              let mid = (rc[j + 2] + rc[j + 5]) / 2;
+              g = (mid > 0.4 ? 0 : mid < -0.4 ? 2 : 1) + (rc[j] + rc[j + 3] > 0 ? 3 : 0);
+            } else if (part === 3) {
+              g = 7;
+              for (let e = 0; e < 2; e++) rc[j + e * 3 + 1] > headY && (headY = rc[j + e * 3 + 1]);
+            }
+            for (let e = 0; e < 2; e++) push(-rc[j + e * 3], rc[j + e * 3 + 1] + 2.61, -rc[j + e * 3 + 2] - 0.58, g);
+          }
+          let hn = 0;
+          for (let i = 0; i < rover.segmentParts.length; i++)
+            if (rover.segmentParts[i] === 3)
+              for (let e = 0; e < 2; e++) {
+                let j = i * 6 + e * 3;
+                rc[j + 1] > headY - 0.12 && ((head[0] += -rc[j]), (head[2] += -rc[j + 2] - 0.58), hn++);
+              }
+          ((head[0] /= hn || 1), (head[2] /= hn || 1), (head[1] = headY + 2.61 - 0.07));
+          this.head = head;
+          let lc = lander.coords;
+          for (let i = 0; i < lander.segmentParts.length; i++) {
+            let j = i * 6,
+              g = 8 + Math.min(3, lander.segmentParts[i]);
+            (push(lc[j], lc[j + 1], lc[j + 2], g), push(lc[j + 3], lc[j + 4], lc[j + 5], g));
+          }
+          this.count = o / 4;
+          let vs =
+            "attribute vec4 a;uniform mat4 m;uniform float lens;uniform float asp;uniform float al[12];uniform vec3 co[12];varying vec4 c;" +
+            "void main(){int g=int(a.w+.5);float k=0.;vec3 col=vec3(0.);for(int i=0;i<12;i++){if(i==g){k=al[i];col=co[i];}}" +
+            "vec4 p=m*vec4(a.xyz,1.);c=vec4(col,k);" +
+            // inverse of the engine's mast-camera barrel warp (k1 0.18, k2 0.02), applied per vertex
+            "if(lens>0.&&p.w>0.){vec2 s=p.xy/p.w;vec2 q=s;for(int i=0;i<3;i++){vec2 z=q*vec2(asp,1.);float r2=dot(z,z)*.25;q=s*(1.+r2*" +
+            POV_LENS.k1.toFixed(3) + "+r2*r2*" + POV_LENS.k2.toFixed(3) + ");}p.xy=mix(s,q,lens)*p.w;}" +
+            "gl_Position=p;}";
+          let fs = "precision mediump float;varying vec4 c;void main(){gl_FragColor=c;}",
+            shader = (type, src) => {
+              let s = gl.createShader(type);
+              if ((gl.shaderSource(s, src), gl.compileShader(s), !gl.getShaderParameter(s, gl.COMPILE_STATUS)))
+                throw new Error(gl.getShaderInfoLog(s));
+              return s;
+            },
+            prog = gl.createProgram();
+          if (
+            (gl.attachShader(prog, shader(gl.VERTEX_SHADER, vs)),
+            gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, fs)),
+            gl.linkProgram(prog),
+            !gl.getProgramParameter(prog, gl.LINK_STATUS))
+          )
+            throw new Error(gl.getProgramInfoLog(prog));
+          ((this.prog = prog),
+            (this.u = Object.fromEntries(["m", "lens", "asp", "al", "co"].map((k) => [k, gl.getUniformLocation(prog, k === "al" || k === "co" ? k + "[0]" : k)]))),
+            (this.buffer = gl.createBuffer()),
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer),
+            gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW),
+            gl.useProgram(prog),
+            gl.uniform3fv(this.u.co, new Float32Array(POV_COLORS.flat())));
+          let loc = gl.getAttribLocation(prog, "a");
+          (gl.enableVertexAttribArray(loc),
+            gl.vertexAttribPointer(loc, 4, gl.FLOAT, !1, 0, 0),
+            gl.enable(gl.BLEND),
+            gl.blendFunc(gl.SRC_ALPHA, gl.ONE),
+            (this.alpha = new Float32Array(12)),
+            (this.matrix = new Float32Array(16)));
+          // final mast key: inside the head, still facing the bulkhead (rover forward)
+          ((POV_KEYS[3].p = head.slice()), (POV_KEYS[3].a = [head[0], head[1] - 0.05, head[2] + 4]));
+        }
+        camera(t) {
+          let keys = POV_KEYS,
+            r = this.reduced,
+            u = r ? (t < 3600 ? 0 : t < 5600 ? 1 : t < 7000 ? 2 : 3) : povHermite(keys, t),
+            pos = povCatmull(keys.map((k) => k.p), u),
+            aim = povCatmull(keys.map((k) => k.a), u),
+            dir = povNorm(povSub(aim, pos)),
+            i = Math.min(keys.length - 2, Math.floor(u)),
+            f = u - i,
+            fov = keys[i].fov + (keys[i + 1].fov - keys[i].fov) * f * f * (3 - 2 * f),
+            // mast pan: the camera head turns from the bulkhead to the open ramp
+            pan = r ? (t < 8000 ? 0 : 1) : smooth(7300, 8900, t),
+            yaw = pan * Math.PI,
+            pitch = -0.2 * pan;
+          if (pan > 0) {
+            let c = Math.cos(yaw),
+              s = Math.sin(yaw),
+              d = [dir[0] * c + dir[2] * s, dir[1], -dir[0] * s + dir[2] * c],
+              h = Math.hypot(d[0], d[2]) || 1;
+            dir = povNorm([(d[0] / h) * Math.cos(pitch), Math.sin(pitch) + d[1] * (1 - pan), (d[2] / h) * Math.cos(pitch)]);
+          }
+          return { pos, dir, fov, lens: r ? (t < 7000 ? 0 : 1) : smooth(6500, 7700, t) };
+        }
+        _matrix(cam, aspect) {
+          let f = povNorm(cam.dir),
+            s = povNorm(povCross(f, [0, 1, 0])),
+            up = povCross(s, f),
+            e = cam.pos,
+            near = 0.03,
+            far = 160,
+            y = 1 / Math.tan((cam.fov * Math.PI) / 360),
+            x = y / aspect,
+            a = (far + near) / (near - far),
+            b = (2 * far * near) / (near - far),
+            v = [s[0], up[0], -f[0], 0, s[1], up[1], -f[1], 0, s[2], up[2], -f[2], 0, -povDot(s, e), -povDot(up, e), povDot(f, e), 1],
+            p = [x, 0, 0, 0, 0, y, 0, 0, 0, 0, a, -1, 0, 0, b, 0],
+            m = this.matrix;
+          for (let c = 0; c < 4; c++)
+            for (let rr = 0; rr < 4; rr++) {
+              let sum = 0;
+              for (let k = 0; k < 4; k++) sum += p[k * 4 + rr] * v[c * 4 + k];
+              m[c * 4 + rr] = sum;
+            }
+          return m;
+        }
+        _alphas(t) {
+          let A = this.alpha,
+            show = smooth(150, 1500, t),
+            dissolve = smooth(2500, 4500, t),
+            extinct = smooth(7700, 9200, t),
+            enter = smooth(6600, 7500, t);
+          // hull, legs, core: present, then dissolve to a trace, then extinguish
+          ((A[10] = show * (0.2 - dissolve * 0.17) * (1 - extinct)),
+            (A[9] = show * (0.3 - dissolve * 0.24) * (1 - extinct)),
+            (A[8] = show * (0.3 - dissolve * 0.25) * (1 - extinct)),
+            // bay and ramp: the only structure left, the way out
+            (A[11] = show * (0.34 - dissolve * 0.16) * (1 - extinct * 0.35)));
+          for (let w = 0; w < 6; w++) {
+            let axle = w % 3;
+            A[w] = smooth(2700 + axle * 380, 3900 + axle * 380, t) * (w < 3 ? 0.5 : 0.7) * (1 - enter);
+          }
+          ((A[6] = smooth(3200, 4400, t) * 0.55 * (1 - enter)), (A[7] = smooth(3900, 5000, t) * 0.85 * (1 - enter)));
+          return A;
         }
         start(done) {
           ((this.done = done),
@@ -1330,94 +1442,63 @@ body[data-return-base] .topbar {
         }
         paint(t) {
           let c = this.canvas,
+            gl = this.gl,
             w = c.clientWidth,
             h = c.clientHeight;
-          if (!w || !h) return;
-          let dpi = Math.min(
-            devicePixelRatio,
-            this.tier === "high" ? 1.75 : this.tier === "mid" ? 1.4 : 1,
-          );
-          (c.width !== Math.round(w * dpi) || c.height !== Math.round(h * dpi)) &&
-            ((c.width = Math.round(w * dpi)), (c.height = Math.round(h * dpi)));
-          let ctx = c.getContext("2d"),
-            s = Math.min(w * 0.151, h * 0.155);
-          (ctx.setTransform(dpi, 0, 0, dpi, 0, 0),
-            (ctx.fillStyle = "#060b0d"),
-            ctx.fillRect(0, 0, w, h),
-            ctx.translate(w * 0.5 + 1.13 * s, h * 0.5 + 2.65 * s),
-            ctx.scale(s, s));
-          function line(p, color, width, alpha) {
-            !p ||
-              alpha <= 0 ||
-              ((ctx.globalAlpha = alpha),
-              (ctx.strokeStyle = color),
-              (ctx.lineWidth = width / s),
-              ctx.stroke(p));
+          if (!w || !h || gl.isContextLost()) return;
+          let dpi = Math.min(devicePixelRatio, this.tier === "high" ? 1.75 : this.tier === "mid" ? 1.4 : 1);
+          ((c.width !== Math.round(w * dpi) || c.height !== Math.round(h * dpi)) &&
+            ((c.width = Math.round(w * dpi)), (c.height = Math.round(h * dpi))),
+            gl.viewport(0, 0, c.width, c.height),
+            gl.clearColor(6 / 255, 11 / 255, 13 / 255, 1),
+            gl.clear(gl.COLOR_BUFFER_BIT));
+          let aspect = w / h,
+            cam = this.camera(t);
+          if (aspect < 1.4) {
+            // portrait / narrow: hold the horizontal field of the landscape framing (capped), then the engine's 84° mast POV
+            let k = Math.min(2.2, 1.6 / aspect),
+              wide = (360 / Math.PI) * Math.atan(Math.tan((cam.fov * Math.PI) / 360) * k);
+            cam.fov = wide + ((aspect < 1 ? 84 : 72) - wide) * cam.lens;
           }
-          let show = smooth(950, 2550, t),
-            body = smooth(2350, 4300, t);
-          (line(this.ceiling, "#81999e", 0.65, 0.31),
-            line(this.bulkhead, "#9fb2b6", 0.65, 0.37),
-            line(this.deck, "#a7c4c8", 0.85, 0.7),
-            line(this.structure.get("bulkhead"), "#477379", 0.45, 0.3));
-          for (let i = 0; i < 6; i++) {
-            let axle = i % 3;
-            line(
-              this.rover.get(i),
-              i < 3 ? "#789c9f" : "#aad6d7",
-              0.52,
-              smooth(1e3 + axle * 420, 2600 + axle * 420, t) * (i < 3 ? 0.58 : 0.79),
-            );
-          }
-          (line(this.rover.get("body"), "#77979c", 0.54, body * 0.8),
-            line(this.rover.get("mast"), "#bdedeb", 0.72, smooth(4020, 5450, t) * 0.91),
-            (ctx.globalAlpha = (1 - show) * 0.98),
-            (ctx.fillStyle = "#203037"),
-            ctx.fill(this.rampFace),
-            line(this.closure, "#c5dfe0", 1.4, 0.9 - show * 0.68));
-          for (let r of this.ribs) line(r, "#8ba9af", 0.66, 0.71 - show * 0.63);
-          (ctx.setTransform(dpi, 0, 0, dpi, 0, 0),
-            (ctx.globalAlpha = 0.86),
-            (ctx.fillStyle = "#abd1d4"),
-            (ctx.font = "11px ui-monospace,monospace"),
-            ctx.fillText("TR-Q1  /  ROVER BAY", Math.max(20, w * 0.075), Math.max(43, h * 0.13)),
-            t > 1750 &&
-              ((ctx.globalAlpha = smooth(1750, 3100, t) * 0.85),
-              ctx.fillText("TR-R01", Math.max(20, w * 0.075), Math.max(43, h * 0.13) + 24)),
-            (ctx.globalAlpha = 1),
+          (
+            gl.useProgram(this.prog),
+            gl.uniformMatrix4fv(this.u.m, !1, this._matrix(cam, aspect)),
+            gl.uniform1f(this.u.lens, cam.lens),
+            gl.uniform1f(this.u.asp, aspect),
+            gl.uniform1fv(this.u.al, this._alphas(t)),
+            gl.drawArrays(gl.LINES, 0, this.count),
+            (this.lens.style.opacity = cam.lens.toFixed(3)));
+          let label = t < 2600 ? "TR-Q1" : t < 6600 ? "TR-Q1  /  ROVER BAY\nTR-R01" : "TR-R01  /  MAST\nROVER POV · WIDE 8MM";
+          (this.label.textContent !== label && (this.label.textContent = label),
+            (this.label.style.opacity = (0.86 * (1 - smooth(8600, 9400, t))).toFixed(3)),
             this.draws++,
-            (this.current = t < 1e3 ? "bay" : t < 4020 ? "wheels" : t < 5450 ? "mast" : "hold"));
+            (this.current = t < 2500 ? "lander" : t < 5000 ? "rover" : t < 6600 ? "rear" : t < 7700 ? "mast" : t < 9300 ? "pan" : "hold"));
         }
         seek(ms) {
-          ((this.elapsed = Math.min(7200, Math.max(0, ms))),
+          ((this.elapsed = Math.min(POV_DURATION, Math.max(0, ms))),
             (this.started = performance.now() - this.elapsed),
             this.paint(this.elapsed),
-            ms >= 7200 && this.complete());
+            ms >= POV_DURATION && this.complete());
         }
         tick = (now2) => {
-          !this.active ||
-            this.paused ||
-            ((this.elapsed = Math.min(7200, now2 - this.started)),
-            (this.last == null ||
-              (this.elapsed >= 950 &&
-                this.last < 5450 &&
-                this.elapsed - this.last >=
-                  1e3 / (this.reduced ? 8 : this.tier === "low" ? 18 : 30))) &&
-              (this.paint(this.elapsed), (this.last = this.elapsed)),
-            this.elapsed >= 7200
-              ? this.complete()
-              : (this.frame = requestAnimationFrame(this.tick)));
+          if (!this.active || this.paused) return;
+          this.elapsed = Math.min(POV_DURATION, now2 - this.started);
+          let step = 1e3 / (this.reduced ? 8 : this.tier === "low" ? 30 : 60);
+          ((this.last == null || this.elapsed - this.last >= step - 2) && (this.paint(this.elapsed), (this.last = this.elapsed)),
+            this.elapsed >= POV_DURATION ? this.complete() : (this.frame = requestAnimationFrame(this.tick)));
         };
         complete() {
           if (!this.active) return;
           let cb = this.done;
-          (this.finish(), cb?.());
+          // keep the last frame (ramp into darkness) under the START screen
+          (this.paint(POV_DURATION), this.finish({ preserve: !0 }), cb?.());
         }
-        finish() {
+        finish({ preserve = !1 } = {}) {
           ((this.active = !1),
             cancelAnimationFrame(this.frame),
-            (this.el.hidden = !0),
-            this.observer.disconnect(),
+            (this.el.hidden = !preserve),
+            document.body.classList.toggle("ti-bay-pov-hold", !!preserve),
+            preserve || this.observer.disconnect(),
             (this.done = null));
         }
         suspend() {
@@ -1425,7 +1506,7 @@ body[data-return-base] .topbar {
             this.paused ||
             ((this.paused = !0),
             cancelAnimationFrame(this.frame),
-            (this.elapsed = Math.min(7200, performance.now() - this.started)));
+            (this.elapsed = Math.min(POV_DURATION, performance.now() - this.started)));
         }
         resume() {
           this.active &&
@@ -1439,11 +1520,12 @@ body[data-return-base] .topbar {
             active: this.active,
             models: this.models,
             tier: this.tier,
-            duration: 7200,
+            duration: POV_DURATION,
             elapsed: this.elapsed,
             draws: this.draws,
             current: this.current,
             reduced: this.reduced,
+            head: this.head,
           };
         }
       };
