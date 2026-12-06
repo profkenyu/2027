@@ -2,7 +2,8 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script src="venue.js"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f7f7f2">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -85,6 +86,24 @@
       .footer { align-items: baseline; }
     }
   </style>
+  <style id="guide-screen-dark">
+    /* L5: on screen the guide continues the darkness of the works, so leaving the opening does not
+       flash white. The light paper version above stays for print. */
+    @media screen {
+      :root {
+        color-scheme: dark;
+        --paper: #0a0d0e;
+        --ink: #d9dde2;
+        --muted: #8f999d;
+        --teal: #7fd0d8;
+        --rule: #263033;
+      }
+      .mast, .index { border-color: #4b5559; }
+      kbd { border-color: #3d4a4d; }
+      .work strong { text-decoration-color: #4b5a5d; }
+      .decision { background: #10181a; }
+    }
+  </style>
 </head>
 <body>
   <a class="skip" href="#guide">본문으로 건너뛰기</a>
@@ -116,7 +135,7 @@
         </div>
         <div>
           <h3>키보드로 운전하기</h3>
-          <p>행성 1~3에서는 <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> 또는 방향키로 운전합니다. <kbd>C</kbd>는 시점 변경, <kbd>Space</kbd>는 자동 탐사 복귀입니다. 현재 행성 탐사를 마치려면 <kbd>=</kbd>를 누르세요.</p>
+          <p>행성 1~3에서는 <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> 또는 방향키로 운전합니다. <kbd>C</kbd>는 시점 변경, <kbd>Space</kbd>는 자동 탐사 복귀입니다. 현재 행성 탐사를 마치려면 <kbd>=</kbd> 또는 <kbd>Esc</kbd>를 누르세요.</p>
         </div>
         <div>
           <h3>터치 화면에서 운전하기</h3>
@@ -132,7 +151,7 @@
         <div>
           <h3>첫 두 행성</h3>
           <ol>
-            <li><a class="work" href="index.html"><strong>오프닝</strong><span>탐사선 TR-Q1의 격납실에서 닫힌 경사판 안쪽을 보세요. 로버 TR-R01의 여섯 바퀴가 먼저 보이고, 그 위로 관측 마스트가 드러납니다.</span></a></li>
+            <li><a class="work" href="index.html"><strong>오프닝</strong><span>탐사선 TR-Q1의 선체가 선으로 그려지고, 격납실의 로버 TR-R01이 드러납니다. 시선은 로버의 마스트로 들어가 열린 출입구를 바라봅니다.</span></a></li>
             <li><a class="work" href="planet-01.html"><strong>행성 1 · 지표의 경사</strong><span>두 지점의 사진과 기울기를 비교해 로버가 지나갈 길을 살핍니다.</span></a></li>
             <li><a class="work" href="space-01.html"><strong>첫 번째 항행</strong><span>로버를 실은 TR-Q1의 선체에서 시선이 서서히 멀어집니다.</span></a></li>
             <li><a class="work" href="planet-02.html"><strong>행성 2 · 물의 흔적</strong><span>능선과 바람그늘에서 반사된 빛을 비교해 암석에 남은 물의 흔적을 찾습니다.</span></a></li>

@@ -2,6 +2,7 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
+    <script src="venue.js"></script><script src="site-ui.js" defer></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" sizes="any" />
@@ -398,6 +399,52 @@ body[data-return-base] .topbar {
   padding-inline: max(var(--pad), calc((100% - 1320px) / 2 + var(--pad)));
 }
 </style>
+  <style id="candidate-title-band">
+/* The chapter title lives inside the top black band, so it never floats over the lit
+   basin floor. No plate, no shadow: the band itself is the dark ground of the type. */
+body #intro {
+  inset: 0 0 auto 0;
+  height: calc(var(--cinema-top, 0px) + max(48px, 7svh));
+  padding-top: var(--cinema-top, 0px);
+  align-items: center;
+  background: none;
+}
+body #intro div {
+  max-width: none;
+  max-height: none;
+  overflow: visible;
+  padding: 0 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+body #intro h1 {
+  margin: 0;
+  font-size: clamp(15px, 1.5vw, 20px);
+  line-height: 1.25;
+  color: #e4e9eb;
+  white-space: nowrap;
+}
+body #intro p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #a9b3b8;
+  white-space: nowrap;
+}
+@media (max-width: 520px) {
+  body #intro h1 {
+    font-size: 15px;
+  }
+  body #intro p {
+    font-size: 10px;
+  }
+  body #intro .intro-ko-title {
+    display: none;
+  }
+}
+</style>
 </head>
   <body>
     <div class="matte top"></div>
@@ -408,7 +455,7 @@ body[data-return-base] .topbar {
     <div id="intro">
       <div>
         <h1>The Last Candidate</h1>
-        <p>마지막 후보 행성<br />살아갈 장소와 남겨둘 장소를 함께 살핀다.</p>
+        <p><span class="intro-ko-title">마지막 후보 행성 · </span>살아갈 장소와 남겨둘 장소를 함께 살핀다.</p>
       </div>
     </div>
     <div id="readout" aria-live="polite"></div>
@@ -52713,7 +52760,7 @@ var state = readCandidate() ?? {
 };
 const surveyEvidence = candidateEvidence(state.previous?.protocol === "surface-comparison" ? state.previous.survey : undefined);
 var eligible = previousSurveyReady(surveyEvidence);
-const galleryPlayback = !!document.querySelector("meta[name=btk-projector]");
+const galleryPlayback = !!document.querySelector("meta[name=btk-projector]") || !!window.TIVenue?.projector;
 const journeyHome = document.getElementById("return").href;
 var vehicleRecorder = createVehicleRecorder();
 var archive = new FieldArchive();
@@ -52811,6 +52858,7 @@ var bayTarget = new Vector3();
 var readout = document.getElementById("readout");
 var controls = document.getElementById("controls");
 var intro = document.getElementById("intro");
+var chapterHeader = document.querySelector("body > header");
 var decision = document.getElementById("decision");
 var decisionCopy = document.getElementById("decision-copy");
 var status = "";
@@ -53379,6 +53427,7 @@ function render(dt = 0, vehicleStateReady = false) {
   if (opacity !== introOpacity) {
     introOpacity = opacity;
     intro.style.opacity = String(opacity);
+    chapterHeader && (chapterHeader.style.opacity = String(1 - opacity));
   }
 }
 function pause() {
@@ -53538,7 +53587,7 @@ try {
       e.preventDefault();
       setManual(false);
     }
-    if (!e.repeat && (e.code === "Equal" || e.code === "NumpadEqual" || e.key === "=")) {
+    if (!e.repeat && (e.code === "Equal" || e.code === "NumpadEqual" || e.key === "=" || (e.key === "Escape" && !document.fullscreenElement))) {
       e.preventDefault();
       complete();
     }

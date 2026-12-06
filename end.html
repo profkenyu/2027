@@ -2,6 +2,7 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
+    <script src="venue.js"></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#030507" />
     <title>BEYOND THE KNOWN - A Terraforming Project · BEYOND THE KNOWN</title>
@@ -58328,6 +58329,7 @@ try {
     );
     if (title.style.opacity !== captionOpacity)
       title.style.opacity = captionOpacity;
+    if (seconds >= 90) window.TIVenue?.ending();
     if (seconds >= 24 && archive.parentElement === title) {
       document.querySelector("footer nav").insertBefore(archive, document.getElementById("return"));
       archive.removeAttribute("style");

@@ -2,8 +2,9 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
+    <script src="../venue.js"></script><script src="../site-ui.js" defer></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <meta name="theme-color" content="#030507" />
+    <meta name="theme-color" content="#061029" />
     <meta
       name="description"
       content="LAMBERT W / ABYSS — 두 실수 가지가 만드는 경계와 되돌릴 수 없는 항해"
@@ -30,7 +31,7 @@
         --ui-bottom: calc(var(--cinema-bottom, 0px) + max(12px, env(safe-area-inset-bottom)));
         --ui-data-width: clamp(136px, 18vw, 210px);
         color: #b3bec5;
-        background: #030612;
+        background: #061029;
       }
       * {
         box-sizing: border-box;
@@ -275,7 +276,7 @@
         place-content: center;
         margin: 0;
         padding: 24px;
-        background: #030612;
+        background: #061029;
         color: #9baab4;
         font-size: var(--ui-text);
         line-height: 1.8;
@@ -4333,7 +4334,7 @@ return root;
         }
         try {
           scene = new Scene();
-          scene.background = new Color("#030612");
+          scene.background = new Color("#061029");
           quietSky = createQuietStars(level);
           scene.add(quietSky.points);
           camera = new PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 1800);

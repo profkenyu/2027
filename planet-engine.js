@@ -115,6 +115,7 @@
     device = globalThis.navigator || {},
     viewport3 = globalThis,
   ) {
+    if (globalThis.TI_GL_FALLBACK) return "low";
     let forced = params.get("quality");
     if (["high", "mid", "low"].includes(forced)) return forced;
     if (params.has("terminal") || forced === "critical") return "low";
@@ -17153,7 +17154,9 @@ ${stackString}`;
                     a.build(builder, inputType),
                     b.build(
                       builder,
-                      builder.getTypeLength(b.getNodeType(builder)) === 1 ? "float" : inputType,
+                      builder.getTypeLength(b.getNodeType(builder)) === 1
+                        ? builder.getComponentType(inputType)
+                        : inputType,
                     ),
                   )
                 : method === _MathNode.REFRACT
@@ -49862,7 +49865,10 @@ var<${access}> ${name} : ${structName};`;
     attenuationColor2 = TSL.attenuationColor,
     attenuationDistance2 = TSL.attenuationDistance,
     attribute2 = TSL.attribute,
-    attributeArray2 = TSL.attributeArray,
+    attributeArray2 = (count, type) =>
+      globalThis.TI_GL_FALLBACK === !0
+        ? TSL.instancedArray(count, type).setPBO(!0)
+        : TSL.attributeArray(count, type),
     backgroundBlurriness2 = TSL.backgroundBlurriness,
     backgroundIntensity2 = TSL.backgroundIntensity,
     backgroundRotation2 = TSL.backgroundRotation,
@@ -56309,7 +56315,7 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
     return `<nav aria-label="관람 복구" style="display:flex;flex-wrap:wrap;gap:12px;margin-top:10px">
       <button id="ti-retry" type="button" style="min-height:44px;padding:10px 16px;background:transparent;border:1px solid #8a9099;color:#d9dde2;font:inherit;cursor:pointer">다시 시도</button>
       <a href="index.html?intro=skip" style="display:inline-flex;align-items:center;min-height:44px;color:#d9dde2">처음으로</a>
-      <a href="field-archive.html" style="display:inline-flex;align-items:center;min-height:44px;color:#d9dde2">작품 목록</a>
+      <a href="field-archive.html" style="display:inline-flex;align-items:center;min-height:44px;color:#d9dde2">탐사 기록실</a>
     </nav>`;
   }
   function bindRecovery() {
@@ -56318,41 +56324,28 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
   function unsupported(reason = "api", title = "") {
     window.TI_READY = !0;
     let reasons = {
-        adapter: [
-          "NO WEBGPU ADAPTER",
-          "This browser exposes WebGPU but could not obtain a hardware adapter. Check the browser GPU status and graphics driver.",
-          "브라우저에 WebGPU는 있으나 하드웨어 어댑터를 얻지 못했다. 브라우저 GPU 상태와 그래픽 드라이버를 확인할 것.",
-        ],
-        compatibility: [
-          "CORE WEBGPU REQUIRED",
-          "The available adapter exposes only WebGPU compatibility mode. This work requires the core feature and limit profile used by its storage-compute fields.",
-          "사용 가능한 어댑터가 WebGPU 호환 모드만 제공한다. 이 작품의 스토리지·컴퓨트 장에는 코어 기능과 한계 프로필이 필요하다.",
-        ],
-        limits: [
-          "GPU LIMITS BELOW PROFILE",
-          "WebGPU is available, but this adapter does not meet the storage-buffer or compute-workgroup limits required by the work.",
-          "WebGPU는 사용할 수 있으나 이 작품에 필요한 스토리지 버퍼 또는 컴퓨트 워크그룹 한계에 미달한다.",
-        ],
-        api: [
-          "WEBGPU UNAVAILABLE",
-          `${title || "This work"} requires WebGPU. Use a current hardware-accelerated Chrome, Edge, Safari, or supported Firefox build.`,
-          "이 작품은 WebGPU가 필요하다. 하드웨어 가속이 활성화된 최신 Chrome·Edge·Safari 또는 지원되는 Firefox에서 열 것.",
-        ],
+        adapter: "WebGPU adapter unavailable; WebGL2 fallback could not start.",
+        compatibility: "Only WebGPU compatibility mode is available; WebGL2 fallback could not start.",
+        limits: "WebGPU limits below profile; WebGL2 fallback could not start.",
+        webgl: "Neither a core WebGPU adapter nor a WebGL2 context is available.",
+        api: `${title || "This work"}: neither WebGPU nor WebGL2 is available.`,
       },
-      why = reasons[reason] ?? reasons.api;
+      why = reasons[reason] ?? reasons.api,
+      next = new URL("field-archive.html", location.href).href;
     document.body.innerHTML = `
     <div class="bar t"></div><div class="bar b"></div>
     <div style="position:fixed;inset:0;background:#050506;display:flex;flex-direction:column;
-      justify-content:center;padding:0 12vw;gap:14px;
-      font-family:'DM Mono','Noto Sans KR',ui-monospace,monospace;color:#8a9099">
-      <div id="fh-gate" style="font-family:'Space Mono',monospace;font-size:13px;letter-spacing:.24em;color:#c0152a">
-        ${why[0]}</div>
-      <div style="width:56px;height:1px;background:#c0152a"></div>
-      <p style="font-size:11px;line-height:1.9;max-width:48ch">${why[1]}</p>
-      <p style="font-size:11px;line-height:1.9;max-width:48ch">${why[2]}</p>
+      justify-content:center;padding:0 12vw;gap:16px;
+      font-family:'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif;color:#8a9099">
+      <p id="fh-gate" role="status" style="margin:0;font-size:15px;line-height:1.85;color:#d9dde2;max-width:30em;word-break:keep-all">
+        이 기기에서는 지표를 계산할 수 없어 탐사 기록으로 이어집니다.</p>
+      <p style="margin:0;font:400 10px/1.8 'DM Mono',ui-monospace,monospace;letter-spacing:.14em;color:#6f767e;text-transform:uppercase">
+        Surface cannot be computed on this device · Continuing to the field archive</p>
       ${recoveryNavigation()}
+      <details style="font:11px/1.8 'DM Mono',ui-monospace,monospace;color:#6f767e;max-width:60ch">
+        <summary style="cursor:pointer;min-height:44px">기술 정보</summary><p>${why}</p></details>
     </div>`;
-    bindRecovery();
+    (bindRecovery(), window.TIVenue?.projector || setTimeout(() => location.assign(next), 12e3));
   }
   function fatal(err, where = "") {
     window.TI_READY = !0;
@@ -56375,13 +56368,10 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
     <div style="position:fixed;inset:0;background:#050506;display:flex;flex-direction:column;
       justify-content:center;padding:0 8vw;gap:13px;overflow:auto;
       font-family:'DM Mono','Noto Sans KR',ui-monospace,monospace;color:#8a9099">
-      <div id="fh-fatal" style="font-family:'Space Mono',monospace;font-size:13px;letter-spacing:.24em;color:#c0152a">
-        RUNTIME FAULT${where ? " · " + esc(where.toUpperCase()) : ""}</div>
-      <div style="width:56px;height:1px;background:#c0152a"></div>
-      <p style="font-size:13px;line-height:1.9;max-width:60ch">현재 환경에서 작품을 시작하지 못했습니다. 다시 시도하거나 작품 목록으로 이동해 주세요.</p>
-      <p style="font-size:11px;line-height:1.9;max-width:60ch">안전 모드는 일부 시각 효과를 줄이는 옵션이며, WebGPU 미지원 문제를 해결하지는 않습니다.</p>
+      <p id="fh-fatal" role="status" style="margin:0;font-family:'Noto Sans KR','Apple SD Gothic Neo',sans-serif;font-size:15px;line-height:1.85;color:#d9dde2;max-width:30em;word-break:keep-all">탐사 화면이 이 기기에서 멈췄습니다. 다시 시도하거나 탐사 기록실에서 이어 볼 수 있습니다.</p>
       ${recoveryNavigation()}
       <details style="font-size:11px;line-height:1.8;max-width:80ch"><summary style="cursor:pointer;min-height:44px">기술 정보</summary>
+        <p>RUNTIME FAULT${where ? " · " + esc(where.toUpperCase()) : ""}</p>
         <p>${esc(msg)}</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(stack3)}</pre>
       </details>
     </div>`;
@@ -56398,7 +56388,12 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
         };
       },
       initialViewport = viewportSize3(),
-      renderer = new WebGPURenderer({ canvas, antialias: !0, powerPreference: "high-performance" });
+      renderer = new WebGPURenderer({
+        canvas,
+        antialias: !0,
+        powerPreference: "high-performance",
+        forceWebGL: globalThis.TI_GL_FALLBACK === !0,
+      });
     (renderer.setPixelRatio(C.dprCeiling()),
       renderer.setSize(initialViewport.width, initialViewport.height),
       renderer.setClearColor(new Color(...C.color.void), 1));
@@ -56468,6 +56463,22 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
     maxComputeWorkgroupSizeX: 256,
     maxComputeInvocationsPerWorkgroup: 256,
   });
+  function describeGLFallback(renderer) {
+    let gl = renderer?.backend?.gl,
+      debug = gl?.getExtension?.("WEBGL_debug_renderer_info");
+    return {
+      vendor: (debug && gl.getParameter(debug.UNMASKED_VENDOR_WEBGL)) || "WebGL2",
+      arch: (debug && gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)) || "—",
+      storageMB: 0,
+      workgroupX: 0,
+      storageBuffers: 0,
+      maxBufferMB: 0,
+      compatibility: !1,
+      missing: [],
+      supported: !!gl,
+      webgl: !0,
+    };
+  }
   function describeAdapter(renderer) {
     let backend = renderer?.backend,
       device = backend?.device,
@@ -69444,6 +69455,22 @@ function candidateEvidence(missions = {}) {
     return ((url.search = location.search), location.assign(url.href), new Promise(() => {}));
   }
   (async () => {
+    // WebGL2 LOW path. A missing core WebGPU adapter no longer ends the voyage:
+    // the same engine runs on three.js' WebGL2 backend at the LOW tier, where the
+    // storage-compute fields are evaluated through transform feedback.
+    {
+      let gpuParam = new URLSearchParams(location.search).get("gpu"),
+        fallback = gpuParam === "webgl";
+      if (!fallback && gpuParam !== "webgpu")
+        try {
+          fallback =
+            !navigator.gpu ||
+            !(await navigator.gpu.requestAdapter({ powerPreference: "high-performance" }));
+        } catch {
+          fallback = !0;
+        }
+      fallback && ((globalThis.TI_GL_FALLBACK = !0), document.documentElement.classList.add("ti-gl-fallback"));
+    }
     let contactOcclusion = new ContactOcclusion(),
       surfaceTraces = new SurfaceTraces(),
       sensory = new SensoryState(),
@@ -69974,37 +70001,39 @@ function candidateEvidence(missions = {}) {
       off = (name) => SAFE || OFF.has("no" + name);
     (addEventListener("error", (e) => fatal(e.error ?? e.message, "window")),
       addEventListener("unhandledrejection", (e) => fatal(e.reason, "promise")),
-      navigator.gpu ||
-        (unsupported("api", "BEYOND THE KNOWN - A Terraforming Project"), await HALT()),
       window.TI_BOOT?.beat("device"));
-    try {
-      const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
-      if (!adapter) {
-        unsupported("adapter");
-        await HALT();
-      }
-    } catch (error) {
-      console.error("WebGPU adapter unavailable", error);
-      unsupported("adapter");
-      await HALT();
-    }
+    let GL_FALLBACK = globalThis.TI_GL_FALLBACK === !0,
+      fallBackToWebGL = async (error) => {
+        // A core adapter that fails after the probe: reopen this planet on the WebGL2 path once.
+        error && console.warn("WebGPU path unavailable, reopening on WebGL2", error);
+        let url = new URL(location.href);
+        if (url.searchParams.has("gpu")) return !1;
+        (url.searchParams.set("gpu", "webgl"), location.replace(url.href), await HALT());
+      };
     let canvas = document.getElementById("gl"),
       renderer,
       camera;
     try {
       ({ renderer, camera } = createRenderer(canvas));
     } catch (e) {
-      (fatal(e, "renderer"), await HALT());
+      (GL_FALLBACK
+        ? (console.error(e), unsupported("webgl"))
+        : (await fallBackToWebGL(e)) === !1 && fatal(e, "renderer"),
+        await HALT());
     }
     try {
       await renderer.init();
     } catch (e) {
-      (fatal(e, "device"), await HALT());
+      (GL_FALLBACK
+        ? (console.error(e), unsupported("webgl"))
+        : (await fallBackToWebGL(e)) === !1 && fatal(e, "device"),
+        await HALT());
     }
-    renderer.backend?.isWebGPUBackend !== !0 && (unsupported("adapter"), await HALT());
-    let GPU_PROFILE = describeAdapter(renderer);
-    (GPU_PROFILE.supported ||
-      (unsupported(GPU_PROFILE.compatibility ? "compatibility" : "limits"), await HALT()),
+    let GPU_PROFILE = GL_FALLBACK ? describeGLFallback(renderer) : describeAdapter(renderer);
+    GL_FALLBACK ||
+      (renderer.backend?.isWebGPUBackend === !0 && GPU_PROFILE.supported) ||
+      (await fallBackToWebGL(null), unsupported("api"), await HALT());
+    (
       (renderer.toneMapping = ACESFilmicToneMapping),
       (renderer.toneMappingExposure = 1.02),
       captureDeviceErrors(renderer, handleGpuFault),
@@ -70128,7 +70157,7 @@ function candidateEvidence(missions = {}) {
         bindControl(cameraControl, () => cycleCameraView(performance.now())),
         bindControl(greenControl, toggleGreenMonitor),
         syncGreenMonitor(),
-        (kiosk = new Kiosk(CFG.kiosk.idleMs)),
+        (kiosk = new Kiosk(window.TIVenue?.projector ? 1 / 0 : CFG.kiosk.idleMs)),
         (wake = new Wake()),
         (dust = off("dust")
           ? null
@@ -70337,7 +70366,7 @@ function candidateEvidence(missions = {}) {
         }
         if (
           (!e.repeat &&
-            (e.code === "Equal" || e.code === "NumpadEqual" || e.key === "=") &&
+            (e.code === "Equal" || e.code === "NumpadEqual" || e.key === "=" || (e.key === "Escape" && !document.fullscreenElement)) &&
             (e.preventDefault(), requestMissionCompletion(now2)),
           TEST && e.code === "KeyG")
         ) {
@@ -70762,7 +70791,7 @@ function candidateEvidence(missions = {}) {
       }
     }
     let a = GPU_PROFILE;
-    (hud.set("backend", "WebGPU"),
+    (hud.set("backend", GL_FALLBACK ? "WebGL2 · LOW" : "WebGPU"),
       hud.set("vendor", `${a.vendor} · ${a.arch}`),
       hud.set("tier", `${CFG.tier} · ${a.storageMB} MB storage`),
       hud.set("mode", archiveMode ? "ARCHIVAL · PHOSPHOR" : "CINEMATIC · FULL COLOUR"),
@@ -71762,13 +71791,22 @@ matterPassage?.resume(now2),
     }
     function showArchiveCue() {
       let cue = document.getElementById("ti-terminal-cue");
-      cue &&
-        (cue.setAttribute("aria-hidden", "false"),
-        cue.classList.add("on"),
-        clearTimeout(archiveCueTimer),
-        (archiveCueTimer = setTimeout(() => {
-          (cue.classList.remove("on"), cue.setAttribute("aria-hidden", "true"));
-        }, 3600)));
+      (cue &&
+        GL_FALLBACK &&
+        !cue.dataset.glFallback &&
+        ((cue.dataset.glFallback = "1"),
+        (cue.innerHTML =
+          '<b>Mission Archive</b><span style="text-transform:none;letter-spacing:.02em">이 기기에서는 지표를 낮은 해상도로 계산해 탐사 기록으로 이어집니다.</span><br />Surface computed at low resolution · Archive mode')),
+        cue &&
+          (cue.setAttribute("aria-hidden", "false"),
+          cue.classList.add("on"),
+          clearTimeout(archiveCueTimer),
+          (archiveCueTimer = setTimeout(
+            () => {
+              (cue.classList.remove("on"), cue.setAttribute("aria-hidden", "true"));
+            },
+            GL_FALLBACK ? 6400 : 3600,
+          ))));
     }
     function flashArchiveRecord() {
       if (!fieldArchiveControl) return;

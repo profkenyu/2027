@@ -2,6 +2,7 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
+    <script src="venue.js"></script>
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0, viewport-fit=cover"
@@ -124,11 +125,11 @@
       }
       .bar.t {
         top: 0;
-        border-bottom: 1px solid rgba(192, 21, 42, 0.16);
+        border-bottom: 1px solid rgba(217, 221, 226, 0.07);
       }
       .bar.b {
         bottom: 0;
-        border-top: 1px solid rgba(192, 21, 42, 0.16);
+        border-top: 1px solid rgba(217, 221, 226, 0.07);
       }
       #opening-skip {
         position: fixed;
@@ -230,20 +231,29 @@
         display: none;
       }
       #ti-prologue h1 {
+        margin-bottom: clamp(8px, 1.4vh, 14px);
         font-family: "Space Mono", ui-monospace, monospace;
         font-size: clamp(14px, 1.5vw, 20px);
         font-weight: 700;
         letter-spacing: 0.28em;
-        color: #c0152a;
+        color: #dfe3e7;
         text-transform: none;
         line-height: 1.7;
-        overflow-wrap: anywhere;
+      }
+      #ti-prologue h1 .title-line {
+        display: block;
+        white-space: nowrap;
+      }
+      #ti-prologue h1 .title-sub {
+        font-weight: 400;
+        color: #a9b0b7;
       }
       #ti-prologue.ti-title-rebinding h1 {
         opacity: var(--ti-title-heading, 0);
         transform: translateY(calc((1 - var(--ti-title-heading, 0)) * 7px));
       }
       #ti-prologue .ko {
+        text-align: left;
         font-family: "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", Arial, sans-serif;
         font-size: clamp(14px, 1.45vw, 19px);
         font-weight: 400;
@@ -253,13 +263,14 @@
         word-break: keep-all;
       }
       #ti-prologue .en {
+        text-align: left;
         margin-top: clamp(14px, 2.4vh, 22px);
-        font-family: "Cormorant Garamond", "Times New Roman", serif;
+        font-family: "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", Arial, sans-serif;
         font-size: clamp(14px, 1.25vw, 17px);
-        font-weight: 300;
+        font-weight: 400;
         line-height: 1.7;
-        letter-spacing: 0.015em;
-        color: #767c85;
+        letter-spacing: 0;
+        color: #8a9198;
       }
       #ti-terminal-state {
         display: none;
@@ -826,16 +837,16 @@
         min-height: 44px;
         margin: 6px auto 0;
         padding: 0 4px;
-        color: #becbc9;
+        color: #7fd0d8;
         font: 400 13px/1.5 "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
         text-align: center;
         text-decoration: underline;
-        text-decoration-color: #738785;
+        text-decoration-color: rgba(127, 208, 216, 0.42);
         text-underline-offset: 4px;
         word-break: keep-all;
       }
       #ti-guide-link:hover, #ti-guide-link:focus-visible {
-        color: #e4f5f1;
+        color: #c2f0f4;
         text-decoration-color: currentColor;
       }
       #ti-guide-link:focus-visible {
@@ -1078,6 +1089,82 @@ body[data-return-base] .topbar {
   padding-inline: max(var(--pad), calc((100% - 1320px) / 2 + var(--pad)));
 }
 </style>
+<style id="start-doorway">
+/* M3: when the opening holds its last frame, the START text sits inside the measured doorway
+   (frameStart in the opening script). The key guide, and the guide link when space is short,
+   stand on the floor below the sill. */
+body.ti-doorway.ti-bay-pov-hold #ti-prologue {
+  padding: var(--door-top) var(--door-right) var(--door-bottom) var(--door-left);
+}
+body.ti-doorway.ti-bay-pov-hold #ti-prologue .inner {
+  width: min(640px, var(--door-width));
+  max-width: 100%;
+}
+body.ti-doorway.ti-bay-pov-hold #ti-prologue .ko {
+  line-height: 1.8;
+}
+body.ti-doorway.ti-bay-pov-hold #ti-prologue .en {
+  margin-top: clamp(8px, 1.4vh, 14px);
+}
+body.ti-doorway.ti-bay-pov-hold #ti-prologue :is(#ti-start, #ti-mobile-start) {
+  margin-top: clamp(14px, 2.4vh, 24px);
+}
+body.ti-doorway-lean.ti-bay-pov-hold #ti-prologue .mission {
+  display: none;
+}
+#ti-prologue .door-floor {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--frame-floor) + clamp(10px, 2.6svh, 26px));
+  transform: translateX(-50%);
+  width: min(640px, calc(100vw - 36px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: auto;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 1.2s ease 0.32s, visibility 0s linear 1.52s;
+}
+body.ti-prologue-reading #ti-prologue .door-floor {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0.32s, 0s;
+}
+body.ti-prologue-out #ti-prologue .door-floor {
+  opacity: 0;
+}
+#ti-prologue .door-floor #ti-guide-link {
+  margin: 0 auto 6px;
+}
+#ti-prologue .door-floor .controls {
+  margin: 0;
+}
+/* M3: during the opening only SKIP remains; the links and the credit arrive with the START screen. */
+#opening-links,
+#ti-copyright {
+  transition: opacity 1.2s ease 0.6s, visibility 0s linear 0s;
+}
+body:not(.ti-prologue-reading) #opening-links,
+body:not(.ti-prologue-reading) #ti-copyright {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.4s ease, visibility 0s linear 0.4s;
+}
+/* M2: on phones the first touch item only repeated the START button; two items share one row. */
+body.ti-mobile #ti-prologue .controls .mobile-controls li:first-child {
+  display: none;
+}
+body.ti-mobile #ti-prologue .controls .mobile-controls li:last-child {
+  grid-column: auto;
+}
+/* L1: the projector START screen is not operated, so it carries no key guide and no links. */
+html.ti-venue #ti-prologue .controls,
+html.ti-venue #ti-guide-link,
+html.ti-venue #opening-links {
+  display: none !important;
+}
+</style>
 </head>
   <body
     ><img
@@ -1094,7 +1181,10 @@ body[data-return-base] .topbar {
     <div id="depart"></div>
     <section id="ti-prologue" aria-label="BEYOND THE KNOWN - A Terraforming Project prologue">
       <div class="inner">
-        <h1>BEYOND THE KNOWN - A Terraforming Project</h1>
+        <h1 aria-label="BEYOND THE KNOWN - A Terraforming Project">
+          <span class="title-line">BEYOND THE KNOWN</span>
+          <span class="title-line title-sub">A Terraforming Project</span>
+        </h1>
         <p class="ko">
           인류는 이주 가능성을 살피기 위해 네 후보 행성에 무인 탐사선을 보낸다. 로버가 수집한 지표
           탐사 기록은 정착 가능성을 판단하는 근거가 된다.
@@ -1140,7 +1230,7 @@ body[data-return-base] .topbar {
               ><span class="control-detail"><kbd>SPACE</kbd> 자동 탐사로 복귀</span>
             </li>
             <li>
-              <span class="control-name"><kbd>=</kbd> 임무 완료</span
+              <span class="control-name"><kbd>=</kbd><kbd>ESC</kbd> 임무 완료</span
               ><span class="control-detail">현재 행성 탐사 완료</span>
             </li>
           </ol>
@@ -1280,7 +1370,7 @@ body[data-return-base] .topbar {
           }));
           if (!gl) throw new Error("WebGL unavailable for opening sequence");
           this._build(preparedModels);
-          ((this.resize = () => this.paint(this.elapsed)),
+          ((this.resize = () => (this.paint(this.elapsed), this.active || this.el.hidden || this.frameStart())),
             (this.observer = new ResizeObserver(this.resize)),
             this.observer.observe(this.canvas));
         }
@@ -1326,7 +1416,7 @@ body[data-return-base] .topbar {
               g = 8 + Math.min(3, lander.segmentParts[i]);
             (push(lc[j], lc[j + 1], lc[j + 2], g), push(lc[j + 3], lc[j + 4], lc[j + 5], g));
           }
-          this.count = o / 4;
+          ((this.count = o / 4), (this.seg = data));
           let vs =
             "attribute vec4 a;uniform mat4 m;uniform float lens;uniform float asp;uniform float al[12];uniform vec3 co[12];varying vec4 c;" +
             "void main(){int g=int(a.w+.5);float k=0.;vec3 col=vec3(0.);for(int i=0;i<12;i++){if(i==g){k=al[i];col=co[i];}}" +
@@ -1389,6 +1479,122 @@ body[data-return-base] .topbar {
             dir = povNorm([(d[0] / h) * Math.cos(pitch), Math.sin(pitch) + d[1] * (1 - pan), (d[2] / h) * Math.cos(pitch)]);
           }
           return { pos, dir, fov, lens: r ? (t < 7000 ? 0 : 1) : smooth(6500, 7700, t) };
+        }
+        view(t, aspect) {
+          let cam = this.camera(t);
+          if (aspect < 1.4) {
+            // portrait / narrow: hold the horizontal field of the landscape framing (capped), then the engine's 84° mast POV
+            let k = Math.min(2.2, 1.6 / aspect),
+              wide = (360 / Math.PI) * Math.atan(Math.tan((cam.fov * Math.PI) / 360) * k);
+            cam.fov = wide + ((aspect < 1 ? 84 : 72) - wide) * cam.lens;
+          }
+          return cam;
+        }
+        // The doorway is measured, not guessed: the held frame's visible segments are projected exactly as the
+        // vertex shader does (barrel warp included), rasterised to a coarse grid, and the largest unlit
+        // rectangle around the line of sight is returned in CSS pixels.
+        doorway(top = 0, bottom = this.canvas.clientHeight) {
+          let w = this.canvas.clientWidth,
+            h = this.canvas.clientHeight;
+          if (!w || !h || !this.seg) return null;
+          let t = POV_DURATION,
+            aspect = w / h,
+            cam = this.view(t, aspect),
+            m = this._matrix(cam, aspect).slice(),
+            A = this._alphas(t),
+            d = this.seg,
+            lens = cam.lens,
+            cell = 4,
+            gw = Math.ceil(w / cell),
+            gh = Math.ceil(h / cell),
+            grid = new Uint8Array(gw * gh),
+            clip = (o) => {
+              let x = d[o],
+                y = d[o + 1],
+                z = d[o + 2];
+              return [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[3] * x + m[7] * y + m[11] * z + m[15]];
+            },
+            screen = (p) => {
+              let sx = p[0] / p[2],
+                sy = p[1] / p[2],
+                qx = sx,
+                qy = sy;
+              for (let i = 0; i < 3; i++) {
+                let zx = qx * aspect,
+                  r2 = (zx * zx + qy * qy) * 0.25,
+                  f = 1 + r2 * POV_LENS.k1 + r2 * r2 * POV_LENS.k2;
+                ((qx = sx * f), (qy = sy * f));
+              }
+              return [(sx + (qx - sx) * lens) * 0.5 * w + w / 2, h / 2 - (sy + (qy - sy) * lens) * 0.5 * h];
+            };
+          for (let o = 0; o < d.length; o += 8) {
+            if (A[Math.round(d[o + 3])] < 0.01) continue;
+            let a = clip(o),
+              b = clip(o + 4),
+              e = 1e-3;
+            if (a[2] < e && b[2] < e) continue;
+            if (a[2] < e || b[2] < e) {
+              let k = (e - a[2]) / (b[2] - a[2]),
+                q = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, e];
+              a[2] < e ? (a = q) : (b = q);
+            }
+            let p = screen(a),
+              q = screen(b),
+              dx = q[0] - p[0],
+              dy = q[1] - p[1],
+              t0 = 0,
+              t1 = 1;
+            // Liang-Barsky against the screen, so far-off segments cost nothing
+            for (let [pp, qq] of [
+              [-dx, p[0]],
+              [dx, w - p[0]],
+              [-dy, p[1]],
+              [dy, h - p[1]],
+            ]) {
+              if (pp === 0) {
+                if (qq < 0) t0 = 2;
+              } else {
+                let r = qq / pp;
+                pp < 0 ? r > t0 && (t0 = r) : r < t1 && (t1 = r);
+              }
+            }
+            if (t0 > t1) continue;
+            let n = Math.ceil((Math.hypot(dx, dy) * (t1 - t0)) / (cell * 0.5)) + 1;
+            for (let i = 0; i <= n; i++) {
+              let u = t0 + ((t1 - t0) * i) / n,
+                x = ((p[0] + dx * u) / cell) | 0,
+                y = ((p[1] + dy * u) / cell) | 0;
+              x >= 0 && y >= 0 && x < gw && y < gh && (grid[y * gw + x] = 1);
+            }
+          }
+          // the letterbox bars are part of the frame
+          for (let y = 0; y < gh; y++)
+            if ((y + 1) * cell <= top || y * cell >= bottom) grid.fill(1, y * gw, (y + 1) * gw);
+          let sx = (gw / 2) | 0,
+            sy = (gh / 2) | 0;
+          if (grid[sy * gw + sx]) return null;
+          // largest empty rectangle containing the line of sight (histogram + stack, rows as bottoms)
+          let heights = new Int32Array(gw),
+            best = null,
+            area = 0;
+          for (let y = 0; y < gh; y++) {
+            for (let x = 0; x < gw; x++) heights[x] = grid[y * gw + x] ? 0 : heights[x] + 1;
+            if (y < sy) continue;
+            let stack = [];
+            for (let x = 0; x <= gw; x++) {
+              let hh = x < gw ? heights[x] : 0;
+              while (stack.length && heights[stack[stack.length - 1]] >= hh) {
+                let i = stack.pop(),
+                  H = heights[i],
+                  l = stack.length ? stack[stack.length - 1] + 1 : 0,
+                  r = x - 1;
+                if (H && y - H + 1 <= sy && l <= sx && r >= sx && H * (r - l + 1) > area)
+                  ((area = H * (r - l + 1)), (best = { x: l * cell, y: (y - H + 1) * cell, w: (r - l + 1) * cell, h: H * cell }));
+              }
+              stack.push(x);
+            }
+          }
+          return best;
         }
         _matrix(cam, aspect) {
           let f = povNorm(cam.dir),
@@ -1453,13 +1659,7 @@ body[data-return-base] .topbar {
             gl.clearColor(6 / 255, 11 / 255, 13 / 255, 1),
             gl.clear(gl.COLOR_BUFFER_BIT));
           let aspect = w / h,
-            cam = this.camera(t);
-          if (aspect < 1.4) {
-            // portrait / narrow: hold the horizontal field of the landscape framing (capped), then the engine's 84° mast POV
-            let k = Math.min(2.2, 1.6 / aspect),
-              wide = (360 / Math.PI) * Math.atan(Math.tan((cam.fov * Math.PI) / 360) * k);
-            cam.fov = wide + ((aspect < 1 ? 84 : 72) - wide) * cam.lens;
-          }
+            cam = this.view(t, aspect);
           (
             gl.useProgram(this.prog),
             gl.uniformMatrix4fv(this.u.m, !1, this._matrix(cam, aspect)),
@@ -1491,9 +1691,63 @@ body[data-return-base] .topbar {
           if (!this.active) return;
           let cb = this.done;
           // keep the last frame (ramp into darkness) under the START screen
-          (this.paint(POV_DURATION), this.finish({ preserve: !0 }), cb?.());
+          (this.paint(POV_DURATION), this.finish({ preserve: !0 }), this.frameStart(), cb?.());
+        }
+        // M3: the open doorway is the last thing the rover sees; the START text is set inside that darkness,
+        // so the frame becomes its border. If the text cannot fit, the open layout stays.
+        unframe() {
+          let inner = document.querySelector("#ti-prologue .inner");
+          (document.body.classList.remove("ti-doorway", "ti-doorway-lean"),
+            inner &&
+              this.home?.forEach(([el, next]) => el && (next && next.parentNode === inner ? inner.insertBefore(el, next) : inner.append(el))),
+            this.floor?.remove());
+        }
+        frameStart() {
+          let body = document.body,
+            pro = document.getElementById("ti-prologue"),
+            inner = pro?.querySelector(".inner");
+          if (!pro || !inner) return;
+          let guide = document.getElementById("ti-guide-link"),
+            controls = pro.querySelector(".controls"),
+            floor = this.floor;
+          if (!floor) {
+            // remember where the moved pieces live in the open layout
+            ((floor = this.floor = document.createElement("div")),
+              (floor.className = "door-floor"),
+              (this.home = [
+                [guide, guide?.nextSibling],
+                [controls, null],
+              ]));
+          }
+          let restore = () => this.unframe();
+          if ((restore(), this.el.hidden || matchMedia("(pointer: coarse) and (orientation: landscape) and (max-height: 520px)").matches)) return;
+          let barT = document.querySelector(".bar.t")?.getBoundingClientRect(),
+            barB = document.querySelector(".bar.b")?.getBoundingClientRect(),
+            W = this.canvas.clientWidth,
+            H = this.canvas.clientHeight,
+            r = this.doorway(barT?.height ? barT.bottom : 0, barB?.height ? barB.top : H);
+          if (!r || r.w < 240 || r.h < 180) return;
+          let pad = Math.round(Math.max(12, Math.min(r.w, r.h) * 0.04)),
+            set = (k, v) => pro.style.setProperty(k, Math.round(v) + "px");
+          (set("--door-top", r.y + pad),
+            set("--door-left", r.x + pad),
+            set("--door-right", W - r.x - r.w + pad),
+            set("--door-bottom", H - r.y - r.h + pad),
+            set("--door-width", r.w - pad * 2),
+            set("--frame-floor", barB?.height ? H - barB.top : 0),
+            controls && floor.append(controls),
+            pro.append(floor),
+            body.classList.add("ti-doorway"));
+          let fits = () =>
+            inner.scrollHeight <= inner.clientHeight + 1 && (!floor.children.length || floor.getBoundingClientRect().top >= r.y + r.h + 6);
+          // remove before shrinking: first the survey tag line, then the guide link steps down onto the floor
+          fits() ||
+            (body.classList.add("ti-doorway-lean"), fits()) ||
+            (guide && floor.prepend(guide), fits()) ||
+            restore();
         }
         finish({ preserve = !1 } = {}) {
+          preserve || this.unframe();
           ((this.active = !1),
             cancelAnimationFrame(this.frame),
             (this.el.hidden = !preserve),
@@ -19312,7 +19566,8 @@ void main() {
           document.getElementById("ti-prologue").classList.add("armed"),
           rituals.beginTitleBinding(),
           buttons.forEach((button) => (button.disabled = !1)),
-          syncResume());
+          syncResume(),
+          window.TIVenue?.projector && setTimeout(() => start(!0), window.TIVenue.startHold));
       }
       function skipIntro() {
         phase !== "blueprints" ||
@@ -19407,7 +19662,8 @@ void main() {
           ((box2.hidden = !1),
             (box2.textContent =
               "탐사선의 격납실 장면을 열 수 없습니다. 건너뛰기를 눌러 탐사를 시작할 수 있습니다."),
-            console.error(error2));
+            console.error(error2),
+            window.TIVenue?.projector && setTimeout(skipIntro, 3e3));
         }
       }
       window.TI_BLUEPRINT = () => blueprints?.snapshot() ?? { active: !1, models: null };
@@ -19515,7 +19771,7 @@ three/build/three.module.js:
 */
     </script>
     <nav id="opening-links" aria-label="전시 안내">
-      <a id="opening-archive-link" href="field-archive.html?from=index.html" aria-label="독립 작품 7점과 탐사 기록 보기">작품 목록 · 탐사 기록</a>
+      <a id="opening-archive-link" href="field-archive.html?from=index.html" aria-label="탐사 기록실: 독립 작품 7점과 탐사 기록 보기">탐사 기록실</a>
       <a
       id="vehicle-preview-link"
       href="preview.html?from=index.html"
@@ -19548,8 +19804,8 @@ body .visitor-vehicle-index a{flex:none;white-space:nowrap}
             a.href = path.includes("/works/opening/")
               ? "../terra_incognita/field-archive.dev.html?from=index.html"
               : "field-archive.html?from=index.html";
-            a.textContent = "작품 목록 · 탐사 기록";
-            a.setAttribute("aria-label", "독립 작품 7점과 탐사 기록 보기");
+            a.textContent = "탐사 기록실";
+            a.setAttribute("aria-label", "탐사 기록실: 독립 작품 7점과 탐사 기록 보기");
             document.body.append(a);
           }
           const archive = document.querySelector(".archive-index"),

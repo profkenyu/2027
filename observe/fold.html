@@ -1,10 +1,11 @@
 <!doctype html>
 <html lang="ko"
   ><head
-    ><meta charset="utf-8" /><meta
+    ><meta charset="utf-8" /><script src="../venue.js"></script><script src="../site-ui.js" defer></script>
+    <meta
       name="viewport"
       content="width=device-width,initial-scale=1,viewport-fit=cover"
-    /><meta name="theme-color" content="#030612" /><meta
+    /><meta name="theme-color" content="#000000" /><meta
       name="description"
       content="LAMBERT NEBULA — 두 실수 분지의 간격을 접는 관측"
     /><title>LAMBERT NEBULA / FOLD — KIM GUNWOO</title
@@ -27,7 +28,7 @@
         --text: 10.5px;
         --small: 9px;
         color: #b3bec5;
-        background: #030612;
+        background: #000000;
       }
       * {
         box-sizing: border-box;
@@ -221,7 +222,7 @@
         z-index: 8;
         display: grid;
         place-content: center;
-        background: #030612;
+        background: #000000;
         color: #9baab4;
         font-size: var(--text);
         letter-spacing: 0.1em;
@@ -2002,7 +2003,7 @@ function poseVessel(){if(!vessel)return;const x=EDGE+.23*(1-state.compression)*(
 function absW(w){return Math.abs(w)}
 function paint(){poseVessel();const motion=matchMedia('(prefers-reduced-motion:reduce)').matches?.25:1;world.rotation.set(state.viewX,state.viewY,0);nebula.rotation.set(0,state.time*.042*motion,state.time*.03*motion);const theta=.54+state.time*.15*motion;const radius=innerWidth<innerHeight?190:175;camera.position.set(Math.cos(theta)*radius,8,Math.sin(theta)*radius);camera.lookAt(0,0,-3);uniforms.uTime.value=state.time;uniforms.uCompress.value=state.compression;uniforms.uTwist.value=state.twist;uniforms.uPress.value=state.press;renderer.render(scene,camera);frame++;if(frame%12===0){const t=Math.floor(state.time);document.querySelector('#elapsed').textContent=String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0');document.querySelector('#gap').textContent=gap().toFixed(3)}}
 let loop=0,pageActive=true;function queue(){if(!loop&&pageActive&&!document.hidden&&!state.lost&&!state.paused&&!dialog.open)loop=requestAnimationFrame(tick)}function stop(){if(loop)cancelAnimationFrame(loop);loop=0;last=lastDraw=0}function tick(now){loop=0;if(!pageActive||document.hidden||state.lost||dialog.open){last=lastDraw=0;return}const dt=last?Math.min(.06,(now-last)*.001):0;last=now;if(!state.paused)update(dt);if(now-lastDraw>=1000/tiers[level].fps-.7){const start=performance.now();paint();lastDraw=now;const cost=performance.now()-start;average=average*.96+cost*.04;if(forced<0&&!state.paused&&state.time>5&&level>0){slow=average>16?slow+dt:Math.max(0,slow-dt*.5);if(slow>5){level--;state.qualityChanges++;slow=0;applyQuality()}}}queue()}
-try{scene=new Scene();scene.background=new Color('#030612');camera=new PerspectiveCamera(50,innerWidth/innerHeight,.1,1200);renderer=new WebGLRenderer({antialias:level>0,powerPreference:'default',preserveDrawingBuffer:false});renderer.outputColorSpace=SRGBColorSpace;host.appendChild(renderer.domElement);world=new Group();nebula=new Group();scene.add(world);world.add(nebula);build();vessel=createVessel();nebula.add(vessel);scene.add(new HemisphereLight(11780812,1450024,.85));const key=new DirectionalLight(14477293,2.2);key.position.set(120,280,400);scene.add(key);const edge=new DirectionalLight(9216944,.65);edge.position.set(-260,-20,-100);scene.add(edge);resize();state.ready=true;paint();loading.classList.add('done');loading.setAttribute('aria-hidden','true');queue();
+try{scene=new Scene();scene.background=new Color('#000000');camera=new PerspectiveCamera(50,innerWidth/innerHeight,.1,1200);renderer=new WebGLRenderer({antialias:level>0,powerPreference:'default',preserveDrawingBuffer:false});renderer.outputColorSpace=SRGBColorSpace;host.appendChild(renderer.domElement);world=new Group();nebula=new Group();scene.add(world);world.add(nebula);build();vessel=createVessel();nebula.add(vessel);scene.add(new HemisphereLight(11780812,1450024,.85));const key=new DirectionalLight(14477293,2.2);key.position.set(120,280,400);scene.add(key);const edge=new DirectionalLight(9216944,.65);edge.position.set(-260,-20,-100);scene.add(edge);resize();state.ready=true;paint();loading.classList.add('done');loading.setAttribute('aria-hidden','true');queue();
 renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();state.lost=true;releaseAll();stop();audio.suspend();loading.textContent='화면 복원 대기 중';loading.classList.remove('done')});renderer.domElement.addEventListener('webglcontextrestored',()=>{state.lost=false;texture.needsUpdate=true;geometry.attributes.aSeed.needsUpdate=true;applyQuality();paint();loading.classList.add('done');queue()});
 }catch(error){console.error(error);loading.textContent='화면을 시작할 수 없습니다. WebGL 2 지원 브라우저에서 다시 열어 주세요.'}
 host.addEventListener('pointerdown',down);host.addEventListener('pointermove',move);for(const name of ['pointerup','pointercancel','lostpointercapture'])host.addEventListener(name,e=>release(e.pointerId,name==='pointerup'));host.addEventListener('wheel',e=>{e.preventDefault();adjust(e.deltaY*.0007);saveRecord()},{passive:false});host.addEventListener('contextmenu',e=>e.preventDefault());

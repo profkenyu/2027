@@ -2,8 +2,9 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
+    <script src="../venue.js"></script><script src="../site-ui.js" defer></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <meta name="theme-color" content="#030612" />
+    <meta name="theme-color" content="#000000" />
     <meta
       name="description"
       content="KERR PLASMA / FRAME DRAG — 고정된 Kerr 회전 속 여섯 물질층. 국소 개입과 저항이 쌓이면 한 층이 갈라져 남는 약 90초의 관측."
@@ -27,7 +28,7 @@
         --title: 14px;
         --text: 10.5px;
         --small: 9px;
-        background: #030612;
+        background: #000000;
         color: #b3bec5;
       }
       * {
@@ -200,7 +201,7 @@
         place-content: center;
         margin: 0;
         padding: 24px;
-        background: #030612;
+        background: #000000;
         color: #a2afb7;
         font-size: 12px;
         line-height: 1.8;
@@ -218,7 +219,7 @@
         overflow: auto;
       }
       dialog::backdrop {
-        background: #02040be0;
+        background: #000000e0;
       }
       dialog h2 {
         font-size: 15px;
@@ -261,7 +262,7 @@
         height: auto;
         aspect-ratio: 1.6;
         object-fit: contain;
-        background: #030612;
+        background: #000000;
       }
       .frames figcaption {
         font-size: 9px;
@@ -3402,7 +3403,7 @@ return root;
           renderer.toneMapping = T.ACESFilmicToneMapping;
           renderer.toneMappingExposure = 0.92;
           scene = new T.Scene();
-          scene.background = new T.Color("#02040a");
+          scene.background = new T.Color("#000000");
           camera = new T.PerspectiveCamera(32, innerWidth / innerHeight, 0.08, 140);
           material = new T.ShaderMaterial({
             uniforms,

@@ -1,10 +1,11 @@
 <!doctype html>
 <html lang="ko">
   <head>
-    <meta charset="utf-8" /><meta
+    <meta charset="utf-8" /><script src="../venue.js"></script><script src="../site-ui.js" defer></script>
+    <meta
       name="viewport"
       content="width=device-width,initial-scale=1,viewport-fit=cover"
-    /><meta name="color-scheme" content="dark" /><meta name="theme-color" content="#030612" /><link rel="icon" href="../favicon.ico" sizes="16x16 32x32 48x48" />
+    /><meta name="color-scheme" content="dark" /><meta name="theme-color" content="#000000" /><link rel="icon" href="../favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="icon" type="image/svg+xml" href="../favicon.svg" sizes="any" />
     <link rel="apple-touch-icon" href="../apple-touch-icon.png" sizes="180x180" />
     <title>EVENT HORIZON / OCCLUSION — KIM GUNWOO</title>
@@ -26,7 +27,7 @@
         -webkit-text-size-adjust: 100%;
         text-size-adjust: 100%;
         color: #b3bec5;
-        background: #030612;
+        background: #000000;
       }
       * {
         box-sizing: border-box;
@@ -218,7 +219,7 @@
         z-index: 8;
         display: grid;
         place-content: center;
-        background: #030612;
+        background: #000000;
         color: #9baab4;
         font-size: 12px;
         letter-spacing: 0.1em;
@@ -245,7 +246,7 @@
         line-height: 1.9;
       }
       dialog::backdrop {
-        background: #02040be6;
+        background: #000000e6;
       }
       dialog h2 {
         font-size: 16px;
@@ -2106,7 +2107,7 @@ vec3 sky(vec3 direction){
  float seed=hash(id),star=1.-smoothstep(.035,.10,length(f));
  float sparkle=step(.9978,seed)*star*(.05+.11*hash(id+7.3));
  // The far field is sparse and fixed; it is revealed by bent rays, never screen-space drift.
- return vec3(.0019,.0030,.0064)+vec3(.64,.74,.79)*sparkle;
+ return vec3(.64,.74,.79)*sparkle;
 }
 vec3 emission(vec3 p,vec3 view,float phi,float critical){
  float r=length(p.xz),a=atan(p.z,p.x);
