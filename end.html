@@ -1309,6 +1309,7 @@ function addSurveyWorkBay(T, hull, id, dock, ramp) {
   }
   if (ramp) ramp.visible = false;
   if (id === "TR-Q4") {
+    // The reserve rover TR-R02 stays locked on the turntable behind this door.
     // A seated two-piece service door is shorter than the unfolded rover ramp.
     block(bay, frame, 0, 1.4, -0.12, 3.03, 2.8, 0.23);
     block(bay, body, 0, 1.78, -0.255, 2.91, 1.87, 0.07);
@@ -4504,7 +4505,7 @@ function createInstallation(
       caption = "H-01 · 승하선 계단 고정 및 외부 기밀문 개방";
     } else if (serviceTime >= MAINTENANCE_SHOT.begin && serviceTime < MAINTENANCE_SHOT.end) {
       stage = "crew-maintenance";
-      caption = serviceTime < MAINTENANCE_SHOT.parked ? "TR-W01 · 거주 모듈로 이동" : "TR-W01 · 외부 연결부 점검";
+      caption = serviceTime < MAINTENANCE_SHOT.parked ? "TR-W01 · TR-W02 · 거주 모듈로 이동" : "TR-W01 · TR-W02 · 외부 연결부 점검";
     } else {
       stage = "operating";
       caption = "";
@@ -57626,9 +57627,9 @@ function plate(a, b, c, d, outward) {
 
 // Ground datum is the four tire contact patches. The cab looks along -Z,
 // with the service recess on +X and the main gripper working behind the deck.
-function createMaintenanceVehicle(tier = "mid") {
+function createMaintenanceVehicle(tier = "mid", id = "TR-W01") {
   const group = new T.Group();
-  group.name = "TR-W01";
+  group.name = id;
   const round = {low: 12, mid: 20, high: 32}[tier] ?? 20;
   const v = (x, y, z) => new T.Vector3(x, y, z);
   const material = (color, roughness, metalness) =>
@@ -57860,7 +57861,7 @@ function createMaintenanceVehicle(tier = "mid") {
 
   // Main shoulder and elbow swing about parallel pins. Both links fold over
   // the rear deck while travelling. The fine driver lives in its own side bay.
-  const turret=pivot(group,"TR-W01-shoulder-bearing",.13,1.68,1.09);
+  const turret=pivot(group,`${id}-shoulder-bearing`,.13,1.68,1.09);
   drum(group,frame,.13,1.52,1.09,.32,.11,"y");
   drum(turret,steel,0,-.077,0,.255,.09,"y");
   const shoulder=pivot(turret,"shoulder",0,0,0);
@@ -57927,7 +57928,7 @@ function createMaintenanceVehicle(tier = "mid") {
     canvas.width=256; canvas.height=64;
     const ctx=canvas.getContext("2d");
     ctx.fillStyle="#242929"; ctx.font="bold 49px Arial"; ctx.textAlign="center";
-    ctx.fillText("TR-W01",128,50);
+    ctx.fillText(id,128,50);
     const map=new T.CanvasTexture(canvas);
     map.colorSpace=T.SRGBColorSpace;
     const ink=new T.MeshStandardMaterial({map,transparent:true,depthWrite:false,roughness:.83});
@@ -57973,21 +57974,28 @@ const { MAINTENANCE_SHOT, createHabitatMaintenance } = (() => {
 // Seconds after H-01 starts its descent. The exterior hatch is fully open at 24.
 const MAINTENANCE_SHOT = { begin: 25, cut: 27.5, parked: 40, coupled: 47, end: 53, departure: 61 };
 
-// The first crew reverses up to the western service port of the installed HAB-01.
+// The crew brings two service vehicles. Both reverse up to the western wall of
+// the installed HAB-01 on parallel lanes: TR-W01 to the southern service port,
+// TR-W02 to the northern one, clear of the process main that leaves the hull.
 // This inspection takes place after Q3 has connected and tested the unmanned plant.
-function createHabitatMaintenance(habitat, heightAt, tier) {
+const SERVICE_CREWS = [
+  { vehicle: "TR-W01", port: "HAB-01", lane: -5, depart: 29, deploy: MAINTENANCE_SHOT.parked + .7 },
+  { vehicle: "TR-W02", port: "HAB-01-north", lane: .5, depart: 29.6, deploy: MAINTENANCE_SHOT.parked + 1.2 },
+];
+
+function createServiceRig(habitat, heightAt, tier, crew) {
   const home = habitat.installationParts.payloads[0].target;
-  const rig = createMaintenanceVehicle(tier);
+  const rig = createMaintenanceVehicle(tier, crew.vehicle);
   const vehicle = rig.group;
   const apron = new Group();
-  apron.name = "HAB-01-crew-service-apron";
+  apron.name = `${crew.port}-crew-service-apron`;
   apron.add(vehicle);
   habitat.group.add(apron);
   const hubs = rig.wheels.map(wheel => wheel.position.clone());
-  const run = 8, dockX = home.x - 7.25, laneZ = home.z - 5;
+  const run = 8, dockX = home.x - 7.25, laneZ = home.z + crew.lane;
   const ground = new Float64Array(hubs.length);
   const point = new Vector3();
-  let lastDistance = -1, lastTime = null, deployment = 0;
+  let lastDistance = -1, deployment = 0;
   function travel(distance) {
     if (distance === lastDistance) return;
     lastDistance = distance;
@@ -58025,12 +58033,12 @@ function createHabitatMaintenance(habitat, heightAt, tier) {
   const upperY = Math.max(contact.y, home.y - 1.65);
   if (upperY - contact.y > .05) {
     const drop = new Mesh(new CylinderGeometry(.12, .12, upperY - contact.y, 12), steel);
-    drop.name = "HAB-01-service-drop";
+    drop.name = `${crew.port}-service-drop`;
     drop.position.set(wallX, (upperY + contact.y) / 2, contact.z);
     apron.add(drop);
   }
   const pipe = new Mesh(new CylinderGeometry(.103, .103, neckLength, 12), steel);
-  pipe.name = "HAB-01-exterior-service-fitting";
+  pipe.name = `${crew.port}-exterior-service-fitting`;
   pipe.rotation.z = Math.PI / 2;
   pipe.position.set((contact.x + wallX) / 2, contact.y, contact.z);
   apron.add(pipe);
@@ -58042,13 +58050,10 @@ function createHabitatMaintenance(habitat, heightAt, tier) {
   apron.visible = false;
 
   function update(time) {
-    if (time !== null) time = Math.min(time, MAINTENANCE_SHOT.coupled);
-    if (time === lastTime) return;
-    lastTime = time;
     apron.visible = time !== null && time >= MAINTENANCE_SHOT.begin;
     if (!apron.visible) return;
-    const move = MathUtils.smootherstep(time, 29, MAINTENANCE_SHOT.parked);
-    deployment = MathUtils.smootherstep(time, MAINTENANCE_SHOT.parked + .7, MAINTENANCE_SHOT.coupled);
+    const move = MathUtils.smootherstep(time, crew.depart, MAINTENANCE_SHOT.parked);
+    deployment = MathUtils.smootherstep(time, crew.deploy, MAINTENANCE_SHOT.coupled);
     const distance = move * run;
     travel(distance);
     rig.pose(deployment, -distance);
@@ -58058,8 +58063,28 @@ function createHabitatMaintenance(habitat, heightAt, tier) {
     get position() { return vehicle.position; },
     snapshot() {
       if (!apron.visible) return null;
-      return { vehicle: "TR-W01", position: vehicle.position.toArray(), travel: lastDistance,
+      return { vehicle: crew.vehicle, port: crew.port, position: vehicle.position.toArray(), travel: lastDistance,
         deployment, toolGap: rig.toolTip.getWorldPosition(point).distanceTo(contact) };
+    },
+  };
+}
+
+function createHabitatMaintenance(habitat, heightAt, tier) {
+  const rigs = SERVICE_CREWS.map(crew => createServiceRig(habitat, heightAt, tier, crew));
+  let lastTime = null;
+  function update(time) {
+    if (time !== null) time = Math.min(time, MAINTENANCE_SHOT.coupled);
+    if (time === lastTime) return;
+    lastTime = time;
+    for (const rig of rigs) rig.update(time);
+  }
+  return {
+    update,
+    // The inspection shot stays on TR-W01; TR-W02 works in the same frame beyond it.
+    get position() { return rigs[0].position; },
+    snapshot() {
+      const crews = rigs.map(rig => rig.snapshot());
+      return crews[0] && { ...crews[0], crews };
     },
   };
 }

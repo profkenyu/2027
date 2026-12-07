@@ -58911,7 +58911,7 @@ body.tx-active #fh-keys {
         }
         if (this.phase === "approach") {
           let local2 = this.lander.dockingLocal(this.rover.pos.x, this.rover.pos.z);
-          this._target.copy(this.lander.dockingPoint(-0.58, 0));
+          this._target.copy(this.lander.dockingPoint(this.lander.dock.turntableZ, 0));
           let dx = this._target.x - this.rover.pos.x,
             dz = this._target.z - this.rover.pos.z,
             desired = Math.atan2(-dx, -dz),
@@ -58939,11 +58939,26 @@ body.tx-active #fh-keys {
             )
               return;
             ((this.rover.scriptedDrive = { throttle: 0, steer: 0 }),
+              this.lander.setHoldDown(0),
+              this.lander.setTurntable(Math.PI),
               (this.rover.stowedIn = this.lander),
+              (this.phase = "turn"),
+              (this.t0 = now2),
+              this.onCue?.("turn", now2));
+          }
+          return;
+        }
+        if (this.phase === "turn") {
+          // The bay turntable brings the nose round to the hatch before the
+          // hold-downs close, so the next egress drives straight down the ramp.
+          ((this.rover.scriptedDrive = { throttle: 0, steer: 0 }),
+            this.lander.setDockLights(1),
+            this.lander.setTurntable(Math.PI * (1 + smooth3((elapsed - 500) / 6300))),
+            elapsed >= 7200 &&
+              (this.lander.setTurntable(0),
               (this.phase = "secure"),
               (this.t0 = now2),
-              this.onCue?.("secure", now2));
-          }
+              this.onCue?.("secure", now2)));
           return;
         }
         if (this.phase === "secure") {
@@ -58982,6 +58997,7 @@ body.tx-active #fh-keys {
           (this.rover.group.visible = !0),
           this.lander.setRamp(0),
           this.lander.setHoldDown(0),
+          this.lander.setTurntable(0),
           this.lander.setDockLights(1));
       }
     };
@@ -59380,6 +59396,7 @@ body.ti-voyage #ti-transfer-trigger {
         (this.t0 = now2),
         (this.swapped = !0),
         (this.rover.stowedIn = this.lander),
+        this.lander.setTurntable(0),
         this.lander.setHoldDown(1),
         this.lander.setLegFold(1),
         (this.lander.group.position.y = this.baseY + this.arrivalProfile.height),
@@ -59550,7 +59567,7 @@ body.ti-voyage #ti-transfer-trigger {
       }
       if (this.phase === "deploy") {
         if (!this.egressPlaced) {
-          let berth = this.lander.dockingPoint(-0.58, 0);
+          let berth = this.lander.dockingPoint(this.lander.dock.turntableZ, 0);
           ((this.rover.stowedIn = null),
             (this.rover.surfaceOverride = this._surface),
             this.rover.teleport(berth.x, berth.z, this.lander.group.rotation.y),
@@ -63393,9 +63410,9 @@ function finishPackedRamp(mesh, tier) {
     update(dt) {
       if (this.stowedIn) {
         let lander = this.stowedIn,
-          point = lander.dockingPoint(-0.58, 0);
+          point = lander.dockingPoint(lander.dock.turntableZ, 0);
         (this.pos.set(point.x, 0, point.z),
-          (this.heading = lander.group.rotation.y + Math.PI),
+          (this.heading = lander.group.rotation.y + (lander.bayYaw ?? 0)),
           (this.speed = 0),
           (this.settled = !1),
           (dt = 0));
@@ -65771,7 +65788,10 @@ function findTerraLandingSite(
           toeY: 0,
           openAngle: -0.36,
           progress: 0,
+          turntableZ: -1.2,
         }),
+        (this.bayYaw = 0),
+        (this.turntable = null),
         (this.restorationLevel = 0),
         (this.structureCount = STRUCTURAL_ASSEMBLY_COUNT),
         (this.parts = RESTORATION_PARTS.map((name, index) => ({
@@ -66049,7 +66069,7 @@ function findTerraLandingSite(
       }
       this._track(4, ...sensorVisor);
       let bayDepth = this.dock.backZ - this.dock.hatchZ,
-        bayFloor = new Mesh(new BoxGeometry(3.26, 0.1, bayDepth + 0.2), bayVoid);
+        bayFloor = new Mesh(new BoxGeometry(3.5, 0.1, bayDepth + 0.2), bayVoid);
       (bayFloor.position.set(
         0,
         this.dock.floorY - 0.05,
@@ -66058,7 +66078,7 @@ function findTerraLandingSite(
         (bayFloor.name = "sealed-bay-floor"),
         this.core.add(bayFloor),
         (this.bayFloor = bayFloor));
-      let bayBack = new Mesh(new BoxGeometry(3.18, 2.94, 0.12), bayVoid);
+      let bayBack = new Mesh(new BoxGeometry(3.42, 2.94, 0.12), bayVoid);
       (bayBack.position.set(0, this.dock.floorY + 1.47, this.dock.backZ + 0.1),
         (bayBack.rotation.y = Math.PI),
         this.core.add(bayBack),
@@ -66069,11 +66089,11 @@ function findTerraLandingSite(
       for (let side of [-1, 1]) {
         let wall = new Mesh(new BoxGeometry(0.1, 2.94, sealedDepth), graphite);
         ((wall.name = "sealed-bay-side"),
-          wall.position.set(side * 1.58, this.dock.floorY + 1.47, bayCentre),
+          wall.position.set(side * 1.7, this.dock.floorY + 1.47, bayCentre),
           this.core.add(wall),
           bayFrames.push(wall));
       }
-      let ceiling = new Mesh(new BoxGeometry(3.26, 0.1, sealedDepth), graphite);
+      let ceiling = new Mesh(new BoxGeometry(3.5, 0.1, sealedDepth), graphite);
       ((ceiling.name = "sealed-bay-ceiling"),
         ceiling.position.set(0, 4.95, bayCentre),
         this.core.add(ceiling),
@@ -66088,39 +66108,52 @@ function findTerraLandingSite(
         this.core.add(target);
         bayFrames.push(target);
       }
-      for (let x of [-1.66, 1.66]) {
+      for (let x of [-1.78, 1.78]) {
         let side = new Mesh(new BoxGeometry(0.26, 2.92, 1.32), graphite);
         (side.position.set(x, this.dock.floorY + 1.44, this.dock.hatchZ + 0.4),
           this.core.add(side),
           bayFrames.push(side));
       }
-      let lintel = new Mesh(new BoxGeometry(3.62, 0.22, 1.36), metal);
+      let lintel = new Mesh(new BoxGeometry(3.86, 0.22, 1.36), metal);
       (lintel.position.set(0, 4.99, this.dock.hatchZ + 0.4),
         this.core.add(lintel),
         bayFrames.push(lintel));
+      const turnR = 1.6,
+        turnZ = this.dock.turntableZ,
+        turntable = new Group();
+      ((turntable.name = "bay-turntable"),
+        turntable.position.set(0, this.dock.floorY, turnZ),
+        this.core.add(turntable),
+        (this.turntable = turntable));
+      let deck = new Mesh(new CylinderGeometry(turnR, turnR, 0.03, 48), graphite);
+      ((deck.name = "bay-turntable-deck"), (deck.position.y = -0.011), turntable.add(deck), bayFrames.push(deck));
+      let seam = new Mesh(new CylinderGeometry(turnR + 0.035, turnR + 0.035, 0.012, 48), bayVoid);
+      ((seam.name = "bay-turntable-seam"), seam.position.set(0, this.dock.floorY - 0.005, turnZ), this.core.add(seam), bayFrames.push(seam));
+      // Fixed floor strips stop at the turntable seam; the disc carries its own pair.
+      const fixed = [
+        [this.dock.hatchZ + 0.06, turnZ - turnR - 0.05],
+        [turnZ + turnR + 0.05, this.dock.backZ - 0.06],
+      ];
       for (let side of [-1, 1]) {
-        let lane = new Mesh(
-          new BoxGeometry(C.vehicle.chassis.wheelW * 1.55, 0.006, bayDepth - 0.12),
-          metal,
-        );
-        (lane.position.set(
-          side * C.vehicle.chassis.track,
-          this.dock.floorY + 0.003,
-          (this.dock.hatchZ + this.dock.backZ) * 0.5,
-        ),
-          this.core.add(lane),
-          bayFrames.push(lane));
-        let sill = new Mesh(new BoxGeometry(0.12, 0.12, bayDepth - 0.12), graphite);
-        (sill.position.set(side * 1.38, this.dock.floorY + 0.06, lane.position.z),
-          this.core.add(sill),
-          bayFrames.push(sill));
+        for (let [z0, z1] of fixed) {
+          let lane = new Mesh(new BoxGeometry(C.vehicle.chassis.wheelW * 1.55, 0.006, z1 - z0), metal);
+          (lane.position.set(side * C.vehicle.chassis.track, this.dock.floorY + 0.003, (z0 + z1) * 0.5),
+            this.core.add(lane),
+            bayFrames.push(lane));
+          let sill = new Mesh(new BoxGeometry(0.12, 0.12, z1 - z0), graphite);
+          (sill.position.set(side * 1.38, this.dock.floorY + 0.06, (z0 + z1) * 0.5),
+            this.core.add(sill),
+            bayFrames.push(sill));
+        }
+        let discLane = new Mesh(new BoxGeometry(C.vehicle.chassis.wheelW * 1.55, 0.006, turnR * 2 - 0.16), metal);
+        (discLane.position.set(side * C.vehicle.chassis.track, 0.007, 0), turntable.add(discLane), bayFrames.push(discLane));
         for (let axle of [-C.vehicle.chassis.wheelBase, C.vehicle.chassis.wheelBase]) {
           let clamp12 = new Mesh(new BoxGeometry(0.08, 0.18, 0.25), metal);
-          ((clamp12.position.y = this.dock.floorY + C.vehicle.chassis.wheelR),
+          ((clamp12.position.y = C.vehicle.chassis.wheelR),
             (clamp12.userData.side = side),
             (clamp12.userData.axle = axle),
             (clamp12.userData.designRole = "wheel-hold-down"),
-            this.core.add(clamp12),
+            turntable.add(clamp12),
             this.holdDowns.push(clamp12),
             bayFrames.push(clamp12));
         }
@@ -66580,6 +66613,7 @@ function findTerraLandingSite(
         )
           break;
       }
+      this._fitCompactRamp(px2, pz2, baseY, sin4, cos4);
       let deployedLength = rampLength * this.dock.extension;
       for (
         this.rampLeafCount = Math.max(1, Math.ceil((deployedLength - 2.74) / 2.4));
@@ -66630,6 +66664,33 @@ function findTerraLandingSite(
       (this._rebuildWireframes(),
         this.purge?.reset(typeof performance > "u" ? 0 : performance.now()),
         (this.group.visible = visible));
+    }
+    _fitCompactRamp(px2, pz2, baseY, sin4, cos4) {
+      // A hinged plate of 2.74 m plus one nested 2.4 m slide reaches the ground
+      // from the 2.04 m bay floor at about 25 degrees. Take the shortest run
+      // whose toe rests on the ground and whose underside clears the terrain.
+      const MAX_ANGLE = 0.436,
+        stowedRun = this.dock.hatchZ - this.dock.toeZ,
+        at = (x, z) => this.h(px2 + x * cos4 + z * sin4, pz2 - x * sin4 + z * cos4) - baseY,
+        lanes = [-this.dock.halfWidth, -0.69, 0, 0.69, this.dock.halfWidth];
+      for (let run = 3.2; run <= 9.6; run += 0.05) {
+        let toe = this.dock.hatchZ - run,
+          toeY = Math.max(...lanes.map((x) => at(x, toe))) + 0.032,
+          angle = Math.atan2(toeY - this.dock.floorY, run);
+        if (Math.abs(angle) > MAX_ANGLE) continue;
+        let clearance = 1 / 0;
+        for (let d = 0.25; d < run; d += 0.25)
+          for (const lane of [-1.15, 0, 1.15])
+            clearance = Math.min(clearance, this.dock.floorY + d * Math.tan(angle) - at(lane, this.dock.hatchZ - d));
+        if (clearance < 0.006) continue;
+        Object.assign(this.dock, {
+          entryZ: toe,
+          toeY,
+          openAngle: angle,
+          extension: run / Math.cos(angle) / stowedRun,
+        });
+        return;
+      }
     }
     setRamp(progress = 0) {
       if (((this.dock.progress = Math.max(0, Math.min(1, progress))), !this.rampPivot)) return;
@@ -66743,14 +66804,17 @@ function findTerraLandingSite(
       let drop = poseLandingContact(this.legs, altitude, settleMilliseconds, stroke);
       return ((this.legCompression = drop / stroke), drop);
     }
-    setHoldDown(progress = 0, localZ = -0.58) {
+    setHoldDown(progress = 0, localZ = this.dock.turntableZ) {
       this.holdProgress = Math.max(0, Math.min(1, progress));
       let { track, wheelW } = cfg().vehicle.chassis,
         closedX = track + wheelW * 0.69 + 0.04,
         jawX = closedX + (1 - this.holdProgress) * 0.225;
       for (let clamp12 of this.holdDowns)
         ((clamp12.position.x = clamp12.userData.side * jawX),
-          (clamp12.position.z = localZ + clamp12.userData.axle));
+          (clamp12.position.z = localZ - this.dock.turntableZ + clamp12.userData.axle));
+    }
+    setTurntable(yaw = 0) {
+      ((this.bayYaw = yaw), this.turntable && (this.turntable.rotation.y = yaw));
     }
     dockingPoint(localZ, localX = 0, localY = null, target = new Vector3()) {
       let yaw = this.group.rotation.y,
@@ -69675,6 +69739,11 @@ function candidateEvidence(missions = {}) {
           ko: "착륙선 최종 접근 · 6륜 구동 유지",
           en: "FINAL APPROACH · SIX CONTACTS LIVE",
         },
+        turn: {
+          r: 0,
+          ko: "격납실 턴테이블 · 로버 180° 회전",
+          en: "BAY TURNTABLE · ROVER ROTATING 180°",
+        },
         secure: {
           r: 0,
           ko: "탐사 로버 고정 · 유도등 소등",
@@ -72052,7 +72121,9 @@ matterPassage?.resume(now2),
           : voyage.phase === "close"
             ? 1
             : 0
-        : docking.phase === "secure"
+        : docking.phase === "turn"
+          ? 1
+          : docking.phase === "secure"
           ? 1 - orbitEase(Math.max(0, Math.min(1, (now2 - docking.t0) / 600)))
           : rover.stowedIn || docking.phase === "closing" || docking.phase === "docked"
             ? 0
