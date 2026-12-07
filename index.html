@@ -19436,17 +19436,17 @@ void main() {
                 continue;
               let row = { id: item.id, x: item.x, z: item.z };
               typeof item.label == "string" && (row.label = item.label.slice(0, 140));
-              for (let key2 of ["slopeDeg", "roughnessM", "bandDepth"])
+              for (let key2 of ["slopeDeg", "roughnessM", "bandDepth", "horizonDeg", "sunDeg", "insolation", "reliefM", "laminaM", "longestTraceM", "traceGaps"])
                 Number.isFinite(item[key2]) && (row[key2] = item[key2]);
-              if ((rows.push(row), rows.length === 3)) break;
+              if ((rows.push(row), rows.length === 6)) break;
             }
           let selectedId = rows.some((row) => row.id === entry?.selectedId)
               ? entry.selectedId
               : null,
             status =
               (body === "desert"
-                ? rows.length >= 2
-                : selectedId && rows.length >= (body === "terra" ? 2 : 3)) &&
+                ? rows.length >= 6
+                : selectedId && rows.length >= (body === "terra" ? 4 : 5)) &&
               entry?.status === "observed"
                 ? "observed"
                 : rows.length

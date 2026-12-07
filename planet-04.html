@@ -29861,7 +29861,7 @@ function coatSurveyNozzles(g, BufferAttributeType) {
 // One transparent batch contains the gas columns, recessed chamber faces and
 // soil lifted by their impingement. Gas travels down; only soil travels outward.
 const descentFlowTiers = {
-  low: { strips: 5, soil: 28 }, mid: { strips: 8, soil: 40 }, high: { strips: 12, soil: 64 },
+  low: { strips: 5, soil: 42 }, mid: { strips: 8, soil: 60 }, high: { strips: 12, soil: 96 },
 };
 const descentFlowVertex = /* glsl */ `
   attribute vec4 flowOutlet;
@@ -29915,7 +29915,7 @@ const descentFlowVertex = /* glsl */ `
       float base = mix(flowGround.x,flowGround.y,min(distance/3.,1.));
       base = mix(base,flowGround.z,clamp((distance-3.)/(reach-3.),0.,1.));
       vec2 center = uSite.xz + flowOutlet.xz + radial*distance;
-      float lift = .055 + sin(min(1.,age)*3.14159)*(.18+.43*flowParticle.w);
+      float lift = .055 + sin(min(1.,age)*3.14159)*(.34+.86*flowParticle.w);
       float width = 1.0 + 3.8*progress;
       vec4 view = viewMatrix * vec4(center.x,base+lift,center.y,1.);
       vec2 bill = position.xy * vec2(width, width*(.19+.16*flowParticle.w));
@@ -29997,7 +29997,7 @@ function createDescentGas(scene, landerGroup, heightAt, tier = "mid", outlets = 
   const uniforms = {
     uClock:{value:0},uHull:{value:new Matrix4()},uSite:{value:site},
     uGas:{value:0},uSoil:{value:0},uAfter:{value:0},uLength:{value:0},
-    uSoilWeight:{value:.31*64/quality.soil},uDustColor:{value:new Color(0xb6a493)},
+    uSoilWeight:{value:.55*64/quality.soil},uDustColor:{value:new Color(0x9eacb8)},
   };
   const material = new ShaderMaterial({
     uniforms,vertexShader:descentFlowVertex,fragmentShader:descentFlowFragment,
@@ -30875,10 +30875,11 @@ var CANDIDATE_STATIONS = Object.freeze([
     body: "candidate",
     planet: "PLANET 04",
     world: "CANDIDATE BASIN",
-    label: "H \xB7 O / HYDRATED MINERALS",
-    ko: "H \xB7 O \u2014 \uC218\uC18C\xB7\uC0B0\uC18C \uD568\uC720 \uAD11\uBB3C",
+    label: "WATER · H · O / HYDRATED MINERALS",
+    ko: "물 — 수화광물 H · O",
     elements: ["H", "O"],
-    compounds: "\uC218\uD654\uAD11\uBB3C \xB7 \uBB3C \uCD94\uCD9C \uD6C4\uBCF4",
+    need: "물",
+    compounds: "수화광물 · 가열하면 물을 얻을 수 있음",
     x: -1320,
     z: 3280,
     radius: 8,
@@ -30897,10 +30898,11 @@ var CANDIDATE_STATIONS = Object.freeze([
     body: "candidate",
     planet: "PLANET 04",
     world: "CANDIDATE BASIN",
-    label: "C \xB7 N / CARBONATE AND NITRATE",
-    ko: "C \xB7 N \u2014 \uD0C4\uC18C\xB7\uC9C8\uC18C \uD568\uC720 \uBB3C\uC9C8",
+    label: "AIR · C · N / CARBONATE AND NITRATE",
+    ko: "대기 원료 — 탄산염·질산염 C · N",
     elements: ["C", "N"],
-    compounds: "\uD0C4\uC0B0\uC5FC \xB7 \uC9C8\uC0B0\uC5FC",
+    need: "대기 원료",
+    compounds: "탄산염 · 질산염 · 이산화탄소와 질소 공급원",
     x: -1410,
     z: 3300,
     radius: 8,
@@ -30919,10 +30921,11 @@ var CANDIDATE_STATIONS = Object.freeze([
     body: "candidate",
     planet: "PLANET 04",
     world: "CANDIDATE BASIN",
-    label: "P \xB7 S / PHOSPHATE AND SULFATE",
-    ko: "P \xB7 S \u2014 \uC778\xB7\uD669 \uD568\uC720 \uAD11\uBB3C",
+    label: "FOOD · P · S / PHOSPHATE AND SULFATE",
+    ko: "작물 양분 — 인산염·황산염 P · S",
     elements: ["P", "S"],
-    compounds: "\uC778\uC0B0\uC5FC \xB7 \uD669\uC0B0\uC5FC",
+    need: "작물 양분",
+    compounds: "인산염 · 황산염 · 비료 원료",
     x: -1450,
     z: 3220,
     radius: 8,
@@ -30950,15 +30953,16 @@ function candidateEvidence(missions = {}) {
             rows.some((row) => row.id === item.id)) continue;
         const row = { id: item.id, x: item.x, z: item.z };
         if (typeof item.label === "string") row.label = item.label.slice(0, 140);
-        for (const key of ["slopeDeg", "roughnessM", "bandDepth"]) {
+        for (const key of ["slopeDeg", "roughnessM", "bandDepth", "horizonDeg", "sunDeg", "insolation", "reliefM", "laminaM", "longestTraceM", "traceGaps"]) {
           if (Number.isFinite(item[key])) row[key] = item[key];
         }
         rows.push(row);
-        if (rows.length === 3) break;
+        if (rows.length === 6) break;
       }
     }
     const selectedId = rows.some((row) => row.id === entry?.selectedId) ? entry.selectedId : null;
-    const finished = body === "desert" ? rows.length >= 2 : selectedId && rows.length >= (body === "terra" ? 2 : 3);
+    const required = { terra: 4, desert: 6, granite: 5 }[body];
+    const finished = body === "desert" ? rows.length >= required : selectedId && rows.length >= required;
     const status = finished && entry?.status === "observed" ? "observed" : rows.length ? "partial" : "unrecorded";
     survey[body] = { kind, status, observations: rows, selectedId };
   }
@@ -32839,12 +32843,13 @@ function poseLandingContact(legs, altitude = 0, settleMilliseconds = null, strok
     leg.contactCompression = q;
     drop += q * stroke / legs.length;
   }
+  const unpressed = 1 - (settling ? candidatePadPenetration(settleMilliseconds) : 0);
   for (const leg of legs) {
-    const foot = leg.poseFoot;
+    const foot = leg.poseFoot, lift = (leg.sink ?? 0) * unpressed;
     foot[0] = leg.deployedFoot[0];
     foot[2] = leg.deployedFoot[2];
     if (settling) {
-      foot[1] = leg.deployedFoot[1] + drop;
+      foot[1] = leg.deployedFoot[1] + drop + lift;
       leg.terrainContact = true;
     } else {
       const free = MathUtils.lerp(
@@ -32852,7 +32857,7 @@ function poseLandingContact(legs, altitude = 0, settleMilliseconds = null, strok
         Math.min(leg.foot[1], leg.deployedFoot[1]),
         ease(1 - Math.max(0, altitude) / 0.65)
       );
-      const constrained = leg.deployedFoot[1] - Math.max(0, altitude);
+      const constrained = leg.deployedFoot[1] + lift - Math.max(0, altitude);
       foot[1] = Math.max(free, constrained);
       leg.terrainContact = constrained >= free - 1e-5;
     }
@@ -33848,7 +33853,8 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
     const leg = {
       shoulder: spec.shoulder,
       foot: spec.foot,
-      deployedFoot: spec.deployedFoot,
+      deployedFoot: [spec.deployedFoot[0], spec.deployedFoot[1] - CANDIDATE_PAD_SINK, spec.deployedFoot[2]],
+      sink: CANDIDATE_PAD_SINK,
       upperLength: spec.upperLength,
       lowerRest: spec.lowerRest,
       tangentSide: spec.tangentSide,
@@ -33967,7 +33973,7 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
       bodyDropLimit = Math.max(0, bodyDropLimit);
       for (const leg of legs) {
         const wx = x + leg.deployedFoot[0], wz = z + leg.deployedFoot[2], sample = 0.35;
-        leg.deployedFoot[1] = heightAt(wx, wz) - ground + 0.16;
+        leg.deployedFoot[1] = heightAt(wx, wz) - ground + 0.16 - (leg.sink ?? 0);
         normal.set(
           (heightAt(wx - sample, wz) - heightAt(wx + sample, wz)) / (2 * sample),
           1,
@@ -34049,6 +34055,7 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
       compression: leg.contactCompression ?? 0,
       foot: leg.c.toArray()
     })),
+    padFeet: () => landingLegs.map((leg) => leg.deployedFoot.slice()),
     wheelTravel: rigSpec?.travel ?? 0.24,
     wheelRest,
     setWheelOffsets(offsets) {
@@ -52797,6 +52804,7 @@ var hold = 0;
 var travel = 0;
 var roverContact;
 let observingStation = null;
+let lastConfirmed = null;
 const surveyTarget = new Vector3();
 var pacer = new FramePacer(tier, dpr, (value) => {
   dpr = value;
@@ -52804,6 +52812,141 @@ var pacer = new FramePacer(tier, dpr, (value) => {
 });
 var shadowBudget;
 var start2 = { x: -1456, z: 3180 };
+
+// Pad sinkage on the candidate basin (0.8 g). Load: an assumed 18 t landed mass on
+// four 0.9 m pads, 35.3 kN and 13.9 kPa per pad. A wind-packed crust 5.5 cm thick
+// fails in shear around the pad rim (2*pi*a*t*tau below the load), so the pad drops
+// through it; the soil below adds ~1 mm (Bekker, sandy loam n 0.7, kc 5.27, kphi 1515).
+var CANDIDATE_PAD_SINK = (() => {
+  const load = 18e3 * 9.81 * 0.8 / 4 / 1e3, pressure = load / (Math.PI * 0.81);
+  return 0.055 + Math.pow(pressure / (5.27 / 0.9 + 1515.04), 1 / 0.7);
+})();
+// Crust flexes and holds, then punches through, then the soil compacts.
+function candidatePadPenetration(ms) {
+  const t = Math.max(0, ms);
+  if (t >= 1e3) return 1;
+  if (t < 150) return 0.1 * t / 150;
+  if (t < 220) return 0.1 + 0.78 * MathUtils.smootherstep(t, 150, 220);
+  return 0.88 + 0.12 * MathUtils.smoothstep(t, 220, 1e3);
+}
+function installPadImprint(material, feet, sink) {
+  const uniforms = {
+    padFeet: { value: feet.map((f) => new Vector4(f.x, f.y, f.z, 1)) },
+    padPress: { value: 0 },
+    padDepth: { value: sink },
+    padSun: { value: new Vector3(-1400, 2600, 1700).normalize() },
+    padScour: { value: 0 },
+    padSite: { value: new Vector2(
+      feet.reduce((s, f) => s + f.x, 0) / feet.length,
+      feet.reduce((s, f) => s + f.z, 0) / feet.length
+    ) }
+  };
+  const previous = material.onBeforeCompile, key = material.customProgramCacheKey;
+  material.onBeforeCompile = (shader) => {
+    previous(shader);
+    Object.assign(shader.uniforms, uniforms);
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <common>",
+      `#include <common>${PAD_GLSL_COMMON}`
+    ).replace(
+      // after every colour layer, including the basin frost that gives the snow tone
+      "#include <roughnessmap_fragment>",
+      `${PAD_GLSL_COLOR}\n#include <roughnessmap_fragment>`
+    ).replace(
+      "#include <normal_fragment_maps>",
+      `#include <normal_fragment_maps>${PAD_GLSL_NORMAL}`
+    );
+  };
+  material.customProgramCacheKey = () => `${key.call(material)}-pad-crust-v2`;
+  material.needsUpdate = true;
+  return {
+    setPress(value) { uniforms.padPress.value = value; },
+    setScour(value) { uniforms.padScour.value = value; },
+    snapshot: () => ({ press: uniforms.padPress.value, depth: sink, feet: feet.map((f) => [f.x, f.z]) })
+  };
+}
+var PAD_GLSL_COMMON = `
+      uniform vec4 padFeet[4]; uniform float padPress; uniform float padDepth; uniform vec3 padSun;
+      uniform float padScour; uniform vec2 padSite;
+      float padSeed;
+      float padHash(float n){return fract(sin((n+padSeed*19.)*127.1+311.7)*43758.5453);}
+      // Crust punch-through mark around one pad, q = offset from the pad centre (m).
+      // Returns (dh/dx, dh/dz, sun factor, albedo tone).
+      vec4 padCrust(vec2 q,float aa){
+        float r=length(q)+1e-5;
+        vec2 dir=q/r;
+        float D=padDepth*padPress;
+        float hole=.9;
+        float rc=hole-.33*min(D,.16)/.16;
+        float a=atan(q.y,q.x);
+        // Radial cracks run along nine jittered boundaries, jagged at centimetre scale,
+        // of varying reach; some boundaries stay unbroken. Between two of them the
+        // crust may break again along a straight chord, so the outer edge is polygonal.
+        float sector=6.2831853/9.;
+        float base=floor(a/sector);
+        float width=.0045+aa;
+        float radial=0.;
+        for(int j=-1;j<=2;j++){
+          float kb=mod(base+float(j),9.);
+          float hb=padHash(kb+17.),hp=padHash(kb+3.);
+          float ang=(base+float(j)+.6*(hb-.5))*sector;
+          float jag=.011*sin(r*23.+hp*6.28)+.005*sin(r*61.+hb*6.28);
+          float lateral=abs(abs(mod(a-ang+3.1415927,6.2831853)-3.1415927)*r+jag);
+          float reach=.22+.5*padHash(kb+29.);
+          radial=max(radial,(1.-smoothstep(width*.45,width,lateral))
+            *(1.-smoothstep(hole+reach*.6,hole+reach,r))*step(.2,hp));
+        }
+        radial*=step(hole,r);
+        float lo=(base+.6*(padHash(mod(base,9.)+17.)-.5))*sector;
+        float hi=(base+1.+.6*(padHash(mod(base+1.,9.)+17.)-.5))*sector;
+        float own=base+(a<lo?-1.:a>hi?1.:0.);
+        float ownLo=(own+.6*(padHash(mod(own,9.)+17.)-.5))*sector;
+        float ownHi=(own+1.+.6*(padHash(mod(own+1.,9.)+17.)-.5))*sector;
+        float hc=padHash(mod(own,9.)+41.);
+        vec2 axis=vec2(cos(.5*(ownLo+ownHi)),sin(.5*(ownLo+ownHi)));
+        float chordR=hole+.17+.15*padHash(mod(own,9.)+73.)+.006*sin(dot(q,axis.yx)*37.);
+        float hasChord=step(.35,hc);
+        float chord=(1.-smoothstep(width*.45,width,abs(dot(q,axis)-chordR)))*hasChord*step(hole,r);
+        float ringR=mix(hole,chordR,hasChord);
+        float broken=smoothstep(.25,.45,padPress);
+        float crack=max(radial,chord)*broken;
+        float plate=step(hole,r)*(1.-step(ringR,dot(q,axis)))*hasChord;
+        float dhdr=D*.3/max(ringR-hole,.05)*plate*broken;
+        float wallW=max(.012,aa*1.5);
+        float t=clamp((r-(hole-wallW))/wallW,0.,1.);
+        dhdr+=D*.7*6.*t*(1.-t)/wallW;
+        float gap=step(rc,r)*(1.-smoothstep(hole-wallW,hole,r))*smoothstep(.002,.01,D);
+        vec2 s=normalize(padSun.xz);float tanE=padSun.y/length(padSun.xz);
+        float b=dot(q,s);
+        float exit=-b+sqrt(max(b*b-r*r+hole*hole,0.));
+        float shadow=gap*smoothstep(-.003,.004,D-exit*tanE);
+        return vec4(dhdr*dir,1.-.7*shadow,(1.-.5*gap)*(1.-.5*crack));
+      }`;
+var PAD_GLSL_COLOR = `
+      vec4 padMark=vec4(0.,0.,1.,1.);
+      if(padPress>.001){
+        float padAA=length(fwidth(basinPosition.xz));
+        for(int i=0;i<4;i++){
+          vec2 q=basinPosition.xz-padFeet[i].xz;
+          if(dot(q,q)<2.6){padSeed=float(i);vec4 m=padCrust(q,padAA);padMark.xy+=m.xy;padMark.z=min(padMark.z,m.z);padMark.w*=m.w;}
+        }
+      }
+      if(padScour>.001){
+        // Jet scour: the wall jet stripped loose powder in radial streaks; the denser
+        // crust under it is a little darker and bluer than the powder around it.
+        vec2 sq=basinPosition.xz-padSite;
+        float sr=length(sq);
+        if(sr<17.){
+          float sa=atan(sq.y,sq.x);
+          float streak=(.5+.5*sin(sa*41.+sin(sa*7.+sr*.6)*2.3))*(.6+.4*sin(sa*13.-sr*.9));
+          float band=smoothstep(1.,3.,sr)*(1.-smoothstep(8.,16.,sr));
+          diffuseColor.rgb*=mix(vec3(1.),vec3(.74,.81,.9),padScour*band*(.4+.6*streak));
+        }
+      }
+      diffuseColor.rgb*=padMark.w*padMark.z;`;
+var PAD_GLSL_NORMAL = `
+      normal=normalize(normal+(viewMatrix*vec4(-padMark.x,0.,-padMark.y,0.)).xyz);`;
+var padImprint = null;
 var landing = { x: -1456, z: 3190 };
 var position = { ...start2, ...state.rover };
 if (!Number.isFinite(position.x) || !Number.isFinite(position.z)) {
@@ -53009,6 +53152,7 @@ function observe(s) {
     }
   });
   state.observations.push(s.id);
+  lastConfirmed = { station: s, slope: Math.atan(Math.hypot(dx2, dz2)) * 180 / Math.PI, until: state.seconds + 3.4 };
   archive.setMission("candidate", {
     status: "observing",
     observations: state.observations,
@@ -53096,7 +53240,10 @@ function showCandidateReview() {
     value.textContent = text;
     list.append(term, value);
   };
+  // Planets 1-3 each lacked a condition; the candidate basin is read against the same needs.
   const labels = { terra: "01 · 지표", desert: "02 · 수화 신호", granite: "03 · 기반암" };
+  const required = { terra: 4, desert: 6, granite: 5 };
+  const finite = (rows, key) => rows.map((row) => row[key]).filter(Number.isFinite);
   for (const [body, label] of Object.entries(labels)) {
     const entry = surveyEvidence.survey[body];
     const rows = entry.observations;
@@ -53104,26 +53251,40 @@ function showCandidateReview() {
       add(label, "이번 여정의 비교 기록 없음");
       continue;
     }
-    const selected = rows.find((row) => row.id === entry.selectedId);
-    const coordinate = (s) => `X ${s.x.toFixed(1)} / Z ${s.z.toFixed(1)}`;
-    if (body === "desert") {
-      const terrain = { "RIDGE REFERENCE": "능선", "WIND SHADOW": "바람그늘" };
-      const signal = rows.filter((s) => Number.isFinite(s.bandDepth))
-        .map((s) => `${terrain[s.label] || s.label || coordinate(s)} ${(s.bandDepth * 100).toFixed(1)}%`).join(" · ");
-      add(label, `${rows.length}곳 관측${signal ? " · 흡수대 깊이 " + signal : ""} · 액체 상태의 물은 미확인`);
-    } else if (selected) {
-      const slope = Number.isFinite(selected.slopeDeg) ? ` · 경사 ${selected.slopeDeg.toFixed(1)}°` : "";
-      add(label, `${body === "terra" ? "접근 경로" : "후속 지반 조사"} 후보 · ${coordinate(selected)}${slope}`);
+    if (rows.length < required[body]) {
+      add(label, `${rows.length}/${required[body]}곳 관측 · 조사 미완료`);
+      continue;
+    }
+    if (body === "terra") {
+      const gaps = [];
+      if (rows.some((row) => Number.isFinite(row.horizonDeg) && Number.isFinite(row.sunDeg) && row.horizonDeg > row.sunDeg)) gaps.push("일조 차단");
+      else if (rows.some((row) => Number.isFinite(row.insolation) && row.insolation < 0.3)) gaps.push("일조 부족");
+      const relief = Math.max(0, ...finite(rows, "reliefM"));
+      if (relief > 0.5) gaps.push(`부지 높이차 ${relief.toFixed(1)} m`);
+      if (rows.some((row) => row.laminaM > 0.05)) gaps.push("지층 어긋남");
+      add(label, `${rows.length}곳 관측 · ${gaps.length ? gaps.join(" · ") : "후속 조사 필요"} · 정착 조건 미충족`);
+    } else if (body === "desert") {
+      const depths = finite(rows, "bandDepth");
+      const reference = rows[0].bandDepth;
+      const peak = rows.reduce((best, row) => (row.bandDepth ?? 0) > (best.bandDepth ?? 0) ? row : best);
+      let reach = 0;
+      for (const row of rows)
+        if (row.bandDepth >= reference * 2) reach = Math.max(reach, Math.hypot(row.x - peak.x, row.z - peak.z));
+      add(label, `${rows.length}곳 관측 · 흡수대 깊이 최대 ${(Math.max(0, ...depths) * 100).toFixed(1)}% · 신호 반경 약 ${Math.max(1, Math.round(reach))} m · 물 공급원 미확인`);
     } else {
-      add(label, `${rows.length}곳 관측 · 후속 조사 지점 미선택`);
+      const breaks = finite(rows, "traceGaps").reduce((sum, value) => sum + value, 0);
+      add(label, `${rows.length}곳 관측 · 균열 끊김 ${breaks}곳 · 설비 하중 지지 미확인`);
     }
   }
   const observed = CANDIDATE_STATIONS.filter((station) => state.observations.includes(station.id));
-  add("04 · 후보 유역", observed.length
-    ? `${observed.map((s) => s.elements.join("·")).join(" / ")} 관측 · 대기와 장기 지반 안정성은 미확인`
-    : "지표 관측 기록 없음");
+  const slopes = observed.map((station) => archive.data.records.find((record) => record.id === station.id)?.data?.slopeDegrees)
+    .filter(Number.isFinite);
+  const slopeText = slopes.length ? ` · 경사 ${Math.min(...slopes).toFixed(1)}~${Math.max(...slopes).toFixed(1)}°` : "";
+  add("04 · 후보 유역", observed.length === CANDIDATE_STATIONS.length
+    ? `${observed.map((s) => s.need).join(" · ")} 확인${slopeText} · 이주 필요조건 충족`
+    : observed.length ? `${observed.map((s) => s.need).join(" · ")} 확인 · 남은 지점 미관측` : "지표 관측 기록 없음");
   const note = document.createElement("p");
-  note.textContent = "정착을 시도한다면 유역에 밀폐형 생명유지 설비를 설치합니다. 동쪽 지층은 보존합니다.";
+  note.textContent = "물과 대기 원료, 작물 양분을 한 유역 안에서 얻을 수 있습니다. 밀폐형 생명유지 설비는 저지대에 두고, 동쪽 지층은 보존합니다.";
   decisionCopy.replaceChildren(heading, list, note);
   if (state.phase === "complete") {
     const post = state.settlementAttempt !== false ? readPostMission() : null;
@@ -53156,7 +53317,7 @@ function updateDecision() {
       showCandidateReview();
     } else if (view !== "pan") {
       const p = document.createElement("p");
-      p.textContent = view === "site" ? "네 번째 유역에서 관측을 마쳤습니다." : "동쪽 지층은 보존합니다.";
+      p.textContent = view === "site" ? "네 번째 유역에서 이주에 필요한 조건을 확인했습니다." : "동쪽 지층은 보존합니다.";
       decisionCopy.replaceChildren(p);
     }
   }
@@ -53180,7 +53341,7 @@ function update(dt, draw = true) {
     forward.set(0, 0, -1);
     if (state.phaseTime >= 4) setPhase("egress");
   } else if (state.phase === "egress") {
-    message("\uB85C\uBC84 \uC9C0\uC0C1 \uC774\uB3D9", "유역의 광물과 화합물 관측 시작");
+    message("\uB85C\uBC84 \uC9C0\uC0C1 \uC774\uB3D9", "물 \xB7 대기 원료 \xB7 작물 양분 관측 시작");
     if (driveToward(start2.x, start2.z, dt, 0.9, 0.06)) setPhase("survey");
   } else if (state.phase === "survey") {
     const next = CANDIDATE_STATIONS.find((s) => !state.observations.includes(s.id));
@@ -53211,10 +53372,16 @@ function update(dt, draw = true) {
           }
         if (!nearStation) hold = 0;
       }
-      message(
-        `\uAD00\uCE21 ${state.observations.length}/3 \xB7 ${next.ko}`,
-        `${next.compounds} \xB7 지표 성분 관측`
-      );
+      if (lastConfirmed && state.seconds < lastConfirmed.until)
+        message(
+          `${lastConfirmed.station.need} 확인 \xB7 ${state.observations.length}/3`,
+          `${lastConfirmed.station.compounds} \xB7 경사 ${lastConfirmed.slope.toFixed(1)}\xB0`
+        );
+      else
+        message(
+          `\uAD00\uCE21 ${state.observations.length}/3 \xB7 ${next.ko}`,
+          `${next.compounds} \xB7 지표 성분 관측`
+        );
     } else setPhase("return");
   } else if (state.phase === "return") {
     const missing = captureMissing();
@@ -53253,8 +53420,8 @@ function update(dt, draw = true) {
   } else if (state.phase === "uplink") {
     message(
       `\uC774\uC8FC\uC120 \uD568\uB300\uC5D0 \uC790\uB8CC \uC1A1\uC2E0 \xB7 ${Math.min(14, Math.floor(state.phaseTime))}/14\uCD08`,
-      `지표 관측: H · O · C · N · P · S
-행성 4 · 첫 정착 시도지 검토
+      `물 · 대기 원료 · 작물 양분 확인: H · O · C · N · P · S
+행성 4 · 이주 필요조건 충족
 TF-NAV-01 / AU \xB7 X +1.2846 \xB7 Y \u22120.0821 \xB7 Z +0.4368
 \uC791\uD488 \uB0B4 \uD56D\uBC95 \uC88C\uD45C \xB7 \uC218\uC2E0 \uD655\uC778 \uB300\uAE30`
     );
@@ -53269,7 +53436,7 @@ TF-NAV-01 / AU \xB7 X +1.2846 \xB7 Y \u22120.0821 \xB7 Z +0.4368
         navigation: { ...CANDIDATE_NAVIGATION },
         durationSeconds: UPLINK_DURATION,
         roverStowed: true,
-        suitability: "첫 정착 시도지 검토 · 대기와 장기 안정성 미확인",
+        suitability: "이주 필요조건 충족 · 물 · 대기 원료 · 작물 양분",
         simulation: true
       });
       setPhase("decision");
@@ -53300,6 +53467,8 @@ function applyVehicleState() {
   const altitude = p === "landing" ? 70 * Math.pow(Math.max(0, 1 - t / 16), 2.5) : 0;
   const settling = p === "landing" ? null : p === "deploy" ? Math.min(1100, t * 1e3) : 1100;
   const compression = lander.setLandingContact(altitude, settling);
+  padImprint?.setPress(settling === null ? 0 : candidatePadPenetration(settling));
+  padImprint?.setScour(p === "landing" ? 1 - MathUtils.smoothstep(altitude, 0.4, 7) : 1);
   lander.group.position.y = lander.site.y + altitude - compression;
   descentGas?.update(state.seconds, p, t, altitude);
   const openness = p === "landing" ? 0 : p === "deploy" ? Math.min(1, t / 4) : p === "stow" ? Math.max(0, 1 - t / 4) : sealedPhases.has(p) ? 0 : 1;
@@ -53404,6 +53573,7 @@ function render(dt = 0, vehicleStateReady = false) {
     moving: !finalPhases.has(state.phase) && state.phase !== "uplink",
     close: entryPhases.has(state.phase) || state.phase === "dock" || state.phase === "stow"
   });
+  if (test) window.TI_PAD_VIEW?.(camera, lander, padImprint);
   renderer.render(scene, camera);
   vehicleRecorder.sample({
     kind: state.phase === "survey" || state.phase === "return" ? "rover" : "surveyor",
@@ -53505,6 +53675,11 @@ try {
     equipment: false
   });
   habitat.update(0);
+  padImprint = installPadImprint(
+    surface.material,
+    lander.padFeet().map(([x, , z]) => ({ x: lander.site.x + x, y: 0, z: lander.site.z + z })),
+    CANDIDATE_PAD_SINK
+  );
   const light = sun = new DirectionalLight(14806271, 2.45);
   light.target.position.set(-1400, surface.heightAt(-1400, 3300), 3300);
   light.position.copy(light.target.position).add(new Vector3(-1400, 2600, 1700));
