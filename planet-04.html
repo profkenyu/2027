@@ -23295,7 +23295,8 @@ function ShadowUniformsCache() {
             shadowBias: 0,
             shadowNormalBias: 0,
             shadowRadius: 1,
-            shadowMapSize: new Vector2()
+            shadowMapSize: new Vector2(),
+            shadowPenumbra: new Vector4()
           };
           break;
         case "SpotLight":
@@ -23419,6 +23420,7 @@ function WebGLLights(extensions) {
           shadowUniforms.shadowNormalBias = shadow.normalBias;
           shadowUniforms.shadowRadius = shadow.radius;
           shadowUniforms.shadowMapSize = shadow.mapSize;
+          if (shadow.penumbra) shadowUniforms.shadowPenumbra.copy(shadow.penumbra);
           state2.directionalShadow[directionalLength] = shadowUniforms;
           state2.directionalShadowMap[directionalLength] = shadowMap;
           state2.directionalShadowMatrix[directionalLength] = light.shadow.matrix;
@@ -29693,6 +29695,105 @@ function createRoverMotion() {
 }
 
 // works/shared/shadow-budget.js
+// works/shared/penumbra-shadows.js
+// The sun is a disc, not a point. The sun map is orthographic, so its depth is linear and the
+// occluder-to-ground distance D is read directly: penumbra width = D x apparent solar diameter
+// (contact hardening). A faint aureole (forward scattering in the haze) is the same light spread
+// over a wider cone; it lightens and spreads the shadows of small or high occluders.
+var PENUMBRA_SUN = { radius: 0.45 * Math.PI / 180, aureole: 4 * Math.PI / 180, aureoleShare: 0.25 };
+var PENUMBRA_TAPS = { high: [16, 24, 20], mid: [12, 20, 16], low: [8, 8, 6] };
+function installPenumbraShadows(tier2) {
+  const [search, core, halo] = PENUMBRA_TAPS[tier2] || PENUMBRA_TAPS.low, bilinear = tier2 !== "low";
+  const struct = /(struct DirectionalLightShadow \{[^}]*?vec2 shadowMapSize;)/;
+  const call = "getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] )";
+  const frag = ShaderChunk.shadowmap_pars_fragment, vert = ShaderChunk.shadowmap_pars_vertex, lit = ShaderChunk.lights_fragment_begin;
+  if (!struct.test(frag) || !struct.test(vert) || !lit.includes(call)) return false;
+  const field = "$1\n\t\t\tvec4 shadowPenumbra;";
+  const args = "sampler2D shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 penumbra, vec4 shadowCoord";
+  const pass = "{ return getShadow( shadowMap, shadowMapSize, shadowIntensity, shadowBias, shadowRadius, shadowCoord ); }";
+  ShaderChunk.shadowmap_pars_vertex = vert.replace(struct, field);
+  ShaderChunk.shadowmap_pars_fragment = frag.replace(struct, field) + `
+#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+#if defined( SHADOWMAP_TYPE_BASIC )
+float penumbraNoise( vec2 p ) { return fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) ); }
+vec2 penumbraDisc( int i, int n, float phi ) {
+	float a = float( i ) * 2.399963229728653 + phi;
+	return vec2( cos( a ), sin( a ) ) * sqrt( ( float( i ) + 0.5 ) / float( n ) );
+}
+float penumbraTap( sampler2D map, vec2 uv, float z, vec2 size, bool smoothTap ) {
+	if ( smoothTap ) {
+		vec2 st = uv * size - 0.5, f = fract( st ), c = ( floor( st ) + 0.5 ) / size, t = 1.0 / size;
+		vec4 s = step( vec4( z ), vec4( textureLod( map, c, 0.0 ).r, textureLod( map, c + vec2( t.x, 0.0 ), 0.0 ).r,
+			textureLod( map, c + vec2( 0.0, t.y ), 0.0 ).r, textureLod( map, c + t, 0.0 ).r ) );
+		return mix( mix( s.x, s.y, f.x ), mix( s.z, s.w, f.x ), f.y );
+	}
+	return step( z, textureLod( map, uv, 0.0 ).r );
+}
+// penumbra.x: core radius (u) per unit depth = tan(sun radius) * depthRange / width
+// penumbra.y: width / height   penumbra.z: deepest occluder gap searched   penumbra.w: aureole / sun radius
+float getShadowPenumbra( ${args} ) {
+	shadowCoord.xyz /= shadowCoord.w;
+	shadowCoord.z += shadowBias;
+	vec3 sx = dFdx( shadowCoord.xyz ), sy = dFdy( shadowCoord.xyz );
+	float det = sx.x * sy.y - sx.y * sy.x;
+	vec2 tilt = abs( det ) > 1e-14 ? vec2( sy.y * sx.z - sx.y * sy.z, sx.x * sy.z - sy.x * sx.z ) / det : vec2( 0.0 );
+	if ( any( lessThan( shadowCoord.xy, vec2( 0.0 ) ) ) || any( greaterThan( shadowCoord.xyz, vec3( 1.0 ) ) ) ) return 1.0;
+	float z = shadowCoord.z, phi = penumbraNoise( gl_FragCoord.xy ) * PI2;
+	float floor0 = max( shadowRadius, 1.0 ) / shadowMapSize.x;
+	float shadow = 0.0;
+	if ( penumbra.x <= 0.0 ) {
+		for ( int i = 0; i < 5; i ++ ) shadow += penumbraTap( shadowMap, shadowCoord.xy + penumbraDisc( i, 5, phi ) * floor0, z, shadowMapSize, true );
+		return mix( 1.0, shadow * 0.2, shadowIntensity );
+	}
+	vec2 aspect = vec2( 1.0, penumbra.y );
+	tilt *= min( 1.0, 4.0 * ${Math.tan(PENUMBRA_SUN.radius).toFixed(7)} / penumbra.x / max( length( tilt ), 1e-6 ) );
+	float reach = penumbra.x * penumbra.w, search = max( reach * min( z, penumbra.z ), floor0 );
+	float found = 0.0, gap = 0.0;
+	for ( int i = 0; i < ${search}; i ++ ) {
+		float a = float( i ) * 2.399963229728653 + phi, r = float( i ) / ${search}.0 * search;
+		vec2 uv = vec2( cos( a ), sin( a ) ) * r * aspect;
+		float dz = z + dot( tilt, uv ) - textureLod( shadowMap, shadowCoord.xy + uv, 0.0 ).r;
+		if ( dz > 0.0 && r <= reach * dz + floor0 ) { found += 1.0; gap += dz; }
+	}
+	if ( found == 0.0 ) return 1.0;
+	gap /= found;
+	vec2 core = max( penumbra.x * gap, floor0 ) * aspect;
+	bool fine = ${bilinear} && core.x * shadowMapSize.x < 3.0;
+	for ( int i = 0; i < ${core}; i ++ ) {
+		vec2 uv = penumbraDisc( i, ${core}, phi ) * core;
+		shadow += penumbraTap( shadowMap, shadowCoord.xy + uv, z + dot( tilt, uv ), shadowMapSize, fine );
+	}
+	shadow /= ${core}.0;
+	vec2 halo = max( reach * gap, floor0 ) * aspect;
+	float aureole = 0.0;
+	for ( int i = 0; i < ${halo}; i ++ ) {
+		vec2 uv = penumbraDisc( i, ${halo}, phi + 1.7 ) * halo;
+		aureole += step( z + dot( tilt, uv ), textureLod( shadowMap, shadowCoord.xy + uv, 0.0 ).r );
+	}
+	shadow = mix( shadow, aureole / ${halo}.0, ${PENUMBRA_SUN.aureoleShare.toFixed(3)} );
+	return mix( 1.0, shadow, shadowIntensity );
+}
+#elif defined( SHADOWMAP_TYPE_PCF )
+float getShadowPenumbra( ${args.replace("sampler2D", "sampler2DShadow")} ) ${pass}
+#else
+float getShadowPenumbra( ${args} ) ${pass}
+#endif
+#endif`;
+  ShaderChunk.lights_fragment_begin = lit.replace(call, call.replace("getShadow(", "getShadowPenumbra(").replace("directionalLightShadow.shadowRadius,", "directionalLightShadow.shadowRadius, directionalLightShadow.shadowPenumbra,"));
+  return true;
+}
+// reach: largest occluder-to-ground distance (m, along the sunlight) the scene needs; 0 = old filter.
+function updatePenumbraShadow(light, reach) {
+  const shadow = light.shadow, cam = shadow.camera;
+  const p = shadow.penumbra || (shadow.penumbra = new Vector4());
+  if (!(reach > 0)) {
+    p.set(0, 0, 0, 0);
+    return;
+  }
+  const width = (cam.right - cam.left) / cam.zoom, height = (cam.top - cam.bottom) / cam.zoom, depth = cam.far - cam.near;
+  p.set(Math.tan(PENUMBRA_SUN.radius) * depth / width, width / height, Math.min(1, reach / depth), Math.tan(PENUMBRA_SUN.aureole) / Math.tan(PENUMBRA_SUN.radius));
+}
+
 function createShadowBudget(renderer2, tier2) {
   let last = -Infinity, lastKey = null, updates = 0, reuses = 0;
   return {
@@ -30024,7 +30125,7 @@ function createDescentGas(scene, landerGroup, heightAt, tier = "mid", outlets = 
         gas = valve*(.34+.26*upper+.34*braking);
         soil = Math.exp(-currentAltitude*.52)*(.72+.28*valve);
       } else if (phase === "deploy" || phase === "egress") {
-        after = time + (phase === "egress" ? 4 : 0);
+        after = time + (phase === "egress" ? BAY_HATCH.end : 0);
         soil = .72*Math.exp(-after*.63)*(1-MathUtils.smoothstep(after,2.1,4));
       }
       uniforms.uClock.value = seconds;
@@ -31654,6 +31755,30 @@ function createHabitatWorld(scene2, surface2, tier2, checkpoint, options = {}) {
     connections.push({ mesh, a: a.clone(), b: b.clone(), length: mesh.geometry.parameters.height });
     return mesh;
   }
+  // H3: one shared pile and one shared finned condenser (pipe + four radial fins).
+  const h3Pile = new CylinderGeometry(0.3, 0.3, 5, tier2 === "low" ? 8 : 14);
+  const h3Radiator = (() => {
+    const parts = [new CylinderGeometry(0.11, 0.11, 3.2, tier2 === "low" ? 6 : 10)];
+    for (let k = 0; k < 4; k++) {
+      const fin = new BoxGeometry(0.03, 2.8, 0.42).translate(0, -0.1, 0.32);
+      parts.push(fin.rotateY((k * Math.PI) / 2 + Math.PI / 4));
+    }
+    const flat = parts.map((g) => (g.index ? g.toNonIndexed() : g));
+    const count = flat.reduce((n, g) => n + g.attributes.position.count, 0);
+    const pos = new Float32Array(count * 3), nor = new Float32Array(count * 3);
+    let at = 0;
+    for (const g of flat) {
+      pos.set(g.attributes.position.array, at * 3);
+      nor.set(g.attributes.normal.array, at * 3);
+      at += g.attributes.position.count;
+    }
+    const out = new BufferGeometry();
+    out.setAttribute("position", new BufferAttribute(pos, 3));
+    out.setAttribute("normal", new BufferAttribute(nor, 3));
+    return out;
+  })();
+  // White silicate radiator coat: high emittance, low solar absorptance, neutral.
+  const h3Fin = new MeshStandardMaterial({ color: 13619408, roughness: 0.74, metalness: 0.04 });
   const modulePoints = [
     [-1408, 3278],
     [-1377, 3302]
@@ -31683,9 +31808,25 @@ function createHabitatWorld(scene2, surface2, tier2, checkpoint, options = {}) {
     foundation.name = "anchored-module-foundation";
     group.add(foundation);
     foundations.push(foundation);
+    // H3: thermosyphon piles. Each pile holds a sealed two-phase loop: in winter
+    // the fluid condenses in the finned radiator, which stands outboard of the
+    // hull in open sky, and runs back down as liquid, pulling heat out of the
+    // frozen ground; in summer the loop stalls. The module rides on an air gap,
+    // so its floor heat is radiated away instead of melting the ground under it.
     for (const dz2 of [-9, 9]) {
       box(10, 0.8, 3, dark, x, y - 3, z + dz2, foundation);
-      for (const dx2 of [-3, 3]) box(0.9, 5, 1, metal, x + dx2, y - 4.8, z + dz2, foundation);
+      for (const dx2 of [-4.62, 4.62]) {
+        const pile = new Mesh(h3Pile, metal);
+        pile.position.set(x + dx2, y - 5.9, z + dz2);
+        pile.userData.top = -3.4;
+        pile.castShadow = pile.receiveShadow = true;
+        foundation.add(pile);
+        const radiator = new Mesh(h3Radiator, h3Fin);
+        radiator.position.set(x + dx2, y - 1.0, z + dz2);
+        radiator.userData.fixed = true;
+        radiator.castShadow = radiator.receiveShadow = true;
+        foundation.add(radiator);
+      }
     }
   }
   const px = -1430, pz = 3294, py = surface2.heightAt(px, pz);
@@ -32877,11 +33018,11 @@ var AEROSPACE_FINISH = Object.freeze({
   white: { color: 14211541, roughness: 0.76, metalness: 0.025, bump: 15e-4 },
   aluminum: { color: 11909561, roughness: 0.62, metalness: 0.86, bump: 6e-4 },
   steel: { color: 10267054, roughness: 0.42, metalness: 0.92, bump: 8e-4 },
-  titanium: { color: 7831947, roughness: 0.55, metalness: 0.88, bump: 1e-3 },
+  titanium: { color: 7831947, roughness: 0.7, metalness: 0.62, bump: 1e-3 },
   foil: { color: 11967064, roughness: 0.48, metalness: 0.86, bump: 9e-3 },
   thermal: { color: 2435888, roughness: 0.92, metalness: 0.03, bump: 3e-3 },
   rubber: { color: 2106151, roughness: 0.96, metalness: 0, bump: 18e-4 },
-  radiator: { color: 12897482, roughness: 0.68, metalness: 0.18, bump: 1e-3 }
+  radiator: { color: 12897482, roughness: 0.68, metalness: 0.18, bump: 1e-3 }, cmc: { color: 2895406, roughness: 0.82, metalness: 0.06, bump: 0.0032 }, aerogel: { color: 13225425, roughness: 0.95, metalness: 0, bump: 0.0038 }, mesh: { color: 10986654, roughness: 0.55, metalness: 0.72, bump: 0.0012 }
 });
 var fract = (x) => x - Math.floor(x);
 var hash = (x, y) => fract(Math.sin(x * 127.1 + y * 311.7) * 43758.5453);
@@ -32951,8 +33092,7 @@ function aerospaceTextures(kind, tier2 = "mid") {
       } else if (
         kind === "aluminum" ||
         kind === "steel" ||
-        kind === "titanium" ||
-        kind === "ship-steel" ||
+          kind === "ship-steel" ||
         kind === "ship-titanium"
       ) {
         // Brushing is carried mainly by relief and roughness, not painted highlights.
@@ -32977,6 +33117,36 @@ function aerospaceTextures(kind, tier2 = "mid") {
             scratch * 0.18,
         );
         tint = (broad - 0.5) * (kind.includes("titanium") ? 0.042 : 0.014);
+      } else if (kind === "titanium" || kind === "mesh") {
+        // H1 material system: bead-blasted Ti-6Al-4V (and drawn NiTi wire) scatter
+        // isotropically. Micro-craters replace machining passes; no brushing direction.
+        const pit = Math.max(0, (n - 0.64) / 0.36);
+        tone = (kind === "mesh" ? 0.975 : 0.958) + (broad - 0.5) * 0.03 + (fine - 0.5) * 0.024 - pit * 0.035;
+        height = 0.5 + (fine - 0.5) * 0.05 + (n - 0.5) * 0.024 - pit * 0.05;
+        rough = clamp5(0.86 + (finishField - 0.5) * 0.1 + (n - 0.5) * 0.05 + pit * 0.04);
+        tint = (broad - 0.5) * 0.01;
+      } else if (kind === "cmc") {
+        // SiC/SiC ceramic-matrix composite, 2x2 twill: each tow passes over two and
+        // under two crossing tows, one place further per row, so the ribs run diagonally.
+        const tows = 32, cu = u * tows, cv = v * tows;
+        const iu = Math.floor(cu), iv = Math.floor(cv), fu = cu - iu, fv = cv - iv;
+        const warp = ((iu + iv) & 3) < 2;
+        const across = warp ? fu : fv, along = warp ? fv : fu;
+        const crown = Math.sin(Math.PI * across);
+        const gap = Math.exp(-Math.min(across, 1 - across) * 22);
+        tone = 0.9 + crown * 0.07 + (warp ? 0.018 : -0.018) + (broad - 0.5) * 0.05 - gap * 0.1;
+        height = 0.5 + crown * 0.14 + (warp ? 0.05 : -0.05) - gap * 0.08 + Math.sin(Math.PI * along) * 0.02;
+        rough = clamp5(0.84 - crown * 0.08 + (finishField - 0.5) * 0.12 + gap * 0.06);
+      } else if (kind === "aerogel") {
+        // Fibre-reinforced silica aerogel blanket stitched in quilted cells. The faint
+        // cool cast is Rayleigh scattering in the silica network.
+        const qu = Math.abs(fract(u * 6) - 0.5), qv = Math.abs(fract(v * 6) - 0.5);
+        const seam = Math.exp(-(0.5 - Math.max(qu, qv)) * 45);
+        const pillow = Math.cos(Math.PI * qu) * Math.cos(Math.PI * qv);
+        tone = 0.95 + (broad - 0.5) * 0.03 + (fine - 0.5) * 0.03 - seam * 0.09;
+        height = 0.4 + pillow * 0.18 - seam * 0.12 + (fine - 0.5) * 0.04;
+        rough = clamp5(0.95 + (n - 0.5) * 0.05);
+        tint = -0.014;
       } else if (kind === "thermal") {
         // Thermal hardware is not all tiled: actual shield seams belong to geometry.
         // A fine porous coating avoids false hexagons crossing hinges and housings.
@@ -33041,7 +33211,7 @@ function aerospaceMaterial(kind, tier2, options = {}) {
     bumpScale: finish.bump,
     ...options
   };
-  const brushed = tier2 !== "low" && (kind === "steel" || kind === "titanium");
+  const brushed = tier2 !== "low" && kind === "steel";
   const material = brushed ? new MeshPhysicalMaterial({
     ...properties,
     anisotropy: kind === "steel" ? 0.42 : 0.23,
@@ -33159,6 +33329,152 @@ function flightMaterial(rgb, kind, tier2 = "mid", profile = null) {
   material.customProgramCacheKey = () => `flight-surface-v7-${kind}-${profile ?? "plain"}`;
   return material;
 }
+// H1 material system (2026-12-08). Earth-made hardware: neutral matte white
+// ceramic coat (ZnO-silicate class, luminance kept), bead-blasted titanium,
+// charcoal SiC/SiC around the engines and lower stage, aerogel blankets instead
+// of exposed foil. The ramp plate (part 100) keeps its anti-slip finish.
+function h1Neutral(rgb) {
+  const y = rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+  return [y, y, y];
+}
+const H1_TUNE = {
+  titanium: { roughness: 0.62, metalness: 0.62 },
+  mesh: { roughness: 0.5, metalness: 0.72 },
+  cmc: { roughness: 0.9, metalness: 0.05 },
+  aerogel: { roughness: 0.95, metalness: 0, envMapIntensity: 0.3 }
+};
+function h1Tune(material, profile) {
+  if (H1_TUNE[profile]) Object.assign(material, H1_TUNE[profile]);
+  return material;
+}
+function h1SurveyBatch(b, vehicle) {
+  if (b.part === 100) return b;
+  const r = b.rgb[0];
+  let profile = b.profile, rgb = b.rgb;
+  if (profile === "white") rgb = h1Neutral(rgb);
+  else if (profile === "foil") { profile = "aerogel"; rgb = [0.71, 0.725, 0.74]; }
+  else if (vehicle === "lander") {
+    const leg = b.part >= 1000;
+    if (profile === "steel" && r > 0.2) { profile = "titanium"; rgb = [0.42, 0.405, 0.385]; }
+    else if (profile === "steel" || profile === "thermal") { profile = "cmc"; rgb = [0.07, 0.07, 0.072]; }
+    else if (!profile && r > 0.008 && r < 0.05 && !(b.rgb[1] > 0.025 && r < 0.02)) {
+      if (leg && r > 0.03) { profile = "titanium"; rgb = [0.25, 0.245, 0.236]; }
+      else { profile = "cmc"; rgb = r > 0.03 ? [0.062, 0.062, 0.064] : [0.034, 0.034, 0.036]; }
+    }
+  } else if (vehicle === "rover") {
+    // No elastomer survives the cold or the vacuum: black parts are hard-coated metal.
+    if (profile === "rubber") profile = "thermal";
+    else if (profile === "titanium") rgb = [0.42, 0.4, 0.38];
+  }
+  return profile === b.profile && rgb === b.rgb ? b : { ...b, profile, rgb };
+}
+
+// H2 (2026-12-08): superelastic NiTi woven tyre (NASA Glenn spring-tyre family).
+// Two helical wire families cross on the carcass (local X is the axle). Open
+// cells are real gaps, so the hub and the far side show through. Where a cell
+// is smaller than a pixel the weave becomes its average shade instead of a cut.
+const NITI_GLSL = `
+float nitiWeave(vec3 q, float R0, float pitch, float halfW, bool cut) {
+  float s = atan(q.z, q.y) * R0;
+  float mer = abs(q.x) + max(R0 - length(q.yz), 0.);
+  vec2 g = vec2(s + mer, s - mer) / pitch;
+  vec2 fw = fwidth(g);
+  float unresolved = smoothstep(.22, .45, max(fw.x, fw.y));
+  vec2 d = abs(fract(g) - .5);
+  vec2 w = 1. - smoothstep(vec2(halfW) - fw, vec2(halfW) + fw, d);
+  if (cut && max(w.x, w.y) < .5 && unresolved < .5) discard;
+  float over = step(.25, fract((floor(g.x) + floor(g.y)) * .5));
+  vec2 sect = .55 + .45 * sqrt(max(1. - d / halfW, 0.));
+  float shade = max(w.x * mix(.78, 1., over) * sect.x, w.y * mix(1., .78, over) * sect.y);
+  return mix(.35, 1., mix(shade, .56, unresolved));
+}`;
+
+// H2: the P4 survey rover loses its air-intake grille. Heat leaves by radiation
+// to the sky, so the nose becomes a closed white cover with a sapphire sensor
+// band, and the deck vents become a sky-facing white louvre radiator.
+const H2_DROP = {
+  titanium: [[-0.275, -0.1, -1.245, 0.275, 0.09, -1.205], [-0.39, -0.135, -1.235, -0.33, -0.075, -1.2], [0.33, -0.135, -1.235, 0.39, -0.075, -1.2]],
+  rubber: [[-0.33, -0.12, -1.226, 0.33, 0.105, -1.172], [-0.19, 0.2, -0.6, 0.19, 0.226, -0.22]]
+};
+function h2DropRoverGrille(g, b) {
+  const boxes = b.part === -1 && H2_DROP[b.profile];
+  if (!boxes) return g;
+  const p = g.attributes.position.array, n = g.attributes.normal.array, keep = [];
+  for (let t = 0; t < p.length; t += 9) {
+    const x = (p[t] + p[t + 3] + p[t + 6]) / 3, y = (p[t + 1] + p[t + 4] + p[t + 7]) / 3, z = (p[t + 2] + p[t + 5] + p[t + 8]) / 3;
+    if (!boxes.some((q) => x >= q[0] && y >= q[1] && z >= q[2] && x <= q[3] && y <= q[4] && z <= q[5])) keep.push(t);
+  }
+  if (keep.length * 9 === p.length) return g;
+  const pos = new Float32Array(keep.length * 9), nor = new Float32Array(keep.length * 9);
+  keep.forEach((t, i) => { pos.set(p.subarray(t, t + 9), i * 9); nor.set(n.subarray(t, t + 9), i * 9); });
+  g.setAttribute("position", new BufferAttribute(pos, 3));
+  g.setAttribute("normal", new BufferAttribute(nor, 3));
+  return g;
+}
+function h2RoverFront(group, meshes, tier2) {
+  const white = sourceMaterial({ rgb: [0.738, 0.738, 0.738], profile: "white", roughness: 0.7, metalness: 0.2 }, tier2);
+  const sapphire = flightMaterial([0.01, 0.035, 0.052], "glass", tier2);
+  const W = 1.24, LEN = 1.96;
+  const part = (geometry, material, x, y, z, rx = 0) => {
+    geometry.rotateX(rx);
+    geometry.translate(x, y, z);
+    const m = new Mesh(aerospaceUV(geometry, 0.85), material);
+    m.castShadow = m.receiveShadow = true;
+    group.add(m);
+    meshes.push(m);
+    return m;
+  };
+  part(new BoxGeometry(W * 0.52, 0.213, 0.03), white, 0, -0.006, -LEN * 0.606);
+  part(new BoxGeometry(W * 0.34, 0.034, 0.008), sapphire, 0, 0.03, -LEN * 0.606 - 0.019);
+  for (const x of [-W * 0.2, W * 0.2])
+    part(new CylinderGeometry(0.018, 0.018, 0.01, 16), sapphire, x, -0.045, -LEN * 0.606 - 0.018, Math.PI / 2);
+  part(new BoxGeometry(W * 0.34, 0.008, LEN * 0.2), white, 0, 0.205, -LEN * 0.205);
+  for (let i = 0; i < 7; i++)
+    part(new BoxGeometry(W * 0.32, 0.004, 0.05), white, 0, 0.221, -LEN * (0.12 + i * 0.029), -0.45);
+}
+// Lathe profile of the survey wheel carcass (radius / R, axle / width).
+const H2_CARCASS = [[0.64, 0.48], [0.73, 0.54], [0.83, 0.57], [0.89, 0.5], [0.91, 0.41]];
+function h2NiTiTread(mesh, R, tier2) {
+  const W = 0.285, g = mesh.geometry, p = g.attributes.position.array;
+  const on = (i) => {
+    const r = Math.hypot(p[i + 1], p[i + 2]) / R, x = Math.abs(p[i]) / W;
+    return H2_CARCASS.some(([pr, px]) => Math.abs(pr - r) < 0.006 && Math.abs(px - x) < 0.008);
+  };
+  const carcass = [], cleats = [];
+  for (let t = 0; t < p.length; t += 9) (on(t) && on(t + 3) && on(t + 6) ? carcass : cleats).push(t);
+  const split = (list) => {
+    const out = new BufferGeometry();
+    for (const name of Object.keys(g.attributes)) {
+      const a = g.attributes[name], k = a.itemSize, src = a.array;
+      const dst = new src.constructor(list.length * 3 * k);
+      list.forEach((t, i) => dst.set(src.subarray((t / 3) * k, (t / 3 + 3) * k), i * 3 * k));
+      out.setAttribute(name, new BufferAttribute(dst, k, a.normalized));
+    }
+    return out;
+  };
+  const niti = h1Tune(flightMaterial([0.52, 0.51, 0.49], "metal", tier2, "mesh"), "mesh");
+  const base = niti.onBeforeCompile, cut = tier2 !== "low", R0 = 0.91 * R, pitch = 2 * Math.PI * R0 / 40;
+  niti.vertexColors = true;
+  niti.onBeforeCompile = function (shader, renderer2) {
+    base.call(this, shader, renderer2);
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\n" + NITI_GLSL)
+      .replace("#include <alphatest_fragment>", `#include <alphatest_fragment>
+      diffuseColor.rgb *= nitiWeave(vHullPosition, ${R0.toFixed(5)}, ${pitch.toFixed(5)}, .2, ${cut});`);
+  };
+  niti.customProgramCacheKey = () => `flight-niti-v1-${cut}`;
+  niti.name = "niti-woven-tyre";
+  const chevron = h1Tune(flightMaterial([0.42, 0.4, 0.38], "metal", tier2, "titanium"), "titanium");
+  chevron.vertexColors = true;
+  const cleat = new Mesh(split(cleats), chevron);
+  cleat.castShadow = cleat.receiveShadow = true;
+  cleat.name = "titanium-chevrons";
+  mesh.geometry = split(carcass);
+  g.dispose();
+  mesh.material.dispose();
+  mesh.material = niti;
+  mesh.userData.h2Cleats = cleat;
+}
+
 function sourceMaterial(batch, tier2 = "mid") {
   const [r, g, b] = batch.rgb;
   const kind = {
@@ -33167,9 +33483,12 @@ function sourceMaterial(batch, tier2 = "mid") {
     steel: "metal",
     titanium: "metal",
     foil: "foil",
-    thermal: "graphite"
+    thermal: "graphite",
+    cmc: "graphite",
+    aerogel: "ceramic",
+    mesh: "metal"
   }[batch.profile] ?? (r > 0.26 && g < 0.2 ? "foil" : g > 0.025 && r < 0.02 ? "glass" : r > 0.25 ? "ceramic" : batch.metalness > 0.4 ? "metal" : r > 0.035 ? "graphite" : "dark");
-  return flightMaterial(batch.rgb, kind, tier2, batch.profile);
+  return h1Tune(flightMaterial(batch.rgb, kind, tier2, batch.profile), batch.profile);
 }
 function createFlightEnvironment(renderer2, tier2, passage, directions = {}) {
   const width = tier2 === "high" ? 512 : 256, height = width / 2, data = new Float32Array(width * height * 4);
@@ -33309,6 +33628,85 @@ function paint(tier2) {
   return material;
 }
 function markingBatch(parent, tier2 = "mid") {
+  // Pre-filter for the parallel stencil rays below (output unchanged, see project()).
+  // In the parent's frame every ray is origin + a*u + b*v + s*n, |a| <= w/2, |b| <= h/2,
+  // s <= reach. A triangle can be hit only if its (u, v) footprint meets that rectangle
+  // and part of it lies at s <= reach; the test is exact under affine maps and padded.
+  const frames = new WeakMap();
+  function parentFrame(mesh, pos, toParent) {
+    const key = mesh.matrixWorld.elements.join() + "|" + parent.matrixWorld.elements.join() + "|" + pos.version + "|" + pos.count;
+    let f = frames.get(mesh);
+    if (f && f.key === key) return f;
+    const m = toParent.clone().multiply(mesh.matrixWorld), count = pos.count, xyz = new Float64Array(count * 3);
+    const e = m.elements, a = pos.array;
+    if (e[3] !== 0 || e[7] !== 0 || e[11] !== 0 || e[15] !== 1) return null;
+    for (let i = 0; i < count; i++) {
+      const x = a[i * 3], y = a[i * 3 + 1], z = a[i * 3 + 2];
+      xyz[i * 3] = e[0] * x + e[4] * y + e[8] * z + e[12];
+      xyz[i * 3 + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+      xyz[i * 3 + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+    }
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < count * 3; i++) { const k = i % 3; if (xyz[i] < lo[k]) lo[k] = xyz[i]; if (xyz[i] > hi[k]) hi[k] = xyz[i]; }
+    f = { key, xyz, lo, hi };
+    frames.set(mesh, f);
+    return f;
+  }
+  function markCandidates(targets, origin, u, v, n, width, height, reach) {
+    if (Math.abs(u.lengthSq() - 1) > 1e-9 || Math.abs(v.lengthSq() - 1) > 1e-9 || Math.abs(u.dot(v)) > 1e-9) return targets;
+    const hu = width / 2, hv = height / 2, pad = 0.01 * Math.max(width, height) + 1e-3;
+    const toParent = parent.matrixWorld.clone().invert(), out = [];
+    const ox = origin.x, oy = origin.y, oz = origin.z;
+    const span = (lo, hi, d) => {
+      const c = (lo[0] + hi[0]) / 2 - ox, cy = (lo[1] + hi[1]) / 2 - oy, cz = (lo[2] + hi[2]) / 2 - oz;
+      const mid = c * d.x + cy * d.y + cz * d.z;
+      const r = Math.abs(d.x) * (hi[0] - lo[0]) / 2 + Math.abs(d.y) * (hi[1] - lo[1]) / 2 + Math.abs(d.z) * (hi[2] - lo[2]) / 2;
+      return [mid - r, mid + r];
+    };
+    for (const mesh of targets) {
+      const g = mesh.geometry, pos = g && g.attributes && g.attributes.position;
+      if (!mesh.isMesh || mesh.isInstancedMesh || mesh.isSkinnedMesh || mesh.isBatchedMesh || Array.isArray(mesh.material) || !pos ||
+          pos.isInterleavedBufferAttribute || pos.normalized || !(pos.array instanceof Float32Array) || pos.itemSize !== 3 ||
+          (g.morphAttributes && g.morphAttributes.position && mesh.morphTargetInfluences)) { out.push(mesh); continue; }
+      const f = parentFrame(mesh, pos, toParent);
+      if (!f) { out.push(mesh); continue; }
+      const P = f.xyz;
+      const su = span(f.lo, f.hi, u), sv = span(f.lo, f.hi, v), sn = span(f.lo, f.hi, n);
+      if (su[1] < -hu - pad || su[0] > hu + pad || sv[1] < -hv - pad || sv[0] > hv + pad || sn[0] > reach + pad) continue;
+      const count = pos.count, cu = new Float64Array(count), cv = new Float64Array(count), cn = new Float64Array(count);
+      for (let i = 0; i < count; i++) {
+        const x = P[i * 3] - ox, y = P[i * 3 + 1] - oy, z = P[i * 3 + 2] - oz;
+        cu[i] = x * u.x + y * u.y + z * u.z; cv[i] = x * v.x + y * v.y + z * v.z; cn[i] = x * n.x + y * n.y + z * n.z;
+      }
+      const index = g.index, range = g.drawRange;
+      const start = Math.max(0, range.start), end = Math.min(index ? index.count : count, range.start + range.count);
+      const keep = [];
+      for (let i = start; i < end; i += 3) {
+        const a = index ? index.getX(i) : i, b = index ? index.getX(i + 1) : i + 1, c = index ? index.getX(i + 2) : i + 2;
+        if (Math.max(cu[a], cu[b], cu[c]) < -hu - pad || Math.min(cu[a], cu[b], cu[c]) > hu + pad) continue;
+        if (Math.max(cv[a], cv[b], cv[c]) < -hv - pad || Math.min(cv[a], cv[b], cv[c]) > hv + pad) continue;
+        if (Math.min(cn[a], cn[b], cn[c]) > reach + pad) continue;
+        keep.push(a, b, c);
+      }
+      if (!keep.length) continue;
+      const src = pos.array, flat = new Float32Array(keep.length * 3);
+      for (let k = 0; k < keep.length; k++) {
+        const o = keep[k] * 3;
+        flat[k * 3] = src[o]; flat[k * 3 + 1] = src[o + 1]; flat[k * 3 + 2] = src[o + 2];
+      }
+      if (g.boundingSphere === null) g.computeBoundingSphere();
+      const pg = new BufferGeometry();
+      pg.setAttribute("position", new Float32BufferAttribute(flat, 3));
+      pg.boundingSphere = g.boundingSphere;
+      pg.boundingBox = g.boundingBox;
+      const proxy = new Mesh(pg, mesh.material);
+      proxy.matrixWorld.copy(mesh.matrixWorld);
+      proxy.layers.mask = mesh.layers.mask;
+      out.push(proxy);
+    }
+    return out;
+  }
+
   const positions = [], normals = [], uvs = [], labels = [];
   const ray = new Raycaster(), normalMatrix = new Matrix3();
   return {
@@ -33320,6 +33718,7 @@ function markingBatch(parent, tier2 = "mid") {
       const row = words.indexOf(text) + (dark ? words.length : 0);
       if (words.indexOf(text) < 0)
         throw Error("Unknown vehicle marking: " + text);
+      const candidates = markCandidates(targets, origin, u, v, n, width, height, Math.max(width, height) * 4 + 10);
       for (let y = 0; y <= rows; y++)
         for (let x = 0; x <= steps; x++) {
           const p = origin.clone().addScaledVector(u, (x / steps - 0.5) * width).addScaledVector(v, (y / rows - 0.5) * height);
@@ -33328,7 +33727,7 @@ function markingBatch(parent, tier2 = "mid") {
             start3,
             n.clone().negate().transformDirection(parent.matrixWorld)
           );
-          const hit = ray.intersectObjects(targets, false)[0];
+          const hit = ray.intersectObjects(candidates, false)[0];
           if (!hit) {
             points.push(null);
             continue;
@@ -33633,9 +34032,9 @@ function coatSurveyPanels(geometry) {
     const x = (xyz[i + 18] + xyz[i + 24]) * .5, y = (xyz[i + 19] + xyz[i + 25]) * .5;
     const z = (xyz[i + 20] + xyz[i + 26]) * .5;
     const lot = Math.abs(Math.round(x * 7) * 17 + Math.round(y * 6) * 11 + Math.round(z * 9) * 13) % 17;
-    // A few replacement covers retain a cooler topcoat. The recessed return
-    // collects more fines than the face, while the folded lip stays exposed.
-    const face = lot < 3 ? [.80, .86, .91] : [.98 - lot * .005, .965 - lot * .006, .93 - lot * .007];
+    // H1: neutral matte white coat. A few replacement covers come from a greyer
+    // coating lot. The recessed return collects more fines than the face.
+    const face = lot < 3 ? [.88, .885, .89] : [.975 - lot * .006, .975 - lot * .006, .975 - lot * .006];
     for (let j = 0; j < 60; j++) {
       const edge = j < 6 || (j >= 12 && j < 36) ? .73 : j >= 36 ? .92 : 1;
       for (let c = 0; c < 3; c++) values[i + j * 3 + c] = Math.round(255 * face[c] * edge);
@@ -33664,8 +34063,8 @@ function coatRoverCovers(geometry) {
       Math.max(Math.min(Math.abs(z+.255),Math.abs(z-.608))/.170,Math.abs(y-.025)/.108);
     const burnish = Math.min(1,Math.max(0,(rim-.74)/.24));
     const cool = lid ? x<0 : z>0;
-    const face = cool ? [.72,.80,.83] : [.94,.89,.78];
-    for (let c=0;c<3;c++) pigment[3*i+c]=255*(face[c]*(1-burnish)+[.58,.64,.67][c]*burnish);
+    const face = cool ? [.86,.865,.87] : [.97,.97,.965];
+    for (let c=0;c<3;c++) pigment[3*i+c]=255*(face[c]*(1-burnish)+[.62,.62,.62][c]*burnish);
   }
   if (!pigment) return false;
   geometry.setAttribute("color", new BufferAttribute(pigment,3,true));
@@ -33766,18 +34165,15 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
       "normal",
       new BufferAttribute(unpackModelValues(n, 127), 3)
     );
+    if (kind === "rover") h2DropRoverGrille(g, b);
     const m = new Mesh(
       aerospaceUV(g, 0.85),
-      sourceMaterial(
-        {
-          ...b,
-          profile: { metal: "titanium", graphite: "thermal" }[b.profile] ?? b.profile
-        },
-        tier2
-      )
+      sourceMaterial(h1SurveyBatch(b, kind), tier2)
     );
     if (kind === "rover" && b.part >= 0 && b.part < 6 && b.profile === "aluminum")
       coatSurveyWheel(m, wheelRadius, b.part < 2, b.rgb[0] > .20);
+    if (kind === "rover" && b.part >= 0 && b.part < 6 && b.profile === "aluminum" && b.rgb[0] < .2)
+      h2NiTiTread(m, wheelRadius, tier2);
     if (kind === "rover" && b.part === -1 && b.profile === "white" && b.rgb[0] > .7)
       m.material.vertexColors = coatRoverCovers(g);
     if (kind === "lander" && b.part === -1 && b.profile === "steel")
@@ -33817,6 +34213,7 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
         group.add(pivot);
       }
       wheels.get(b.part).add(m);
+      if (m.userData.h2Cleats) { wheels.get(b.part).add(m.userData.h2Cleats); meshes.push(m.userData.h2Cleats); }
     } else group.add(m);
   }
   let surveyMast = null;
@@ -33908,6 +34305,7 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
     }
   }
   updateJoints();
+  if (kind === "rover") h2RoverFront(group, meshes, tier2);
   if (kind === "rover") markRover(group, meshes, tier2, 1.24, 1.96);
   if (kind === "lander") {
     markSurveyor(group, meshes, tier2);
@@ -52857,7 +53255,7 @@ function installPadImprint(material, feet, sink) {
       `#include <normal_fragment_maps>${PAD_GLSL_NORMAL}`
     );
   };
-  material.customProgramCacheKey = () => `${key.call(material)}-pad-crust-v2`;
+  material.customProgramCacheKey = () => `${key.call(material)}-pad-crust-v3`;
   material.needsUpdate = true;
   return {
     setPress(value) { uniforms.padPress.value = value; },
@@ -52931,16 +53329,44 @@ var PAD_GLSL_COLOR = `
           if(dot(q,q)<2.6){padSeed=float(i);vec4 m=padCrust(q,padAA);padMark.xy+=m.xy;padMark.z=min(padMark.z,m.z);padMark.w*=m.w;}
         }
       }
+      float scourAA=length(fwidth(basinPosition.xz));
       if(padScour>.001){
-        // Jet scour: the wall jet stripped loose powder in radial streaks; the denser
-        // crust under it is a little darker and bluer than the powder around it.
+        // Jet scour, same law as planets 1-3: the five bells' wall jets as momentum-flux
+        // vectors (|m| = wall shear; opposed jets cancel in fountain seams). Loose powder
+        // is stripped to the denser, bluer crust where shear x exposure passes the
+        // threshold; thrown powder settles a little brighter at the edge.
         vec2 sq=basinPosition.xz-padSite;
         float sr=length(sq);
-        if(sr<17.){
-          float sa=atan(sq.y,sq.x);
-          float streak=(.5+.5*sin(sa*41.+sin(sa*7.+sr*.6)*2.3))*(.6+.4*sin(sa*13.-sr*.9));
-          float band=smoothstep(1.,3.,sr)*(1.-smoothstep(8.,16.,sr));
-          diffuseColor.rgb*=mix(vec3(1.),vec3(.74,.81,.9),padScour*band*(.4+.6*streak));
+        if(sr<16.){
+          vec2 m=vec2(0.);
+          float tsum=0.,stag=0.,pA=0.,pB=0.;
+          for(int i=0;i<5;i++){
+            vec2 n=i==0?vec2(0.):vec2((i==1||i==3)?-1.45:1.45,i<3?-1.25:1.25);
+            float a=i==0?.88:.286,b=a+.312;
+            vec2 e=sq-n;
+            float rr=dot(e,e)+1e-4,r=sqrt(rr);
+            float U=r*(2.*a/.74)/(rr+b*b),U2=U*U;
+            m+=U2*e/r;tsum+=U2;stag+=exp(-rr/(b*b))*(a/.88)*(a/.88);
+            float th=atan(e.y,e.x);
+            pA+=th*(i==0?64.:10.);pB+=th*(i==0?23.:4.);
+          }
+          float tau=length(m),kap=tau/(tsum+1e-4);
+          float s=padScour,I=1.-exp(-1.4*s);
+          float zeta=(tau+.6*stag)*s;
+          float th0=atan(sq.y,sq.x);
+          float sector=.5+.5*(.4*sin(3.*th0+1.3)+.3*sin(7.*th0+4.1)+.2*sin(11.*th0+2.2)+.1*sin(17.*th0+.4));
+          float r0=max(sr,.4);
+          float aaA=1.-smoothstep(.6,1.5,scourAA*64./r0),aaB=1.-smoothstep(.6,1.5,scourAA*23./r0);
+          float rays=(.55*aaA*sin(pA+.8*sr)+.45*aaB*sin(pB-1.3*sr+1.7))*(.3+.9*sector);
+          float reach=1.+(.25*rays+.35*(sector-.5))*smoothstep(.8,3.,sr);
+          float seam=(1.-smoothstep(.25,.55,kap))*smoothstep(.3,.8,tsum)*I;
+          // Powder snow at 0.8 g moves at a lower shear than sand (threshold about 0.4x),
+          // so the stripped crust reaches about 7 m solid and breaks into rays near 10 m.
+          float zr=zeta*reach;
+          float padStrip=smoothstep(.05,.16,zr)*I*(1.-.85*seam);
+          float fringe=(smoothstep(.02,.05,zr)-smoothstep(.05,.16,zr))*I*(1.-smoothstep(13.,16.,sr));
+          diffuseColor.rgb*=mix(vec3(1.),vec3(.6,.68,.8),padStrip*(.75+.25*rays));
+          diffuseColor.rgb*=1.+.06*fringe;
         }
       }
       diffuseColor.rgb*=padMark.w*padMark.z;`;
@@ -53029,6 +53455,19 @@ var hiddenRoverPhases = /* @__PURE__ */ new Set([
   "complete"
 ]);
 var archivePhases = /* @__PURE__ */ new Set(["survey", "return", "uplink"]);
+// Bay door after touchdown, matched to planet-engine.js (HATCH): the pads stop sinking
+// at 1.1 s, the lander rests 2 s, then the door lowers on its hinge, latches, and the
+// ramp plates slide out. The ramp pose folds over 0-0.48 and slides over 0.52-1.
+var BAY_HATCH = { start: 3.1, fold: 4.2, latch: 0.45, slide: 3.2, rest: 0.55 };
+BAY_HATCH.end = BAY_HATCH.start + BAY_HATCH.fold + BAY_HATCH.latch + BAY_HATCH.slide + BAY_HATCH.rest;
+function bayHatchProgress(t) {
+  const s = t - BAY_HATCH.start, { fold, latch, slide } = BAY_HATCH;
+  if (s <= 0) return 0;
+  if (s < fold) return 0.48 * s / fold;
+  if (s < fold + latch) return 0.48 + 0.04 * (s - fold) / latch;
+  return Math.min(1, 0.52 + 0.48 * (s - fold - latch) / slide);
+}
+var rampOpenness = 0;
 var sound = document.getElementById("sound");
 var audio = createCandidateAudio(
   (s) => {
@@ -53332,14 +53771,15 @@ function update(dt, draw = true) {
     message("\uD589\uC131 4 \xB7 \uD0D0\uC0AC\uC120 \uCC29\uB959", "\uAC10\uC18D \uD558\uAC15 \xB7 \uC9C0\uD45C \uACE0\uB3C4 \uD655\uC778");
     if (state.phaseTime >= 16) setPhase("deploy");
   } else if (state.phase === "deploy") {
+    const opening = state.phaseTime >= BAY_HATCH.start;
     message(
-      "\uCC29\uB959 \uC644\uB8CC \xB7 \uB85C\uBC84 \uCD9C\uC785 \uACBD\uC0AC\uB85C \uAC1C\uBC29",
-      "\uCC29\uB959 \uB2E4\uB9AC \uC9C0\uBA74 \uC811\uCD09 \uD655\uC778 \xB7 \uB85C\uBC84 \uD558\uCC28 \uC900\uBE44"
+      opening ? "격납실 문 개방 \xB7 경사로 전개" : "착륙 완료 \xB7 기체 안정 확인",
+      opening ? "착륙 다리 지면 접촉 확인 \xB7 로버 하차 준비" : "착륙 다리 4개 지면 접촉 \xB7 침하 안정 대기"
     );
     position.x = landing.x;
     position.z = landing.z - 0.58;
     forward.set(0, 0, -1);
-    if (state.phaseTime >= 4) setPhase("egress");
+    if (state.phaseTime >= BAY_HATCH.end) setPhase("egress");
   } else if (state.phase === "egress") {
     message("\uB85C\uBC84 \uC9C0\uC0C1 \uC774\uB3D9", "물 \xB7 대기 원료 \xB7 작물 양분 관측 시작");
     if (driveToward(start2.x, start2.z, dt, 0.9, 0.06)) setPhase("survey");
@@ -53471,7 +53911,8 @@ function applyVehicleState() {
   padImprint?.setScour(p === "landing" ? 1 - MathUtils.smoothstep(altitude, 0.4, 7) : 1);
   lander.group.position.y = lander.site.y + altitude - compression;
   descentGas?.update(state.seconds, p, t, altitude);
-  const openness = p === "landing" ? 0 : p === "deploy" ? Math.min(1, t / 4) : p === "stow" ? Math.max(0, 1 - t / 4) : sealedPhases.has(p) ? 0 : 1;
+  const openness = p === "landing" ? 0 : p === "deploy" ? bayHatchProgress(t) : p === "stow" ? Math.max(0, 1 - t / 4) : sealedPhases.has(p) ? 0 : 1;
+  rampOpenness = openness;
   lander.setRamp(openness);
   rover.group.visible = !hiddenRoverPhases.has(p);
 }
@@ -53574,6 +54015,7 @@ function render(dt = 0, vehicleStateReady = false) {
     close: entryPhases.has(state.phase) || state.phase === "dock" || state.phase === "stow"
   });
   if (test) window.TI_PAD_VIEW?.(camera, lander, padImprint);
+  updatePenumbraShadow(sun, 130);
   renderer.render(scene, camera);
   vehicleRecorder.sample({
     kind: state.phase === "survey" || state.phase === "return" ? "rover" : "surveyor",
@@ -53644,6 +54086,7 @@ try {
   rover = vehicles.rover;
   lander = vehicles.lander;
   modelLoad = vehicles.info;
+  const penumbraReady = installPenumbraShadows(tier);
   renderer = new WebGLRenderer({
     antialias: tier !== "low",
     powerPreference: tier === "low" ? "low-power" : "high-performance"
@@ -53654,7 +54097,7 @@ try {
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = PCFShadowMap;
+  renderer.shadowMap.type = penumbraReady ? 0 : PCFShadowMap;
   shadowBudget = createShadowBudget(renderer, tier);
   document.body.prepend(renderer.domElement);
   scene = new Scene();
@@ -53845,6 +54288,7 @@ try {
         (x) => lander.site.y + lander.site.dock.toeY + x * Math.tan(lander.site.dock.crossRoll ?? 0) - surface.heightAt(landing.x + x, landing.z + lander.site.dock.entryZ)
       ),
       roverVisible: rover.group.visible,
+      rampOpenness,
       audio: audio.snapshot(),
       elements: CANDIDATE_STATIONS.filter((s) => state.observations.includes(s.id)).flatMap((s) => s.elements),
       navigation: CANDIDATE_NAVIGATION,

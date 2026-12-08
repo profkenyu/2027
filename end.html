@@ -960,6 +960,43 @@ function createLoadResponse(distance, duration, settling) {
 // works/shared/settlement-bays.js
 // Mission inserts fit the common front bay. Coordinates use the ramp hinge as datum.
 // BEGIN reference settlement vehicles
+// H2 (2026-12-08): superelastic NiTi woven tyre (NASA Glenn spring-tyre family).
+// Two helical wire families cross on the carcass (local X is the axle). Open
+// cells are real gaps, so the hub and the far side show through. Where a cell
+// is smaller than a pixel the weave becomes its average shade instead of a cut.
+const NITI_TYRE_GLSL = `
+float nitiWeave(vec3 q, float R0, float pitch, float halfW, bool cut) {
+  float s = atan(q.z, q.y) * R0;
+  float mer = abs(q.x) + max(R0 - length(q.yz), 0.);
+  vec2 g = vec2(s + mer, s - mer) / pitch;
+  vec2 fw = fwidth(g);
+  float unresolved = smoothstep(.22, .45, max(fw.x, fw.y));
+  vec2 d = abs(fract(g) - .5);
+  vec2 w = 1. - smoothstep(vec2(halfW) - fw, vec2(halfW) + fw, d);
+  if (cut && max(w.x, w.y) < .5 && unresolved < .5) discard;
+  float over = step(.25, fract((floor(g.x) + floor(g.y)) * .5));
+  vec2 sect = .55 + .45 * sqrt(max(1. - d / halfW, 0.));
+  float shade = max(w.x * mix(.78, 1., over) * sect.x, w.y * mix(1., .78, over) * sect.y);
+  return mix(.35, 1., mix(shade, .56, unresolved));
+}`;
+
+function nitiTyreMaterial(T, { radius, cells, tier = "mid", half = 0.2, color = 0xa7a49e }) {
+  const material = new T.MeshStandardMaterial({ color, metalness: 0.72, roughness: 0.5, side: T.DoubleSide ?? 2 });
+  const pitch = (2 * Math.PI * radius) / cells, cut = tier !== "low";
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vNiTi;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvNiTi = position;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vNiTi;\n" + NITI_TYRE_GLSL)
+      .replace("#include <alphatest_fragment>", `#include <alphatest_fragment>
+      diffuseColor.rgb *= nitiWeave(vNiTi, ${radius.toFixed(4)}, ${pitch.toFixed(5)}, ${half.toFixed(3)}, ${cut});`);
+  };
+  material.customProgramCacheKey = () => `niti-v1-${radius}-${cells}-${half}-${cut}`;
+  material.name = "niti-woven-tyre";
+  return material;
+}
+
 const {settlementFinish, settlementSurfaceUV} = (() => {
 // Each cell follows a particular part's UV layout. The colour is a pigment
 // multiplier; the second image packs relief, roughness and metalness in RGB.
@@ -1123,14 +1160,13 @@ function makeFinishAtlas(tier) {
             relief = 0.49 - 0.16 * groove + 0.1 * shoulder;
           }
         } else if (kind === "shoe") {
-          // The exposed block crown is polished by ground contact; its molded
-          // shoulder and edges retain the darker rubber.
+          // H2 titanium chevron: the crown is polished by ground contact, the
+          // bead-blasted shoulders and the groove stay matte.
           const crown = cap((left - 0.07) * 13) * cap((end - 0.08) * 10);
           const sipe = band(v + 0.24 * (u - 0.5), 0.53, 0.021, edge) * crown;
-          tone = 0.77 + 0.2 * crown - 0.26 * sipe;
-          warmth = 0.035 * (1 - crown);
-          rough = 0.94 - 0.2 * crown;
-          metal = 0;
+          tone = 0.84 + 0.12 * crown - 0.22 * sipe;
+          rough = 0.62 - 0.2 * crown + 0.2 * sipe;
+          metal = 0.35;
           relief -= 0.2 * sipe;
         } else {
           // Smooth contact face of an extending saddle; parallel drag marks
@@ -1261,7 +1297,7 @@ function addSurveyWorkBay(T, hull, id, dock, ramp) {
   bay.position.set(0, dock.floorY, dock.hatchZ);
   hull.add(bay);
   const body = new T.MeshStandardMaterial({
-    color: 0xcecec2,
+    color: 0xcdcdcd,
     metalness: 0.42,
     roughness: 0.61,
   });
@@ -1709,12 +1745,12 @@ function buildCrewFerry(T, group, tier, legs) {
   const detail = { low: 1, mid: 2, high: 3 }[tier] ?? 2;
   const material = (color, metalness, roughness) =>
     new T.MeshStandardMaterial({ color, metalness, roughness });
-  const ceramic = material(0xd4d0c3, 0.16, 0.62);
+  const ceramic = material(0xd0d0d0, 0.16, 0.62);
   const hullFinish = settlementFinish(ceramic,tier,0.006);
   hullFinish.vertexColors = true;
-  const pearl = material(0xf2ecdd, 0.13, 0.55);
+  const pearl = material(0xececec, 0.13, 0.55);
   const graphite = material(0x343b3b, 0.42, 0.58);
-  const alloy = material(0xaaa89c, 0.62, 0.45);
+  const alloy = material(0xa8a8a8, 0.62, 0.45);
   const glass = material(0x263c48, 0.54, 0.24);
   const cells = material(0x283742, 0.44, 0.42);
   const stairFinish = settlementFinish(alloy,tier,0.009);
@@ -2378,16 +2414,17 @@ function createInstallation(
     if (!supportBoxes.has(key)) supportBoxes.set(key, new T.BoxGeometry(w, h, d));
     return box(parent, w, h, d, x, y, z, material, supportBoxes.get(key));
   }
-  const ivory = new T.MeshStandardMaterial({ color: 0xb9b8a9, roughness: 0.68, metalness: 0.37 });
+  const ivory = new T.MeshStandardMaterial({ color: 0xb7b7b7, roughness: 0.68, metalness: 0.37 });
   const tyre = new T.MeshStandardMaterial({ color: 0x464744, roughness: 0.92, metalness: 0.035 });
+  // H2: titanium chevrons on a woven NiTi carcass replace the rubber tyre.
   const treadRubber = new T.MeshStandardMaterial({
-    color: 0x53534c,
-    roughness: 0.95,
-    metalness: 0.02,
+    color: 0xb4b0a8,
+    roughness: 1,
+    metalness: 1,
   });
   const cladding = settlementFinish(ivory,tier,0.027);
   const cargoContact = settlementFinish(metal,tier,0.024);
-  const moldedTyre = settlementFinish(tyre,tier,0.018);
+  const moldedTyre = nitiTyreMaterial(T, { radius: 2.65, cells: 84, tier });
   const treadFinish = settlementFinish(treadRubber,tier,0.022);
   const glazing = new T.MeshStandardMaterial({ color: 0x223039, roughness: 0.24, metalness: 0.46 });
   const up = new T.Vector3(0, 1, 0);
@@ -3026,11 +3063,14 @@ function createInstallation(
   const cabinShell = new T.Mesh(cabGeo, cladding);
   cabinShell.castShadow = cabinShell.receiveShadow = true;
   cab.add(cabinShell);
+  // H2: PORTER carries no crew. One sensor band (lidar and stereo pairs behind
+  // sapphire) runs across the sloped nose and wraps both sides instead of windows.
+  const sensorGlass = new T.MeshStandardMaterial({ color: 0x0d1215, roughness: 0.14, metalness: 0.3 });
+  const sensorBand = supportBox(cab, 10.4, 0.34, 0.11, 0, 0.62, 1.505, sensorGlass);
+  sensorBand.rotation.x = -Math.atan2(1.42, 2.74);
   for (const side of [-1, 1]) {
-    const pane = supportBox(cab, 5.23, 1.9, 0.11, side * 2.7, 0.13, 1.76, glazing);
-    pane.rotation.x = -Math.atan2(1.42, 2.74);
-    const sidePane = supportBox(cab, 0.085, 1.55, 2.02, side * 5.95, 0.15, -0.43, glazing);
-    sidePane.rotation.z = side * Math.atan2(0.69, 2.74);
+    const sideBand = supportBox(cab, 0.085, 0.34, 2.6, side * 5.83, 0.62, -0.2, sensorGlass);
+    sideBand.rotation.z = side * Math.atan2(0.69, 2.74);
   }
   const portalBase = 5.04,
     portalTravel = 11.56;
@@ -3355,7 +3395,8 @@ function createInstallation(
               ((p.bounds.max.z - p.bounds.min.z) * j) / 8,
           ),
         );
-    p.raise = Math.max(0, highest + 0.45 - p.base - p.home.y);
+    // H3: habitat modules ride an air gap over their thermosyphon piles.
+    p.raise = Math.max(0, highest + (p.index < 2 ? 1.6 : 0.45) - p.base - p.home.y);
     p.home.y += p.raise;
     p.target.copy(p.home);
     p.group.position.copy(p.home);
@@ -3384,8 +3425,8 @@ function createInstallation(
     const footing = parts.foundations[p.index];
     if (footing)
       for (const leg of footing.children) {
-        if (leg.geometry.parameters.width > 1) continue;
-        const top = -2.3,
+        if (leg.userData.fixed || leg.geometry.parameters.width > 1) continue;
+        const top = leg.userData.top ?? -2.3,
           bottom =
             heightAt(p.home.x + leg.position.x, p.home.z + leg.position.z) -
             p.home.y -
@@ -33805,11 +33846,11 @@ var AEROSPACE_FINISH = Object.freeze({
   white: { color: 14211541, roughness: 0.76, metalness: 0.025, bump: 15e-4 },
   aluminum: { color: 11909561, roughness: 0.62, metalness: 0.86, bump: 6e-4 },
   steel: { color: 10267054, roughness: 0.42, metalness: 0.92, bump: 8e-4 },
-  titanium: { color: 7831947, roughness: 0.55, metalness: 0.88, bump: 1e-3 },
+  titanium: { color: 7831947, roughness: 0.7, metalness: 0.62, bump: 1e-3 },
   foil: { color: 11967064, roughness: 0.48, metalness: 0.86, bump: 9e-3 },
   thermal: { color: 2435888, roughness: 0.92, metalness: 0.03, bump: 3e-3 },
   rubber: { color: 2106151, roughness: 0.96, metalness: 0, bump: 18e-4 },
-  radiator: { color: 12897482, roughness: 0.68, metalness: 0.18, bump: 1e-3 }
+  radiator: { color: 12897482, roughness: 0.68, metalness: 0.18, bump: 1e-3 }, cmc: { color: 2895406, roughness: 0.82, metalness: 0.06, bump: 0.0032 }, aerogel: { color: 13225425, roughness: 0.95, metalness: 0, bump: 0.0038 }, mesh: { color: 10986654, roughness: 0.55, metalness: 0.72, bump: 0.0012 }
 });
 var fract = (x) => x - Math.floor(x);
 var hash = (x, y) => fract(Math.sin(x * 127.1 + y * 311.7) * 43758.5453);
@@ -33879,8 +33920,7 @@ function aerospaceTextures(kind, tier2 = "mid") {
       } else if (
         kind === "aluminum" ||
         kind === "steel" ||
-        kind === "titanium" ||
-        kind === "ship-steel" ||
+          kind === "ship-steel" ||
         kind === "ship-titanium"
       ) {
         // Brushing is carried mainly by relief and roughness, not painted highlights.
@@ -33905,6 +33945,36 @@ function aerospaceTextures(kind, tier2 = "mid") {
             scratch * 0.18,
         );
         tint = (broad - 0.5) * (kind.includes("titanium") ? 0.042 : 0.014);
+      } else if (kind === "titanium" || kind === "mesh") {
+        // H1 material system: bead-blasted Ti-6Al-4V (and drawn NiTi wire) scatter
+        // isotropically. Micro-craters replace machining passes; no brushing direction.
+        const pit = Math.max(0, (n - 0.64) / 0.36);
+        tone = (kind === "mesh" ? 0.975 : 0.958) + (broad - 0.5) * 0.03 + (fine - 0.5) * 0.024 - pit * 0.035;
+        height = 0.5 + (fine - 0.5) * 0.05 + (n - 0.5) * 0.024 - pit * 0.05;
+        rough = clamp2(0.86 + (finishField - 0.5) * 0.1 + (n - 0.5) * 0.05 + pit * 0.04);
+        tint = (broad - 0.5) * 0.01;
+      } else if (kind === "cmc") {
+        // SiC/SiC ceramic-matrix composite, 2x2 twill: each tow passes over two and
+        // under two crossing tows, one place further per row, so the ribs run diagonally.
+        const tows = 32, cu = u * tows, cv = v * tows;
+        const iu = Math.floor(cu), iv = Math.floor(cv), fu = cu - iu, fv = cv - iv;
+        const warp = ((iu + iv) & 3) < 2;
+        const across = warp ? fu : fv, along = warp ? fv : fu;
+        const crown = Math.sin(Math.PI * across);
+        const gap = Math.exp(-Math.min(across, 1 - across) * 22);
+        tone = 0.9 + crown * 0.07 + (warp ? 0.018 : -0.018) + (broad - 0.5) * 0.05 - gap * 0.1;
+        height = 0.5 + crown * 0.14 + (warp ? 0.05 : -0.05) - gap * 0.08 + Math.sin(Math.PI * along) * 0.02;
+        rough = clamp2(0.84 - crown * 0.08 + (finishField - 0.5) * 0.12 + gap * 0.06);
+      } else if (kind === "aerogel") {
+        // Fibre-reinforced silica aerogel blanket stitched in quilted cells. The faint
+        // cool cast is Rayleigh scattering in the silica network.
+        const qu = Math.abs(fract(u * 6) - 0.5), qv = Math.abs(fract(v * 6) - 0.5);
+        const seam = Math.exp(-(0.5 - Math.max(qu, qv)) * 45);
+        const pillow = Math.cos(Math.PI * qu) * Math.cos(Math.PI * qv);
+        tone = 0.95 + (broad - 0.5) * 0.03 + (fine - 0.5) * 0.03 - seam * 0.09;
+        height = 0.4 + pillow * 0.18 - seam * 0.12 + (fine - 0.5) * 0.04;
+        rough = clamp2(0.95 + (n - 0.5) * 0.05);
+        tint = -0.014;
       } else if (kind === "thermal") {
         // Thermal hardware is not all tiled: actual shield seams belong to geometry.
         // A fine porous coating avoids false hexagons crossing hinges and housings.
@@ -33969,7 +34039,7 @@ function aerospaceMaterial(kind, tier2, options = {}) {
     bumpScale: finish.bump,
     ...options
   };
-  const brushed = tier2 !== "low" && (kind === "steel" || kind === "titanium");
+  const brushed = tier2 !== "low" && kind === "steel";
   const material = brushed ? new MeshPhysicalMaterial({
     ...properties,
     anisotropy: kind === "steel" ? 0.42 : 0.23,
@@ -34087,6 +34157,152 @@ function flightMaterial(rgb, kind, tier2 = "mid", profile = null) {
   material.customProgramCacheKey = () => `flight-surface-v7-${kind}-${profile ?? "plain"}`;
   return material;
 }
+// H1 material system (2026-12-08). Earth-made hardware: neutral matte white
+// ceramic coat (ZnO-silicate class, luminance kept), bead-blasted titanium,
+// charcoal SiC/SiC around the engines and lower stage, aerogel blankets instead
+// of exposed foil. The ramp plate (part 100) keeps its anti-slip finish.
+function h1Neutral(rgb) {
+  const y = rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+  return [y, y, y];
+}
+const H1_TUNE = {
+  titanium: { roughness: 0.62, metalness: 0.62 },
+  mesh: { roughness: 0.5, metalness: 0.72 },
+  cmc: { roughness: 0.9, metalness: 0.05 },
+  aerogel: { roughness: 0.95, metalness: 0, envMapIntensity: 0.3 }
+};
+function h1Tune(material, profile) {
+  if (H1_TUNE[profile]) Object.assign(material, H1_TUNE[profile]);
+  return material;
+}
+function h1SurveyBatch(b, vehicle) {
+  if (b.part === 100) return b;
+  const r = b.rgb[0];
+  let profile = b.profile, rgb = b.rgb;
+  if (profile === "white") rgb = h1Neutral(rgb);
+  else if (profile === "foil") { profile = "aerogel"; rgb = [0.71, 0.725, 0.74]; }
+  else if (vehicle === "lander") {
+    const leg = b.part >= 1000;
+    if (profile === "steel" && r > 0.2) { profile = "titanium"; rgb = [0.42, 0.405, 0.385]; }
+    else if (profile === "steel" || profile === "thermal") { profile = "cmc"; rgb = [0.07, 0.07, 0.072]; }
+    else if (!profile && r > 0.008 && r < 0.05 && !(b.rgb[1] > 0.025 && r < 0.02)) {
+      if (leg && r > 0.03) { profile = "titanium"; rgb = [0.25, 0.245, 0.236]; }
+      else { profile = "cmc"; rgb = r > 0.03 ? [0.062, 0.062, 0.064] : [0.034, 0.034, 0.036]; }
+    }
+  } else if (vehicle === "rover") {
+    // No elastomer survives the cold or the vacuum: black parts are hard-coated metal.
+    if (profile === "rubber") profile = "thermal";
+    else if (profile === "titanium") rgb = [0.42, 0.4, 0.38];
+  }
+  return profile === b.profile && rgb === b.rgb ? b : { ...b, profile, rgb };
+}
+
+// H2 (2026-12-08): superelastic NiTi woven tyre (NASA Glenn spring-tyre family).
+// Two helical wire families cross on the carcass (local X is the axle). Open
+// cells are real gaps, so the hub and the far side show through. Where a cell
+// is smaller than a pixel the weave becomes its average shade instead of a cut.
+const NITI_GLSL = `
+float nitiWeave(vec3 q, float R0, float pitch, float halfW, bool cut) {
+  float s = atan(q.z, q.y) * R0;
+  float mer = abs(q.x) + max(R0 - length(q.yz), 0.);
+  vec2 g = vec2(s + mer, s - mer) / pitch;
+  vec2 fw = fwidth(g);
+  float unresolved = smoothstep(.22, .45, max(fw.x, fw.y));
+  vec2 d = abs(fract(g) - .5);
+  vec2 w = 1. - smoothstep(vec2(halfW) - fw, vec2(halfW) + fw, d);
+  if (cut && max(w.x, w.y) < .5 && unresolved < .5) discard;
+  float over = step(.25, fract((floor(g.x) + floor(g.y)) * .5));
+  vec2 sect = .55 + .45 * sqrt(max(1. - d / halfW, 0.));
+  float shade = max(w.x * mix(.78, 1., over) * sect.x, w.y * mix(1., .78, over) * sect.y);
+  return mix(.35, 1., mix(shade, .56, unresolved));
+}`;
+
+// H2: the P4 survey rover loses its air-intake grille. Heat leaves by radiation
+// to the sky, so the nose becomes a closed white cover with a sapphire sensor
+// band, and the deck vents become a sky-facing white louvre radiator.
+const H2_DROP = {
+  titanium: [[-0.275, -0.1, -1.245, 0.275, 0.09, -1.205], [-0.39, -0.135, -1.235, -0.33, -0.075, -1.2], [0.33, -0.135, -1.235, 0.39, -0.075, -1.2]],
+  rubber: [[-0.33, -0.12, -1.226, 0.33, 0.105, -1.172], [-0.19, 0.2, -0.6, 0.19, 0.226, -0.22]]
+};
+function h2DropRoverGrille(g, b) {
+  const boxes = b.part === -1 && H2_DROP[b.profile];
+  if (!boxes) return g;
+  const p = g.attributes.position.array, n = g.attributes.normal.array, keep = [];
+  for (let t = 0; t < p.length; t += 9) {
+    const x = (p[t] + p[t + 3] + p[t + 6]) / 3, y = (p[t + 1] + p[t + 4] + p[t + 7]) / 3, z = (p[t + 2] + p[t + 5] + p[t + 8]) / 3;
+    if (!boxes.some((q) => x >= q[0] && y >= q[1] && z >= q[2] && x <= q[3] && y <= q[4] && z <= q[5])) keep.push(t);
+  }
+  if (keep.length * 9 === p.length) return g;
+  const pos = new Float32Array(keep.length * 9), nor = new Float32Array(keep.length * 9);
+  keep.forEach((t, i) => { pos.set(p.subarray(t, t + 9), i * 9); nor.set(n.subarray(t, t + 9), i * 9); });
+  g.setAttribute("position", new BufferAttribute(pos, 3));
+  g.setAttribute("normal", new BufferAttribute(nor, 3));
+  return g;
+}
+function h2RoverFront(group, meshes, tier2) {
+  const white = sourceMaterial({ rgb: [0.738, 0.738, 0.738], profile: "white", roughness: 0.7, metalness: 0.2 }, tier2);
+  const sapphire = flightMaterial([0.01, 0.035, 0.052], "glass", tier2);
+  const W = 1.24, LEN = 1.96;
+  const part = (geometry, material, x, y, z, rx = 0) => {
+    geometry.rotateX(rx);
+    geometry.translate(x, y, z);
+    const m = new Mesh(aerospaceUV(geometry, 0.85), material);
+    m.castShadow = m.receiveShadow = true;
+    group.add(m);
+    meshes.push(m);
+    return m;
+  };
+  part(new BoxGeometry(W * 0.52, 0.213, 0.03), white, 0, -0.006, -LEN * 0.606);
+  part(new BoxGeometry(W * 0.34, 0.034, 0.008), sapphire, 0, 0.03, -LEN * 0.606 - 0.019);
+  for (const x of [-W * 0.2, W * 0.2])
+    part(new CylinderGeometry(0.018, 0.018, 0.01, 16), sapphire, x, -0.045, -LEN * 0.606 - 0.018, Math.PI / 2);
+  part(new BoxGeometry(W * 0.34, 0.008, LEN * 0.2), white, 0, 0.205, -LEN * 0.205);
+  for (let i = 0; i < 7; i++)
+    part(new BoxGeometry(W * 0.32, 0.004, 0.05), white, 0, 0.221, -LEN * (0.12 + i * 0.029), -0.45);
+}
+// Lathe profile of the survey wheel carcass (radius / R, axle / width).
+const H2_CARCASS = [[0.64, 0.48], [0.73, 0.54], [0.83, 0.57], [0.89, 0.5], [0.91, 0.41]];
+function h2NiTiTread(mesh, R, tier2) {
+  const W = 0.285, g = mesh.geometry, p = g.attributes.position.array;
+  const on = (i) => {
+    const r = Math.hypot(p[i + 1], p[i + 2]) / R, x = Math.abs(p[i]) / W;
+    return H2_CARCASS.some(([pr, px]) => Math.abs(pr - r) < 0.006 && Math.abs(px - x) < 0.008);
+  };
+  const carcass = [], cleats = [];
+  for (let t = 0; t < p.length; t += 9) (on(t) && on(t + 3) && on(t + 6) ? carcass : cleats).push(t);
+  const split = (list) => {
+    const out = new BufferGeometry();
+    for (const name of Object.keys(g.attributes)) {
+      const a = g.attributes[name], k = a.itemSize, src = a.array;
+      const dst = new src.constructor(list.length * 3 * k);
+      list.forEach((t, i) => dst.set(src.subarray((t / 3) * k, (t / 3 + 3) * k), i * 3 * k));
+      out.setAttribute(name, new BufferAttribute(dst, k, a.normalized));
+    }
+    return out;
+  };
+  const niti = h1Tune(flightMaterial([0.52, 0.51, 0.49], "metal", tier2, "mesh"), "mesh");
+  const base = niti.onBeforeCompile, cut = tier2 !== "low", R0 = 0.91 * R, pitch = 2 * Math.PI * R0 / 40;
+  niti.vertexColors = true;
+  niti.onBeforeCompile = function (shader, renderer2) {
+    base.call(this, shader, renderer2);
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\n" + NITI_GLSL)
+      .replace("#include <alphatest_fragment>", `#include <alphatest_fragment>
+      diffuseColor.rgb *= nitiWeave(vHullPosition, ${R0.toFixed(5)}, ${pitch.toFixed(5)}, .2, ${cut});`);
+  };
+  niti.customProgramCacheKey = () => `flight-niti-v1-${cut}`;
+  niti.name = "niti-woven-tyre";
+  const chevron = h1Tune(flightMaterial([0.42, 0.4, 0.38], "metal", tier2, "titanium"), "titanium");
+  chevron.vertexColors = true;
+  const cleat = new Mesh(split(cleats), chevron);
+  cleat.castShadow = cleat.receiveShadow = true;
+  cleat.name = "titanium-chevrons";
+  mesh.geometry = split(carcass);
+  g.dispose();
+  mesh.material.dispose();
+  mesh.material = niti;
+  mesh.userData.h2Cleats = cleat;
+}
+
 function sourceMaterial(batch, tier2 = "mid") {
   const [r, g, b] = batch.rgb;
   const kind = {
@@ -34095,9 +34311,12 @@ function sourceMaterial(batch, tier2 = "mid") {
     steel: "metal",
     titanium: "metal",
     foil: "foil",
-    thermal: "graphite"
+    thermal: "graphite",
+    cmc: "graphite",
+    aerogel: "ceramic",
+    mesh: "metal"
   }[batch.profile] ?? (r > 0.26 && g < 0.2 ? "foil" : g > 0.025 && r < 0.02 ? "glass" : r > 0.25 ? "ceramic" : batch.metalness > 0.4 ? "metal" : r > 0.035 ? "graphite" : "dark");
-  return flightMaterial(batch.rgb, kind, tier2, batch.profile);
+  return h1Tune(flightMaterial(batch.rgb, kind, tier2, batch.profile), batch.profile);
 }
 function createFlightEnvironment(renderer2, tier2, passage, directions = {}) {
   const width = tier2 === "high" ? 512 : 256, height = width / 2, data = new Float32Array(width * height * 4);
@@ -34558,9 +34777,9 @@ function coatSurveyPanels(geometry) {
     const x = (xyz[i + 18] + xyz[i + 24]) * .5, y = (xyz[i + 19] + xyz[i + 25]) * .5;
     const z = (xyz[i + 20] + xyz[i + 26]) * .5;
     const lot = Math.abs(Math.round(x * 7) * 17 + Math.round(y * 6) * 11 + Math.round(z * 9) * 13) % 17;
-    // A few replacement covers retain a cooler topcoat. The recessed return
-    // collects more fines than the face, while the folded lip stays exposed.
-    const face = lot < 3 ? [.80, .86, .91] : [.98 - lot * .005, .965 - lot * .006, .93 - lot * .007];
+    // H1: neutral matte white coat. A few replacement covers come from a greyer
+    // coating lot. The recessed return collects more fines than the face.
+    const face = lot < 3 ? [.88, .885, .89] : [.975 - lot * .006, .975 - lot * .006, .975 - lot * .006];
     for (let j = 0; j < 60; j++) {
       const edge = j < 6 || (j >= 12 && j < 36) ? .73 : j >= 36 ? .92 : 1;
       for (let c = 0; c < 3; c++) values[i + j * 3 + c] = Math.round(255 * face[c] * edge);
@@ -34589,8 +34808,8 @@ function coatRoverCovers(geometry) {
       Math.max(Math.min(Math.abs(z+.255),Math.abs(z-.608))/.170,Math.abs(y-.025)/.108);
     const burnish = Math.min(1,Math.max(0,(rim-.74)/.24));
     const cool = lid ? x<0 : z>0;
-    const face = cool ? [.72,.80,.83] : [.94,.89,.78];
-    for (let c=0;c<3;c++) pigment[3*i+c]=255*(face[c]*(1-burnish)+[.58,.64,.67][c]*burnish);
+    const face = cool ? [.86,.865,.87] : [.97,.97,.965];
+    for (let c=0;c<3;c++) pigment[3*i+c]=255*(face[c]*(1-burnish)+[.62,.62,.62][c]*burnish);
   }
   if (!pigment) return false;
   geometry.setAttribute("color", new BufferAttribute(pigment,3,true));
@@ -34690,18 +34909,15 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
       "normal",
       new BufferAttribute(unpackModelValues(n, 127), 3)
     );
+    if (kind === "rover") h2DropRoverGrille(g, b);
     const m = new Mesh(
       aerospaceUV(g, 0.85),
-      sourceMaterial(
-        {
-          ...b,
-          profile: { metal: "titanium", graphite: "thermal" }[b.profile] ?? b.profile
-        },
-        tier2
-      )
+      sourceMaterial(h1SurveyBatch(b, kind), tier2)
     );
     if (kind === "rover" && b.part >= 0 && b.part < 6 && b.profile === "aluminum")
       coatSurveyWheel(m, wheelRadius, b.part < 2, b.rgb[0] > .20);
+    if (kind === "rover" && b.part >= 0 && b.part < 6 && b.profile === "aluminum" && b.rgb[0] < .2)
+      h2NiTiTread(m, wheelRadius, tier2);
     if (kind === "rover" && b.part === -1 && b.profile === "white" && b.rgb[0] > .7)
       m.material.vertexColors = coatRoverCovers(g);
     if (kind === "lander" && b.part === -1 && b.profile === "steel")
@@ -34741,6 +34957,7 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
         group.add(pivot);
       }
       wheels.get(b.part).add(m);
+      if (m.userData.h2Cleats) { wheels.get(b.part).add(m.userData.h2Cleats); meshes.push(m.userData.h2Cleats); }
     } else group.add(m);
   }
   const suspensions = (rigSpec?.suspensions ?? []).map((spec) => {
@@ -34821,6 +35038,7 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
     }
   }
   updateJoints();
+  if (kind === "rover") h2RoverFront(group, meshes, tier2);
   if (kind === "rover") markRover(group, meshes, tier2, 1.24, 1.96);
   if (kind === "lander") {
     markSurveyor(group, meshes, tier2);
@@ -37712,6 +37930,30 @@ function createHabitatWorld(scene, surface, tier2, checkpoint, options = {}) {
     connections.push({ mesh, a: a.clone(), b: b.clone(), length: mesh.geometry.parameters.height });
     return mesh;
   }
+  // H3: one shared pile and one shared finned condenser (pipe + four radial fins).
+  const h3Pile = new CylinderGeometry(0.3, 0.3, 5, tier2 === "low" ? 8 : 14);
+  const h3Radiator = (() => {
+    const parts = [new CylinderGeometry(0.11, 0.11, 3.2, tier2 === "low" ? 6 : 10)];
+    for (let k = 0; k < 4; k++) {
+      const fin = new BoxGeometry(0.03, 2.8, 0.42).translate(0, -0.1, 0.32);
+      parts.push(fin.rotateY((k * Math.PI) / 2 + Math.PI / 4));
+    }
+    const flat = parts.map((g) => (g.index ? g.toNonIndexed() : g));
+    const count = flat.reduce((n, g) => n + g.attributes.position.count, 0);
+    const pos = new Float32Array(count * 3), nor = new Float32Array(count * 3);
+    let at = 0;
+    for (const g of flat) {
+      pos.set(g.attributes.position.array, at * 3);
+      nor.set(g.attributes.normal.array, at * 3);
+      at += g.attributes.position.count;
+    }
+    const out = new BufferGeometry();
+    out.setAttribute("position", new BufferAttribute(pos, 3));
+    out.setAttribute("normal", new BufferAttribute(nor, 3));
+    return out;
+  })();
+  // White silicate radiator coat: high emittance, low solar absorptance, neutral.
+  const h3Fin = new MeshStandardMaterial({ color: 13619408, roughness: 0.74, metalness: 0.04 });
   const modulePoints = [
     [-1408, 3278],
     [-1377, 3302]
@@ -37750,9 +37992,25 @@ function createHabitatWorld(scene, surface, tier2, checkpoint, options = {}) {
     foundation.name = "anchored-module-foundation";
     group.add(foundation);
     foundations.push(foundation);
+    // H3: thermosyphon piles. Each pile holds a sealed two-phase loop: in winter
+    // the fluid condenses in the finned radiator, which stands outboard of the
+    // hull in open sky, and runs back down as liquid, pulling heat out of the
+    // frozen ground; in summer the loop stalls. The module rides on an air gap,
+    // so its floor heat is radiated away instead of melting the ground under it.
     for (const dz2 of [-9, 9]) {
       box(10, 0.8, 3, dark, x, y - 3, z + dz2, foundation);
-      for (const dx2 of [-3, 3]) box(0.9, 5, 1, metal, x + dx2, y - 4.8, z + dz2, foundation);
+      for (const dx2 of [-4.62, 4.62]) {
+        const pile = new Mesh(h3Pile, metal);
+        pile.position.set(x + dx2, y - 5.9, z + dz2);
+        pile.userData.top = -3.4;
+        pile.castShadow = pile.receiveShadow = true;
+        foundation.add(pile);
+        const radiator = new Mesh(h3Radiator, h3Fin);
+        radiator.position.set(x + dx2, y - 1.0, z + dz2);
+        radiator.userData.fixed = true;
+        radiator.castShadow = radiator.receiveShadow = true;
+        foundation.add(radiator);
+      }
     }
   }
   const px = -1430, pz = 3294, py = surface.heightAt(px, pz);
@@ -57450,7 +57708,7 @@ function createQ3Mobility(T, hull, rig, tier = "mid") {
   hull.add(group);
   const finish = (color, metalness, roughness) => new T.MeshStandardMaterial({color, metalness, roughness});
   const graphite = finish(0x363a3b,.48,.76), metal = finish(0x7e8584,.70,.48);
-  const ceramic = finish(0xb5b4a9,.43,.64), cleats = finish(0x525759,.65,.58);
+  const ceramic = finish(0xb3b3b3,.43,.64), cleats = finish(0xb4b0a8,.35,.55);
   function instances(name, geometry, material, count = 4) {
     const m = new T.InstancedMesh(geometry, material, count);
     m.name = name;
@@ -57469,7 +57727,7 @@ function createQ3Mobility(T, hull, rig, tier = "mid") {
     [.34,-halfWidth+.04],[.49,-halfWidth],[.64,-halfWidth+.035],[.703,-.14],
     [.703,.14],[.64,halfWidth-.035],[.49,halfWidth],[.34,halfWidth-.04],
     [.34,-halfWidth+.04],
-  ]),graphite);
+  ]),nitiTyreMaterial(T, { radius: .703, cells: 56, tier }));
   const hub = instances("q3-drive-hub",lathe([
     [0,-.246],[.24,-.246],[.37,-.18],[.39,-.13],[.39,.13],[.37,.18],[.24,.246],[0,.246],
   ]),metal);
@@ -57634,11 +57892,14 @@ function createMaintenanceVehicle(tier = "mid", id = "TR-W01") {
   const v = (x, y, z) => new T.Vector3(x, y, z);
   const material = (color, roughness, metalness) =>
     new T.MeshStandardMaterial({color, roughness, metalness});
-  const enamel = material(0xc8c4b6, .56, .26);
+  const enamel = material(0xc4c4c4, .56, .26);
   const panel = settlementFinish(enamel, tier, .004);
   const frame = material(0x414646, .61, .48);
   const steel = material(0x929390, .39, .69);
   const rubber = material(0x393b38, .83, .04);
+  // H2: woven NiTi carcass and titanium chevrons replace the rubber tyre.
+  const niti = nitiTyreMaterial(T, { radius: .487, cells: 40, tier });
+  const chevron = material(0xb4b0a8, .55, .35);
   const seal = material(0x222724, .79, .09);
   const copper = material(0x9e8652, .47, .54);
   const glass = material(0x303f43, .19, .34);
@@ -57774,8 +58035,9 @@ function createMaintenanceVehicle(tier = "mid", id = "TR-W01") {
   face(group,panel,[crown[0],crown[1],crown[2],crown[5]],up,"shell");
   face(group,panel,[crown[5],crown[2],crown[3],crown[4]],up,"shell");
   block(group, frame, 0, 1.01, -2.22, 1.33, .11, .16);
-  block(group,frame,0,1.135,-2.259,.51,.12,.042);
-  for(let i=0;i<7;i++) block(group,steel,-.20+i*.067,1.135,-2.286,.017,.076,.013);
+  // H2: no air intake. A closed white panel with a narrow sensor strip.
+  block(group,panel,0,1.135,-2.252,.51,.12,.03,"cover");
+  block(group,seal,0,1.135,-2.27,.34,.026,.008);
   for (const side of [-1,1]){
     const a=v(side*.52,.99,-2.23), b=v(side*.52,.90,-2.26), c=v(side*.40,.90,-2.26);
     strut(group,steel,a,b,.025);strut(group,steel,b,c,.025);strut(group,steel,c,v(side*.40,.99,-2.23),.025);
@@ -57803,9 +58065,10 @@ function createMaintenanceVehicle(tier = "mid", id = "TR-W01") {
     block(group, frame, side*.52,1.13,-2.235,.29,.105,.065);
     block(group, lamp, side*.52,1.14,-2.274,.21,.062,.019);
   }
-  // One compact thermal-control box behind the cab, with actual slatted vents.
+  // One compact thermal-control box behind the cab. H2: its radiator faces the
+  // sky under white louvres; heat leaves by radiation, there is no air to blow.
   block(group, panel, -.42,1.65,.38,.82,.29,.53,"cover");
-  for (let i=0; i<6; i++) block(group, frame,-.72+i*.114,1.65,.654,.063,.15,.023);
+  for (let i=0; i<6; i++) add(group, enamel, new T.BoxGeometry(.74,.012,.075).rotateX(-.5), -.42,1.812,.165+i*.086);
 
   // Recessed umbilical reel. Its drum runs fore-aft, so the cable turns and
   // connector collar can both be read from the service side.
@@ -57828,7 +58091,7 @@ function createMaintenanceVehicle(tier = "mid", id = "TR-W01") {
     for (let j=0;j<profile.length-1;j++) {
       const [x,r]=profile[j],[xx,rr]=profile[j+1];
       const normal = v(r-rr,-(xx-x)*Math.cos(a),(xx-x)*Math.sin(a));
-      face(wheel,rubber,[ringPoint(x,r,a),ringPoint(xx,rr,a),ringPoint(xx,rr,b),ringPoint(x,r,b)],normal);
+      face(wheel,niti,[ringPoint(x,r,a),ringPoint(xx,rr,a),ringPoint(xx,rr,b),ringPoint(x,r,b)],normal);
     }
     for (const side of [-1,1]) {
       const arc=(b-a)*.45, lead=(b-a)*.30;
@@ -57836,11 +58099,11 @@ function createMaintenanceVehicle(tier = "mid", id = "TR-W01") {
         ringPoint(side*.14,.449,a+lead+arc),ringPoint(side*.009,.487,a+arc)];
       const top=[ringPoint(side*.009,WHEEL_RADIUS,a),ringPoint(side*.142,.477,a+lead),
         ringPoint(side*.142,.477,a+lead+arc),ringPoint(side*.009,WHEEL_RADIUS,a+arc)];
-      face(wheel, rubber,top,ringPoint(side*.25,1,a));
+      face(wheel, chevron,top,ringPoint(side*.25,1,a));
       for(let j=0;j<4;j++){
         const k=(j+1)%4, inside=top[0].clone().lerp(top[2],.5);
         const normal=top[j].clone().lerp(top[k],.5).sub(inside);
-        face(wheel,rubber,[inner[j],inner[k],top[k],top[j]],normal);
+        face(wheel,chevron,[inner[j],inner[k],top[k],top[j]],normal);
       }
     }
   }

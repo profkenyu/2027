@@ -50574,6 +50574,136 @@ var<${access}> ${name} : ${structName};`;
       igniter = ramp(0, 90) * (1 - 0.18 * Math.sin(e * 0.093) * (1 - ramp(160, 360)));
     return igniter * (0.22 + 0.56 * ramp(240, spoolMs * 0.5) + 0.22 * ramp(spoolMs * 0.5, spoolMs * 0.75));
   }
+  // Jet scour exposure: integral of p^2 / (1 + alt/1.2)^2 dt over a nominal powered
+  // descent (P4 law, p from VoyageSequence._engineThrust). Same on all three planets
+  // to within 1 % (terra 2.273, desert 2.253, granite 2.270).
+  var SCOUR_LAND = 2.26,
+    SCOUR_REACH = 13,
+    SCOUR_HEIGHT = 1.2;
+  // Bay door after touchdown. The pads stop sinking at 1.0 s and "settle" ends at
+  // 1.1 s; the lander then rests HATCH.hold ms before the door (the ramp, hinged at
+  // the hatch) lowers, latches, and the ramp plates slide out. setRamp folds over
+  // progress 0-0.48 and slides over 0.52-1, easing each stage itself, so time maps
+  // onto progress linearly here. Hold-downs release after the ramp is fully out.
+  var HATCH = Object.freeze({ hold: 2e3, fold: 4200, latch: 450, slide: 3200, release: 550 }),
+    HATCH_OPEN_MS = HATCH.fold + HATCH.latch + HATCH.slide;
+  // Rover keep-out round the landed lander, in lander-local x/z (Lander.dockingLocal).
+  // Contact: body disc (skipped in the ramp/bay corridor), each leg as a capsule from
+  // r legFrom to the foot at FOOT_RADIUS, and the foot pad; the rover is three discs on
+  // its axle line. Route: autonomous drives go round a circle of radius `route`
+  // (pad edge 6.9 m + rover 0.9 m + 2.4 m clearance; P4's survey keep-out is also 10.2 m).
+  var LANDER_KEEP = Object.freeze({ body: 3.15, legFrom: 3.4, leg: 0.5, pad: 0.95, rover: 0.9, route: 10.2 }),
+    KEEP_NORMAL = { x: 0, z: 0 },
+    KEEP_DETOUR = { x: 0, z: 0, side: 0 };
+  function landerGrounded(lander) {
+    return !!lander?.site && lander.group.visible && Math.abs(lander.group.position.y - lander.site.y) < 0.6;
+  }
+  function landerCorridor(lander, lx, lz) {
+    let d = lander.dock;
+    return Math.abs(lx) < d.halfWidth + 0.25 && lz > (d.entryZ ?? d.toeZ) - 2.5 && lz < d.backZ;
+  }
+  // Deepest overlap of a disc (local cx, cz, radius r) with the lander. Writes the
+  // outward local normal to out; returns the depth (<= 0 when clear).
+  function landerOverlap(cx, cz, r, corridor, out) {
+    let depth = -1 / 0,
+      test = (ox, oz, or) => {
+        let dx = cx - ox,
+          dz = cz - oz,
+          d = Math.hypot(dx, dz),
+          pen = or + r - d;
+        pen > depth &&
+          ((depth = pen), d > 1e-6 ? ((out.x = dx / d), (out.z = dz / d)) : ((out.x = 0), (out.z = -1)));
+      };
+    corridor || test(0, 0, LANDER_KEEP.body);
+    for (let { angle } of LANDING_MOUNTS) {
+      let c = Math.cos(angle),
+        s = Math.sin(angle),
+        t = Math.max(LANDER_KEEP.legFrom, Math.min(FOOT_RADIUS, cx * c + cz * s));
+      (test(c * t, s * t, LANDER_KEEP.leg), test(c * FOOT_RADIUS, s * FOOT_RADIUS, LANDER_KEEP.pad));
+    }
+    return depth;
+  }
+  // Smallest gap (m) between the rover footprint and the lander; negative = overlap.
+  function landerClearance(lander, rover) {
+    let local = lander.dockingLocal(rover.pos.x, rover.pos.z),
+      corridor = landerCorridor(lander, local.x, local.z),
+      yaw = lander.group.rotation.y,
+      fx = -Math.sin(rover.heading),
+      fz = -Math.cos(rover.heading),
+      lfx = fx * Math.cos(yaw) - fz * Math.sin(yaw),
+      lfz = fx * Math.sin(yaw) + fz * Math.cos(yaw),
+      worst = -1 / 0;
+    for (let a of ROVER_AXLES)
+      worst = Math.max(worst, landerOverlap(local.x + lfx * a, local.z + lfz * a, LANDER_KEEP.rover, corridor, KEEP_NORMAL));
+    return { gap: -worst, x: local.x, z: local.z, corridor };
+  }
+  // Push the rover out of the lander after its step (all drive modes).
+  function landerContact(lander, rover, fx, fz) {
+    if (rover.stowedIn || !landerGrounded(lander)) return;
+    let yaw = lander.group.rotation.y,
+      sin = Math.sin(yaw),
+      cos = Math.cos(yaw),
+      lfx = fx * cos - fz * sin,
+      lfz = fx * sin + fz * cos;
+    for (let pass = 0; pass < 3; pass++) {
+      let local = lander.dockingLocal(rover.pos.x, rover.pos.z),
+        corridor = landerCorridor(lander, local.x, local.z),
+        worst = 0,
+        nx = 0,
+        nz = 0;
+      for (let a of ROVER_AXLES) {
+        let depth = landerOverlap(local.x + lfx * a, local.z + lfz * a, LANDER_KEEP.rover, corridor, KEEP_NORMAL);
+        depth > worst && ((worst = depth), (nx = KEEP_NORMAL.x), (nz = KEEP_NORMAL.z));
+      }
+      if (worst <= 0) return;
+      let push = worst + 0.002,
+        into = -(lfx * nx + lfz * nz) * Math.sign(rover.speed || 1);
+      ((rover.pos.x += (nx * cos + nz * sin) * push),
+        (rover.pos.z += (-nx * sin + nz * cos) * push),
+        pass === 0 && into > 0 && (rover.speed *= 1 - 0.6 * into));
+    }
+  }
+  // Waypoint that takes a drive from (px, pz) to (tx, tz) round the lander's route
+  // circle; null when the straight line is clear or the drive stays in the corridor.
+  function landerDetour(lander, px, pz, tx, tz) {
+    if (!landerGrounded(lander)) return null;
+    let R = LANDER_KEEP.route,
+      a = lander.dockingLocal(px, pz),
+      b = lander.dockingLocal(tx, tz);
+    if (landerCorridor(lander, a.x, a.z) && landerCorridor(lander, b.x, b.z)) return null;
+    let dx = b.x - a.x,
+      dz = b.z - a.z,
+      length2 = dx * dx + dz * dz,
+      t = length2 ? Math.max(0, Math.min(1, -(a.x * dx + a.z * dz) / length2)) : 0;
+    let ra = Math.hypot(a.x, a.z),
+      rb = Math.hypot(b.x, b.z),
+      closest = Math.hypot(a.x + dx * t, a.z + dz * t);
+    // Clear when the line stays outside the circle, or (starting inside it) never
+    // comes nearer the lander than the rover already is.
+    if (closest >= R || rb < R || closest > ra - 0.3) return null;
+    let cross = a.x * b.z - a.z * b.x,
+      // Keep the side already chosen while the goal is nearly straight across.
+      side = Math.abs(cross) < 0.12 * ra * rb && KEEP_DETOUR.side ? KEEP_DETOUR.side : cross >= 0 ? 1 : -1,
+      from = Math.atan2(a.z, a.x),
+      // Outside: aim past the tangent point. Inside: spiral out while circling.
+      angle = from + side * (ra > R ? Math.acos(R / ra) + 0.25 : 0.55),
+      radius = ra > R ? R : R + 0.8,
+      lx = Math.cos(angle) * radius,
+      lz = Math.sin(angle) * radius,
+      yaw = lander.group.rotation.y;
+    return (
+      (KEEP_DETOUR.side = side),
+      (KEEP_DETOUR.x = lander.group.position.x + lx * Math.cos(yaw) + lz * Math.sin(yaw)),
+      (KEEP_DETOUR.z = lander.group.position.z - lx * Math.sin(yaw) + lz * Math.cos(yaw)),
+      KEEP_DETOUR
+    );
+  }
+  function hatchProgress(ms) {
+    if (ms <= 0) return 0;
+    if (ms < HATCH.fold) return (0.48 * ms) / HATCH.fold;
+    if (ms < HATCH.fold + HATCH.latch) return 0.48 + (0.04 * (ms - HATCH.fold)) / HATCH.latch;
+    return Math.min(1, 0.52 + (0.48 * (ms - HATCH.fold - HATCH.latch)) / HATCH.slide);
+  }
   // Fraction of the final sinkage reached t ms after touchdown (1 from 1000 ms).
   // Sand: impact then granular creep. Fibre: overshoot, then elastic spring-back.
   function padPenetration(world, ms) {
@@ -50885,25 +51015,21 @@ var<${access}> ${name} : ${structName};`;
           (this.pressRatio = uniform2(0)),
           (this.blast = uniform2(new Vector4())),
           (this.blastAge = 1),
+          (this.blastAlt = 99),
+          (this.blastClock = null),
+          (this.scour = uniform2(0)),
+          (this.scourI = uniform2(0)),
+          (this.scourLay = uniform2(0)),
+          (this.scourSite = uniform2(new Vector4(0, 0, 1, 0))),
+          (this.scourHeat = uniform2(0)),
+          (this.scourExposure = 0),
           this.reset("terra"),
           (this.factor = Fn2(([position, slope, grain2]) => {
             let value = float2(1).toVar(),
               d = position.xz.sub(this.site.xz).toVar();
             return (
               If2(this.strength.greaterThan(0.001).and(d.dot(d).lessThan(196)), () => {
-                let x = d.x.mul(this.axis.x).sub(d.y.mul(this.axis.y)),
-                  z = d.x.mul(this.axis.y).add(d.y.mul(this.axis.x)),
-                  a = vec22(x.add(0.8).div(5.4), z.sub(0.4).div(7.2)),
-                  b = vec22(x.sub(1.5).div(4.1), z.add(1).div(5.5)),
-                  sweep = max2(
-                    float2(1).sub(smoothstep3(0.12, 1, a.dot(a))),
-                    float2(1)
-                      .sub(smoothstep3(0.1, 1, b.dot(b)))
-                      .mul(0.82),
-                  ),
-                  loose = float2(1).sub(smoothstep3(0.04, 0.32, slope)),
-                  cleared = sweep.mul(this.plume).mul(loose).mul(grain2.mul(0.12).add(0.88)),
-                  foot = float2(0).toVar();
+                let foot = float2(0).toVar();
                 for (let i = 0; i < LANDING_MOUNTS.length; i++) {
                   let f = this.footNodes.element(i),
                     q = position.xz.sub(f.xz),
@@ -50913,13 +51039,201 @@ var<${access}> ${name} : ${structName};`;
                 }
                 value.assign(
                   float2(1)
-                    .add(cleared)
                     .sub(foot.mul(0.12))
                     .mul(this.strength)
                     .add(float2(1).sub(this.strength)),
                 );
               }),
               value
+            );
+          })),
+          // Jet scour, emitted into the clipmap colour (imprint). Lander-local frame; the
+          // five bells' wall jets as momentum-flux vectors; streamlines of five sources.
+          (this.scourInto = (out, position, pix) => {
+            let site = this.scourSite,
+              d = position.xz.sub(site.xy).toVar(),
+              full = cfg().tier !== "low";
+            If2(this.scour.greaterThan(0.001).and(d.dot(d).lessThan(SCOUR_REACH * SCOUR_REACH)), () => {
+              let c = site.z,
+                s = site.w,
+                q = vec22(d.x.mul(c).sub(d.y.mul(s)), d.x.mul(s).add(d.y.mul(c))).toVar(),
+                mx = float2(0).toVar(),
+                mz = float2(0).toVar(),
+                tsum = float2(0).toVar(),
+                stag = float2(0).toVar(),
+                pA = float2(0).toVar(),
+                pB = float2(0).toVar(),
+                pC = float2(0).toVar(),
+                th0 = float2(0).toVar(),
+                bX = float2(0).toVar(),
+                bZ = float2(0).toVar(),
+                hX = float2(0).toVar(),
+                hZ = float2(0).toVar(),
+                burn = float2(0).toVar(),
+                I = this.scourI,
+                sand = this.soilSand.greaterThan(0.5);
+              for (let i = 0; i < LANDER_NOZZLES.length; i++) {
+                let [nx, nz, width] = LANDER_NOZZLES[i],
+                  main = i === 0,
+                  a = 0.44 * width,
+                  b = a + 0.26 * SCOUR_HEIGHT,
+                  e = q.sub(vec22(nx, nz)).toVar(),
+                  rr = e.dot(e).add(1e-4),
+                  r = sqrt2(rr).toVar(),
+                  U = r.mul((2 * a) / 0.74).div(rr.add(b * b)),
+                  U2 = U.mul(U),
+                  ex = e.x.div(r).toVar(),
+                  ez = e.y.div(r).toVar();
+                (mx.addAssign(U2.mul(ex)),
+                  mz.addAssign(U2.mul(ez)),
+                  tsum.addAssign(U2),
+                  stag.addAssign(exp3(rr.mul(-1 / (b * b))).mul((a / 0.88) ** 2)),
+                  burn.addAssign(exp3(rr.mul(main ? -1 / 1.56 : -1 / 0.3)).mul(main ? 1 : 0.6)));
+                if (main || full) {
+                  // theta_i and its gradient (-e.z, e.x) / r^2, weighted by the streak count.
+                  let th = atan2(e.y, e.x),
+                    [nA, nB, nC] = main ? [64, 23, 151] : [10, 4, 24],
+                    tx = e.y.negate().div(rr),
+                    tz = e.x.div(rr);
+                  (main && th0.assign(th),
+                    pA.addAssign(th.mul(nA)),
+                    pB.addAssign(th.mul(nB)),
+                    pC.addAssign(th.mul(nC)),
+                    bX.addAssign(tx.mul(nB)),
+                    bZ.addAssign(tz.mul(nB)));
+                }
+                // Sand: a bowl under each bell, h = -D (1 - (r/R)^2)^2.
+                If2(sand, () => {
+                  let D = main ? 0.12 : 0.05,
+                    R = main ? 1.9 : 0.75,
+                    u = r.div(R),
+                    inside = float2(1).sub(step2(1, u)),
+                    dh = u.mul(float2(1).sub(u.mul(u))).mul((4 * D) / R).mul(inside).mul(I);
+                  (hX.addAssign(dh.mul(ex)), hZ.addAssign(dh.mul(ez)));
+                  if (main) {
+                    // Low rim of thrown sand, h = H exp(-((r - Rr)/w)^2).
+                    let w = 0.45,
+                      t = r.sub(2.35).div(w),
+                      dr = exp3(t.mul(t).negate()).mul(t).mul((-2 * 0.035) / w).mul(I);
+                    (hX.addAssign(dr.mul(ex)), hZ.addAssign(dr.mul(ez)));
+                  }
+                });
+              }
+              let tau = sqrt2(mx.mul(mx).add(mz.mul(mz))).toVar(),
+                kap = tau.div(tsum.add(1e-4)),
+                zeta = tau.add(stag.mul(0.6)).mul(this.scour).toVar(),
+                r0 = length2(q).toVar(),
+                er = q.div(r0.add(1e-4)).toVar(),
+                // Streak lines thinner than ~1.5 px fade out (spacing 2 pi / |grad psi|).
+                aaA = float2(1).sub(smoothstep3(0.6, 1.5, pix.mul(64).div(max2(r0, float2(0.4))))).toVar(),
+                aaB = float2(1).sub(smoothstep3(0.6, 1.5, pix.mul(23).div(max2(r0, float2(0.4))))).toVar(),
+                aaC = float2(1).sub(smoothstep3(0.5, 1.3, pix.mul(151).div(max2(r0, float2(0.4))))),
+                phA = pA.add(r0.mul(0.8)).toVar(),
+                phB = pB.sub(r0.mul(1.3)).add(1.7).toVar(),
+                // Ray strength varies by sector (periodic in angle, so no seam): strong
+                // clusters and quiet gaps instead of an even sunburst.
+                sector = sin2(th0.mul(3).add(1.3)).mul(0.4)
+                  .add(sin2(th0.mul(7).add(4.1)).mul(0.3))
+                  .add(sin2(th0.mul(11).add(2.2)).mul(0.2))
+                  .add(sin2(th0.mul(17).add(0.4)).mul(0.1))
+                  .mul(0.5)
+                  .add(0.5)
+                  .toVar(),
+                rays = sin2(phA).mul(aaA.mul(0.55)).add(sin2(phB).mul(aaB.mul(0.45))).mul(sector.mul(0.9).add(0.3)).toVar(),
+                edge = smoothstep3(0.8, 3, r0),
+                reach = float2(1).add(rays.mul(0.25).add(sector.sub(0.5).mul(0.35)).mul(edge)).toVar(),
+                // Rock: a crisper, rounder sweep line (the grit goes or stays).
+                reachRock = float2(1).add(rays.mul(0.1).add(sector.sub(0.5).mul(0.2)).mul(edge)).toVar(),
+                // Fountain seams: the wall jets of two bells meet head-on.
+                seam = float2(1).sub(smoothstep3(0.25, 0.55, kap)).mul(smoothstep3(0.3, 0.8, tsum)).mul(I).toVar(),
+                gx = hX.toVar(),
+                gz = hZ.toVar(),
+                tone = float2(1).toVar();
+              // P2 sand: stripped, darker unsorted grains in grooves; settled fines downwind.
+              If2(sand, () => {
+                let strip = smoothstep3(0.12, 0.4, zeta.mul(reach)).mul(I),
+                  // Shallow grooves along the coarse streamlines, between crater and halo edge.
+                  groove = strip.mul(0.008).mul(smoothstep3(0.9, 1.6, r0)).mul(float2(1).sub(smoothstep3(3.5, 6, r0))),
+                  cb = cos2(phB).mul(aaB),
+                  wx = D2.windCos,
+                  wz = D2.windSin,
+                  u = d.x.mul(wx).add(d.y.mul(wz)).sub(4.5).div(5),
+                  v = d.y.mul(wx).sub(d.x.mul(wz)).div(3.4),
+                  apron = exp3(u.mul(u).add(v.mul(v)).negate()).mul(float2(1).sub(strip)).mul(I);
+                (gx.addAssign(groove.mul(cb).mul(bX.sub(er.x.mul(1.3)))),
+                  gz.addAssign(groove.mul(cb).mul(bZ.sub(er.y.mul(1.3)))),
+                  tone.mulAssign(float2(1).sub(strip.mul(float2(0.15).add(rays.mul(0.06))))),
+                  tone.mulAssign(float2(1).add(apron.mul(0.07)).add(seam.mul(0.05))));
+              });
+              // P1 fibre: strands laid along the streamlines, charred under the bells;
+              // along the seams the opposed jets stand them up instead.
+              If2(this.soilFibre.greaterThan(0.5), () => {
+                let laid = smoothstep3(0.2, 0.5, zeta.mul(reach)).mul(I).mul(float2(1).sub(seam)),
+                  comb = sin2(pC.add(sin2(r0.mul(7)).mul(1.4))).mul(aaC),
+                  fl = max2(tau, float2(1e-4)),
+                  fx = mx.div(fl),
+                  fz = mz.div(fl),
+                  burnt = min2(burn, float2(1)).mul(I),
+                  // Laid strands show their flanks when they point away from the viewer
+                  // and their cut ends when they point toward it (mown-lawn striping).
+                  look = normalize3(position.xz.sub(cameraPosition2.xz).add(vec22(1e-4, 0))),
+                  sheen = fx.mul(c).add(fz.mul(s)).mul(look.x).add(fz.mul(c).sub(fx.mul(s)).mul(look.y));
+                (tone.mulAssign(float2(1).add(laid.mul(sheen).mul(0.24))),
+                  tone.mulAssign(float2(1).sub(laid.mul(float2(0.06).add(comb.mul(0.08))))),
+                  tone.mulAssign(float2(1).sub(burnt.mul(0.7))),
+                  gx.addAssign(fz.negate().mul(comb).mul(laid).mul(0.1)),
+                  gz.addAssign(fx.mul(comb).mul(laid).mul(0.1)));
+              });
+              // P3 granite: grit skin swept to bare rock; piled pale at the edge and in seams.
+              If2(this.soilRock.greaterThan(0.5), () => {
+                let z = zeta.mul(reachRock),
+                  bare = smoothstep3(0.42, 0.56, z).mul(I).mul(float2(1).sub(seam.mul(0.85))),
+                  piled = smoothstep3(0.26, 0.4, z).sub(smoothstep3(0.42, 0.56, z)).mul(I),
+                  heat = exp3(r0.mul(r0).mul(-1 / 0.81)).mul(I);
+                tone.mulAssign(
+                  float2(1)
+                    .sub(bare.mul(float2(0.3).add(rays.mul(0.1))))
+                    .add(piled.mul(0.15))
+                    .add(seam.mul(0.1))
+                    .sub(heat.mul(0.1)),
+                );
+              });
+              // Back to world: lander-local gradient rotated by the lander's yaw.
+              out.assign(
+                vec42(
+                  out.x.add(gx.mul(c)).add(gz.mul(s)),
+                  out.y.sub(gx.mul(s)).add(gz.mul(c)),
+                  out.z,
+                  out.w.mul(tone),
+                ),
+              );
+            });
+          }),
+          // P1 fibre: heat left in the mat under the five bells, glowing while it cools.
+          (this.scourGlow = Fn2(([position]) => {
+            let out = vec32(0, 0, 0).toVar(),
+              site = this.scourSite,
+              d = position.xz.sub(site.xy).toVar(),
+              pix = length2(fwidth2(position.xz)).toVar();
+            return (
+              If2(this.scourHeat.greaterThan(0.003).and(d.dot(d).lessThan(9)), () => {
+                let c = site.z,
+                  s = site.w,
+                  q = vec22(d.x.mul(c).sub(d.y.mul(s)), d.x.mul(s).add(d.y.mul(c))).toVar(),
+                  spot = float2(0).toVar();
+                for (let i = 0; i < LANDER_NOZZLES.length; i++) {
+                  let [nx, nz] = LANDER_NOZZLES[i],
+                    e = q.sub(vec22(nx, nz));
+                  spot.addAssign(exp3(e.dot(e).mul(i === 0 ? -1 / 0.6 : -1 / 0.09)).mul(i === 0 ? 1 : 0.55));
+                }
+                // Embers sit in single tufts (~6 cm cells); finer than a pixel they average.
+                let cell = floor2(position.xz.mul(16)),
+                  speck = smoothstep3(0.3, 0.95, fract2(sin2(cell.dot(vec22(12.9898, 78.233))).mul(43758.5453))),
+                  grain = mix2(float2(0.5), speck, float2(1).sub(smoothstep3(0.04, 0.12, pix))),
+                  h = this.scourHeat;
+                out.assign(vec32(1, 0.24, 0.05).mul(spot.mul(h).mul(h).mul(grain).mul(1.1)));
+              }),
+              out
             );
           })),
           // Pad imprint: a radial height field h(r) around each stamped foot, read as a
@@ -51007,6 +51321,7 @@ var<${access}> ${name} : ${structName};`;
                 }
                 out.assign(vec42(gx, gz, light, tone));
               }),
+              this.scourInto(out, position, pix),
               out
             );
           })),
@@ -51048,6 +51363,21 @@ var<${access}> ${name} : ${structName};`;
                   });
                 });
               }),
+              // Jet scour: strands stay laid outward from the bells after the engines stop
+              // (main-bell radial field; radius grows with exposure), charred ones crushed.
+              If2(this.soilFibre.greaterThan(0.5).and(this.scourI.greaterThan(0.001)), () => {
+                let q = p.xz.sub(this.scourSite.xy),
+                  rr = q.dot(q);
+                If2(rr.lessThan(64), () => {
+                  let r = sqrt2(rr.add(1e-4)),
+                    R = this.scourLay,
+                    lay = float2(1).sub(smoothstep3(R.mul(0.55), R, r)).mul(this.scourI).mul(0.9),
+                    crush = exp3(rr.mul(-1 / 1.56)).mul(this.scourI);
+                  If2(lay.greaterThan(out.z), () => {
+                    out.assign(vec42(q.div(r), lay, max2(out.w, crush)));
+                  });
+                });
+              }),
               out
             );
           })),
@@ -51078,6 +51408,11 @@ var<${access}> ${name} : ${structName};`;
           (this.stamped = !1),
           this.blast.value.set(0, 0, 0, 0),
           (this.blastAge = 1),
+          (this.blastAlt = 99),
+          (this.blastClock = null),
+          (this.scourHeat.value = 0),
+          this.setScour(0),
+          this.scourSite.value.set(0, 0, 1, 0),
           this.feet.forEach((p) => p.set(0, 0, 0, 0)));
       }
       stamp(lander, heightAt, impact = !1) {
@@ -51100,6 +51435,15 @@ var<${access}> ${name} : ${structName};`;
             (pad.getWorldPosition(this.point),
             this.feet[i].set(this.point.x, heightAt(this.point.x, this.point.z), this.point.z, 1));
         }
+        // The jets' footprint stays with the landed pose. A lander already down when
+        // the page opens has made its landing mark.
+        (this.scourSite.value.set(
+          lander.group.position.x,
+          lander.group.position.z,
+          Math.cos(lander.group.rotation.y),
+          Math.sin(lander.group.rotation.y),
+        ),
+          impact || this.setScour(Math.max(this.scourExposure, SCOUR_LAND)));
         this.stamped = !0;
       }
       update(dt) {
@@ -51110,14 +51454,42 @@ var<${access}> ${name} : ${structName};`;
             (this.pressRatio.value = padPenetration(this.soilWorld, this.pressClock)),
             (this.sinkDepth.value = this.pressFinal * this.pressRatio.value),
             this.pressClock >= 1e3 && (this.pressClock = null)));
+        // Smouldering fibre cools once the jets leave it (time constant 3 s).
+        this.scourHeat.value > 0 &&
+          this.blastAge > 0.15 &&
+          (this.scourHeat.value = this.scourHeat.value < 0.003 ? 0 : this.scourHeat.value * Math.exp(-Math.max(0, dt) / 3));
         // Fibre springs back once the jet stops (time constant 0.35 s).
         ((this.blastAge += Math.max(0, dt)),
           this.blastAge > 0.15 &&
             this.blast.value.z > 0 &&
             (this.blast.value.z = this.blast.value.z < 0.004 ? 0 : this.blast.value.z * Math.exp(-Math.max(0, dt) / 0.35)));
       }
-      setBlast(x, z, power) {
-        (this.blast.value.set(x, z, Math.max(0, Math.min(1, power)), 0), (this.blastAge = 0));
+      setBlast(x, z, power, yaw = 0, altitude = 0) {
+        // Scour exposure, integrated on the wall clock like the flight itself, so a slow
+        // frame rate leaves the same mark: E += p^2 / (1 + alt/1.2)^2 dt.
+        let now = performance.now(),
+          gap = this.blastClock == null ? 0 : (now - this.blastClock) / 1e3,
+          p = Math.max(0, Math.min(1, power)),
+          near = 1 / (1 + Math.max(0, altitude) / SCOUR_HEIGHT);
+        ((this.blastClock = now),
+          gap > 0 &&
+            gap < 0.5 &&
+            p > 0.002 &&
+            (this.setScour(this.scourExposure + p * p * near * near * gap),
+            // Fibre under the bells smoulders while the jets dwell on it.
+            this.soilWorld === "terra" &&
+              (this.scourHeat.value = Math.min(1, this.scourHeat.value + (p * p * near * near * gap) / 1.2))));
+        (this.blast.value.set(x, z, p, 0),
+          (this.blastAge = 0),
+          (this.blastAlt = altitude),
+          // Before touchdown the footprint follows the lander; after it, it is fixed.
+          !this.stamped && power > 0.02 && this.scourSite.value.set(x, z, Math.cos(yaw), Math.sin(yaw)));
+      }
+      setScour(exposure) {
+        let s = (this.scourExposure = Math.max(0, exposure)) / SCOUR_LAND;
+        ((this.scour.value = s),
+          (this.scourI.value = 1 - Math.exp(-1.4 * s)),
+          (this.scourLay.value = 3.2 * Math.sqrt(s / 0.35)));
       }
       trackContacts(probe, rover, lander, heightAt, origin, enabled2) {
         let t = this.tracks;
@@ -52147,6 +52519,7 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
             lit = shade(ctx).mul(traceTone).mul(imprint.w).mul(imprint.z),
             alb = (albedoFn ? albedoFn(ctx) : vec32(...C.color.dust)).mul(traceTone).mul(imprint.w),
             shifted = redshift(lit, nuRatio(length2(positionWorld2.xz), uObserverR))
+              .add(this.surfaceTraces ? this.surfaceTraces.scourGlow(positionWorld2) : vec32(0, 0, 0))
               .add(headlight(positionWorld2, n).mul(alb.mul(3.2).add(0.015)))
               .add(alb.mul(landingContactLight(positionWorld2, n)).mul(vec32(0.92, 0.91, 0.83))),
             fog3 = float2(1).sub(exp3(positionView2.length().mul(-C.atmosphere.fogDensity))),
@@ -58795,6 +59168,7 @@ body.tx-active #fh-keys {
           release: [52, 24, 1.9, 0.06],
           arrival: [27, 49, 4.6, 0.055],
           contact: [33, 26, 1.2, 0.035],
+          hatch: [44, 37, 7.85, 0.024],
           online: [47, 31, 2.8, 0.018],
           record: [160, 210, 0.28, 0.006],
         }[kind] ?? [38, 30, 1.5, 0.06],
@@ -59255,7 +59629,12 @@ body.tx-active #fh-keys {
           let dx = this._target.x - this.rover.pos.x,
             dz = this._target.z - this.rover.pos.z,
             distance3 = Math.hypot(dx, dz),
-            error2 = wrap(Math.atan2(-dx, -dz) - this.rover.heading),
+            detour = landerDetour(this.lander, this.rover.pos.x, this.rover.pos.z, this._target.x, this._target.z),
+            error2 = wrap(
+              (detour
+                ? Math.atan2(-(detour.x - this.rover.pos.x), -(detour.z - this.rover.pos.z))
+                : Math.atan2(-dx, -dz)) - this.rover.heading,
+            ),
             last = this.returnLeg === this.returnPath.length - 1,
             alignment = Math.max(0, 1 - Math.abs(error2) / 0.65);
           ((this.rover.scriptedDrive = {
@@ -59737,6 +60116,7 @@ body.ti-voyage #ti-transfer-trigger {
         (this.egressPlaced = !1),
         (this.liftReleased = !1),
         (this.foldCued = !1),
+        (this.hatchCued = !1),
         (this.nextExhaustDustAt = 0),
         (this._camera = new Vector3()),
         (this._aim = new Vector3()),
@@ -59783,6 +60163,7 @@ body.ti-voyage #ti-transfer-trigger {
           (this.egressPlaced = !1),
           (this.liftReleased = !1),
           (this.foldCued = !1),
+        (this.hatchCued = !1),
           (this.nextExhaustDustAt = 0),
           this.lander.setFlightThrust?.(0),
           this.lander.group.scale.setScalar(1),
@@ -59971,8 +60352,7 @@ body.ti-voyage #ti-transfer-trigger {
             this.lander.setLegCompression(0),
             this.ambient?.setVoyage(!1),
             (this.phase = "deploy"),
-            (this.t0 = now2),
-            this.lander.setDockLights(1)));
+            (this.t0 = now2)));
         return;
       }
       if (this.phase === "deploy") {
@@ -59984,9 +60364,18 @@ body.ti-voyage #ti-transfer-trigger {
             (this.rover.scriptedDrive = { throttle: 0, steer: 0 }),
             (this.egressPlaced = !0));
         }
-        (this.lander.setRamp(smooth4(elapsed / 2400)),
-          this.lander.setHoldDown(1 - smooth4((elapsed - 2400) / 550)),
-          elapsed >= 2950 &&
+        // The lander has been at rest since "settle" ended; HATCH.hold ms later the
+        // bay door lowers and the ramp slides out, then the hold-downs open.
+        let open = elapsed - HATCH.hold;
+        (open >= 0 &&
+          !this.hatchCued &&
+          ((this.hatchCued = !0),
+          this.lander.setDockLights(1),
+          this.ambient?.transferCue("hatch", HATCH_OPEN_MS / 1e3),
+          this.onCue?.("hatch", now2, this.destination)),
+          this.lander.setRamp(hatchProgress(open)),
+          this.lander.setHoldDown(1 - smooth4((open - HATCH_OPEN_MS) / HATCH.release)),
+          open >= HATCH_OPEN_MS + HATCH.release &&
             (this.lander.setRamp(1),
             (this.phase = "egress"),
             (this.t0 = now2),
@@ -60071,6 +60460,8 @@ body.ti-voyage #ti-transfer-trigger {
       this.lander.group.position.x,
       this.lander.group.position.z,
       intensity * (1 - smooth4(Math.max(0, altitude) / 7)),
+      this.lander.group.rotation.y,
+      Math.max(0, altitude),
     );
     if (intensity < .05 || altitude > 8 || now < this.nextExhaustDustAt) return;
     const outlets = this.lander.exhaust?.outlets;
@@ -62973,6 +63364,85 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
     );
   }
   function markingBatch(parent, tier = "mid") {
+  // Pre-filter for the parallel stencil rays below (output unchanged, see project()).
+  // In the parent's frame every ray is origin + a*u + b*v + s*n, |a| <= w/2, |b| <= h/2,
+  // s <= reach. A triangle can be hit only if its (u, v) footprint meets that rectangle
+  // and part of it lies at s <= reach; the test is exact under affine maps and padded.
+  const frames = new WeakMap();
+  function parentFrame(mesh, pos, toParent) {
+    const key = mesh.matrixWorld.elements.join() + "|" + parent.matrixWorld.elements.join() + "|" + pos.version + "|" + pos.count;
+    let f = frames.get(mesh);
+    if (f && f.key === key) return f;
+    const m = toParent.clone().multiply(mesh.matrixWorld), count = pos.count, xyz = new Float64Array(count * 3);
+    const e = m.elements, a = pos.array;
+    if (e[3] !== 0 || e[7] !== 0 || e[11] !== 0 || e[15] !== 1) return null;
+    for (let i = 0; i < count; i++) {
+      const x = a[i * 3], y = a[i * 3 + 1], z = a[i * 3 + 2];
+      xyz[i * 3] = e[0] * x + e[4] * y + e[8] * z + e[12];
+      xyz[i * 3 + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+      xyz[i * 3 + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+    }
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < count * 3; i++) { const k = i % 3; if (xyz[i] < lo[k]) lo[k] = xyz[i]; if (xyz[i] > hi[k]) hi[k] = xyz[i]; }
+    f = { key, xyz, lo, hi };
+    frames.set(mesh, f);
+    return f;
+  }
+  function markCandidates(targets, origin, u, v, n, width, height, reach) {
+    if (Math.abs(u.lengthSq() - 1) > 1e-9 || Math.abs(v.lengthSq() - 1) > 1e-9 || Math.abs(u.dot(v)) > 1e-9) return targets;
+    const hu = width / 2, hv = height / 2, pad = 0.01 * Math.max(width, height) + 1e-3;
+    const toParent = parent.matrixWorld.clone().invert(), out = [];
+    const ox = origin.x, oy = origin.y, oz = origin.z;
+    const span = (lo, hi, d) => {
+      const c = (lo[0] + hi[0]) / 2 - ox, cy = (lo[1] + hi[1]) / 2 - oy, cz = (lo[2] + hi[2]) / 2 - oz;
+      const mid = c * d.x + cy * d.y + cz * d.z;
+      const r = Math.abs(d.x) * (hi[0] - lo[0]) / 2 + Math.abs(d.y) * (hi[1] - lo[1]) / 2 + Math.abs(d.z) * (hi[2] - lo[2]) / 2;
+      return [mid - r, mid + r];
+    };
+    for (const mesh of targets) {
+      const g = mesh.geometry, pos = g && g.attributes && g.attributes.position;
+      if (!mesh.isMesh || mesh.isInstancedMesh || mesh.isSkinnedMesh || mesh.isBatchedMesh || Array.isArray(mesh.material) || !pos ||
+          pos.isInterleavedBufferAttribute || pos.normalized || !(pos.array instanceof Float32Array) || pos.itemSize !== 3 ||
+          (g.morphAttributes && g.morphAttributes.position && mesh.morphTargetInfluences)) { out.push(mesh); continue; }
+      const f = parentFrame(mesh, pos, toParent);
+      if (!f) { out.push(mesh); continue; }
+      const P = f.xyz;
+      const su = span(f.lo, f.hi, u), sv = span(f.lo, f.hi, v), sn = span(f.lo, f.hi, n);
+      if (su[1] < -hu - pad || su[0] > hu + pad || sv[1] < -hv - pad || sv[0] > hv + pad || sn[0] > reach + pad) continue;
+      const count = pos.count, cu = new Float64Array(count), cv = new Float64Array(count), cn = new Float64Array(count);
+      for (let i = 0; i < count; i++) {
+        const x = P[i * 3] - ox, y = P[i * 3 + 1] - oy, z = P[i * 3 + 2] - oz;
+        cu[i] = x * u.x + y * u.y + z * u.z; cv[i] = x * v.x + y * v.y + z * v.z; cn[i] = x * n.x + y * n.y + z * n.z;
+      }
+      const index = g.index, range = g.drawRange;
+      const start = Math.max(0, range.start), end = Math.min(index ? index.count : count, range.start + range.count);
+      const keep = [];
+      for (let i = start; i < end; i += 3) {
+        const a = index ? index.getX(i) : i, b = index ? index.getX(i + 1) : i + 1, c = index ? index.getX(i + 2) : i + 2;
+        if (Math.max(cu[a], cu[b], cu[c]) < -hu - pad || Math.min(cu[a], cu[b], cu[c]) > hu + pad) continue;
+        if (Math.max(cv[a], cv[b], cv[c]) < -hv - pad || Math.min(cv[a], cv[b], cv[c]) > hv + pad) continue;
+        if (Math.min(cn[a], cn[b], cn[c]) > reach + pad) continue;
+        keep.push(a, b, c);
+      }
+      if (!keep.length) continue;
+      const src = pos.array, flat = new Float32Array(keep.length * 3);
+      for (let k = 0; k < keep.length; k++) {
+        const o = keep[k] * 3;
+        flat[k * 3] = src[o]; flat[k * 3 + 1] = src[o + 1]; flat[k * 3 + 2] = src[o + 2];
+      }
+      if (g.boundingSphere === null) g.computeBoundingSphere();
+      const pg = new BufferGeometry();
+      pg.setAttribute("position", new Float32BufferAttribute(flat, 3));
+      pg.boundingSphere = g.boundingSphere;
+      pg.boundingBox = g.boundingBox;
+      const proxy = new Mesh(pg, mesh.material);
+      proxy.matrixWorld.copy(mesh.matrixWorld);
+      proxy.layers.mask = mesh.layers.mask;
+      out.push(proxy);
+    }
+    return out;
+  }
+
     let positions = [],
       normals = [],
       uvs = [],
@@ -62992,6 +63462,7 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
           points = [],
           row = words.indexOf(text) + (dark ? words.length : 0);
         if (words.indexOf(text) < 0) throw Error("Unknown vehicle marking: " + text);
+      const candidates = markCandidates(targets, origin, u, v, n, width, height, Math.max(width, height) * 4 + 10);
         for (let y = 0; y <= rows; y++)
           for (let x = 0; x <= steps2; x++) {
             let start = origin
@@ -63002,7 +63473,7 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
               .addScaledVector(n, Math.max(width, height) * 4 + 10)
               .applyMatrix4(parent.matrixWorld);
             ray.set(start, n.clone().negate().transformDirection(parent.matrixWorld));
-            let hit = ray.intersectObjects(targets, !1)[0];
+            let hit = ray.intersectObjects(candidates, !1)[0];
             if (!hit) {
               points.push(null);
               continue;
@@ -63178,11 +63649,11 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
       white: { color: 14211541, roughness: 0.76, metalness: 0.025, bump: 0.0015 },
       aluminum: { color: 11909561, roughness: 0.62, metalness: 0.86, bump: 6e-4 },
       steel: { color: 10267054, roughness: 0.42, metalness: 0.92, bump: 8e-4 },
-      titanium: { color: 7831947, roughness: 0.55, metalness: 0.88, bump: 0.001 },
+      titanium: { color: 7831947, roughness: 0.7, metalness: 0.62, bump: 0.001 },
       foil: { color: 11967064, roughness: 0.48, metalness: 0.86, bump: 0.009 },
       thermal: { color: 2435888, roughness: 0.92, metalness: 0.03, bump: 0.003 },
       rubber: { color: 2106151, roughness: 0.96, metalness: 0, bump: 0.0018 },
-      radiator: { color: 12897482, roughness: 0.68, metalness: 0.18, bump: 0.001 },
+      radiator: { color: 12897482, roughness: 0.68, metalness: 0.18, bump: 0.001 }, cmc: { color: 2895406, roughness: 0.82, metalness: 0.06, bump: 0.0032 }, aerogel: { color: 13225425, roughness: 0.95, metalness: 0, bump: 0.0038 }, mesh: { color: 10986654, roughness: 0.55, metalness: 0.72, bump: 0.0012 },
     }),
     fract5 = (x) => x - Math.floor(x),
     hash10 = (x, y) => fract5(Math.sin(x * 127.1 + y * 311.7) * 43758.5453),
@@ -63252,7 +63723,6 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
         } else if (
           kind === "aluminum" ||
           kind === "steel" ||
-          kind === "titanium" ||
           kind === "ship-steel" ||
           kind === "ship-titanium"
         ) {
@@ -63278,7 +63748,37 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
               scratch * 0.18,
           );
           tint = (broad - 0.5) * (kind.includes("titanium") ? 0.042 : 0.014);
-        } else if (kind === "thermal") {
+        } else if (kind === "titanium" || kind === "mesh") {
+        // H1 material system: bead-blasted Ti-6Al-4V (and drawn NiTi wire) scatter
+        // isotropically. Micro-craters replace machining passes; no brushing direction.
+        const pit = Math.max(0, (n - 0.64) / 0.36);
+        tone = (kind === "mesh" ? 0.975 : 0.958) + (broad - 0.5) * 0.03 + (fine - 0.5) * 0.024 - pit * 0.035;
+        height = 0.5 + (fine - 0.5) * 0.05 + (n - 0.5) * 0.024 - pit * 0.05;
+        rough = clamp9(0.86 + (finishField - 0.5) * 0.1 + (n - 0.5) * 0.05 + pit * 0.04);
+        tint = (broad - 0.5) * 0.01;
+      } else if (kind === "cmc") {
+        // SiC/SiC ceramic-matrix composite, 2x2 twill: each tow passes over two and
+        // under two crossing tows, one place further per row, so the ribs run diagonally.
+        const tows = 32, cu = u * tows, cv = v * tows;
+        const iu = Math.floor(cu), iv = Math.floor(cv), fu = cu - iu, fv = cv - iv;
+        const warp = ((iu + iv) & 3) < 2;
+        const across = warp ? fu : fv, along = warp ? fv : fu;
+        const crown = Math.sin(Math.PI * across);
+        const gap = Math.exp(-Math.min(across, 1 - across) * 22);
+        tone = 0.9 + crown * 0.07 + (warp ? 0.018 : -0.018) + (broad - 0.5) * 0.05 - gap * 0.1;
+        height = 0.5 + crown * 0.14 + (warp ? 0.05 : -0.05) - gap * 0.08 + Math.sin(Math.PI * along) * 0.02;
+        rough = clamp9(0.84 - crown * 0.08 + (finishField - 0.5) * 0.12 + gap * 0.06);
+      } else if (kind === "aerogel") {
+        // Fibre-reinforced silica aerogel blanket stitched in quilted cells. The faint
+        // cool cast is Rayleigh scattering in the silica network.
+        const qu = Math.abs(fract5(u * 6) - 0.5), qv = Math.abs(fract5(v * 6) - 0.5);
+        const seam = Math.exp(-(0.5 - Math.max(qu, qv)) * 45);
+        const pillow = Math.cos(Math.PI * qu) * Math.cos(Math.PI * qv);
+        tone = 0.95 + (broad - 0.5) * 0.03 + (fine - 0.5) * 0.03 - seam * 0.09;
+        height = 0.4 + pillow * 0.18 - seam * 0.12 + (fine - 0.5) * 0.04;
+        rough = clamp9(0.95 + (n - 0.5) * 0.05);
+        tint = -0.014;
+      } else if (kind === "thermal") {
           // Thermal hardware is not all tiled: actual shield seams belong to geometry.
           // A fine porous coating avoids false hexagons crossing hinges and housings.
           const pore = Math.max(0, (fine - 0.71) / 0.29);
@@ -63351,9 +63851,9 @@ function coatSurveyPanels(geometry) {
     const x = (xyz[i + 18] + xyz[i + 24]) * .5, y = (xyz[i + 19] + xyz[i + 25]) * .5;
     const z = (xyz[i + 20] + xyz[i + 26]) * .5;
     const lot = Math.abs(Math.round(x * 7) * 17 + Math.round(y * 6) * 11 + Math.round(z * 9) * 13) % 17;
-    // A few replacement covers retain a cooler topcoat. The recessed return
-    // collects more fines than the face, while the folded lip stays exposed.
-    const face = lot < 3 ? [.80, .86, .91] : [.98 - lot * .005, .965 - lot * .006, .93 - lot * .007];
+    // H1: neutral matte white coat. A few replacement covers come from a greyer
+    // coating lot. The recessed return collects more fines than the face.
+    const face = lot < 3 ? [.88, .885, .89] : [.975 - lot * .006, .975 - lot * .006, .975 - lot * .006];
     for (let j = 0; j < 60; j++) {
       const edge = j < 6 || (j >= 12 && j < 36) ? .73 : j >= 36 ? .92 : 1;
       for (let c = 0; c < 3; c++) values[i + j * 3 + c] = Math.round(255 * face[c] * edge);
@@ -63382,8 +63882,8 @@ function coatRoverCovers(geometry) {
       Math.max(Math.min(Math.abs(z+.255),Math.abs(z-.608))/.170,Math.abs(y-.025)/.108);
     const burnish = Math.min(1,Math.max(0,(rim-.74)/.24));
     const cool = lid ? x<0 : z>0;
-    const face = cool ? [.72,.80,.83] : [.94,.89,.78];
-    for (let c=0;c<3;c++) pigment[3*i+c]=255*(face[c]*(1-burnish)+[.58,.64,.67][c]*burnish);
+    const face = cool ? [.86,.865,.87] : [.97,.97,.965];
+    for (let c=0;c<3;c++) pigment[3*i+c]=255*(face[c]*(1-burnish)+[.62,.62,.62][c]*burnish);
   }
   if (!pigment) return false;
   geometry.setAttribute("color", new BufferAttribute(pigment,3,true));
@@ -63930,6 +64430,7 @@ function finishPackedRamp(mesh, tier) {
       ((this.pos.x += fx * this.speed * dt),
         (this.pos.z += fz * this.speed * dt),
         (this.odometer += Math.abs(this.speed) * dt));
+      this.keepOut?.(this, fx, fz);
       let c = this.contacts(),
         wheelCount = c.length,
         axleCount = D.axles.length,
@@ -64336,8 +64837,9 @@ function buildWheel() {
     let grouser = new BufferGeometry();
     (grouser.setAttribute("position", new Float32BufferAttribute(vertices, 3)),
       grouser.computeVertexNormals());
+    let chevrons = Merged();
     for (let i = 0; i < cleats; i++)
-      tyre.add(grouser, xf([0, 0, 0], [(i * Math.PI * 2) / cleats, 0, 0]));
+      chevrons.add(grouser, xf([0, 0, 0], [(i * Math.PI * 2) / cleats, 0, 0]));
     let rimLip = new TorusGeometry(R * 0.68, R * 0.044, 6, divisions),
       ring = new TorusGeometry(R * 0.4, R * 0.039, 6, divisions),
       spoke = new BoxGeometry(W * 0.115, R * 0.36, R * 0.133),
@@ -64363,7 +64865,7 @@ function buildWheel() {
     return (
       rim.add(new CylinderGeometry(R * 0.395, R * 0.395, W * 1.04, divisions), xf([0, 0, 0], axle)),
       rim.add(new CylinderGeometry(R * 0.215, R * 0.215, W * 1.14, 16), xf([0, 0, 0], axle)),
-      { tyre: tyre.build(), rim: rim.build() }
+      { tyre: tyre.build(), cleats: chevrons.build(), rim: rim.build() }
     );
   }
   function wedgeGeometry(width, height, length3, frontScale = 0.72) {
@@ -64443,10 +64945,12 @@ function buildWheel() {
         dust = 0.02,
         profile = null,
         frontWheel = null,
+        weave = null,
       ) => {
         let mat = new MeshBasicNodeMaterial(),
           finish = profile ? aerospaceNode(profile, C.tier, profile === "foil" ? 3 : 2) : null;
         return (
+          weave && ((mat.side = DoubleSide), weave.mask && (mat.maskNode = weave.mask)),
           (mat.name = profile ? "aerospace-" + profile : "rover-signal"),
           (mat.userData.flightSurface = { rgb, sheen: sheen3, gloss, profile }),
           (mat.userData.aerospace = profile
@@ -64462,7 +64966,7 @@ function buildWheel() {
               ),
               surface = vec32(...rgb).mul(
                 finish ? finish.color : grainHash.mul(grain2 * 2).add(1 - grain2),
-              ),
+              ).mul(weave ? weave.shade : float2(1)),
               dustMask =
                 profile === "aluminum"
                   ? float2(1)
@@ -64504,15 +65008,43 @@ function buildWheel() {
           mat
         );
       },
-      hull = paint2([0.64, 0.6, 0.52], 0, 0.11, 30, 0.008, 0.035, "white"),
-      dark = paint2([0.022, 0.023, 0.027], 0, 0.035, 18, 0.012, 0.075, "rubber"),
-      metal = paint2([0.24, 0.28, 0.32], 0, 0.4, 68, 0.012, 0.022, "titanium"),
-      armour = paint2([0.78, 0.735, 0.64], 0, 0.12, 36, 0.008, 0.025, "white"),
-      wheelTread = paint2([0.085, 0.092, 0.096], 0, 0.26, 48, 0.028, 0.075, "aluminum", "following-tread"),
+
+      // H2: woven NiTi carcass. Two helical wire families cross; open cells are cut
+      // (mid/high) so the hub shows through; unresolved cells shade to their average.
+      niTiWeave = (() => {
+        let R0 = D.wheelR * 0.91,
+          pitch = (2 * Math.PI * R0) / 40,
+          q = positionLocal2,
+          s = TSL.atan(q.z, q.y).mul(R0),
+          mer = TSL.abs(q.x).add(TSL.max(float2(R0).sub(TSL.length(q.yz)), float2(0))),
+          g = TSL.vec2(s.add(mer), s.sub(mer)).div(pitch),
+          fw = TSL.fwidth(g),
+          unresolved = TSL.smoothstep(0.22, 0.45, TSL.max(fw.x, fw.y)),
+          d = TSL.abs(TSL.fract(g).sub(0.5)),
+          wa = float2(1).sub(TSL.smoothstep(float2(0.2).sub(fw.x), float2(0.2).add(fw.x), d.x)),
+          wb = float2(1).sub(TSL.smoothstep(float2(0.2).sub(fw.y), float2(0.2).add(fw.y), d.y)),
+          over = TSL.step(0.25, TSL.fract(TSL.floor(g.x).add(TSL.floor(g.y)).mul(0.5))),
+          sa = TSL.sqrt(TSL.max(float2(1).sub(d.x.div(0.2)), float2(0))).mul(0.45).add(0.55),
+          sb = TSL.sqrt(TSL.max(float2(1).sub(d.y.div(0.2)), float2(0))).mul(0.45).add(0.55),
+          shade = TSL.max(wa.mul(TSL.mix(float2(0.78), float2(1), over)).mul(sa), wb.mul(TSL.mix(float2(1), float2(0.78), over)).mul(sb));
+        return {
+          shade: TSL.mix(float2(0.35), float2(1), TSL.mix(shade, float2(0.56), unresolved)),
+          mask: C.tier === "low" ? null : TSL.max(wa, wb).greaterThan(0.5).or(unresolved.greaterThan(0.5)),
+        };
+      })(),
+      // H1: neutral matte white coat, bead-blasted titanium, black hard coat in
+      // place of rubber, aerogel blankets in place of exposed foil.
+      hull = paint2([0.603, 0.603, 0.603], 0, 0.11, 30, 0.008, 0.035, "white"),
+      dark = paint2([0.022, 0.023, 0.027], 0, 0.035, 18, 0.012, 0.075, "thermal"),
+      metal = paint2([0.42, 0.4, 0.38], 0, 0.4, 68, 0.012, 0.022, "titanium"),
+      armour = paint2([0.738, 0.738, 0.738], 0, 0.12, 36, 0.008, 0.025, "white"),
+      wheelTread = paint2([0.52, 0.51, 0.49], 0, 0.3, 56, 0.02, 0.075, "mesh", "following-tread", niTiWeave),
       wheelMetal = paint2([0.34, 0.35, 0.345], 0, 0.35, 62, 0.012, 0.045, "aluminum", "following-rim"),
-      frontTread = paint2([0.085, 0.092, 0.096], 0, 0.26, 48, 0.028, 0.075, "aluminum", "tread"),
+      frontTread = paint2([0.52, 0.51, 0.49], 0, 0.3, 56, 0.02, 0.075, "mesh", "tread", niTiWeave),
       frontRim = paint2([0.34, 0.35, 0.345], 0, 0.35, 62, 0.012, 0.045, "aluminum", "rim"),
-      foil = paint2([0.48, 0.3, 0.085], 0, 0.32, 48, 0.01, 0.012, "foil"),
+      wheelCleat = paint2([0.42, 0.4, 0.38], 0, 0.3, 60, 0.02, 0.075, "titanium", "following-tread"),
+      frontCleat = paint2([0.42, 0.4, 0.38], 0, 0.3, 60, 0.02, 0.075, "titanium", "tread"),
+      foil = paint2([0.71, 0.725, 0.74], 0, 0.06, 20, 0.01, 0.012, "aerogel"),
       mark = paint2(C.color.crimson, 0.85, 0.12, 34, 0.025, 0.015),
       beaconPulse = uniform2(0),
       beaconGlow = new MeshBasicNodeMaterial();
@@ -64666,15 +65198,19 @@ function buildWheel() {
             xf([side * W * 0.528, deck - 0.155, -dz], [0, Math.PI / 2, 0]),
           ));
     }
-    for (let i = 0; i < 6; i++)
-      mechanicalDark.add(
-        new BoxGeometry(W * 0.3, 0.018, 0.026),
-        xf([0, deck + 0.213, -LEN * (0.12 + i * 0.035)]),
+    // H2: sky-facing white louvre radiator in place of the deck vents.
+    let louvres = Merged();
+    louvres.add(new BoxGeometry(W * 0.34, 0.008, LEN * 0.2), xf([0, deck + 0.205, -LEN * 0.205]));
+    for (let i = 0; i < 7; i++)
+      louvres.add(
+        new BoxGeometry(W * 0.32, 0.004, 0.05),
+        xf([0, deck + 0.221, -LEN * (0.12 + i * 0.029)], [-0.45, 0, 0]),
       );
     let mechanicalGroup = transferTag(new Group(), "body", 10133928, !0);
     ((mechanicalGroup.userData.designRole = "suspension-pivots"),
       mechanicalGroup.add(new Mesh(mechanicalMetal.build(), metal)),
       mechanicalGroup.add(new Mesh(mechanicalDark.build(), dark)),
+      mechanicalGroup.add(new Mesh(louvres.build(), armour)),
       chassis.add(mechanicalGroup));
     let frontDetail = transferTag(new Group(), "body", 10133928, !0);
     frontDetail.userData.designRole = "front-service-array";
@@ -64691,25 +65227,24 @@ function buildWheel() {
         ));
     frontDetail.add(new Mesh(fascia.build(), armour));
     let recess = Merged();
-    recess.add(formedBox(W * 0.52, 0.213, 0.045, 0.012), xf([0, deck - 0.006, -LEN * 0.612]));
     for (let side of [-1, 1])
       recess.add(
         new BoxGeometry(W * 0.145, 0.09, 0.03),
         xf([side * W * 0.365, deck + 0.06, -LEN * 0.601]),
       );
     frontDetail.add(new Mesh(recess.build(), dark));
-    let grille = Merged();
-    for (let i = -4; i <= 4; i++)
-      grille.add(
-        formedBox(0.029, 0.182, 0.032, 0.006),
-        xf([i * 0.064, deck - 0.006, -LEN * 0.625]),
+    // H2: no air intake. Heat leaves by radiation to the sky (deck louvres), so the
+    // nose is a closed white cover carrying a sapphire sensor band and stereo ports.
+    let noseCover = Merged(),
+      sensorPorts = Merged();
+    noseCover.add(formedBox(W * 0.52, 0.213, 0.03, 0.012), xf([0, deck - 0.006, -LEN * 0.606]));
+    sensorPorts.add(new BoxGeometry(W * 0.34, 0.034, 0.008), xf([0, deck + 0.03, -LEN * 0.606 - 0.019]));
+    for (let x of [-W * 0.2, W * 0.2])
+      sensorPorts.add(
+        new CylinderGeometry(0.018, 0.018, 0.01, 16),
+        xf([x, deck - 0.045, -LEN * 0.606 - 0.018], [Math.PI / 2, 0, 0]),
       );
-    for (let x of [-W * 0.29, W * 0.29])
-      grille.add(
-        new CylinderGeometry(0.024, 0.024, 0.026, 12),
-        xf([x, deck - 0.105, -LEN * 0.62], [Math.PI / 2, 0, 0]),
-      );
-    frontDetail.add(new Mesh(grille.build(), metal));
+    frontDetail.add(new Mesh(noseCover.build(), armour), new Mesh(sensorPorts.build(), cell));
     let noseHardware = Merged();
     (noseHardware.add(new BoxGeometry(W * 0.58, 0.045, 0.075), xf([0, deck + 0.185, -LEN * 0.56])),
       noseHardware.add(
@@ -64734,6 +65269,7 @@ function buildWheel() {
     (frontDetail.add(new Mesh(noseHardware.build(), metal)), chassis.add(frontDetail));
     let wheelGeo = buildWheel(),
       leftTyre = mirrorTyre(wheelGeo.tyre),
+      leftCleats = mirrorTyre(wheelGeo.cleats),
       grid = C.clipmap.grid,
       segments = grid >= 600 ? 14 : grid >= 450 ? 10 : 6,
       wheels = [];
@@ -64751,7 +65287,15 @@ function buildWheel() {
             "wheel",
             9410206,
           );
-        w.add(tyre, rim);
+        w.add(
+          tyre,
+          rim,
+          transferTag(
+            new Mesh(dx < 0 ? leftCleats : wheelGeo.cleats, dz === D.axles[0] ? frontCleat : wheelCleat),
+            "wheel",
+            9410206,
+          ),
+        );
         let restY = deck - D.clearance;
         (w.position.set(dx, restY, lz), chassis.add(w));
         let side = Math.sign(dx),
@@ -66284,14 +66828,18 @@ function findTerraLandingSite(
     }
     _build() {
       let C = cfg(),
-        graphite = shaded([0.042, 0.052, 0.062], 0.055, 30),
-        heatShield = shaded([0.045, 0.052, 0.06], 0.025, 18, "thermal"),
-        ceramic = shaded([0.68, 0.66, 0.6], 0.12, 42, "white"),
-        dark = shaded([0.012, 0.016, 0.02], 0.025, 16),
+        // H1: charcoal SiC/SiC lower stage and heat shield, neutral white coat,
+        // bead-blasted titanium legs and structure, aerogel service blankets.
+        graphite = shaded([0.062, 0.062, 0.064], 0.055, 30, "cmc"),
+        flightPanel = shaded([0.042, 0.052, 0.062], 0.055, 30),
+        legTitanium = shaded([0.25, 0.245, 0.236], 0.3, 60, "titanium"),
+        heatShield = shaded([0.07, 0.07, 0.072], 0.025, 18, "cmc"),
+        ceramic = shaded([0.66, 0.66, 0.66], 0.12, 42, "white"),
+        dark = shaded([0.034, 0.034, 0.036], 0.025, 16, "cmc"),
         bayVoid = new MeshBasicMaterial({ color: 66051, toneMapped: !1, side: DoubleSide }),
-        service = shaded([0.3, 0.27, 0.22], 0.27, 48, "foil"),
-        metal = shaded([0.31, 0.35, 0.38], 0.44, 68, "steel"),
-        skirt = shaded([0.115, 0.127, 0.132], 0.16, 40, "steel"),
+        service = shaded([0.71, 0.725, 0.74], 0.06, 20, "aerogel"),
+        metal = shaded([0.42, 0.405, 0.385], 0.44, 68, "titanium"),
+        skirt = shaded([0.07, 0.07, 0.072], 0.16, 40, "cmc"),
         glass = shaded([0.01, 0.035, 0.052], 0.42, 74),
         beaconMat = new MeshBasicNodeMaterial();
       beaconMat.colorNode = vec42(vec32(...C.color.beacon).mul(this.beacon.mul(4.2).add(0.018)), 1);
@@ -66332,17 +66880,17 @@ function findTerraLandingSite(
           upper = cylinderBetween2(shoulder, elbow, 0.22, ceramic, 8),
           lower = cylinderBetween2(elbow, foot, 0.12, metal, radial),
           lowerCore = cylinderBetween2(elbow, foot, 0.085, metal, radial),
-          sleeve = makeLink(0.19, LEG.sleeveLength, graphite, radial),
+          sleeve = makeLink(0.19, LEG.sleeveLength, legTitanium, radial),
           middle = makeLink(0.145, LEG.sleeveLength, metal, radial),
           brace = cylinderBetween2(
             [shoulder[0] * 0.93, shoulder[1] - 0.3, shoulder[2] * 0.93],
             [foot[0], foot[1] + 0.18, foot[2]],
             0.065,
-            graphite,
+            legTitanium,
             10,
           );
         this.group.add(upper, lower, lowerCore, brace, sleeve, middle);
-        let shoulderJoint = new Mesh(new CylinderGeometry(0.32, 0.32, 0.52, 12), graphite);
+        let shoulderJoint = new Mesh(new CylinderGeometry(0.32, 0.32, 0.52, 12), legTitanium);
         (shoulderJoint.position.set(...shoulder),
           shoulderJoint.quaternion.setFromUnitVectors(Y, new Vector3(-Math.sin(a), 0, Math.cos(a))),
           this.group.add(shoulderJoint));
@@ -66721,7 +67269,7 @@ function findTerraLandingSite(
         this.crown.add(beacon),
         this._track(7, coreHousing, coreInset, beaconBase, beacon),
         this._buildFinish({ ceramic, graphite, skirt, metal, dark }),
-        (this.flightHardware = createFlightHardware(C.tier, { graphite, metal })),
+        (this.flightHardware = createFlightHardware(C.tier, { graphite: flightPanel, metal })),
         this.core.add(this.flightHardware.group),
         this.flightHardware.group.traverse((o) => {
           o.isMesh && this._track(2, o);
@@ -70298,6 +70846,11 @@ function candidateEvidence(missions = {}) {
           ko: "착륙 확인 · 착륙 다리 4개 지면 접촉",
           en: "TOUCHDOWN · FOUR LANDING LEGS IN CONTACT",
         },
+        hatch: {
+          r: 0,
+          ko: "격납실 문 개방 · 경사로 전개",
+          en: "BAY DOOR OPENING · RAMP EXTENDING",
+        },
         egress: {
           r: 0,
           ko: "고정 장치 해제 · 로버 하차 중",
@@ -70781,6 +71334,7 @@ function candidateEvidence(missions = {}) {
         (mobileControl = new MobileControl(rover)),
         mobileControl.active && document.body.classList.add("ti-handheld-crt"),
         (lander = new Lander(heightCPU)),
+        (rover.keepOut = (vehicle, fx, fz) => landerContact(lander, vehicle, fx, fz)),
         lander.setRestorationLevel(lander.structureCount),
         (restoration = new SurfaceTransect(FIELD_ARCHIVE_STATIONS.terra, heightCPU, new Group(), shearLaminaCPU)),
         (missionMemory = new MissionMemory()),
@@ -70858,7 +71412,13 @@ function candidateEvidence(missions = {}) {
               captions.force(
                 line,
                 now2,
-                phase === "transit" ? 11800 : phase === "epilogue" ? 6200 : 4800,
+                phase === "transit"
+                  ? 11800
+                  : phase === "epilogue"
+                    ? 6200
+                    : phase === "hatch"
+                      ? HATCH_OPEN_MS + HATCH.release + 400
+                      : 4800,
               ),
               phase === "epilogue" && ambient.silenceFor(24e3),
               (kiosk.last = now2));
@@ -70883,7 +71443,7 @@ function candidateEvidence(missions = {}) {
           },
           onLandingDust: (source, now2, destination, intensity = 1) =>
             dust?.landingBurst(source, intensity),
-          onExhaust: (x, z, power) => (surfaceTraces.setBlast(x, z, power), jetDebris.blast(x, z, power)),
+          onExhaust: (x, z, power, yaw, altitude) => (surfaceTraces.setBlast(x, z, power, yaw, altitude), jetDebris.blast(x, z, power)),
         })),
         (shotDirector = new ShotDirector({
           camera,
@@ -71568,7 +72128,17 @@ function candidateEvidence(missions = {}) {
             const next = PLANETS[world]?.next;
             return next ? voyage.start(PLANETS[next], performance.now()) : !1;
           },
+          keep: () => ({ ...landerClearance(lander, rover), docking: docking.phase, voyage: voyage.phase, auto: rover.auto, grounded: landerGrounded(lander), lander: [lander.group.position.x, lander.group.position.z, lander.group.rotation.y], rover: [rover.pos.x, rover.pos.z, rover.heading, rover.speed] }),
+          keepDrive: (throttle = null, steer = 0) => ((rover.scriptedDrive = throttle == null ? null : { throttle, steer }), !0),
+          keepRecall: () => docking.start(performance.now(), { physicalReturn: !0 }),
+          keepPlace: (lx, lz, toward = null) => {
+            let p = lander.dockingPoint(lz, lx),
+              h = toward ? Math.atan2(p.x - toward[0], p.z - toward[1]) : rover.heading;
+            return (rover.teleport(p.x, p.z, h), (rover.speed = 0), landerClearance(lander, rover));
+          },
+          hatch: () => ({ phase: voyage.phase, ms: performance.now() - voyage.t0, ramp: lander.dock.progress, hold: lander.holdProgress }),
           debris: () => ({ world: PAD_WORLD, alive: jetDebris.alive, visible: jetDebris.mesh.visible, jet: { ...jetDebris.jet } }),
+          scour: (v) => (v != null && surfaceTraces.setScour(v * SCOUR_LAND), { exposure: surfaceTraces.scour.value, site: surfaceTraces.scourSite.value.toArray(), stamped: surfaceTraces.stamped }),
         }),
       TEST &&
         (window.TI_MISSION_TEST = {
@@ -72050,9 +72620,19 @@ matterPassage?.resume(now2),
           base = target
             ? Math.atan2(rover.pos.x - target.x, rover.pos.z - target.z)
             : Math.atan2(start[0], start[1]),
-          distance3 = target ? Math.hypot(rover.pos.x - target.x, rover.pos.z - target.z) : 100;
+          distance3 = target ? Math.hypot(rover.pos.x - target.x, rover.pos.z - target.z) : 100,
+          // Round the lander's legs, not through them.
+          reach = Math.min(distance3, 60),
+          detour = landerDetour(
+            lander,
+            rover.pos.x,
+            rover.pos.z,
+            rover.pos.x - Math.sin(base) * reach,
+            rover.pos.z - Math.cos(base) * reach,
+          );
+        detour && (base = Math.atan2(rover.pos.x - detour.x, rover.pos.z - detour.z));
         rover.autoSpeedScale = distance3 <= 3 ? 0.18 : distance3 <= 8 ? 0.42 : 1;
-        let curve = target ? Math.min(0.12, distance3 * 0.0012) : 0.34,
+        let curve = detour ? 0 : target ? Math.min(0.12, distance3 * 0.0012) : 0.34,
           phaseIndex =
             world === "terra"
               ? restoration.count

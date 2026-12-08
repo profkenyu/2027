@@ -906,6 +906,85 @@ const { PCFShadowMap, DoubleSide, ACESFilmicToneMapping, EquirectangularReflecti
         );
       }
       function markingBatch(parent, tier2 = "mid") {
+  // Pre-filter for the parallel stencil rays below (output unchanged, see project()).
+  // In the parent's frame every ray is origin + a*u + b*v + s*n, |a| <= w/2, |b| <= h/2,
+  // s <= reach. A triangle can be hit only if its (u, v) footprint meets that rectangle
+  // and part of it lies at s <= reach; the test is exact under affine maps and padded.
+  const frames = new WeakMap();
+  function parentFrame(mesh, pos, toParent) {
+    const key = mesh.matrixWorld.elements.join() + "|" + parent.matrixWorld.elements.join() + "|" + pos.version + "|" + pos.count;
+    let f = frames.get(mesh);
+    if (f && f.key === key) return f;
+    const m = toParent.clone().multiply(mesh.matrixWorld), count = pos.count, xyz = new Float64Array(count * 3);
+    const e = m.elements, a = pos.array;
+    if (e[3] !== 0 || e[7] !== 0 || e[11] !== 0 || e[15] !== 1) return null;
+    for (let i = 0; i < count; i++) {
+      const x = a[i * 3], y = a[i * 3 + 1], z = a[i * 3 + 2];
+      xyz[i * 3] = e[0] * x + e[4] * y + e[8] * z + e[12];
+      xyz[i * 3 + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+      xyz[i * 3 + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+    }
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < count * 3; i++) { const k = i % 3; if (xyz[i] < lo[k]) lo[k] = xyz[i]; if (xyz[i] > hi[k]) hi[k] = xyz[i]; }
+    f = { key, xyz, lo, hi };
+    frames.set(mesh, f);
+    return f;
+  }
+  function markCandidates(targets, origin, u, v, n, width, height, reach) {
+    if (Math.abs(u.lengthSq() - 1) > 1e-9 || Math.abs(v.lengthSq() - 1) > 1e-9 || Math.abs(u.dot(v)) > 1e-9) return targets;
+    const hu = width / 2, hv = height / 2, pad = 0.01 * Math.max(width, height) + 1e-3;
+    const toParent = parent.matrixWorld.clone().invert(), out = [];
+    const ox = origin.x, oy = origin.y, oz = origin.z;
+    const span = (lo, hi, d) => {
+      const c = (lo[0] + hi[0]) / 2 - ox, cy = (lo[1] + hi[1]) / 2 - oy, cz = (lo[2] + hi[2]) / 2 - oz;
+      const mid = c * d.x + cy * d.y + cz * d.z;
+      const r = Math.abs(d.x) * (hi[0] - lo[0]) / 2 + Math.abs(d.y) * (hi[1] - lo[1]) / 2 + Math.abs(d.z) * (hi[2] - lo[2]) / 2;
+      return [mid - r, mid + r];
+    };
+    for (const mesh of targets) {
+      const g = mesh.geometry, pos = g && g.attributes && g.attributes.position;
+      if (!mesh.isMesh || mesh.isInstancedMesh || mesh.isSkinnedMesh || mesh.isBatchedMesh || Array.isArray(mesh.material) || !pos ||
+          pos.isInterleavedBufferAttribute || pos.normalized || !(pos.array instanceof Float32Array) || pos.itemSize !== 3 ||
+          (g.morphAttributes && g.morphAttributes.position && mesh.morphTargetInfluences)) { out.push(mesh); continue; }
+      const f = parentFrame(mesh, pos, toParent);
+      if (!f) { out.push(mesh); continue; }
+      const P = f.xyz;
+      const su = span(f.lo, f.hi, u), sv = span(f.lo, f.hi, v), sn = span(f.lo, f.hi, n);
+      if (su[1] < -hu - pad || su[0] > hu + pad || sv[1] < -hv - pad || sv[0] > hv + pad || sn[0] > reach + pad) continue;
+      const count = pos.count, cu = new Float64Array(count), cv = new Float64Array(count), cn = new Float64Array(count);
+      for (let i = 0; i < count; i++) {
+        const x = P[i * 3] - ox, y = P[i * 3 + 1] - oy, z = P[i * 3 + 2] - oz;
+        cu[i] = x * u.x + y * u.y + z * u.z; cv[i] = x * v.x + y * v.y + z * v.z; cn[i] = x * n.x + y * n.y + z * n.z;
+      }
+      const index = g.index, range = g.drawRange;
+      const start = Math.max(0, range.start), end = Math.min(index ? index.count : count, range.start + range.count);
+      const keep = [];
+      for (let i = start; i < end; i += 3) {
+        const a = index ? index.getX(i) : i, b = index ? index.getX(i + 1) : i + 1, c = index ? index.getX(i + 2) : i + 2;
+        if (Math.max(cu[a], cu[b], cu[c]) < -hu - pad || Math.min(cu[a], cu[b], cu[c]) > hu + pad) continue;
+        if (Math.max(cv[a], cv[b], cv[c]) < -hv - pad || Math.min(cv[a], cv[b], cv[c]) > hv + pad) continue;
+        if (Math.min(cn[a], cn[b], cn[c]) > reach + pad) continue;
+        keep.push(a, b, c);
+      }
+      if (!keep.length) continue;
+      const src = pos.array, flat = new Float32Array(keep.length * 3);
+      for (let k = 0; k < keep.length; k++) {
+        const o = keep[k] * 3;
+        flat[k * 3] = src[o]; flat[k * 3 + 1] = src[o + 1]; flat[k * 3 + 2] = src[o + 2];
+      }
+      if (g.boundingSphere === null) g.computeBoundingSphere();
+      const pg = new BufferGeometry();
+      pg.setAttribute("position", new Float32BufferAttribute(flat, 3));
+      pg.boundingSphere = g.boundingSphere;
+      pg.boundingBox = g.boundingBox;
+      const proxy = new Mesh(pg, mesh.material);
+      proxy.matrixWorld.copy(mesh.matrixWorld);
+      proxy.layers.mask = mesh.layers.mask;
+      out.push(proxy);
+    }
+    return out;
+  }
+
         let positions = [],
           normals = [],
           uvs = [],
@@ -925,6 +1004,7 @@ const { PCFShadowMap, DoubleSide, ACESFilmicToneMapping, EquirectangularReflecti
               points = [],
               row = words.indexOf(text) + (dark ? words.length : 0);
             if (words.indexOf(text) < 0) throw Error("Unknown vehicle marking: " + text);
+      const candidates = markCandidates(targets, origin, u, v, n, width, height, Math.max(width, height) * 4 + 10);
             for (let y = 0; y <= rows; y++)
               for (let x = 0; x <= steps; x++) {
                 let start2 = origin
@@ -935,7 +1015,7 @@ const { PCFShadowMap, DoubleSide, ACESFilmicToneMapping, EquirectangularReflecti
                   .addScaledVector(n, Math.max(width, height) * 4 + 10)
                   .applyMatrix4(parent.matrixWorld);
                 ray.set(start2, n.clone().negate().transformDirection(parent.matrixWorld));
-                let hit = ray.intersectObjects(targets, !1)[0];
+                let hit = ray.intersectObjects(candidates, !1)[0];
                 if (!hit) {
                   points.push(null);
                   continue;
@@ -1088,11 +1168,11 @@ const { PCFShadowMap, DoubleSide, ACESFilmicToneMapping, EquirectangularReflecti
           white: { color: 14211541, roughness: 0.76, metalness: 0.025, bump: 15e-4 },
           aluminum: { color: 11909561, roughness: 0.62, metalness: 0.86, bump: 6e-4 },
           steel: { color: 10267054, roughness: 0.42, metalness: 0.92, bump: 8e-4 },
-          titanium: { color: 7831947, roughness: 0.55, metalness: 0.88, bump: 1e-3 },
+          titanium: { color: 7831947, roughness: 0.7, metalness: 0.62, bump: 1e-3 },
           foil: { color: 11967064, roughness: 0.48, metalness: 0.86, bump: 9e-3 },
           thermal: { color: 2435888, roughness: 0.92, metalness: 0.03, bump: 3e-3 },
           rubber: { color: 2106151, roughness: 0.96, metalness: 0, bump: 18e-4 },
-          radiator: { color: 12897482, roughness: 0.68, metalness: 0.18, bump: 1e-3 },
+          radiator: { color: 12897482, roughness: 0.68, metalness: 0.18, bump: 1e-3 }, cmc: { color: 2895406, roughness: 0.82, metalness: 0.06, bump: 0.0032 }, aerogel: { color: 13225425, roughness: 0.95, metalness: 0, bump: 0.0038 }, mesh: { color: 10986654, roughness: 0.55, metalness: 0.72, bump: 0.0012 },
         }),
         fract = (x) => x - Math.floor(x),
         hash = (x, y) => fract(Math.sin(x * 127.1 + y * 311.7) * 43758.5453),
@@ -1162,8 +1242,7 @@ const { PCFShadowMap, DoubleSide, ACESFilmicToneMapping, EquirectangularReflecti
             } else if (
               kind === "aluminum" ||
               kind === "steel" ||
-              kind === "titanium" ||
-              kind === "ship-steel" ||
+          kind === "ship-steel" ||
               kind === "ship-titanium"
             ) {
               // Brushing is carried mainly by relief and roughness, not painted highlights.
@@ -1188,7 +1267,37 @@ const { PCFShadowMap, DoubleSide, ACESFilmicToneMapping, EquirectangularReflecti
                   scratch * 0.18,
               );
               tint = (broad - 0.5) * (kind.includes("titanium") ? 0.042 : 0.014);
-            } else if (kind === "thermal") {
+            } else if (kind === "titanium" || kind === "mesh") {
+        // H1 material system: bead-blasted Ti-6Al-4V (and drawn NiTi wire) scatter
+        // isotropically. Micro-craters replace machining passes; no brushing direction.
+        const pit = Math.max(0, (n - 0.64) / 0.36);
+        tone = (kind === "mesh" ? 0.975 : 0.958) + (broad - 0.5) * 0.03 + (fine - 0.5) * 0.024 - pit * 0.035;
+        height = 0.5 + (fine - 0.5) * 0.05 + (n - 0.5) * 0.024 - pit * 0.05;
+        rough = clamp2(0.86 + (finishField - 0.5) * 0.1 + (n - 0.5) * 0.05 + pit * 0.04);
+        tint = (broad - 0.5) * 0.01;
+      } else if (kind === "cmc") {
+        // SiC/SiC ceramic-matrix composite, 2x2 twill: each tow passes over two and
+        // under two crossing tows, one place further per row, so the ribs run diagonally.
+        const tows = 32, cu = u * tows, cv = v * tows;
+        const iu = Math.floor(cu), iv = Math.floor(cv), fu = cu - iu, fv = cv - iv;
+        const warp = ((iu + iv) & 3) < 2;
+        const across = warp ? fu : fv, along = warp ? fv : fu;
+        const crown = Math.sin(Math.PI * across);
+        const gap = Math.exp(-Math.min(across, 1 - across) * 22);
+        tone = 0.9 + crown * 0.07 + (warp ? 0.018 : -0.018) + (broad - 0.5) * 0.05 - gap * 0.1;
+        height = 0.5 + crown * 0.14 + (warp ? 0.05 : -0.05) - gap * 0.08 + Math.sin(Math.PI * along) * 0.02;
+        rough = clamp2(0.84 - crown * 0.08 + (finishField - 0.5) * 0.12 + gap * 0.06);
+      } else if (kind === "aerogel") {
+        // Fibre-reinforced silica aerogel blanket stitched in quilted cells. The faint
+        // cool cast is Rayleigh scattering in the silica network.
+        const qu = Math.abs(fract(u * 6) - 0.5), qv = Math.abs(fract(v * 6) - 0.5);
+        const seam = Math.exp(-(0.5 - Math.max(qu, qv)) * 45);
+        const pillow = Math.cos(Math.PI * qu) * Math.cos(Math.PI * qv);
+        tone = 0.95 + (broad - 0.5) * 0.03 + (fine - 0.5) * 0.03 - seam * 0.09;
+        height = 0.4 + pillow * 0.18 - seam * 0.12 + (fine - 0.5) * 0.04;
+        rough = clamp2(0.95 + (n - 0.5) * 0.05);
+        tint = -0.014;
+      } else if (kind === "thermal") {
               // Thermal hardware is not all tiled: actual shield seams belong to geometry.
               // A fine porous coating avoids false hexagons crossing hinges and housings.
               const pore = Math.max(0, (fine - 0.71) / 0.29);
@@ -1255,7 +1364,7 @@ const { PCFShadowMap, DoubleSide, ACESFilmicToneMapping, EquirectangularReflecti
             ...options,
           },
           material =
-            tier2 !== "low" && (kind === "steel" || kind === "titanium")
+            tier2 !== "low" && kind === "steel"
               ? new MeshPhysicalMaterial({
                   ...properties,
                   anisotropy: kind === "steel" ? 0.42 : 0.23,
@@ -1395,6 +1504,46 @@ vHullPosition=position;`,
           material
         );
       }
+// H1 material system (2026-12-08). Earth-made hardware: neutral matte white
+// ceramic coat (ZnO-silicate class, luminance kept), bead-blasted titanium,
+// charcoal SiC/SiC around the engines and lower stage, aerogel blankets instead
+// of exposed foil. The ramp plate (part 100) keeps its anti-slip finish.
+function h1Neutral(rgb) {
+  const y = rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+  return [y, y, y];
+}
+const H1_TUNE = {
+  titanium: { roughness: 0.62, metalness: 0.62 },
+  mesh: { roughness: 0.5, metalness: 0.72 },
+  cmc: { roughness: 0.9, metalness: 0.05 },
+  aerogel: { roughness: 0.95, metalness: 0, envMapIntensity: 0.3 }
+};
+function h1Tune(material, profile) {
+  if (H1_TUNE[profile]) Object.assign(material, H1_TUNE[profile]);
+  return material;
+}
+function h1SurveyBatch(b, vehicle) {
+  if (b.part === 100) return b;
+  const r = b.rgb[0];
+  let profile = b.profile, rgb = b.rgb;
+  if (profile === "white") rgb = h1Neutral(rgb);
+  else if (profile === "foil") { profile = "aerogel"; rgb = [0.71, 0.725, 0.74]; }
+  else if (vehicle === "lander") {
+    const leg = b.part >= 1000;
+    if (profile === "steel" && r > 0.2) { profile = "titanium"; rgb = [0.42, 0.405, 0.385]; }
+    else if (profile === "steel" || profile === "thermal") { profile = "cmc"; rgb = [0.07, 0.07, 0.072]; }
+    else if (!profile && r > 0.008 && r < 0.05 && !(b.rgb[1] > 0.025 && r < 0.02)) {
+      if (leg && r > 0.03) { profile = "titanium"; rgb = [0.25, 0.245, 0.236]; }
+      else { profile = "cmc"; rgb = r > 0.03 ? [0.062, 0.062, 0.064] : [0.034, 0.034, 0.036]; }
+    }
+  } else if (vehicle === "rover") {
+    // No elastomer survives the cold or the vacuum: black parts are hard-coated metal.
+    if (profile === "rubber") profile = "thermal";
+    else if (profile === "titanium") rgb = [0.42, 0.4, 0.38];
+  }
+  return profile === b.profile && rgb === b.rgb ? b : { ...b, profile, rgb };
+}
+
       function sourceMaterial(batch, tier2 = "mid") {
         let [r, g, b] = batch.rgb,
           kind =
@@ -1405,6 +1554,9 @@ vHullPosition=position;`,
               titanium: "metal",
               foil: "foil",
               thermal: "graphite",
+              cmc: "graphite",
+              aerogel: "ceramic",
+              mesh: "metal",
             }[batch.profile] ??
             (r > 0.26 && g < 0.2
               ? "foil"
@@ -1417,7 +1569,7 @@ vHullPosition=position;`,
                     : r > 0.035
                       ? "graphite"
                       : "dark");
-        return flightMaterial(batch.rgb, kind, tier2, batch.profile);
+        return h1Tune(flightMaterial(batch.rgb, kind, tier2, batch.profile), batch.profile);
       }
       function createFlightEnvironment(renderer2, tier2, passage2, directions2 = {}) {
         let width = tier2 === "high" ? 512 : 256,
@@ -2004,9 +2156,9 @@ function coatSurveyPanels(geometry) {
     const x = (xyz[i + 18] + xyz[i + 24]) * .5, y = (xyz[i + 19] + xyz[i + 25]) * .5;
     const z = (xyz[i + 20] + xyz[i + 26]) * .5;
     const lot = Math.abs(Math.round(x * 7) * 17 + Math.round(y * 6) * 11 + Math.round(z * 9) * 13) % 17;
-    // A few replacement covers retain a cooler topcoat. The recessed return
-    // collects more fines than the face, while the folded lip stays exposed.
-    const face = lot < 3 ? [.80, .86, .91] : [.98 - lot * .005, .965 - lot * .006, .93 - lot * .007];
+    // H1: neutral matte white coat. A few replacement covers come from a greyer
+    // coating lot. The recessed return collects more fines than the face.
+    const face = lot < 3 ? [.88, .885, .89] : [.975 - lot * .006, .975 - lot * .006, .975 - lot * .006];
     for (let j = 0; j < 60; j++) {
       const edge = j < 6 || (j >= 12 && j < 36) ? .73 : j >= 36 ? .92 : 1;
       for (let c = 0; c < 3; c++) values[i + j * 3 + c] = Math.round(255 * face[c] * edge);
@@ -2037,7 +2189,7 @@ function createSurveyor(tier2, passage2 = 1, batches) {
               new BufferAttribute(unpackModelValues(normals, 127), 3),
             ),
             geometry.computeBoundingSphere());
-          let material = sourceMaterial(batch, tier2);
+          let material = sourceMaterial(h1SurveyBatch(batch, "lander"), tier2);
     if (passage2 === 1 && (batch.profile === "steel" || (batch.profile == null && batch.rgb[0] < .1)))
       retainShearSediment(material);
     let mesh = new Mesh(
