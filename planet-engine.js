@@ -51674,6 +51674,52 @@ var<${access}> ${name} : ${structName};`;
   }
   var roverExposure = uniform2(0.025),
     landerExposure = uniform2(0);
+  // M1 wheel deflection (2026-12-09). The same NiTi wheel on four grounds: static
+  // deflection d = m*g/k is linear in surface gravity. The proposal mockup drew
+  // d = 0.129*g*R (exaggerated to be seen); the site uses half of it,
+  // d = 0.0643*g*R: P1 0.5 g 9 mm, P2 1.5 g 28 mm, P3 2 g 37 mm (R = 0.29 m).
+  var WHEEL_SAG_PER_G = 0.0643,
+    wheelSag = uniform2(WHEEL_SAG_PER_G * 0.5),
+    // M5 electrodynamic dust shield: front of the travelling wave across the panel
+    // (0 centre .. 1 edge), live flag, and re-soiling by distance since the last clean.
+    edsFront = uniform2(-1),
+    edsActive = uniform2(0),
+    edsRecover = uniform2(1);
+  // Carcass and chevrons flatten onto a contact plane R - d below the hub along
+  // world down; the rim and hub (r < 0.64 R) stay rigid, the sidewall bulges a little.
+  function tyreSagNode(R) {
+    let p = positionLocal2,
+      dn = TSL.modelWorldMatrixInverse.mul(TSL.vec4(0, -1, 0, 0)).xyz,
+      d2 = TSL.normalize(TSL.vec2(dn.y, dn.z).add(TSL.vec2(-1e-5, 0))),
+      r = TSL.max(TSL.length(p.yz), float2(1e-5)),
+      c = TSL.dot(p.yz, d2).div(r),
+      s = TSL.min(float2(1), float2(1).sub(wheelSag).div(TSL.max(c, float2(1e-3)))),
+      f = TSL.smoothstep(R * 0.64, R * 0.88, r),
+      k = float2(1).sub(f.mul(float2(1).sub(s)));
+    return TSL.vec3(p.x.mul(float2(1).add(f.mul(float2(1).sub(s)).mul(0.6))), p.y.mul(k), p.z.mul(k));
+  }
+  // Dust on the shielded surfaces. Sky-facing faces collect it; the wave walks it
+  // sideways from the centre line, piling a ridge just ahead of the front.
+  function edsDust(n, halfWidth, up = !0) {
+    let s = TSL.abs(positionLocal2.x).div(halfWidth),
+      lie = up ? pow5(max2(n.y, float2(0)), float2(2)) : float2(1),
+      base = lie.mul(roverExposure.mul(1.5).add(0.12)),
+      cleared = float2(1).sub(TSL.smoothstep(edsFront.sub(0.05), edsFront.add(0.03), s)),
+      q = s.sub(edsFront).sub(0.06).div(0.05),
+      ridge = TSL.exp(q.mul(q).negate()).mul(1.1),
+      live = mix2(float2(1), float2(0.1), cleared).mul(ridge.add(1)),
+      settled = mix2(float2(0.1), float2(1), edsRecover);
+    return base.mul(mix2(settled, live, edsActive)).clamp(0, 0.85);
+  }
+  // Electrode lines along the panel (12 mm pitch, exaggerated so they resolve
+  // at close range); they fade out before they can alias.
+  function edsTrace() {
+    let u = positionLocal2.x.div(0.012),
+      fw = TSL.fwidth(u),
+      d = TSL.abs(TSL.fract(u).sub(0.5)),
+      line = float2(1).sub(TSL.smoothstep(float2(0.06), float2(0.06).add(fw), d));
+    return float2(1).sub(line.mul(0.09).mul(float2(1).sub(TSL.smoothstep(0.25, 0.5, fw))));
+  }
   function setMissionExposure(exposure) {
     ((roverExposure.value = exposure.rover), (landerExposure.value = exposure.surveyor));
   }
@@ -53488,13 +53534,15 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
           (this.v[k * 3 + 1] = fibre ? 1.8 + 3.2 * rand(seed + 3) : 0.4 + 1.6 * rand(seed + 3)),
           (this.v[k * 3 + 2] = sn * vr),
           this.a.set([x, floor + (fibre ? 0.06 : 0.12), z, 0], k * 4),
-          (this.size0[k] = fibre ? 0.22 + 0.34 * rand(seed + 4) : 0.9 + 0.9 * rand(seed + 4)),
+          // P1 torn fibre halved with the standing strands (was 0.22 + 0.34 r).
+          (this.size0[k] = fibre ? 0.11 + 0.17 * rand(seed + 4) : 0.9 + 0.9 * rand(seed + 4)),
           (this.alpha0[k] = fibre ? 0.85 : 0.1 + 0.08 * rand(seed + 5)),
           (this.life[k] = fibre ? 2.6 + 2.2 * rand(seed + 6) : 2.4 + 2.2 * rand(seed + 6)),
           (this.age[k] = 0),
           (this.floor[k] = floor),
           (this.spin[k] = fibre ? (rand(seed + 7) < 0.5 ? -1 : 1) * (3 + 7 * rand(seed + 8)) : (rand(seed + 7) - 0.5) * 0.6),
-          this.b.set([0, fibre ? 0.05 : 1, rand(seed + 9) * 6.2832, fibre ? 1 : 0], k * 4));
+          // Torn fibre thinned with the standing strands (12-09, aspect was 0.05).
+          this.b.set([0, fibre ? 0.032 : 1, rand(seed + 9) * 6.2832, fibre ? 1 : 0], k * 4));
       }
       update(dt, camera, world) {
         dt = Math.min(0.05, Math.max(0, dt));
@@ -59686,6 +59734,24 @@ body.tx-active #fh-keys {
             elapsed >= 2400 &&
               (this.lander.setRamp(1),
               (this.rover.surfaceOverride = this._surface),
+              (this.phase = "dust"),
+              (this.t0 = now2),
+              this.rover.setViewMode("cinematic", { yaw: Math.PI - 0.62, pitch: 0.52, dist: 4.4 }),
+              this.onCue?.("dust", now2)));
+          return;
+        }
+        if (this.phase === "dust") {
+          // M5: before the ramp the dust shield runs once. A travelling voltage wave
+          // walks the dust sideways off the sensor glass and the sky-facing louvres.
+          ((this.rover.scriptedDrive = { throttle: 0, steer: 0 }),
+            (edsActive.value = 1),
+            (edsFront.value = -0.1 + 1.4 * smooth3((elapsed - 900) / 2300)),
+            elapsed >= 4e3 &&
+              ((edsActive.value = 0),
+              (edsFront.value = -1),
+              (this.rover.edsTrail = 0),
+              (edsRecover.value = 0),
+              this.rover.setViewMode("cinematic", { yaw: 0, pitch: 0.18, dist: 12 }),
               (this.phase = "approach"),
               (this.t0 = now2),
               this.onCue?.("approach", now2)));
@@ -59770,6 +59836,8 @@ body.tx-active #fh-keys {
       }
       reset() {
         (this.effect.finish(),
+          (edsActive.value = 0),
+          (edsFront.value = -1),
           (this.phase = "idle"),
           (this.started = !1),
           (this.docked = !1),
@@ -62602,7 +62670,7 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
               this._camera.lerpVectors(this._returnCamera, this._camera, blend),
               this._aim.lerpVectors(this._returnAim, this._aim, blend),
               (this.camera.fov = MathUtils.lerp(rearFov, this.camera.fov, blend)));
-          } else this.lowSide(now2);
+          } else (this.lowSide(now2), this.edsShot(now2));
         else shot === "ascent" ? this.underside(now2) : this.ultrawide(now2);
         (this.applyPortraitSafeFrame(shot),
           this.camera.position.copy(this._camera),
@@ -62748,6 +62816,46 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
         (this._camera.copy(this.lander.dockingPoint(-25.5, 10.5 + drift, 6.7)),
           this._aim.copy(this.lander.dockingPoint(-0.7, 0, 3.82)),
           (this.camera.fov = 23));
+      }
+      // M5: the dust shield gets its own close shot, a low front quarter on the
+      // rover's glass and louvres. It enters and leaves through the director's own
+      // dissolve (veil peak 0.86, shot swaps at the dark point) inside the 4 s phase:
+      // in 0-0.9 s, close 0.45-3.45 s (wave runs 0.9-3.2 s), out 3.0-3.9 s.
+      edsShot(now2) {
+        let d = this.docking;
+        if (d.phase !== "dust") return;
+        let t = now2 - d.t0,
+          veil = this.reducedMotion
+            ? 0
+            : t < 900
+              ? Math.sin(Math.PI * clamp018(t / 900)) * 0.86
+              : t > 3e3
+                ? Math.sin(Math.PI * clamp018((t - 3e3) / 900)) * 0.86
+                : 0;
+        if (
+          (veil > 0 &&
+            (this.veil.style.opacity = Math.max(+this.veil.style.opacity || 0, veil).toFixed(3)),
+          t < 450 || t >= 3450)
+        )
+          return;
+        let r = this.rover,
+          p = r.group.position,
+          fx = -Math.sin(r.heading),
+          fz = -Math.cos(r.heading);
+        // take the front quarter on the side where the ground is lower, so the eye
+        // stays near deck height instead of looking down from a ridge.
+        this._edsT0 !== d.t0 &&
+          ((this._edsT0 = d.t0),
+          (this._edsSide =
+            this.heightAt(p.x + fx * 2.7 - fz * 2.3, p.z + fz * 2.7 + fx * 2.3) <=
+            this.heightAt(p.x + fx * 2.7 + fz * 2.3, p.z + fz * 2.7 - fx * 2.3)
+              ? 1
+              : -1));
+        let s = this._edsSide;
+        (this._camera.set(p.x + fx * 2.7 - fz * 2.3 * s, r.deckY + 1.1, p.z + fz * 2.7 + fx * 2.3 * s),
+          (this._camera.y = Math.max(this._camera.y, this.heightAt(this._camera.x, this._camera.z) + 0.45)),
+          this._aim.set(p.x + fx * 0.35, r.deckY + 0.28, p.z + fz * 0.35),
+          (this.camera.fov = 38));
       }
       lowSide(now2) {
     if (this.lander.site?.ramp) {
@@ -64429,12 +64537,14 @@ function finishPackedRamp(mesh, tier) {
         fz = -Math.cos(this.heading);
       ((this.pos.x += fx * this.speed * dt),
         (this.pos.z += fz * this.speed * dt),
-        (this.odometer += Math.abs(this.speed) * dt));
+        (this.odometer += Math.abs(this.speed) * dt),
+        (this.edsTrail = (this.edsTrail ?? 1e9) + Math.abs(this.speed) * dt),
+        (edsRecover.value = Math.min(1, this.edsTrail / 300)));
       this.keepOut?.(this, fx, fz);
       let c = this.contacts(),
         wheelCount = c.length,
         axleCount = D.axles.length,
-        rest = D.wheelR + D.clearance,
+        rest = D.wheelR * (1 - wheelSag.value) + D.clearance,
         front = (c[0].y + c[1].y) * 0.5,
         rear = (c[wheelCount - 2].y + c[wheelCount - 1].y) * 0.5,
         left = 0,
@@ -64487,7 +64597,7 @@ function finishPackedRamp(mesh, tier) {
         let dx = i % 2 ? D.track : -D.track,
           dz = D.axles[i >> 1],
           restHub = this.deckY + dz * foreY + dx * sideY - D.clearance * upY;
-        return (c[i].y + D.wheelR - restHub) / upY;
+        return (c[i].y + D.wheelR * (1 - wheelSag.value) - restHub) / upY;
       };
       for (let i = 0; i < wheelCount; i++) {
         let dx = i % 2 ? D.track : -D.track,
@@ -64931,7 +65041,8 @@ function buildWheel() {
     return mix2(fines, vec32(0.155, 0.148, 0.135), uWorldGranite);
   }
   function buildRover(wheelSoil) {
-    let C = cfg(),
+    let W0 = D.bodyHalfWidth * 2,
+      C = cfg(),
       group = new Group(),
       chassis = new Group();
     group.add(chassis);
@@ -64946,6 +65057,7 @@ function buildWheel() {
         profile = null,
         frontWheel = null,
         weave = null,
+        eds = null,
       ) => {
         let mat = new MeshBasicNodeMaterial(),
           finish = profile ? aerospaceNode(profile, C.tier, profile === "foil" ? 3 : 2) : null;
@@ -64966,7 +65078,7 @@ function buildWheel() {
               ),
               surface = vec32(...rgb).mul(
                 finish ? finish.color : grainHash.mul(grain2 * 2).add(1 - grain2),
-              ).mul(weave ? weave.shade : float2(1)),
+              ).mul(weave ? weave.shade : float2(1)).mul(eds ? edsTrace() : float2(1)),
               dustMask =
                 profile === "aluminum"
                   ? float2(1)
@@ -64980,7 +65092,7 @@ function buildWheel() {
                 : null,
               coverage = frontWheel === "tread" || frontWheel === "following-tread"
                 ? float2(1).sub(crown2).mul(roverExposure.mul(.65).add(.22)).mul(frontWheel === "tread" ? 1 : .78).clamp(0,.68)
-                : frontWheel ? dustMask.mul(.24) : dustMask,
+                : frontWheel ? dustMask.mul(.24) : eds ? edsDust(n, eds) : dustMask,
               soil = frontWheel && wheelSoil ? wheelSoil : vec32(...C.color.dust),
               coated = mix2(surface, soil, coverage),
               wheelFinish = frontWheel
@@ -65075,6 +65187,19 @@ function buildWheel() {
           fog3 = float2(1).sub(exp3(positionView2.length().mul(-C.atmosphere.fogDensity)));
         return vec42(mix2(lit, vec32(...C.color.horizon), smoothstep3(0, 1, fog3)), 1);
       })()));
+    for (let m of [wheelTread, frontTread, wheelCleat, frontCleat]) m.positionNode = tyreSagNode(D.wheelR);
+    let edsLouvre = paint2([0.738, 0.738, 0.738], 0, 0.12, 36, 0.008, 0.025, "white", null, null, W0 * 0.17),
+      edsGlass = new MeshBasicNodeMaterial();
+    ((edsGlass.userData.flightSurface = cell.userData.flightSurface),
+      (edsGlass.name = "eds-sensor-glass"),
+      (edsGlass.colorNode = vec42(
+        mix2(
+          cell.colorNode.rgb,
+          vec32(...C.color.dust).mul(0.62),
+          edsDust(normalWorld2, W0 * 0.17, !1).mul(0.7),
+        ),
+        1,
+      )));
     let transferTag = (object, part, colour, rig = !1) => (
       (object.userData.transferPart = part),
       colour != null && (object.userData.transferColor = colour),
@@ -65210,7 +65335,7 @@ function buildWheel() {
     ((mechanicalGroup.userData.designRole = "suspension-pivots"),
       mechanicalGroup.add(new Mesh(mechanicalMetal.build(), metal)),
       mechanicalGroup.add(new Mesh(mechanicalDark.build(), dark)),
-      mechanicalGroup.add(new Mesh(louvres.build(), armour)),
+      mechanicalGroup.add(new Mesh(louvres.build(), edsLouvre)),
       chassis.add(mechanicalGroup));
     let frontDetail = transferTag(new Group(), "body", 10133928, !0);
     frontDetail.userData.designRole = "front-service-array";
@@ -65244,7 +65369,7 @@ function buildWheel() {
         new CylinderGeometry(0.018, 0.018, 0.01, 16),
         xf([x, deck - 0.045, -LEN * 0.606 - 0.018], [Math.PI / 2, 0, 0]),
       );
-    frontDetail.add(new Mesh(noseCover.build(), armour), new Mesh(sensorPorts.build(), cell));
+    frontDetail.add(new Mesh(noseCover.build(), armour), new Mesh(sensorPorts.build(), edsGlass));
     let noseHardware = Merged();
     (noseHardware.add(new BoxGeometry(W * 0.58, 0.045, 0.075), xf([0, deck + 0.185, -LEN * 0.56])),
       noseHardware.add(
@@ -68393,7 +68518,8 @@ class SurfaceTransect {
     ((PAD_WORLD = PAD_SOILS[mode] ? mode : "terra"),
       (uWorldMix.value = mode === "desert" ? 1 : 0),
       (uWorldGranite.value = mode === "granite" ? 1 : 0),
-      setCPUWorldMix(mode));
+      setCPUWorldMix(mode),
+      (wheelSag.value = WHEEL_SAG_PER_G * PAD_SOILS[PAD_WORLD].gravity));
   }
   var veffGPU = Fn2(([r]) => {
     let rc = max2(r, float2(BH.rs));
@@ -70636,12 +70762,13 @@ function candidateEvidence(missions = {}) {
         lattice: { seed: (T2.seedBase + universeSeed()) >>> 0 },
         metric: { rs: BH.rs },
         scatter: {
+          // P1 fibre width 0.0060, density x1.5 (2026-12-09): cells / sqrt(1.5) = 1.5x strands per area.
           rings: entryPlanet === "terra" ? [
-            { r0: 0, r1: 25.5, seg: 6, cell: pick({ high: 0.085, mid: 0.125, low: 0.21 }) },
-            { r0: 22, r1: 67.5, seg: 3, cell: pick({ high: 0.29, mid: 0.42, low: 0.7 }) },
+            { r0: 0, r1: 25.5, seg: 6, cell: pick({ high: 0.085, mid: 0.125, low: 0.21 }) / Math.sqrt(1.5) },
+            { r0: 22, r1: 67.5, seg: 3, cell: pick({ high: 0.29, mid: 0.42, low: 0.7 }) / Math.sqrt(1.5) },
             {
               r0: 64, r1: 136, seg: 1,
-              cell: pick({ high: 0.66, mid: 1, low: 1.75 }),
+              cell: pick({ high: 0.66, mid: 1, low: 1.75 }) / Math.sqrt(1.5),
               distantDensity: tier === "high" && new URLSearchParams(location.search).has("full")
                 ? 1 : pick({ high: 0.68, mid: 0.55, low: 0.42 }),
             },
@@ -70649,8 +70776,9 @@ function candidateEvidence(missions = {}) {
           fadeBand: 3.5,
           clumpCell: 2.35,
           minPixels: 1.3,
-          length: 0.145,
-          width: 0.019,
+          // P1 fibre at half size (2026-12-08): was length 0.145, width 0.019.
+          length: 0.0725,
+          width: 0.006, // 12-09: user value (was 0.0095)
           bend: 0.62,
           breath: 0.17,
           breathRate: 0.21,
@@ -70815,6 +70943,11 @@ function candidateEvidence(missions = {}) {
           r: 0,
           ko: "탐사 로버 고정 · 유도등 소등",
           en: "ROVER SECURED · GUIDANCE LIGHTS OFF",
+        },
+        dust: {
+          r: 0,
+          ko: "먼지 차폐 전극 작동 · 센서창과 방열 루버의 먼지 제거",
+          en: "DUST SHIELD ACTIVE · OPTICS AND RADIATOR CLEARED",
         },
         docked: {
           r: 0,

@@ -502,6 +502,43 @@ function createLoadResponse(distance, duration, settling) {
 // works/shared/settlement-bays.js
 // Mission inserts fit the common front bay. Coordinates use the ramp hinge as datum.
 // BEGIN reference settlement vehicles
+// H2 (2026-12-08): superelastic NiTi woven tyre (NASA Glenn spring-tyre family).
+// Two helical wire families cross on the carcass (local X is the axle). Open
+// cells are real gaps, so the hub and the far side show through. Where a cell
+// is smaller than a pixel the weave becomes its average shade instead of a cut.
+const NITI_TYRE_GLSL = `
+float nitiWeave(vec3 q, float R0, float pitch, float halfW, bool cut) {
+  float s = atan(q.z, q.y) * R0;
+  float mer = abs(q.x) + max(R0 - length(q.yz), 0.);
+  vec2 g = vec2(s + mer, s - mer) / pitch;
+  vec2 fw = fwidth(g);
+  float unresolved = smoothstep(.22, .45, max(fw.x, fw.y));
+  vec2 d = abs(fract(g) - .5);
+  vec2 w = 1. - smoothstep(vec2(halfW) - fw, vec2(halfW) + fw, d);
+  if (cut && max(w.x, w.y) < .5 && unresolved < .5) discard;
+  float over = step(.25, fract((floor(g.x) + floor(g.y)) * .5));
+  vec2 sect = .55 + .45 * sqrt(max(1. - d / halfW, 0.));
+  float shade = max(w.x * mix(.78, 1., over) * sect.x, w.y * mix(1., .78, over) * sect.y);
+  return mix(.35, 1., mix(shade, .56, unresolved));
+}`;
+
+function nitiTyreMaterial(T, { radius, cells, tier = "mid", half = 0.2, color = 0xa7a49e }) {
+  const material = new T.MeshStandardMaterial({ color, metalness: 0.72, roughness: 0.5, side: T.DoubleSide ?? 2 });
+  const pitch = (2 * Math.PI * radius) / cells, cut = tier !== "low";
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vNiTi;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvNiTi = position;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vNiTi;\n" + NITI_TYRE_GLSL)
+      .replace("#include <alphatest_fragment>", `#include <alphatest_fragment>
+      diffuseColor.rgb *= nitiWeave(vNiTi, ${radius.toFixed(4)}, ${pitch.toFixed(5)}, ${half.toFixed(3)}, ${cut});`);
+  };
+  material.customProgramCacheKey = () => `niti-v1-${radius}-${cells}-${half}-${cut}`;
+  material.name = "niti-woven-tyre";
+  return material;
+}
+
 const {settlementFinish, settlementSurfaceUV} = (() => {
 // Each cell follows a particular part's UV layout. The colour is a pigment
 // multiplier; the second image packs relief, roughness and metalness in RGB.
@@ -665,14 +702,13 @@ function makeFinishAtlas(tier) {
             relief = 0.49 - 0.16 * groove + 0.1 * shoulder;
           }
         } else if (kind === "shoe") {
-          // The exposed block crown is polished by ground contact; its molded
-          // shoulder and edges retain the darker rubber.
+          // H2 titanium chevron: the crown is polished by ground contact, the
+          // bead-blasted shoulders and the groove stay matte.
           const crown = cap((left - 0.07) * 13) * cap((end - 0.08) * 10);
           const sipe = band(v + 0.24 * (u - 0.5), 0.53, 0.021, edge) * crown;
-          tone = 0.77 + 0.2 * crown - 0.26 * sipe;
-          warmth = 0.035 * (1 - crown);
-          rough = 0.94 - 0.2 * crown;
-          metal = 0;
+          tone = 0.84 + 0.12 * crown - 0.22 * sipe;
+          rough = 0.62 - 0.2 * crown + 0.2 * sipe;
+          metal = 0.35;
           relief -= 0.2 * sipe;
         } else {
           // Smooth contact face of an extending saddle; parallel drag marks
@@ -803,7 +839,7 @@ function addSurveyWorkBay(T, hull, id, dock, ramp) {
   bay.position.set(0, dock.floorY, dock.hatchZ);
   hull.add(bay);
   const body = new T.MeshStandardMaterial({
-    color: 0xcecec2,
+    color: 0xcdcdcd,
     metalness: 0.42,
     roughness: 0.61,
   });
@@ -1251,12 +1287,12 @@ function buildCrewFerry(T, group, tier, legs) {
   const detail = { low: 1, mid: 2, high: 3 }[tier] ?? 2;
   const material = (color, metalness, roughness) =>
     new T.MeshStandardMaterial({ color, metalness, roughness });
-  const ceramic = material(0xd4d0c3, 0.16, 0.62);
+  const ceramic = material(0xd0d0d0, 0.16, 0.62);
   const hullFinish = settlementFinish(ceramic,tier,0.006);
   hullFinish.vertexColors = true;
-  const pearl = material(0xf2ecdd, 0.13, 0.55);
+  const pearl = material(0xececec, 0.13, 0.55);
   const graphite = material(0x343b3b, 0.42, 0.58);
-  const alloy = material(0xaaa89c, 0.62, 0.45);
+  const alloy = material(0xa8a8a8, 0.62, 0.45);
   const glass = material(0x263c48, 0.54, 0.24);
   const cells = material(0x283742, 0.44, 0.42);
   const stairFinish = settlementFinish(alloy,tier,0.009);
@@ -1421,6 +1457,40 @@ function buildCrewFerry(T, group, tier, legs) {
     shellGeometry(false),
     hullFinish,
   );
+  // M4 water wall (2026-12-09): two quilted water rings wrap the crew cabin, one
+  // under the window belt and one over the shoulder. The window belt and the
+  // door face stay rigid. The ferry is filled in orbit and lands full.
+  {
+    const wallFinish = material(0xe1e1db, 0.04, 0.66);
+    const per = { low: 3, mid: 4, high: 6 }[tier] ?? 4;
+    const rows = [[2.47, 2.85], [3.74, 4.1], [4.1, 4.46]];
+    const pos = [], indices = [];
+    const slopeAt = (y) => {
+      const a = Math.max(1.33, y - 0.05), b = Math.min(4.87, y + 0.05);
+      return (section(b) - section(a)) / (b - a);
+    };
+    for (let i = 0; i < sectors; i++) {
+      if (i >= 6 && i <= 9) continue;
+      for (const [y0, y1] of rows) {
+        const base = pos.length / 3;
+        for (let b = 0; b <= per; b++)
+          for (let a = 0; a <= per; a++) {
+            const u = a / per, v = b / per;
+            const t = ((i + 0.03 + 0.94 * u) * Math.PI * 2) / sectors;
+            const y = y0 + (y1 - y0) * (0.05 + 0.9 * v), r = section(y);
+            const n = new T.Vector3(Math.sin(t), -slopeAt(y), Math.cos(t)).normalize();
+            const lift = 0.012 + 0.085 * Math.sin(Math.PI * u) * Math.sin(Math.PI * v);
+            pos.push(r * Math.sin(t) + n.x * lift, y + n.y * lift, r * Math.cos(t) + n.z * lift);
+          }
+        for (let b = 0; b < per; b++)
+          for (let a = 0; a < per; a++) {
+            const q = base + b * (per + 1) + a, s = q + per + 1;
+            indices.push(q, q + 1, s + 1, q, s + 1, s);
+          }
+      }
+    }
+    mesh(cabin, "ferry-water-wall", surfaceGeometry(pos, indices), wallFinish);
+  }
   const disc = new T.CylinderGeometry(1, 1, 1, 16 * detail);
   part(disc, graphite, [0, 1.32, 0], [2.84, 0.12, 2.84]);
   // The four recessed throats sit clear of the air stair and lander feet.
@@ -1961,16 +2031,17 @@ function createInstallation(
     if (!supportBoxes.has(key)) supportBoxes.set(key, new T.BoxGeometry(w, h, d));
     return box(parent, w, h, d, x, y, z, material, supportBoxes.get(key));
   }
-  const ivory = new T.MeshStandardMaterial({ color: 0xb9b8a9, roughness: 0.68, metalness: 0.37 });
+  const ivory = new T.MeshStandardMaterial({ color: 0xb7b7b7, roughness: 0.68, metalness: 0.37 });
   const tyre = new T.MeshStandardMaterial({ color: 0x464744, roughness: 0.92, metalness: 0.035 });
+  // H2: titanium chevrons on a woven NiTi carcass replace the rubber tyre.
   const treadRubber = new T.MeshStandardMaterial({
-    color: 0x53534c,
-    roughness: 0.95,
-    metalness: 0.02,
+    color: 0xb4b0a8,
+    roughness: 1,
+    metalness: 1,
   });
   const cladding = settlementFinish(ivory,tier,0.027);
   const cargoContact = settlementFinish(metal,tier,0.024);
-  const moldedTyre = settlementFinish(tyre,tier,0.018);
+  const moldedTyre = nitiTyreMaterial(T, { radius: 2.65, cells: 84, tier });
   const treadFinish = settlementFinish(treadRubber,tier,0.022);
   const glazing = new T.MeshStandardMaterial({ color: 0x223039, roughness: 0.24, metalness: 0.46 });
   const up = new T.Vector3(0, 1, 0);
@@ -2609,11 +2680,14 @@ function createInstallation(
   const cabinShell = new T.Mesh(cabGeo, cladding);
   cabinShell.castShadow = cabinShell.receiveShadow = true;
   cab.add(cabinShell);
+  // H2: PORTER carries no crew. One sensor band (lidar and stereo pairs behind
+  // sapphire) runs across the sloped nose and wraps both sides instead of windows.
+  const sensorGlass = new T.MeshStandardMaterial({ color: 0x0d1215, roughness: 0.14, metalness: 0.3 });
+  const sensorBand = supportBox(cab, 10.4, 0.34, 0.11, 0, 0.62, 1.505, sensorGlass);
+  sensorBand.rotation.x = -Math.atan2(1.42, 2.74);
   for (const side of [-1, 1]) {
-    const pane = supportBox(cab, 5.23, 1.9, 0.11, side * 2.7, 0.13, 1.76, glazing);
-    pane.rotation.x = -Math.atan2(1.42, 2.74);
-    const sidePane = supportBox(cab, 0.085, 1.55, 2.02, side * 5.95, 0.15, -0.43, glazing);
-    sidePane.rotation.z = side * Math.atan2(0.69, 2.74);
+    const sideBand = supportBox(cab, 0.085, 0.34, 2.6, side * 5.83, 0.62, -0.2, sensorGlass);
+    sideBand.rotation.z = side * Math.atan2(0.69, 2.74);
   }
   const portalBase = 5.04,
     portalTravel = 11.56;
@@ -2938,7 +3012,8 @@ function createInstallation(
               ((p.bounds.max.z - p.bounds.min.z) * j) / 8,
           ),
         );
-    p.raise = Math.max(0, highest + 0.45 - p.base - p.home.y);
+    // H3: habitat modules ride an air gap over their thermosyphon piles.
+    p.raise = Math.max(0, highest + (p.index < 2 ? 1.6 : 0.45) - p.base - p.home.y);
     p.home.y += p.raise;
     p.target.copy(p.home);
     p.group.position.copy(p.home);
@@ -2967,8 +3042,8 @@ function createInstallation(
     const footing = parts.foundations[p.index];
     if (footing)
       for (const leg of footing.children) {
-        if (leg.geometry.parameters.width > 1) continue;
-        const top = -2.3,
+        if (leg.userData.fixed || leg.geometry.parameters.width > 1) continue;
+        const top = leg.userData.top ?? -2.3,
           bottom =
             heightAt(p.home.x + leg.position.x, p.home.z + leg.position.z) -
             p.home.y -
@@ -36602,11 +36677,11 @@ var AEROSPACE_FINISH = Object.freeze({
   white: { color: 14211541, roughness: 0.76, metalness: 0.025, bump: 15e-4 },
   aluminum: { color: 11909561, roughness: 0.62, metalness: 0.86, bump: 6e-4 },
   steel: { color: 10267054, roughness: 0.42, metalness: 0.92, bump: 8e-4 },
-  titanium: { color: 7831947, roughness: 0.55, metalness: 0.88, bump: 1e-3 },
+  titanium: { color: 7831947, roughness: 0.7, metalness: 0.62, bump: 1e-3 },
   foil: { color: 11967064, roughness: 0.48, metalness: 0.86, bump: 9e-3 },
   thermal: { color: 2435888, roughness: 0.92, metalness: 0.03, bump: 3e-3 },
   rubber: { color: 2106151, roughness: 0.96, metalness: 0, bump: 18e-4 },
-  radiator: { color: 12897482, roughness: 0.68, metalness: 0.18, bump: 1e-3 }
+  radiator: { color: 12897482, roughness: 0.68, metalness: 0.18, bump: 1e-3 }, cmc: { color: 2895406, roughness: 0.82, metalness: 0.06, bump: 0.0032 }, aerogel: { color: 13225425, roughness: 0.95, metalness: 0, bump: 0.0038 }, mesh: { color: 10986654, roughness: 0.55, metalness: 0.72, bump: 0.0012 }
 });
 var fract = (x) => x - Math.floor(x);
 var hash = (x, y) => fract(Math.sin(x * 127.1 + y * 311.7) * 43758.5453);
@@ -36676,8 +36751,7 @@ function aerospaceTextures(kind, tier2 = "mid") {
       } else if (
         kind === "aluminum" ||
         kind === "steel" ||
-        kind === "titanium" ||
-        kind === "ship-steel" ||
+          kind === "ship-steel" ||
         kind === "ship-titanium"
       ) {
         // Brushing is carried mainly by relief and roughness, not painted highlights.
@@ -36702,6 +36776,36 @@ function aerospaceTextures(kind, tier2 = "mid") {
             scratch * 0.18,
         );
         tint = (broad - 0.5) * (kind.includes("titanium") ? 0.042 : 0.014);
+      } else if (kind === "titanium" || kind === "mesh") {
+        // H1 material system: bead-blasted Ti-6Al-4V (and drawn NiTi wire) scatter
+        // isotropically. Micro-craters replace machining passes; no brushing direction.
+        const pit = Math.max(0, (n - 0.64) / 0.36);
+        tone = (kind === "mesh" ? 0.975 : 0.958) + (broad - 0.5) * 0.03 + (fine - 0.5) * 0.024 - pit * 0.035;
+        height = 0.5 + (fine - 0.5) * 0.05 + (n - 0.5) * 0.024 - pit * 0.05;
+        rough = clamp2(0.86 + (finishField - 0.5) * 0.1 + (n - 0.5) * 0.05 + pit * 0.04);
+        tint = (broad - 0.5) * 0.01;
+      } else if (kind === "cmc") {
+        // SiC/SiC ceramic-matrix composite, 2x2 twill: each tow passes over two and
+        // under two crossing tows, one place further per row, so the ribs run diagonally.
+        const tows = 32, cu = u * tows, cv = v * tows;
+        const iu = Math.floor(cu), iv = Math.floor(cv), fu = cu - iu, fv = cv - iv;
+        const warp = ((iu + iv) & 3) < 2;
+        const across = warp ? fu : fv, along = warp ? fv : fu;
+        const crown = Math.sin(Math.PI * across);
+        const gap = Math.exp(-Math.min(across, 1 - across) * 22);
+        tone = 0.9 + crown * 0.07 + (warp ? 0.018 : -0.018) + (broad - 0.5) * 0.05 - gap * 0.1;
+        height = 0.5 + crown * 0.14 + (warp ? 0.05 : -0.05) - gap * 0.08 + Math.sin(Math.PI * along) * 0.02;
+        rough = clamp2(0.84 - crown * 0.08 + (finishField - 0.5) * 0.12 + gap * 0.06);
+      } else if (kind === "aerogel") {
+        // Fibre-reinforced silica aerogel blanket stitched in quilted cells. The faint
+        // cool cast is Rayleigh scattering in the silica network.
+        const qu = Math.abs(fract(u * 6) - 0.5), qv = Math.abs(fract(v * 6) - 0.5);
+        const seam = Math.exp(-(0.5 - Math.max(qu, qv)) * 45);
+        const pillow = Math.cos(Math.PI * qu) * Math.cos(Math.PI * qv);
+        tone = 0.95 + (broad - 0.5) * 0.03 + (fine - 0.5) * 0.03 - seam * 0.09;
+        height = 0.4 + pillow * 0.18 - seam * 0.12 + (fine - 0.5) * 0.04;
+        rough = clamp2(0.95 + (n - 0.5) * 0.05);
+        tint = -0.014;
       } else if (kind === "thermal") {
         // Thermal hardware is not all tiled: actual shield seams belong to geometry.
         // A fine porous coating avoids false hexagons crossing hinges and housings.
@@ -36766,7 +36870,7 @@ function aerospaceMaterial(kind, tier2, options = {}) {
     bumpScale: finish.bump,
     ...options
   };
-  const brushed = tier2 !== "low" && (kind === "steel" || kind === "titanium");
+  const brushed = tier2 !== "low" && kind === "steel";
   const material = brushed ? new MeshPhysicalMaterial({
     ...properties,
     anisotropy: kind === "steel" ? 0.42 : 0.23,
@@ -36884,6 +36988,152 @@ function flightMaterial(rgb, kind, tier2 = "mid", profile = null) {
   material.customProgramCacheKey = () => `flight-surface-v7-${kind}-${profile ?? "plain"}`;
   return material;
 }
+// H1 material system (2026-12-08). Earth-made hardware: neutral matte white
+// ceramic coat (ZnO-silicate class, luminance kept), bead-blasted titanium,
+// charcoal SiC/SiC around the engines and lower stage, aerogel blankets instead
+// of exposed foil. The ramp plate (part 100) keeps its anti-slip finish.
+function h1Neutral(rgb) {
+  const y = rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+  return [y, y, y];
+}
+const H1_TUNE = {
+  titanium: { roughness: 0.62, metalness: 0.62 },
+  mesh: { roughness: 0.5, metalness: 0.72 },
+  cmc: { roughness: 0.9, metalness: 0.05 },
+  aerogel: { roughness: 0.95, metalness: 0, envMapIntensity: 0.3 }
+};
+function h1Tune(material, profile) {
+  if (H1_TUNE[profile]) Object.assign(material, H1_TUNE[profile]);
+  return material;
+}
+function h1SurveyBatch(b, vehicle) {
+  if (b.part === 100) return b;
+  const r = b.rgb[0];
+  let profile = b.profile, rgb = b.rgb;
+  if (profile === "white") rgb = h1Neutral(rgb);
+  else if (profile === "foil") { profile = "aerogel"; rgb = [0.71, 0.725, 0.74]; }
+  else if (vehicle === "lander") {
+    const leg = b.part >= 1000;
+    if (profile === "steel" && r > 0.2) { profile = "titanium"; rgb = [0.42, 0.405, 0.385]; }
+    else if (profile === "steel" || profile === "thermal") { profile = "cmc"; rgb = [0.07, 0.07, 0.072]; }
+    else if (!profile && r > 0.008 && r < 0.05 && !(b.rgb[1] > 0.025 && r < 0.02)) {
+      if (leg && r > 0.03) { profile = "titanium"; rgb = [0.25, 0.245, 0.236]; }
+      else { profile = "cmc"; rgb = r > 0.03 ? [0.062, 0.062, 0.064] : [0.034, 0.034, 0.036]; }
+    }
+  } else if (vehicle === "rover") {
+    // No elastomer survives the cold or the vacuum: black parts are hard-coated metal.
+    if (profile === "rubber") profile = "thermal";
+    else if (profile === "titanium") rgb = [0.42, 0.4, 0.38];
+  }
+  return profile === b.profile && rgb === b.rgb ? b : { ...b, profile, rgb };
+}
+
+// H2 (2026-12-08): superelastic NiTi woven tyre (NASA Glenn spring-tyre family).
+// Two helical wire families cross on the carcass (local X is the axle). Open
+// cells are real gaps, so the hub and the far side show through. Where a cell
+// is smaller than a pixel the weave becomes its average shade instead of a cut.
+const NITI_GLSL = `
+float nitiWeave(vec3 q, float R0, float pitch, float halfW, bool cut) {
+  float s = atan(q.z, q.y) * R0;
+  float mer = abs(q.x) + max(R0 - length(q.yz), 0.);
+  vec2 g = vec2(s + mer, s - mer) / pitch;
+  vec2 fw = fwidth(g);
+  float unresolved = smoothstep(.22, .45, max(fw.x, fw.y));
+  vec2 d = abs(fract(g) - .5);
+  vec2 w = 1. - smoothstep(vec2(halfW) - fw, vec2(halfW) + fw, d);
+  if (cut && max(w.x, w.y) < .5 && unresolved < .5) discard;
+  float over = step(.25, fract((floor(g.x) + floor(g.y)) * .5));
+  vec2 sect = .55 + .45 * sqrt(max(1. - d / halfW, 0.));
+  float shade = max(w.x * mix(.78, 1., over) * sect.x, w.y * mix(1., .78, over) * sect.y);
+  return mix(.35, 1., mix(shade, .56, unresolved));
+}`;
+
+// H2: the P4 survey rover loses its air-intake grille. Heat leaves by radiation
+// to the sky, so the nose becomes a closed white cover with a sapphire sensor
+// band, and the deck vents become a sky-facing white louvre radiator.
+const H2_DROP = {
+  titanium: [[-0.275, -0.1, -1.245, 0.275, 0.09, -1.205], [-0.39, -0.135, -1.235, -0.33, -0.075, -1.2], [0.33, -0.135, -1.235, 0.39, -0.075, -1.2]],
+  rubber: [[-0.33, -0.12, -1.226, 0.33, 0.105, -1.172], [-0.19, 0.2, -0.6, 0.19, 0.226, -0.22]]
+};
+function h2DropRoverGrille(g, b) {
+  const boxes = b.part === -1 && H2_DROP[b.profile];
+  if (!boxes) return g;
+  const p = g.attributes.position.array, n = g.attributes.normal.array, keep = [];
+  for (let t = 0; t < p.length; t += 9) {
+    const x = (p[t] + p[t + 3] + p[t + 6]) / 3, y = (p[t + 1] + p[t + 4] + p[t + 7]) / 3, z = (p[t + 2] + p[t + 5] + p[t + 8]) / 3;
+    if (!boxes.some((q) => x >= q[0] && y >= q[1] && z >= q[2] && x <= q[3] && y <= q[4] && z <= q[5])) keep.push(t);
+  }
+  if (keep.length * 9 === p.length) return g;
+  const pos = new Float32Array(keep.length * 9), nor = new Float32Array(keep.length * 9);
+  keep.forEach((t, i) => { pos.set(p.subarray(t, t + 9), i * 9); nor.set(n.subarray(t, t + 9), i * 9); });
+  g.setAttribute("position", new BufferAttribute(pos, 3));
+  g.setAttribute("normal", new BufferAttribute(nor, 3));
+  return g;
+}
+function h2RoverFront(group, meshes, tier2) {
+  const white = sourceMaterial({ rgb: [0.738, 0.738, 0.738], profile: "white", roughness: 0.7, metalness: 0.2 }, tier2);
+  const sapphire = flightMaterial([0.01, 0.035, 0.052], "glass", tier2);
+  const W = 1.24, LEN = 1.96;
+  const part = (geometry, material, x, y, z, rx = 0) => {
+    geometry.rotateX(rx);
+    geometry.translate(x, y, z);
+    const m = new Mesh(aerospaceUV(geometry, 0.85), material);
+    m.castShadow = m.receiveShadow = true;
+    group.add(m);
+    meshes.push(m);
+    return m;
+  };
+  part(new BoxGeometry(W * 0.52, 0.213, 0.03), white, 0, -0.006, -LEN * 0.606);
+  part(new BoxGeometry(W * 0.34, 0.034, 0.008), sapphire, 0, 0.03, -LEN * 0.606 - 0.019);
+  for (const x of [-W * 0.2, W * 0.2])
+    part(new CylinderGeometry(0.018, 0.018, 0.01, 16), sapphire, x, -0.045, -LEN * 0.606 - 0.018, Math.PI / 2);
+  part(new BoxGeometry(W * 0.34, 0.008, LEN * 0.2), white, 0, 0.205, -LEN * 0.205);
+  for (let i = 0; i < 7; i++)
+    part(new BoxGeometry(W * 0.32, 0.004, 0.05), white, 0, 0.221, -LEN * (0.12 + i * 0.029), -0.45);
+}
+// Lathe profile of the survey wheel carcass (radius / R, axle / width).
+const H2_CARCASS = [[0.64, 0.48], [0.73, 0.54], [0.83, 0.57], [0.89, 0.5], [0.91, 0.41]];
+function h2NiTiTread(mesh, R, tier2) {
+  const W = 0.285, g = mesh.geometry, p = g.attributes.position.array;
+  const on = (i) => {
+    const r = Math.hypot(p[i + 1], p[i + 2]) / R, x = Math.abs(p[i]) / W;
+    return H2_CARCASS.some(([pr, px]) => Math.abs(pr - r) < 0.006 && Math.abs(px - x) < 0.008);
+  };
+  const carcass = [], cleats = [];
+  for (let t = 0; t < p.length; t += 9) (on(t) && on(t + 3) && on(t + 6) ? carcass : cleats).push(t);
+  const split = (list) => {
+    const out = new BufferGeometry();
+    for (const name of Object.keys(g.attributes)) {
+      const a = g.attributes[name], k = a.itemSize, src = a.array;
+      const dst = new src.constructor(list.length * 3 * k);
+      list.forEach((t, i) => dst.set(src.subarray((t / 3) * k, (t / 3 + 3) * k), i * 3 * k));
+      out.setAttribute(name, new BufferAttribute(dst, k, a.normalized));
+    }
+    return out;
+  };
+  const niti = h1Tune(flightMaterial([0.52, 0.51, 0.49], "metal", tier2, "mesh"), "mesh");
+  const base = niti.onBeforeCompile, cut = tier2 !== "low", R0 = 0.91 * R, pitch = 2 * Math.PI * R0 / 40;
+  niti.vertexColors = true;
+  niti.onBeforeCompile = function (shader, renderer2) {
+    base.call(this, shader, renderer2);
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\n" + NITI_GLSL)
+      .replace("#include <alphatest_fragment>", `#include <alphatest_fragment>
+      diffuseColor.rgb *= nitiWeave(vHullPosition, ${R0.toFixed(5)}, ${pitch.toFixed(5)}, .2, ${cut});`);
+  };
+  niti.customProgramCacheKey = () => `flight-niti-v1-${cut}`;
+  niti.name = "niti-woven-tyre";
+  const chevron = h1Tune(flightMaterial([0.42, 0.4, 0.38], "metal", tier2, "titanium"), "titanium");
+  chevron.vertexColors = true;
+  const cleat = new Mesh(split(cleats), chevron);
+  cleat.castShadow = cleat.receiveShadow = true;
+  cleat.name = "titanium-chevrons";
+  mesh.geometry = split(carcass);
+  g.dispose();
+  mesh.material.dispose();
+  mesh.material = niti;
+  mesh.userData.h2Cleats = cleat;
+}
+
 function sourceMaterial(batch, tier2 = "mid") {
   const [r, g, b] = batch.rgb;
   const kind = {
@@ -36892,9 +37142,12 @@ function sourceMaterial(batch, tier2 = "mid") {
     steel: "metal",
     titanium: "metal",
     foil: "foil",
-    thermal: "graphite"
+    thermal: "graphite",
+    cmc: "graphite",
+    aerogel: "ceramic",
+    mesh: "metal"
   }[batch.profile] ?? (r > 0.26 && g < 0.2 ? "foil" : g > 0.025 && r < 0.02 ? "glass" : r > 0.25 ? "ceramic" : batch.metalness > 0.4 ? "metal" : r > 0.035 ? "graphite" : "dark");
-  return flightMaterial(batch.rgb, kind, tier2, batch.profile);
+  return h1Tune(flightMaterial(batch.rgb, kind, tier2, batch.profile), batch.profile);
 }
 function createFlightEnvironment(renderer2, tier2, passage, directions = {}) {
   const width = tier2 === "high" ? 512 : 256, height = width / 2, data = new Float32Array(width * height * 4);
@@ -37037,6 +37290,85 @@ function paint(tier2) {
   return material;
 }
 function markingBatch(parent, tier2 = "mid") {
+  // Pre-filter for the parallel stencil rays below (output unchanged, see project()).
+  // In the parent's frame every ray is origin + a*u + b*v + s*n, |a| <= w/2, |b| <= h/2,
+  // s <= reach. A triangle can be hit only if its (u, v) footprint meets that rectangle
+  // and part of it lies at s <= reach; the test is exact under affine maps and padded.
+  const frames = new WeakMap();
+  function parentFrame(mesh, pos, toParent) {
+    const key = mesh.matrixWorld.elements.join() + "|" + parent.matrixWorld.elements.join() + "|" + pos.version + "|" + pos.count;
+    let f = frames.get(mesh);
+    if (f && f.key === key) return f;
+    const m = toParent.clone().multiply(mesh.matrixWorld), count = pos.count, xyz = new Float64Array(count * 3);
+    const e = m.elements, a = pos.array;
+    if (e[3] !== 0 || e[7] !== 0 || e[11] !== 0 || e[15] !== 1) return null;
+    for (let i = 0; i < count; i++) {
+      const x = a[i * 3], y = a[i * 3 + 1], z = a[i * 3 + 2];
+      xyz[i * 3] = e[0] * x + e[4] * y + e[8] * z + e[12];
+      xyz[i * 3 + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+      xyz[i * 3 + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+    }
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < count * 3; i++) { const k = i % 3; if (xyz[i] < lo[k]) lo[k] = xyz[i]; if (xyz[i] > hi[k]) hi[k] = xyz[i]; }
+    f = { key, xyz, lo, hi };
+    frames.set(mesh, f);
+    return f;
+  }
+  function markCandidates(targets, origin, u, v, n, width, height, reach) {
+    if (Math.abs(u.lengthSq() - 1) > 1e-9 || Math.abs(v.lengthSq() - 1) > 1e-9 || Math.abs(u.dot(v)) > 1e-9) return targets;
+    const hu = width / 2, hv = height / 2, pad = 0.01 * Math.max(width, height) + 1e-3;
+    const toParent = parent.matrixWorld.clone().invert(), out = [];
+    const ox = origin.x, oy = origin.y, oz = origin.z;
+    const span = (lo, hi, d) => {
+      const c = (lo[0] + hi[0]) / 2 - ox, cy = (lo[1] + hi[1]) / 2 - oy, cz = (lo[2] + hi[2]) / 2 - oz;
+      const mid = c * d.x + cy * d.y + cz * d.z;
+      const r = Math.abs(d.x) * (hi[0] - lo[0]) / 2 + Math.abs(d.y) * (hi[1] - lo[1]) / 2 + Math.abs(d.z) * (hi[2] - lo[2]) / 2;
+      return [mid - r, mid + r];
+    };
+    for (const mesh of targets) {
+      const g = mesh.geometry, pos = g && g.attributes && g.attributes.position;
+      if (!mesh.isMesh || mesh.isInstancedMesh || mesh.isSkinnedMesh || mesh.isBatchedMesh || Array.isArray(mesh.material) || !pos ||
+          pos.isInterleavedBufferAttribute || pos.normalized || !(pos.array instanceof Float32Array) || pos.itemSize !== 3 ||
+          (g.morphAttributes && g.morphAttributes.position && mesh.morphTargetInfluences)) { out.push(mesh); continue; }
+      const f = parentFrame(mesh, pos, toParent);
+      if (!f) { out.push(mesh); continue; }
+      const P = f.xyz;
+      const su = span(f.lo, f.hi, u), sv = span(f.lo, f.hi, v), sn = span(f.lo, f.hi, n);
+      if (su[1] < -hu - pad || su[0] > hu + pad || sv[1] < -hv - pad || sv[0] > hv + pad || sn[0] > reach + pad) continue;
+      const count = pos.count, cu = new Float64Array(count), cv = new Float64Array(count), cn = new Float64Array(count);
+      for (let i = 0; i < count; i++) {
+        const x = P[i * 3] - ox, y = P[i * 3 + 1] - oy, z = P[i * 3 + 2] - oz;
+        cu[i] = x * u.x + y * u.y + z * u.z; cv[i] = x * v.x + y * v.y + z * v.z; cn[i] = x * n.x + y * n.y + z * n.z;
+      }
+      const index = g.index, range = g.drawRange;
+      const start = Math.max(0, range.start), end = Math.min(index ? index.count : count, range.start + range.count);
+      const keep = [];
+      for (let i = start; i < end; i += 3) {
+        const a = index ? index.getX(i) : i, b = index ? index.getX(i + 1) : i + 1, c = index ? index.getX(i + 2) : i + 2;
+        if (Math.max(cu[a], cu[b], cu[c]) < -hu - pad || Math.min(cu[a], cu[b], cu[c]) > hu + pad) continue;
+        if (Math.max(cv[a], cv[b], cv[c]) < -hv - pad || Math.min(cv[a], cv[b], cv[c]) > hv + pad) continue;
+        if (Math.min(cn[a], cn[b], cn[c]) > reach + pad) continue;
+        keep.push(a, b, c);
+      }
+      if (!keep.length) continue;
+      const src = pos.array, flat = new Float32Array(keep.length * 3);
+      for (let k = 0; k < keep.length; k++) {
+        const o = keep[k] * 3;
+        flat[k * 3] = src[o]; flat[k * 3 + 1] = src[o + 1]; flat[k * 3 + 2] = src[o + 2];
+      }
+      if (g.boundingSphere === null) g.computeBoundingSphere();
+      const pg = new BufferGeometry();
+      pg.setAttribute("position", new Float32BufferAttribute(flat, 3));
+      pg.boundingSphere = g.boundingSphere;
+      pg.boundingBox = g.boundingBox;
+      const proxy = new Mesh(pg, mesh.material);
+      proxy.matrixWorld.copy(mesh.matrixWorld);
+      proxy.layers.mask = mesh.layers.mask;
+      out.push(proxy);
+    }
+    return out;
+  }
+
   const positions = [], normals = [], uvs = [], labels = [];
   const ray = new Raycaster(), normalMatrix = new Matrix3();
   return {
@@ -37048,6 +37380,7 @@ function markingBatch(parent, tier2 = "mid") {
       const row = words.indexOf(text) + (dark ? words.length : 0);
       if (words.indexOf(text) < 0)
         throw Error("Unknown vehicle marking: " + text);
+      const candidates = markCandidates(targets, origin, u, v, n, width, height, Math.max(width, height) * 4 + 10);
       for (let y = 0; y <= rows; y++)
         for (let x = 0; x <= steps; x++) {
           const p = origin.clone().addScaledVector(u, (x / steps - 0.5) * width).addScaledVector(v, (y / rows - 0.5) * height);
@@ -37056,7 +37389,7 @@ function markingBatch(parent, tier2 = "mid") {
             start2,
             n.clone().negate().transformDirection(parent.matrixWorld)
           );
-          const hit = ray.intersectObjects(targets, false)[0];
+          const hit = ray.intersectObjects(candidates, false)[0];
           if (!hit) {
             points.push(null);
             continue;
@@ -37484,9 +37817,9 @@ function coatSurveyPanels(geometry) {
     const x = (xyz[i + 18] + xyz[i + 24]) * .5, y = (xyz[i + 19] + xyz[i + 25]) * .5;
     const z = (xyz[i + 20] + xyz[i + 26]) * .5;
     const lot = Math.abs(Math.round(x * 7) * 17 + Math.round(y * 6) * 11 + Math.round(z * 9) * 13) % 17;
-    // A few replacement covers retain a cooler topcoat. The recessed return
-    // collects more fines than the face, while the folded lip stays exposed.
-    const face = lot < 3 ? [.80, .86, .91] : [.98 - lot * .005, .965 - lot * .006, .93 - lot * .007];
+    // H1: neutral matte white coat. A few replacement covers come from a greyer
+    // coating lot. The recessed return collects more fines than the face.
+    const face = lot < 3 ? [.88, .885, .89] : [.975 - lot * .006, .975 - lot * .006, .975 - lot * .006];
     for (let j = 0; j < 60; j++) {
       const edge = j < 6 || (j >= 12 && j < 36) ? .73 : j >= 36 ? .92 : 1;
       for (let c = 0; c < 3; c++) values[i + j * 3 + c] = Math.round(255 * face[c] * edge);
@@ -37515,8 +37848,8 @@ function coatRoverCovers(geometry) {
       Math.max(Math.min(Math.abs(z+.255),Math.abs(z-.608))/.170,Math.abs(y-.025)/.108);
     const burnish = Math.min(1,Math.max(0,(rim-.74)/.24));
     const cool = lid ? x<0 : z>0;
-    const face = cool ? [.72,.80,.83] : [.94,.89,.78];
-    for (let c=0;c<3;c++) pigment[3*i+c]=255*(face[c]*(1-burnish)+[.58,.64,.67][c]*burnish);
+    const face = cool ? [.86,.865,.87] : [.97,.97,.965];
+    for (let c=0;c<3;c++) pigment[3*i+c]=255*(face[c]*(1-burnish)+[.62,.62,.62][c]*burnish);
   }
   if (!pigment) return false;
   geometry.setAttribute("color", new BufferAttribute(pigment,3,true));
@@ -37616,18 +37949,15 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
       "normal",
       new BufferAttribute(unpackModelValues(n, 127), 3)
     );
+    if (kind === "rover") h2DropRoverGrille(g, b);
     const m = new Mesh(
       aerospaceUV(g, 0.85),
-      sourceMaterial(
-        {
-          ...b,
-          profile: { metal: "titanium", graphite: "thermal" }[b.profile] ?? b.profile
-        },
-        tier2
-      )
+      sourceMaterial(h1SurveyBatch(b, kind), tier2)
     );
     if (kind === "rover" && b.part >= 0 && b.part < 6 && b.profile === "aluminum")
       coatSurveyWheel(m, wheelRadius, b.part < 2, b.rgb[0] > .20);
+    if (kind === "rover" && b.part >= 0 && b.part < 6 && b.profile === "aluminum" && b.rgb[0] < .2)
+      h2NiTiTread(m, wheelRadius, tier2);
     if (kind === "rover" && b.part === -1 && b.profile === "white" && b.rgb[0] > .7)
       m.material.vertexColors = coatRoverCovers(g);
     if (kind === "lander" && b.part === -1 && b.profile === "steel")
@@ -37667,6 +37997,7 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
         group.add(pivot);
       }
       wheels.get(b.part).add(m);
+      if (m.userData.h2Cleats) { wheels.get(b.part).add(m.userData.h2Cleats); meshes.push(m.userData.h2Cleats); }
     } else group.add(m);
   }
   const suspensions = (rigSpec?.suspensions ?? []).map((spec) => {
@@ -37747,6 +38078,7 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
     }
   }
   updateJoints();
+  if (kind === "rover") h2RoverFront(group, meshes, tier2);
   if (kind === "rover") markRover(group, meshes, tier2, 1.24, 1.96);
   if (kind === "lander") {
     markSurveyor(group, meshes, tier2);
@@ -40817,13 +41149,13 @@ var geometryCache = /* @__PURE__ */ new Map();
 var axis2 = new Vector3(0, 1, 0);
 var barrelLength = 25.5;
 var rodLength = 25.5;
-function wingGeometry(side, leaf, width, length) {
-  const key2 = `${side}:${leaf}:${width}:${length}`;
+function wingGeometry(side, leaf, width, length, front = 0.48, rear = 1) {
+  const key2 = `${side}:${leaf}:${width}:${length}:${front}:${rear}`;
   if (geometryCache.has(key2)) return geometryCache.get(key2);
   const corners = [
     [2, length / 2],
-    [2 + width * 0.48, length / 2],
-    [2 + width, -length / 2],
+    [2 + width * front, length / 2],
+    [2 + width * rear, -length / 2],
     [2, -length / 2]
   ].map(([x, z]) => new Vector3(side * x, 0, z));
   if (side * leaf < 0) corners.reverse();
@@ -40835,7 +41167,7 @@ function wingGeometry(side, leaf, width, length) {
       (positions.getZ(i) / length + 0.5) * 8
     );
   g.setAttribute("uv", new Float32BufferAttribute(uv, 2));
-  g.userData.wingPlan = { frontSpan: width * 0.48, rearSpan: width, length };
+  g.userData.wingPlan = { frontSpan: width * front, rearSpan: width * rear, length };
   geometryCache.set(key2, g);
   return g;
 }
@@ -40866,7 +41198,10 @@ function pairedRadiator({
   width,
   length,
   index = 0,
-  paired = true
+  paired = true,
+  front = 0.48,
+  rear = 1,
+  labelAt = 46
 }) {
   const leaves = [], fixed = [];
   const skin = surface ?? shipMaterial("titanium", tier2, {
@@ -40912,7 +41247,7 @@ function pairedRadiator({
     const pivot = new Group();
     pivot.name = "radiator-wing";
     pivot.position.copy(position);
-    const panel = new Mesh(wingGeometry(side, leaf, width, length), skin);
+    const panel = new Mesh(wingGeometry(side, leaf, width, length, front, rear), skin);
     panel.name = leaf === 1 ? "wing-upper-skin" : "wing-lower-skin";
     panel.castShadow = panel.receiveShadow = true;
     pivot.add(panel);
@@ -40942,7 +41277,7 @@ function pairedRadiator({
     );
     const seams = [];
     for (const z of [-length * 0.16, length * 0.16]) {
-      const span = width * (0.74 - 0.52 * z / length);
+      const span = (front === 0.48 && rear === 1 ? width * (0.74 - 0.52 * z / length) : width * (rear + (front - rear) * (z / length + 0.5)));
       seams.push(2 * side, leaf * 3.035, z, side * (span + 1), leaf * 3.035, z);
     }
     const seamGeometry = new BufferGeometry();
@@ -40966,7 +41301,7 @@ function pairedRadiator({
     label.project(
       `TR-X${String(index + 1).padStart(2, "0")}`,
       [panel],
-      [side * 46, 0, length * 0.08],
+      [side * labelAt, 0, length * 0.08],
       right,
       up,
       24,
@@ -40977,7 +41312,7 @@ function pairedRadiator({
     label.project(
       `W-${side < 0 ? "L" : "R"}${paired ? leaf > 0 ? "/U" : "/L" : ""}`,
       [panel],
-      [side * 46, 0, length * 0.08 - 9],
+      [side * labelAt, 0, length * 0.08 - 9],
       right,
       up,
       17,
@@ -40988,7 +41323,7 @@ function pairedRadiator({
     label.project(
       "NO STEP",
       [panel],
-      [side * 46, 0, length * 0.08 - 17],
+      [side * labelAt, 0, length * 0.08 - 17],
       right,
       up,
       16,
@@ -41075,7 +41410,7 @@ function radiatorClosure(seconds2, index, duration = 16) {
 function poseRadiators(ship, closure, opening = 1, updateDrives = true) {
   const angle = (1 - closure) * (1.05 + 0.23 * opening);
   for (const { pivot, side, leaf = 1 } of ship.userData.deployables) {
-    const rotation = side * leaf * angle;
+    const rotation = side * leaf * angle * (pivot.userData.swing ?? 1);
     if (!Object.is(pivot.rotation.z, rotation)) pivot.rotation.z = rotation;
   }
   if (updateDrives) updateWingDrives(ship);
@@ -41376,7 +41711,9 @@ var HABITAT_RING_SCALE = Object.freeze([1.44, 1.44]);
 var HABITAT_RING_RADIUS = Object.freeze(
   HABITAT_RING_SCALE.map((s) => 176 * s)
 );
-var HABITAT_RING_PERIOD = Object.freeze([160, 160]);
+// M-X06 ring period 80 s (2026-12-09): a = (2*pi/80)^2 * 253 = 1.56 m/s^2 = 0.16 g at the
+// rim (r = 176*1.44 = 253 units, read as m); 1 g would need 31.9 s.
+var HABITAT_RING_PERIOD = Object.freeze([80, 80]);
 var HABITAT_RING_RATE = Math.PI * 2 / HABITAT_RING_PERIOD[0];
 var HABITAT_RING_RATES = Object.freeze(
   HABITAT_RING_PERIOD.map((t) => Math.PI * 2 / t)
@@ -41744,6 +42081,733 @@ var rng = (seed) => () => {
   seed ^= seed + Math.imul(seed ^ seed >>> 7, 61 | seed);
   return ((seed ^ seed >>> 14) >>> 0) / 4294967296;
 };
+// works/first_dawn/spine-ships.js
+// TR-X03..X05 formation scale x1.2247 (spine formation area x1.5)
+// TR-X03..X05 shadow-shield spine ships (proposal L1, refined for the scene).
+// Rule: every reactor carries its own frustum shield, and its umbra is the cone
+// R(z) = rc + K (z - zc) from the core rim through the shield rim. Crew, payload,
+// propellant and radiator leaves (over their whole swing) stay inside the
+// intersection of all cones of one ship. The layout below is solved from the
+// fixed stern layouts at build time; no position is hand-placed outside it.
+var SPINE_SHIPS = /* @__PURE__ */ new Set([2, 3, 4]);
+var SPINE_K = Math.tan(11.8 * Math.PI / 180);
+var SPINE_SPEC = {
+  2: { name: "rack", bow: 500, rho: 10, tank: 150, tankMax: 46, fins: [Math.PI / 2, -Math.PI / 2],
+       finRoot: 38, swing: 0.2, finLength: 200, finGap: 14, section: [62, 160], length: 196, cabin: "forward" },
+  3: { name: "module", bow: 500, rho: 11, tank: 205, cone: true, fins: [Math.PI / 2, -Math.PI / 2],
+       finRoot: 93, swing: 0.27, finLength: 300, finAt: "payload", section: [112, 112], round: true, length: 462, cabin: "panoramic" },
+  4: { name: "gantry", bow: 500, rho: 10, tank: 190, tankMax: 52, fins: [Math.PI / 4, 3 * Math.PI / 4, -3 * Math.PI / 4, -Math.PI / 4],
+       finRoot: 94, swing: 0.4, finLength: 260, finAt: "payload", section: [101, 92], length: 400, cabin: "panoramic" },
+};
+function spineReactors(layout, aftZ = -520) {
+  const backZ = aftZ + 6;
+  return layout.map(([x, y, radius]) => {
+    const exit = aftZ - 5 - radius * 1.12;
+    const rc = radius * 0.55, zc = backZ + radius * 0.62;
+    const shieldRear = backZ + radius * 1.32, shieldFront = shieldRear + radius * 0.42;
+    return { x, y, radius, exit, depth: backZ - exit, coreZ: backZ - 0.35, backZ, rc, zc,
+      vesselFront: backZ + radius * 1.25, shieldRear, shieldFront };
+  });
+}
+var spineUmbra = (e, z) => e.rc + SPINE_K * (z - e.zc);
+// Smallest station at which every point (x, y) is inside every umbra with a margin.
+function spineFit(reactors, points, margin) {
+  let z = -Infinity;
+  for (const [px, py] of points)
+    for (const e of reactors)
+      z = Math.max(z, e.zc + (Math.hypot(px - e.x, py - e.y) + margin - e.rc) / SPINE_K, e.shieldFront);
+  return z;
+}
+// Distance from (ox, oy) along a unit direction to the first umbra boundary.
+function spineReach(reactors, z, ox, oy, ux, uy) {
+  let t = Infinity;
+  for (const e of reactors) {
+    const R = spineUmbra(e, z);
+    if (R <= 0 || z < e.shieldFront) return 0;
+    const dx = ox - e.x, dy = oy - e.y, b = ux * dx + uy * dy, c = dx * dx + dy * dy - R * R, d = b * b - c;
+    if (d < 0) return 0;
+    t = Math.min(t, -b + Math.sqrt(d));
+  }
+  return Math.max(0, t);
+}
+// Usable leaf span at station z for a mount whose stowed leaf points along phi,
+// over the full opening swing (+/- alpha) and with a 4 u edge margin.
+function spineLeafSpan(reactors, z, phi, root, alpha) {
+  const ox = root * Math.cos(phi), oy = root * Math.sin(phi);
+  let s = Infinity;
+  for (let k = 0; k <= 16; k++) {
+    const a = phi - alpha + 2 * alpha * k / 16;
+    s = Math.min(s, spineReach(reactors, z, ox, oy, Math.cos(a), Math.sin(a)));
+  }
+  return Math.max(0, s - 6);
+}
+var spineRect = (w, h, cy = 0) => [[w / 2, cy + h / 2], [-w / 2, cy + h / 2], [w / 2, cy - h / 2], [-w / 2, cy - h / 2]];
+var spineCircle = (r) => Array.from({ length: 36 }, (_, k) => [r * Math.cos(k * Math.PI / 18), r * Math.sin(k * Math.PI / 18)]);
+function spineLayout(index, layout) {
+  const S = SPINE_SPEC[index], E = spineReactors(layout);
+  const shieldFront = Math.max(...E.map((e) => e.shieldFront));
+  const node = shieldFront + 42;
+  const section = S.round ? spineCircle(S.section[0] / 2) : spineRect(...S.section);
+  const fit = spineFit(E, section, 4);
+  const front = S.bow - 30;                    // bumper stack depth ahead of the payload
+  const p0 = Math.max(fit, front - S.length), p1 = p0 + S.length;
+  const inscribed = (z) => Math.min(...E.map((e) => spineUmbra(e, z) - Math.hypot(e.x, e.y)));
+  // Tank: its front head meets the payload adaptor; its radius is the largest
+  // circle inside the cones at its rear shoulder (or, for a cone tank, along it).
+  const t1 = p0 - 18, t0 = t1 - S.tank;
+  let tank;
+  if (S.cone) {
+    const head = 10;
+    const rRear = inscribed(t0 + head) - 6, rFront = inscribed(t1 - head) - 6;
+    tank = { kind: "cone", t0, t1, rRear, rFront, head };
+  } else {
+    let r = 10;
+    for (let k = 0; k < 40; k++) r = Math.min(S.tankMax ?? Infinity, Math.max(4, inscribed(t0 + 0.44 * r) - 6));
+    tank = { kind: "capsule", t0, t1, r };
+  }
+  // Radiator leaves: a trapezoid whose straight edges stay under the usable
+  // span curve; the front edge is the wider one because the cones open forward.
+  const alpha = S.swing * 1.28;
+  let f1 = S.finAt === "payload" ? p1 - 62 : t0 - S.finGap, f0 = f1 - S.finLength;
+  const curve = (z) => Math.min(...S.fins.map((phi) => spineLeafSpan(E, z, phi, S.finRoot, alpha)));
+  // A leaf starts only where the cones already leave it a usable root chord.
+  while (curve(f0) < 10 && f0 < f1 - 60) f0 += 2;
+  const s1 = curve(f1);
+  let s0 = Infinity;
+  const samples = 24;
+  for (let k = 0; k < samples; k++) {
+    const t = k / samples, z = f0 + (f1 - f0) * t;
+    s0 = Math.min(s0, (curve(z) - s1 * t) / (1 - t));
+  }
+  s0 = Math.max(0, Math.floor(s0 * 10) / 10);
+  const leaves = S.fins.length * 2;
+  const area = leaves * (f1 - f0) * (s0 + s1) / 2;
+  // Two-sided grey-body plate at 500 K, emissivity 0.88 (1 u taken as 1 m).
+  const rejected = area * 2 * 0.88 * 5.670374e-8 * 500 ** 4;
+  const tankVolume = tank.kind === "cone"
+    ? Math.PI * (t1 - t0) * (tank.rRear ** 2 + tank.rRear * tank.rFront + tank.rFront ** 2) / 3
+    : Math.PI * tank.r ** 2 * (S.tank - 2 * 0.44 * tank.r) + 4 / 3 * Math.PI * tank.r ** 2 * 0.44 * tank.r;
+  return { spec: S, reactors: E, shieldFront, node, fit, p0, p1, tank, fins: { f0, f1, s0, s1, alpha, area, rejected },
+    tankVolume, inscribed, curve, bow: p1 + 30 };
+}
+function createSpineShip(index, tier, kit) {
+  const { sternLayouts, steel, dark, ivory, radiatorSurface, bellMetal, refractory } = kit;
+  const L = spineLayout(index, sternLayouts[index]), S = L.spec, E = L.reactors;
+  const root = new Group();
+  root.name = `ark-${index + 1}`;
+  const capsule = index === 3;
+  const id = `TR-X${String(index + 1).padStart(2, "0")}`;
+  const seg = { low: 16, mid: 24, high: 32 }[tier];
+  // Earth-made parts stay bright: bead-blasted titanium truss, beta-cloth tank
+  // skin, ceramic bumper. Shields are canned tungsten and lithium hydride.
+  const ti = shipMaterial("titanium", tier);
+  const beta = shipMaterial("white", tier, { color: 0xe3e1db });
+  const can = shipMaterial("steel", tier, { color: 0x5d6163, roughness: 0.58, metalness: 0.7 });
+  // Primary truss members carry a white ceramic coat so the spine stays a
+  // legible line at fleet distance; bracing stays bare titanium.
+  const coated = shipMaterial("white", tier, { color: 0xd6d5d0 });
+  // Fabricated pieces carry one tint each, as the older hulls' plates do:
+  // blanket gores, debris panels and closure tapes are cut and fitted singly.
+  const betaGores = shipMaterial("white", tier, { color: 0xe3e1db, vertexColors: true });
+  const tape = shipMaterial("white", tier, { color: 0xcac7c0, roughness: 0.86 });
+  const debris = shipMaterial("white", tier, { color: 0xe7e5df, vertexColors: true });
+  // Stuffed Whipple bumper: Nextel fabric layers stitched into quilted blankets.
+  const quilt = shipMaterial("white", tier, { color: 0xefece5 });
+  {
+    const q = aerospaceTextures("aerogel", tier);
+    quilt.map = q.color;
+    quilt.roughnessMap = q.data;
+    quilt.bumpMap = tier === "low" ? null : q.data;
+    quilt.bumpScale = 9e-4;
+  }
+  // World-scale texture coordinates, as on the older hulls (box projection).
+  const boxUV = (g, scale) => {
+    const p = g.attributes.position, n = g.attributes.normal, uv = new Float32Array(p.count * 2);
+    for (let i = 0; i < p.count; i++) {
+      const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), az = Math.abs(n.getZ(i));
+      uv[i * 2] = (ax > ay && ax > az ? p.getZ(i) : p.getX(i)) * scale;
+      uv[i * 2 + 1] = (ay > ax && ay > az ? p.getZ(i) : p.getY(i)) * scale;
+    }
+    g.setAttribute("uv", new BufferAttribute(uv, 2));
+    return g;
+  };
+  const ice = new MeshStandardMaterial({ color: 0xb4c4c9, roughness: 0.3, metalness: 0 });
+  ice.name = "bumper-ice-layer";
+  const glazing = new MeshPhysicalMaterial({ color: 0x15313e, metalness: 0.3, roughness: 0.14,
+    clearcoat: tier === "low" ? 0 : 1, clearcoatRoughness: 0.08 });
+  const boxMaterials = [steel, dark, ivory, ti, beta, can];
+  const boxes = boxMaterials.map(() => []), fineBoxes = boxMaterials.map(() => []);
+  const members = [], fineMembers = [];
+  const matrix = new Matrix4(), quaternion = new Quaternion(), Y = new Vector3(0, 1, 0);
+  const add = (m, x, y, z, sx, sy, sz, q = null) => {
+    matrix.compose(new Vector3(x, y, z), q || quaternion.identity(), new Vector3(sx, sy, sz));
+    (Math.min(sx, sy, sz) <= 2.4 ? fineBoxes : boxes)[m].push(matrix.clone());
+  };
+  // Round members: primary chords stay at distance, bracing is fine detail.
+  const member = (a, b, r, fine = r < 1.25) => {
+    const av = new Vector3(...a), bv = new Vector3(...b), d = bv.clone().sub(av);
+    const length = d.length();
+    if (length < 0.01) return;
+    matrix.compose(av.add(bv).multiplyScalar(0.5), new Quaternion().setFromUnitVectors(Y, d.normalize()),
+      new Vector3(r, length, r));
+    (fine ? fineMembers : members).push(matrix.clone());
+  };
+  const part = (name, geometry, material, x = 0, y = 0, z = 0) => {
+    const mesh = new Mesh(geometry, material);
+    mesh.name = name;
+    mesh.position.set(x, y, z);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.userData.blueprintPart = 1;
+    root.add(mesh);
+    return mesh;
+  };
+  // Turned parts: U runs round the circumference and V along the profile,
+  // both in units of 48, so finishes keep the scale they have on older hulls.
+  const lathe = (points, segments = seg, phiStart = 0, phiLength = Math.PI * 2) => {
+    const g = new LatheGeometry(points.map(([r, z]) => new Vector2(r, z)), segments, phiStart, phiLength);
+    const uv = g.attributes.uv, R = Math.max(...points.map((p) => p[0])), arc = [0];
+    for (let j = 1; j < points.length; j++)
+      arc.push(arc[j - 1] + Math.hypot(points[j][0] - points[j - 1][0], points[j][1] - points[j - 1][1]));
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * phiLength * R / 48, arc[i % points.length] / 48);
+    g.rotateX(Math.PI / 2);
+    return g;
+  };
+
+  // 1. Reactors, nozzles and frustum shadow shields. The nozzle exits and
+  // outlet records are those of the shared stern layout, so plumes, lights,
+  // heat staining and engine glow find every outlet where they did before.
+  const outlets = E.map(({ x, y, radius, exit, depth, coreZ }) => ({ x, y, radius, exit, depth, coreZ }));
+  const jackets = [], liners = [], vessels = [], shieldParts = [], shieldRims = [];
+  const colorize = (geometry, colorAt) => {
+    const position = geometry.attributes.position, colors = new Float32Array(position.count * 3), tint = new Color();
+    for (let i = 0; i < position.count; i++) tint.set(colorAt(i)).toArray(colors, i * 3);
+    geometry.setAttribute("color", new BufferAttribute(colors, 3));
+    return geometry;
+  };
+  const aftZ = -520;
+  for (const e of E) {
+    const { x, y, radius, exit, depth, backZ } = e;
+    const sectors = seg - (radius < 14 ? 4 : 0);
+    const turn = (sections) => {
+      const geometry = new LatheGeometry(sections.map(([r, z]) => new Vector2(radius * r, z)), sectors);
+      colorize(geometry, (i) => sections[i % sections.length][2]);
+      geometry.rotateX(Math.PI / 2);
+      geometry.translate(x, y, exit);
+      geometry.normalizeNormals();
+      return geometry;
+    };
+    jackets.push(turn([[.936, 0, 0xc2a993], [.982, 0, 0xd2bb9e], [1, depth * .024, 0xb7a89e],
+      [.99, depth * .068, 0x7d7874], [.86, depth * .20, 0x898381],
+      [.68, depth * .402, 0x9c978e], [.688, depth * .412, 0xb4aa9b],
+      [.663, depth * .435, 0xa79f92], [.65, depth * .44, 0xa29c90], [.54, depth * .62, 0xb8b3a4],
+      [.50, depth * .76, 0xa89c8f], [.54, depth, 0x807f79]]));
+    const flange = aftZ - exit;
+    jackets.push(turn([[.52, flange - .6, 0x8a8882], [.62, flange - 2.2, 0x9a958b],
+      [.75, flange - 2.2, 0xb1aaa0], [.84, flange - 1.4, 0xa6a095], [.85, flange + .35, 0x776f68]]));
+    liners.push(turn([[.50, depth, 0x47413d], [.478, depth * .82, 0x59524d],
+      [.49, depth * .65, 0x665c53], [.60, depth * .45, 0x72645b],
+      [.81, depth * .20, 0x746b65], [.877, depth * .115, 0x83756c], [.878, depth * .104, 0x514c49],
+      [.891, depth * .093, 0x97867a], [.924, depth * .04, 0xac9280], [.936, 0, 0xb5a28f]]));
+    const rear = new CircleGeometry(radius * .505, sectors);
+    rear.rotateY(Math.PI);
+    rear.translate(x, y, backZ);
+    liners.push(colorize(rear, () => 0x554b44));
+    // Pressure vessel round the core, with a bolted head ring at each end.
+    const rv = e.rc * 1.1, head = e.vesselFront;
+    vessels.push(lathe([[0, backZ], [radius * .55, backZ], [rv, backZ + 1.2], [rv, head - 1.4],
+      [rv * .82, head], [0, head]], sectors).translate(x, y, 0));
+    for (const z of [backZ + 1.6, head - 1.8]) {
+      const ring = new TorusGeometry(rv + .35, .55, 4, sectors);
+      ring.translate(x, y, z);
+      vessels.push(ring);
+    }
+    // Control-drum actuators sit on the forward head, inside the shield's own shadow.
+    if (tier !== "low")
+      for (let k = 0; k < 6; k++) {
+        const a = k * Math.PI / 3 + Math.PI / 6;
+        add(0, x + Math.cos(a) * rv * .62, y + Math.sin(a) * rv * .62, head + 1.4, 2.6, 2.6, 2.8);
+      }
+    // The shield's flank lies on its umbra cone: R(z) = rc + K (z - zc).
+    const r1 = spineUmbra(e, e.shieldRear), r2 = spineUmbra(e, e.shieldFront);
+    shieldParts.push(lathe([[0, e.shieldRear], [r1, e.shieldRear], [r2, e.shieldFront], [0, e.shieldFront]], sectors)
+      .translate(x, y, 0));
+    const neck = new CylinderGeometry(e.rc * .58, e.rc * .58, e.shieldRear - head + .4, sectors);
+    neck.rotateX(Math.PI / 2);
+    neck.translate(x, y, (e.shieldRear + head) / 2);
+    vessels.push(neck);
+    const lip = new TorusGeometry(r2, Math.max(.7, radius * .045), 4, sectors);
+    lip.translate(x, y, e.shieldFront);
+    shieldRims.push(lip);
+    // The can closes over a tungsten / lithium hydride / tungsten stack; its
+    // circumferential welds sit at the layer joints.
+    if (tier !== "low")
+      for (const f of [.3, .62]) {
+        const z = e.shieldRear + (e.shieldFront - e.shieldRear) * f;
+        const weld = new TorusGeometry(spineUmbra(e, z) + .05, .32, 3, sectors);
+        weld.translate(x, y, z);
+        shieldRims.push(weld);
+      }
+  }
+  for (const [pieces, material, name] of [[jackets, bellMetal, "cluster-nozzle-jackets"],
+    [liners, refractory, "cluster-nozzle-liners"]]) {
+    const mesh = part(name, mergeGeometries(pieces), material);
+    pieces.forEach((g) => g.dispose());
+    mesh.userData.blueprintPart = 3;
+  }
+  root.add(mergedShipDetail(vessels, steel, "reactor-pressure-vessels", 3));
+  part("frustum-shadow-shields", mergeGeometries(shieldParts), can).userData.blueprintPart = 3;
+  shieldParts.forEach((g) => g.dispose());
+  root.add(mergedShipDetail(shieldRims, ti, "shield-tungsten-rims", 3));
+
+  // 2. Thrust frame: a beam ties the shield fronts, and struts from each rim
+  // converge on the spine node. These members are irradiated by the other
+  // reactors; only structure is allowed outside the common shadow.
+  const rho = S.rho, chordAngles = [Math.PI / 2, Math.PI / 2 + 2 * Math.PI / 3, Math.PI / 2 + 4 * Math.PI / 3];
+  const chord = (k, z, r = rho) => [r * Math.cos(chordAngles[k]), r * Math.sin(chordAngles[k]), z];
+  const beamZ = L.shieldFront + 4;
+  // Beam through the shield centres: a straight bar for a row, a ring for 2 x 2.
+  const flat = E.every((e) => Math.abs(e.y) < 4);
+  const cy = E.reduce((v, e) => v + e.y, 0) / E.length;
+  const ringOrder = flat ? [...E].sort((a, b) => a.x - b.x)
+    : [...E].sort((a, b) => Math.atan2(a.y - cy, a.x) - Math.atan2(b.y - cy, b.x));
+  for (let k = 1; k < ringOrder.length + (flat ? 0 : 1); k++) {
+    const a = ringOrder[k - 1], c = ringOrder[k % ringOrder.length];
+    member([a.x, a.y, beamZ], [c.x, c.y, beamZ], 2.6, false);
+  }
+  for (const e of E) {
+    const r2 = spineUmbra(e, e.shieldFront) * .78;
+    for (let k = 0; k < 3; k++) {
+      const a = chordAngles[k];
+      const rim = [e.x + Math.cos(a) * r2, e.y + Math.sin(a) * r2, e.shieldFront + .5];
+      member(rim, chord(k, L.node), 1.45, false);
+    }
+    member([e.x, e.y, e.shieldFront], [e.x, e.y, beamZ], 2.2, false);
+  }
+  for (let k = 0; k < 3; k++) member(chord(k, L.node), chord((k + 1) % 3, L.node), 1.4, false);
+
+  // 3. Spine truss: three titanium chords, battens and alternating diagonals.
+  const bay = rho * (tier === "low" ? 4.8 : 2.4);
+  const truss = (z0, z1) => {
+    const n = Math.max(1, Math.round((z1 - z0) / bay)), step = (z1 - z0) / n;
+    for (let k = 0; k < 3; k++) member(chord(k, z0), chord(k, z1), 2.1, false);
+    for (let j = 0; j <= n; j++) {
+      const z = z0 + j * step;
+      for (let k = 0; k < 3; k++) member(chord(k, z), chord((k + 1) % 3, z), 0.95);
+      if (j < n)
+        for (let k = 0; k < 3; k++) {
+          const flip = (j + k) % 2;
+          member(chord(k, z + (flip ? step : 0)), chord((k + 1) % 3, z + (flip ? 0 : step)), 0.7);
+        }
+    }
+  };
+  const T = L.tank;
+  const tankRear = T.t0, tankFront = T.t1;
+  truss(L.node, tankRear + (T.kind === "cone" ? 0 : -4));
+  truss(tankFront + 4, L.p0);
+
+  // 4. LH2 tank. A capsule sized by the cones at its aft shoulder, or (X04) a
+  // cone whose flank is parallel to the umbra boundary along its length.
+  let tank, tankProfile;
+  if (T.kind === "cone") {
+    const pts = [], h = T.head;
+    for (let j = 0; j <= 4; j++) {
+      const a = j / 4 * Math.PI / 2;
+      pts.push([T.rRear * Math.sin(a), T.t0 + h * (1 - Math.cos(a))]);
+    }
+    for (let j = 0; j <= 4; j++) {
+      const a = j / 4 * Math.PI / 2;
+      pts.push([T.rFront * Math.cos(a), T.t1 - h + h * Math.sin(a)]);
+    }
+    pts[pts.length - 1][0] = 0;
+    tank = part("lh2-cone-tank", lathe(pts, seg + 8), beta);
+    tankProfile = pts;
+  } else {
+    const length = T.t1 - T.t0;
+    tank = part("lh2-tank", pressureVesselGeometry(T.r, length, tier), beta, 0, 0, (T.t0 + T.t1) / 2);
+  }
+  // MLI blanket: beta-cloth gores, one tint each per course, closed by
+  // stitched tape along the gore seams; the seams converge on the heads.
+  // Gores are centred on the flanks so the painted IDs sit inside one gore.
+  const gores = tier === "low" ? 8 : 10, seamPhase = Math.PI / 2 + Math.PI / gores;
+  if (!tankProfile) tankProfile = (() => {
+    const h = (T.t1 - T.t0) / 2, mid = (T.t0 + T.t1) / 2, dome = T.r * .44, steps = { high: 6, mid: 5, low: 4 }[tier], out = [];
+    for (let j = 0; j <= steps; j++) { const a = j / steps * Math.PI / 2; out.push([T.r * Math.sin(a), mid - h + dome * (1 - Math.cos(a))]); }
+    for (let j = 0; j <= steps; j++) { const a = j / steps * Math.PI / 2; out.push([j === steps ? 0 : T.r * Math.cos(a), mid + h - dome + dome * Math.sin(a)]); }
+    return out;
+  })();
+  {
+    const flat = tank.geometry.index ? tank.geometry.toNonIndexed() : tank.geometry;
+    if (flat !== tank.geometry) tank.geometry.dispose();
+    const pos = flat.attributes.position, colors = new Float32Array(pos.count * 3), tint = new Color();
+    const z0 = tankProfile[0][1], z1 = tankProfile[tankProfile.length - 1][1], courses = Math.max(2, Math.round((z1 - z0) / 70));
+    for (let i = 0; i < pos.count; i += 3) {
+      let x = 0, y = 0, z = 0;
+      for (let k = 0; k < 3; k++) { x += pos.getX(i + k); y += pos.getY(i + k); z += pos.getZ(i + k); }
+      const phi = Math.atan2(x, -y), gore = Math.floor(MathUtils.euclideanModulo(phi - seamPhase, Math.PI * 2) / (Math.PI * 2 / gores));
+      const course = Math.floor(MathUtils.clamp((z / 3 + tank.position.z - z0) / (z1 - z0), 0, .999) * courses);
+      const tone = 1 + .02 * Math.sin(gore * 2.399 + course * 1.71 + index * .9) + .008 * Math.sin(course * 3.1 + gore);
+      tint.setRGB(tone, tone, tone * .996);
+      for (let k = 0; k < 3; k++) tint.toArray(colors, (i + k) * 3);
+    }
+    flat.setAttribute("color", new BufferAttribute(colors, 3));
+    tank.geometry = flat;
+    tank.material = betaGores;
+    const tapes = [], lift = tankProfile.map(([r, z]) => [r + .3, z - tank.position.z]);
+    for (let k = 0; k < gores; k++) {
+      const a = seamPhase + k * Math.PI * 2 / gores, w = 1.1 / Math.max(...lift.map((p) => p[0]));
+      tapes.push(lathe(lift, 1, a - w / 2, w));
+    }
+    const closures = mergedShipDetail(tapes, tape, "lh2-blanket-closures", 2);
+    closures.position.copy(tank.position);
+    closures.userData.distantOmit = true;
+    root.add(closures);
+  }
+  const tankRadiusAt = (z) => T.kind === "cone"
+    ? MathUtils.lerp(T.rRear, T.rFront, MathUtils.clamp((z - T.t0 - T.head) / (T.t1 - T.t0 - 2 * T.head), 0, 1))
+    : T.r;
+  const bands = [];
+  const shoulder0 = T.t0 + (T.kind === "cone" ? T.head : .44 * T.r), shoulder1 = T.t1 - (T.kind === "cone" ? T.head : .44 * T.r);
+  const bandCount = Math.max(2, Math.round((shoulder1 - shoulder0) / 34));
+  for (let j = 0; j <= bandCount; j++) {
+    const z = shoulder0 + (shoulder1 - shoulder0) * j / bandCount;
+    const g = new TorusGeometry(tankRadiusAt(z) + .25, j === 0 || j === bandCount ? 1.1 : .42, 4, seg + 8);
+    g.translate(0, 0, z);
+    bands.push(g);
+  }
+  root.add(mergedShipDetail(bands, steel, "tank-girth-bands", 2));
+  // Skirt struts carry thrust round the tank to the forward spine.
+  for (let k = 0; k < 3; k++) {
+    const a = chordAngles[k], rr = tankRadiusAt(shoulder0) + .6, rf = tankRadiusAt(shoulder1) + .6;
+    member(chord(k, tankRear + (T.kind === "cone" ? 0 : -4)), [rr * Math.cos(a), rr * Math.sin(a), shoulder0], 1.6, false);
+    member([rf * Math.cos(a), rf * Math.sin(a), shoulder1], chord(k, tankFront + 4), 1.6, false);
+  }
+
+  // 5. Radiator leaves: paired wings on rotated mounts. Their plan, root and
+  // swing come from the common shadow, so the opened V never leaves it.
+  const deployables = [];
+  const F = L.fins, finLength = F.f1 - F.f0, finZ = (F.f0 + F.f1) / 2;
+  for (const phi of S.fins) {
+    const frame = new Group();
+    frame.name = "radiator-mount-frame";
+    frame.rotation.z = phi;
+    root.add(frame);
+    const leaves = pairedRadiator({
+      owner: frame, side: 1, position: new Vector3(S.finRoot, 0, finZ), surface: radiatorSurface,
+      metal: steel, tier, width: F.s1, length: finLength, index,
+      front: 1, rear: F.s0 / F.s1, labelAt: Math.max(16, F.s1 * .42),
+    });
+    leaves.forEach((leaf) => (leaf.pivot.userData.swing = S.swing));
+    deployables.push(...leaves);
+    // Root posts from the carrying structure to the wing shaft housing.
+    const c = Math.cos(phi), s = Math.sin(phi), inner = S.finRoot - 28;
+    const base = S.finAt === "payload" ? (index === 3 ? 64 : 60) : rho;
+    for (const dz of [-finLength * .34, 0, finLength * .34])
+      member([c * base, s * base, finZ + dz], [c * (inner + 1), s * (inner + 1), finZ + dz], 2.1, false);
+  }
+
+  // 6. Payload, inside the cones from L.p0 forward.
+  const missionPayloads = [], payloadFrames = [];
+  const payloadRole = ["heavy-cargo", "crew-transfer", "spares-cassettes", "pressure-modules", "settlement-equipment"][index];
+  const zp = (L.p0 + L.p1) / 2;
+  let payloadTop, payloadHalf, payloadBottom;
+  if (S.name === "rack") {
+    // One column of four tiers, two bays deep: the tall gap left by four
+    // reactors in a row. The forward top slot is empty, its rails exposed.
+    const pitch = 38, ys = [0, 1, 2, 3].map((k) => (k - 1.5) * pitch), bays = [L.p0 + 52, L.p0 + 148];
+    for (const y of [...ys.map((v) => v - 18.5), ys[3] + 18.5])
+      for (const side of [-1, 1]) add(3, side * 25, y, zp, 3.2, 3.2, 196);
+    for (const z of [L.p0 + 3, L.p0 + 100, L.p0 + 193]) {
+      for (const side of [-1, 1]) add(3, side * 25, 0, z, 3.6, 4 * pitch + 3.2, 3.6);
+      for (const y of [...ys.map((v) => v - 18.5), ys[3] + 18.5]) add(3, 0, y, z, 50, 2.6, 2.6);
+    }
+    let slot = 0;
+    for (const [k, y] of ys.entries())
+      for (const [j, z] of bays.entries()) {
+        add(0, -19, y - 15.2, z, 4, 3, 88);
+        add(0, 19, y - 15.2, z, 4, 3, 88);
+        if (k === 3 && j === 1) {
+          add(1, 0, y - 15.8, z + 44, 14, 4, 3);
+          continue;
+        }
+        add(2, 0, y + 1.5, z, 44, 32, 88);
+        for (const dz of [-30, 30]) add(0, 0, y + 17.6, z + dz, 45, 2.3, 3.5);
+        add(1, 0, y + 1, z + 44.4, 14, 7, 1.2);
+        missionPayloads.push({ role: payloadRole, position: [0, y + 1.5, z], size: [44, 32, 88], slot: slot++ });
+      }
+    payloadTop = ys[3] + 20.3; payloadHalf = 27; payloadBottom = ys[0] - 20.3;
+    payloadFrames.push({ position: [0, ys[0] - 18.5, zp], rotation: [0, 0, 0, 1], size: [50, 196], footprint: [] });
+    for (const side of [-1, 1])
+      for (const y of [ys[0] - 18.5, ys[3] + 18.5]) member([0, 0, L.p0 - 2], [side * 25, y, L.p0 + 3], 1.5, false);
+  } else if (S.name === "module") {
+    // HAB-01: the removable pressure vessel, held by two collars to a dorsal
+    // and a ventral strongback that also carry the radiator wings.
+    const radius = 45, length = 454;
+    const module = part("pressure-module", pressureVesselGeometry(radius, length, tier), ivory, 0, 0, zp);
+    module.userData.moduleCount = 1;
+    const fittings = pressureVesselFittings(radius, length, tier);
+    for (const dz of [-144, 144]) {
+      const profile = [[44.2, -6], [47, -6], [49, -4], [49, 4], [47, 6], [44.2, 6], [44.2, -6]];
+      const collar = new LatheGeometry(profile.map(([r, d]) => new Vector2(r, d)), tier === "low" ? 16 : 32);
+      collar.rotateX(Math.PI / 2);
+      collar.translate(0, 0, dz);
+      fittings.push(collar);
+      for (const side of [-1, 1]) add(0, 0, side * 53.5, zp + dz, 16, 9, 20);
+    }
+    const face = new CylinderGeometry(25, 27, 5, tier === "low" ? 16 : 32);
+    face.rotateX(Math.PI / 2);
+    face.translate(0, 0, length / 2 - 1.7);
+    fittings.push(face);
+    const clamps = mergedShipDetail(fittings, steel, "pressure-module-welds", 1);
+    clamps.position.copy(module.position);
+    root.add(clamps);
+    // Debris shield, as on station modules: thin bumper panels stood off the
+    // vessel wall in a grid, one tint per panel, left open under the collars.
+    const around = tier === "low" ? 10 : 16, cyl = length / 2 - radius * .44;
+    const rows = Math.round(2 * cyl / 30), pitch = 2 * cyl / rows, gap = .5 / radius, panels = [], shade = new Color();
+    for (let j = 0; j < rows; j++) {
+      const z0 = -cyl + j * pitch + .5, z1 = z0 + pitch - 1;
+      if ([-144, 144].some((c) => z1 > c - 7.5 && z0 < c + 7.5)) continue;
+      for (let k = 0; k < around; k++) {
+        const g = lathe([[radius + .2, z0], [radius + 1, z0 + .55], [radius + 1, z1 - .55], [radius + .2, z1]],
+          tier === "low" ? 2 : 3, k * Math.PI * 2 / around + gap, Math.PI * 2 / around - 2 * gap);
+        const tone = 1 + .028 * Math.sin(j * 2.399 + k * 1.37) + .01 * Math.sin(k * 4.1 - j);
+        shade.setRGB(tone, tone, tone * .995);
+        colorize(g, () => shade.getHex());
+        panels.push(g);
+      }
+    }
+    const debrisShield = mergedShipDetail(panels, debris, "pressure-module-debris-panels", 1);
+    debrisShield.position.copy(module.position);
+    root.add(debrisShield);
+    for (const side of [-1, 1]) add(3, 0, side * 61, zp, 10, 10, 430);
+    // Four thermosyphon piles for the P4 foundation ride stowed under the module.
+    if (tier !== "low")
+      for (const x of [-21, 21])
+        for (const dz of [-95, 95]) {
+          member([x, -58, zp + dz - 70], [x, -58, zp + dz + 70], 3.2, false);
+          for (let f = 0; f < 5; f++) add(4, x, -58, zp + dz + 52 + f * 4, 13, 13, 1.2);
+          add(0, x, -58, zp + dz - 40, 9, 9, 6);
+        }
+    missionPayloads.push({ role: payloadRole, position: [0, 0, zp], size: [radius * 2, radius * 2, length] });
+    payloadFrames.push({ position: [0, -61, zp], rotation: [0, 0, 0, 1], size: [10, 430], footprint: [] });
+    payloadTop = 66; payloadHalf = 49; payloadBottom = -66;
+    for (let k = 0; k < 6; k++) {
+      const a = k * Math.PI / 3 + Math.PI / 6;
+      member(chord(k % 3, L.p0), [44 * Math.cos(a), 44 * Math.sin(a), zp - length / 2 + 12], 1.6, false);
+    }
+    for (const side of [-1, 1]) member([0, side * rho, L.p0], [0, side * 61, zp - 215], 2.4, false);
+  } else {
+    // The open lifting gantry of the settlement plant, centred on the spine.
+    const y0 = -40, zg = zp;
+    const put = (m, dx, dy, dz, sx, sy, sz) => add(m, dx, y0 + dy, zg + dz, sx, sy, sz);
+    put(1, 0, 1, 0, 89, 6, 396);
+    for (const dx of [-39, 39]) put(0, dx, 6, 0, 6, 8, 394);
+    for (const dz of [-165, 165]) {
+      for (const dx of [-37, 37]) put(0, dx, 33, dz, 7, 61, 11);
+      put(0, 0, 62, dz, 81, 9, 12);
+    }
+    put(0, 0, 64, 0, 15, 15, 354);
+    const eyes = [];
+    for (const dz of [-110, 110]) {
+      const eye = new TorusGeometry(7, 2, 6, tier === "low" ? 12 : 18);
+      eye.translate(0, y0 + 76, zg + dz);
+      eyes.push(eye);
+    }
+    root.add(mergedShipDetail(eyes, steel, "skid-hoist-eyes", 1));
+    put(2, 0, 27, -110, 65, 43, 95);
+    put(1, 34, 27, -110, 2.4, 34, 85);
+    for (let j = 0; j < 9; j++) put(0, 36.2, 27, -144 + j * 8.5, 4.4, 32, 2.8);
+    for (const dx of [-20, 20]) {
+      member([dx, y0 + 15, zg - 65], [dx, y0 + 15, zg + 144], 3, false);
+      for (const dz of [-63, 141]) put(3, dx, 15, dz, 10, 10, 7);
+    }
+    put(1, 0, 15, 146, 57, 20, 20);
+    // Corner rails close the box section the diagonal wings are rooted on.
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) add(3, sx * 44, sy * 40, zg, 5, 5, 400);
+    for (const dz of [-165, -55, 55, 165])
+      for (const sx of [-1, 1]) add(3, sx * 44, 0, zg + dz, 5, 80, 5);
+    missionPayloads.push({ role: payloadRole, position: [0, y0 + 32, zg], size: [89, 64, 396] });
+    payloadFrames.push({ position: [0, y0, zg], rotation: [0, 0, 0, 1], size: [89, 396], footprint: [] });
+    payloadTop = 42; payloadHalf = 47; payloadBottom = -42;
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) member(chord(sy > 0 ? 0 : sx > 0 ? 2 : 1, L.p0), [sx * 44, sy * 40, L.p0 + 2], 1.6, false);
+  }
+
+  // 7. Cabin: the only crewed volume, as far from the reactors as the ship
+  // goes, seated on the payload's forward end. X03 keeps its forward V cabin;
+  // X04 and X05 keep the horizontal panoramic band.
+  const panoramic = S.cabin === "panoramic";
+  const plan = panoramic
+    ? [[-35, -15], [35, -15], [38, -8], [38, 9], [0, 22], [-38, 9], [-38, -8]]
+    : [[-34, -16], [34, -16], [34, 6], [0, 18], [-34, 6]];
+  const cabinZ = L.p1 - 24, base = payloadTop + 1;
+  const windowBottom = base + 9, windowTop = windowBottom + 8, roof = windowTop + 3.4;
+  const prism = (bottom, top) => {
+    const shape = new Shape(plan.map(([x, z]) => new Vector2(x, -z)));
+    const g = new ExtrudeGeometry(shape, { depth: top - bottom, bevelEnabled: false, steps: 1 });
+    g.rotateX(-Math.PI / 2);
+    g.translate(0, bottom, cabinZ);
+    return g;
+  };
+  const shell = boxUV(mergeGeometries([prism(base, windowBottom), prism(windowTop, roof)]), 1 / 40);
+  part(panoramic ? "panoramic-bridge-shell" : "forward-service-cabin-shell", shell, ivory);
+  const cx = plan.reduce((v, p) => v + p[0], 0) / plan.length, cz = plan.reduce((v, p) => v + p[1], 0) / plan.length;
+  const glassPos = [], wallPos = [];
+  for (let i = 0; i < plan.length; i++) {
+    let a = plan[i], b = plan[(i + 1) % plan.length];
+    const nx = b[1] - a[1], nz = -(b[0] - a[0]);
+    if (nx * ((a[0] + b[0]) / 2 - cx) + nz * ((a[1] + b[1]) / 2 - cz) < 0) [a, b] = [b, a];
+    const outward = [b[1] - a[1], -(b[0] - a[0])];
+    const glazed = panoramic || outward[1] > 1e-3 && Math.abs(outward[1]) > Math.abs(outward[0]) * .3;
+    const quad = [[a[0], windowBottom, a[1]], [b[0], windowBottom, b[1]], [b[0], windowTop, b[1]], [a[0], windowTop, a[1]]]
+      .map(([x, y, z]) => [x, y, cabinZ + z]);
+    (glazed ? glassPos : wallPos).push(...quad[0], ...quad[2], ...quad[1], ...quad[0], ...quad[3], ...quad[2]);
+    add(0, a[0], (windowBottom + windowTop) / 2, cabinZ + a[1], 1.6, windowTop - windowBottom, 1.6);
+  }
+  for (const [positions, material, name] of [[glassPos, glazing, panoramic ? "panoramic-bridge-glazing" : "v-bridge-forward-glazing"],
+    [wallPos, ivory, "cabin-window-band-wall"]]) {
+    if (!positions.length) continue;
+    const g = new BufferGeometry();
+    g.setAttribute("position", new Float32BufferAttribute(positions, 3));
+    g.computeVertexNormals();
+    const uv = [];
+    for (let i = 0; i < positions.length / 3; i++) uv.push(positions[i * 3] / 40, positions[i * 3 + 1] / 40);
+    g.setAttribute("uv", new Float32BufferAttribute(uv, 2));
+    part(name, g, material);
+  }
+  member([0, roof, cabinZ - 6], [0, roof + 14, cabinZ - 6], 1, true);
+  const dish = new Mesh(new SphereGeometry(6, 12, 6, 0, Math.PI * 2, 0, 0.9), steel);
+  dish.rotation.x = Math.PI / 2;
+  dish.position.set(0, roof + 9, cabinZ - 6);
+  dish.name = "cabin-antenna-dish";
+  root.add(dish);
+  const bridgeProfile = { base, roof, deck: base, panoramic, horizontalCoverageDegrees: panoramic ? 360 : 70,
+    eyeY: (windowBottom + windowTop) / 2, windowBottom, windowTop, windowFacets: plan.length, cargoRoof: payloadTop,
+    sightlineClearance: windowBottom - payloadTop };
+
+  // 8. Bow bumper: two spaced ceramic-fabric walls with an ice layer between,
+  // covering the payload and the cabin up to its window band.
+  const hw = payloadHalf + 10, top = windowBottom - 1, bottom = payloadBottom - 10;
+  const corner = Math.min(hw, (top - bottom) / 2) * (capsule ? .82 : .45);
+  const outline = (inset) => {
+    const shape = new Shape(), l = -hw + inset, r = hw - inset, b = bottom + inset, t = top - inset, c = corner - inset;
+    shape.moveTo(l + c, b);
+    shape.lineTo(r - c, b); shape.absarc(r - c, b + c, c, -Math.PI / 2, 0, false);
+    shape.lineTo(r, t - c); shape.absarc(r - c, t - c, c, 0, Math.PI / 2, false);
+    shape.lineTo(l + c, t); shape.absarc(l + c, t - c, c, Math.PI / 2, Math.PI, false);
+    shape.lineTo(l, b + c); shape.absarc(l + c, b + c, c, Math.PI, 1.5 * Math.PI, false);
+    return shape;
+  };
+  const wall = (inset, depth, z) => boxUV(new ExtrudeGeometry(outline(inset), { depth, bevelEnabled: false, curveSegments: tier === "low" ? 4 : 8 })
+    .translate(0, 0, z), 1 / 90);
+  const bumperZ = L.p1 + 4;
+  part("bumper-rear-wall", wall(0, 2.4, bumperZ), quilt);
+  part("bumper-ice-layer", wall(3.5, 6, bumperZ + 5), ice);
+  const front = part("bumper-front-wall", wall(0, 1.6, bumperZ + 20), quilt);
+  // A titanium channel holds the front blankets' edge; the upper and lower
+  // blankets meet at one stitched seam between the painted lines.
+  {
+    const rim = outline(-.5);
+    rim.holes.push(outline(2.2));
+    const frame = new ExtrudeGeometry(rim, { depth: 3, bevelEnabled: false, curveSegments: tier === "low" ? 4 : 8 });
+    part("bumper-edge-frame", boxUV(frame.translate(0, 0, bumperZ + 19.2), 1 / 40), ti);
+    add(4, 0, (top + bottom) / 2, bumperZ + 21.85, 2 * hw - 5, 1.3, .5);
+  }
+  for (const [x, y] of [[-hw + 8, bottom + 8], [hw - 8, bottom + 8], [-hw + 8, top - 8], [hw - 8, top - 8], [0, bottom + 4], [0, top - 4]])
+    member([x, y, bumperZ + 2.4], [x, y, bumperZ + 20], 1.2, true);
+  for (const [x, y] of [[-hw * .6, bottom + 14], [hw * .6, bottom + 14], [-hw * .6, top - 14], [hw * .6, top - 14]])
+    member([x, y, L.p1 - 6], [x, y, bumperZ], 1.6, false);
+
+  // 9. Ventral docking seat behind the bumper; RCS at the bow and on the shield beam.
+  const seatZ = L.p1 - 46, seatY = payloadBottom - 3;
+  const hatchFrame = new Group();
+  hatchFrame.name = "integrated-docking-seat";
+  hatchFrame.position.set(0, seatY, seatZ);
+  for (const [geometry, material, y, name] of [
+    [new CylinderGeometry(16, 16, 2.2, tier === "low" ? 24 : 40), steel, -1.5, "docking-seat"],
+    [new CylinderGeometry(12, 12, 2.5, tier === "low" ? 24 : 40), dark, -3, "docking-hatch"],
+    [new CylinderGeometry(11, 11, 0.9, tier === "low" ? 24 : 40), ivory, -4.4, "recessed-docking-pressure-door"]]) {
+    const m = new Mesh(geometry, material);
+    m.name = name;
+    m.position.y = y;
+    m.castShadow = m.receiveShadow = true;
+    hatchFrame.add(m);
+  }
+  const collar = new Mesh(new TorusGeometry(13.4, 1, 6, tier === "low" ? 24 : 40), steel);
+  collar.rotation.x = Math.PI / 2;
+  collar.position.y = -3.5;
+  hatchFrame.add(collar);
+  root.add(hatchFrame);
+  add(3, 0, (seatY + payloadBottom) / 2 + 1, seatZ, 30, Math.max(3, payloadBottom - seatY + 2), 30);
+  const maxX = Math.max(...E.map((e) => Math.abs(e.x)));
+  const outer = Math.max(...E.map((e) => Math.abs(e.x) + spineUmbra(e, e.shieldFront)));
+  const jetProfile = capsule ? "capsule" : "escort";
+  const jets = createAttitudeJets(root, tier, [[cabinZ, payloadHalf + 4], [beamZ + 10, outer + 4]], jetProfile);
+  for (const side of [-1, 1]) {
+    member([side * maxX, 0, beamZ], [side * (outer + 2), 0, beamZ + 10], 2.2, false);
+    add(3, side * (outer + 1), 0, beamZ + 10, 6, 7, 12);
+  }
+
+  // 10. Batches.
+  boxMaterials.forEach((material, i) => {
+    for (const [list, fine] of [[boxes[i], false], [fineBoxes[i], true]]) {
+      if (!list.length) continue;
+      let mesh;
+      if (!fine && (material === steel || material === ti)) mesh = formedMemberBatch(list, material, tier);
+      else {
+        mesh = new InstancedMesh(fine ? new BoxGeometry(1, 1, 1) : kit.box, material, list.length);
+        list.forEach((m, j) => mesh.setMatrixAt(j, m));
+        mesh.computeBoundingSphere();
+      }
+      mesh.castShadow = mesh.receiveShadow = true;
+      if (fine) mesh.userData.distantOmit = true;
+      root.add(mesh);
+    }
+  });
+  for (const [list, fine] of [[members, false], [fineMembers, true]]) {
+    if (!list.length) continue;
+    const mesh = new InstancedMesh(new CylinderGeometry(1, 1, 1, tier === "low" ? 6 : 8), fine ? ti : coated, list.length);
+    list.forEach((m, j) => mesh.setMatrixAt(j, m));
+    mesh.name = fine ? "spine-bracing" : "spine-chords";
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.computeBoundingSphere();
+    if (fine) mesh.userData.distantOmit = true;
+    root.add(mesh);
+  }
+
+  // 11. Markings, projected onto the parts that carry them.
+  root.updateMatrixWorld(true);
+  const b = markingBatch(root, tier);
+  const tankLength = T.t1 - T.t0, tankMid = (T.t0 + T.t1) / 2 + (T.kind === "cone" ? tankLength * .18 : 0);
+  for (const side of [-1, 1]) {
+    b.project(id, [tank], [0, 6, tankMid], [0, 0, -side], [0, 1, 0], tankLength * .5, tankLength * .072, true);
+    b.project("TERRAFORMING_PROJECT", [tank], [0, -9, tankMid], [0, 0, -side], [0, 1, 0], tankLength * .62, tankLength * .03, true);
+  }
+  b.project(id, [front], [0, (top + bottom) / 2 + (top - bottom) * .18, bumperZ + 24], [1, 0, 0], [0, 1, 0], hw * 1.3, hw * .2, true);
+  b.project(index % 2 ? "F2406" : "F3108", [front], [0, (top + bottom) / 2 - (top - bottom) * .2, bumperZ + 24], [1, 0, 0], [0, 1, 0], hw * .7, hw * .2, true);
+  b.project(S.name === "rack" ? "SUPPLY / SERVICE" : "HABITAT / SERVICE", [tank], [0, 0, tankMid], [1, 0, 0], [0, 0, -1],
+    tankLength * .45, Math.min(14, tankLength * .05), true);
+  b.finish();
+
+  root.userData = {
+    engineOutlets: outlets,
+    joints: [],
+    bridgeProfile,
+    serviceBays: S.name === "rack" ? 8 : 0,
+    accessHatches: 1,
+    panels: 0,
+    instances: [...boxes, ...fineBoxes].reduce((n, v) => n + v.length, 0) + members.length + fineMembers.length,
+    jets,
+    kind: capsule ? "habitat" : "migration",
+    payloadRole,
+    missionPayloads,
+    payloadFrames,
+    deployables,
+    spine: { shadowHalfAngle: 11.8, node: L.node, payload: [L.p0, L.p1], tank: T, fins: F, bow: L.bow },
+  };
+  updateWingDrives(root);
+  return root;
+}
+
 function createFleet(tier, count = 5, readableAccess = false) {
   // Physical surface response: ceramic shielding, recessed metal and MLI.
   const toon = (color, extra = {}) =>
@@ -41940,6 +43004,7 @@ function createFleet(tier, count = 5, readableAccess = false) {
     return outlets;
   };
   const create = (index) => {
+    if (SPINE_SHIPS.has(index)) return createSpineShip(index, tier, { sternLayouts, steel, dark, ivory, radiatorSurface, bellMetal, refractory, box });
     const root = new Group();
     root.name = `ark-${index + 1}`;
     const rand = rng(719 + index * 101),
@@ -43077,6 +44142,45 @@ function createFleet(tier, count = 5, readableAccess = false) {
       crewDock.quaternion.setFromUnitVectors(new Vector3(0, -1, 0), normal);
       crewDock.position.set(width - 1, 0, station);
       crewDock.scale.setScalar(1.22);
+            // M4 water wall (2026-12-09): the crew decks between the radiator roots and
+            // the ACCESS marking sit behind a quilted water jacket on both side walls,
+            // standing proud of the hull plates (which sit 1.2 units out).
+            {
+              const zs = [-205, -189.5, -174, -158.5, -143, -127.5, -112];
+              const rows = 3, per = tier === "low" ? 3 : 5, pos = [], uvs = [], index = [];
+              for (const side of [-1, 1])
+                for (let c = 0; c < zs.length - 1; c++)
+                  for (let r = 0; r < rows; r++) {
+                    const base = pos.length / 3;
+                    for (let j = 0; j <= per; j++)
+                      for (let i = 0; i <= per; i++) {
+                        const u = i / per, t = j / per;
+                        const z = MathUtils.lerp(zs[c] + 0.6, zs[c + 1] - 0.6, u);
+                        const v = 0.05 + (0.9 * (r + MathUtils.lerp(0.04, 0.96, t))) / rows;
+                        const { w, h } = section(z), dw = section(z + 0.5).w - section(z - 0.5).w;
+                        const n = new Vector3(side, 0, -dw).normalize();
+                        const lift = 1.35 + 1.0 * Math.sin(Math.PI * u) * Math.sin(Math.PI * t);
+                        const px = side * w + n.x * lift, py = MathUtils.lerp(0.42 * h, -0.45 * h, v), pz = z + n.z * lift;
+                        pos.push(px, py, pz);
+                        uvs.push(pz / 40, py / 40);
+                      }
+                    for (let j = 0; j < per; j++)
+                      for (let i = 0; i < per; i++) {
+                        const a = base + j * (per + 1) + i, b = a + per + 1;
+                        if (side > 0) index.push(a, a + 1, b, a + 1, b + 1, b);
+                        else index.push(a, b, a + 1, a + 1, b, b + 1);
+                      }
+                  }
+              const g = new BufferGeometry();
+              g.setAttribute("position", new Float32BufferAttribute(pos, 3));
+              g.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
+              g.setIndex(index);
+              g.computeVertexNormals();
+              const jacket = new Mesh(g, ivory);
+              jacket.name = "crew-deck-water-wall";
+              jacket.castShadow = jacket.receiveShadow = true;
+              root.add(jacket);
+            }
       root.add(crewDock);
     }
     const deployables = [];
@@ -47291,8 +48395,10 @@ var ARRIVAL_FLEET_AT = 82;
 var ARRIVAL_GROUND_AT = 102;
 var arrivalStoryTime = (t) => t < ARRIVAL_FLEET_AT ? 68 + (t - 68) * (14 / (ARRIVAL_FLEET_AT - 68)) : t < ARRIVAL_GROUND_AT ? 82 + (t - ARRIVAL_FLEET_AT) * (26 / (ARRIVAL_GROUND_AT - ARRIVAL_FLEET_AT)) : t + 108 - ARRIVAL_GROUND_AT;
 var arrivalShot = (t) => t < ARRIVAL_FLEET_AT ? "surface-overhead" : t < ARRIVAL_GROUND_AT ? "surface-fleet" : "surface";
-var arrivalSpeedRatio = [1.08, 0.1, 2.5, 0.55, 1.75, 0.36];
-var arrivalFormation = [[-390, 300, 850, 1.25], [620, 640, 2700, 0.7], [1320, 640, 3700, 0.65], [-1160, 340, 3200, 0.55], [220, 920, 4100, 0.6], [-330, 270, 2400, 1.7]];
+// 2026-12-10: TR-X03..X05 fly a nearer, slower-closing line so they read at
+// planet 4 (they were 4.7-6.7 km out when the ground shot ended).
+var arrivalSpeedRatio = [1.08, 0.1, 0.9, 0.75, 0.8, 0.36];
+var arrivalFormation = [[-390, 300, 850, 1.25], [620, 640, 2700, 0.7], [950, 166, 1507, 0.796], [-1000, 48, 1597, 0.674], [420, 355, 1945, 0.735], [-330, 270, 2400, 1.7]];
 var flightLength = Math.hypot(780, 1500);
 var flightX = 780 / flightLength;
 var flightZ = 1500 / flightLength;
@@ -66360,11 +67466,114 @@ function createHabitatWorld(scene2, surface, tier2, checkpoint, options = {}) {
     connections.push({ mesh, a: a.clone(), b: b.clone(), length: mesh.geometry.parameters.height });
     return mesh;
   }
+  // H3: one shared pile and one shared finned condenser (pipe + four radial fins).
+  const h3Pile = new CylinderGeometry(0.3, 0.3, 5, tier2 === "low" ? 8 : 14);
+  const h3Radiator = (() => {
+    const parts = [new CylinderGeometry(0.11, 0.11, 3.2, tier2 === "low" ? 6 : 10)];
+    for (let k = 0; k < 4; k++) {
+      const fin = new BoxGeometry(0.03, 2.8, 0.42).translate(0, -0.1, 0.32);
+      parts.push(fin.rotateY((k * Math.PI) / 2 + Math.PI / 4));
+    }
+    const flat = parts.map((g) => (g.index ? g.toNonIndexed() : g));
+    const count = flat.reduce((n, g) => n + g.attributes.position.count, 0);
+    const pos = new Float32Array(count * 3), nor = new Float32Array(count * 3);
+    let at = 0;
+    for (const g of flat) {
+      pos.set(g.attributes.position.array, at * 3);
+      nor.set(g.attributes.normal.array, at * 3);
+      at += g.attributes.position.count;
+    }
+    const out = new BufferGeometry();
+    out.setAttribute("position", new BufferAttribute(pos, 3));
+    out.setAttribute("normal", new BufferAttribute(nor, 3));
+    return out;
+  })();
+  // White silicate radiator coat: high emittance, low solar absorptance, neutral.
+  const h3Fin = new MeshStandardMaterial({ color: 13619408, roughness: 0.74, metalness: 0.04 });
   const modulePoints = [
     [-1408, 3278],
     [-1377, 3302]
   ];
   const lamps = [];
+  // M4 water wall (2026-12-09). Water is the most hydrogen-rich shield a crew can
+  // make on site: heavy cosmic-ray ions break into light fragments with little
+  // secondary radiation. HAB-01 wears a quilted 0.2 m water jacket. It travels
+  // dry and is filled on P4 from the recovered basin water; the waterline rises
+  // level under gravity, and the walls are full before the crew may land.
+  const JACKET_R = 4.02, JACKET_RISE = 0.16;
+  const waterJackets = [];
+  const jacketGeometry = (() => {
+    const per = tier2 === "low" ? 2 : tier2 === "high" ? 5 : 4, ring = 24 * per;
+    const segments = [
+      [-11.75, -10.6, -9.45, -8.3],
+      [-7.7, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 7.7],
+      [8.3, 9.45, 10.6, 11.75],
+    ];
+    // Window bays: the two cells above the +X waterline at each window station.
+    const windowRows = new Set([-5.5, -4.5, -0.5, 0.5, 4.5, 5.5]);
+    const pos = [], nor = [], cell = [], index = [];
+    for (const bounds of segments) {
+      const base = pos.length / 3, rows = (bounds.length - 1) * per;
+      for (let j = 0; j <= rows; j++) {
+        const k = Math.min(bounds.length - 2, Math.floor(j / per)), t = j / per - k;
+        const z = bounds[k] + (bounds[k + 1] - bounds[k]) * t;
+        const bay = windowRows.has((bounds[k] + bounds[k + 1]) / 2);
+        for (let i = 0; i <= ring; i++) {
+          const a = (i / ring) * Math.PI * 2, c = Math.min(23, Math.floor(i / per));
+          pos.push(JACKET_R * Math.sin(a), -JACKET_R * Math.cos(a), z);
+          nor.push(Math.sin(a), -Math.cos(a), 0);
+          cell.push(i / per, j / per, bay && (c === 6 || c === 7) ? 1 : 0);
+        }
+      }
+      for (let j = 0; j < rows; j++)
+        for (let i = 0; i < ring; i++) {
+          const a = base + j * (ring + 1) + i, b = a + ring + 1;
+          index.push(a, a + 1, b, a + 1, b + 1, b);
+        }
+    }
+    const g = new BufferGeometry();
+    g.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute("normal", new BufferAttribute(new Float32Array(nor), 3));
+    g.setAttribute("jacketCell", new BufferAttribute(new Float32Array(cell), 3));
+    g.setIndex(index);
+    g.computeBoundingSphere();
+    return g;
+  })();
+  function waterJacket() {
+    const level = { value: -JACKET_R - 1 };
+    const material = new MeshStandardMaterial({ color: 0xc6c9c7, roughness: 0.84, metalness: 0.02 });
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.jacketLevel = level;
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", `#include <common>
+attribute vec3 jacketCell; uniform float jacketLevel; varying vec3 vJacket; varying float vJacketBay;`)
+        .replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>
+vec2 jf = fract(jacketCell.xy);
+float jFill = smoothstep(-.12, .12, jacketLevel - position.y) * (1. - jacketCell.z);
+float ju = sin(3.14159265 * jf.x), jv = sin(3.14159265 * jf.y), jRise = ${JACKET_RISE.toFixed(3)} * jFill;
+vec3 jr = normalize(vec3(position.xy, 0.)), jt = vec3(-jr.y, jr.x, 0.);
+objectNormal = normalize(jr - jRise * 3.14159265 * cos(3.14159265 * jf.x) * jv / ${(2 * Math.PI * JACKET_R / 24).toFixed(4)} * jt
+  - jRise * 3.14159265 * ju * cos(3.14159265 * jf.y) / 1.06 * vec3(0., 0., 1.));
+vJacket = vec3(jacketCell.xy, jFill); vJacketBay = jacketCell.z;`)
+        .replace("#include <begin_vertex>", `#include <begin_vertex>
+transformed += jr * (jRise * ju * jv);`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", `#include <common>
+varying vec3 vJacket; varying float vJacketBay;`)
+        .replace("#include <color_fragment>", `#include <color_fragment>
+vec2 jq = fract(vJacket.xy);
+float jSeam = 1. - smoothstep(.015, .06, min(min(jq.x, 1. - jq.x), min(jq.y, 1. - jq.y)));
+// Filled cells: P4 water seen through the translucent bladder reads dark and glossy.
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.16, .2, .225), vJacket.z * .8);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.2, .22, .23), vJacketBay);
+diffuseColor.rgb *= 1. - .36 * jSeam;`)
+        .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
+roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`);
+    };
+    material.customProgramCacheKey = () => "m4-water-jacket-" + tier2;
+    material.userData.jacketLevel = level;
+    return { material, level };
+  }
   for (const [x, z] of modulePoints) {
     const y = surface.heightAt(x, z) + 4;
     const first = group.children.length;
@@ -66391,6 +67600,15 @@ function createHabitatWorld(scene2, surface, tier2, checkpoint, options = {}) {
     }
     lamps.push(box(3, 0.7, 0.35, light, x, y + 1.5, z - 12.25));
     box(7, 0.8, 16, dark, x, y + 4, z);
+    {
+      const jacket = waterJacket();
+      const mesh = new Mesh(jacketGeometry, jacket.material);
+      mesh.name = "hab-01-water-wall";
+      mesh.position.set(x, y, z);
+      mesh.castShadow = mesh.receiveShadow = true;
+      group.add(mesh);
+      waterJackets.push(jacket.level);
+    }
     for (const dz2 of [-5, 0, 5])
       box(0.3, 1.9, 2, glass, x + 3.9, y + 1, z + dz2);
     payloadSince(first, new Vector3(x, y, z), `sealed-habitat-${payloads.length + 1}`);
@@ -66398,9 +67616,25 @@ function createHabitatWorld(scene2, surface, tier2, checkpoint, options = {}) {
     foundation.name = "anchored-module-foundation";
     group.add(foundation);
     foundations.push(foundation);
+    // H3: thermosyphon piles. Each pile holds a sealed two-phase loop: in winter
+    // the fluid condenses in the finned radiator, which stands outboard of the
+    // hull in open sky, and runs back down as liquid, pulling heat out of the
+    // frozen ground; in summer the loop stalls. The module rides on an air gap,
+    // so its floor heat is radiated away instead of melting the ground under it.
     for (const dz2 of [-9, 9]) {
       box(10, 0.8, 3, dark, x, y - 3, z + dz2, foundation);
-      for (const dx2 of [-3, 3]) box(0.9, 5, 1, metal, x + dx2, y - 4.8, z + dz2, foundation);
+      for (const dx2 of [-4.62, 4.62]) {
+        const pile = new Mesh(h3Pile, metal);
+        pile.position.set(x + dx2, y - 5.9, z + dz2);
+        pile.userData.top = -3.4;
+        pile.castShadow = pile.receiveShadow = true;
+        foundation.add(pile);
+        const radiator = new Mesh(h3Radiator, h3Fin);
+        radiator.position.set(x + dx2, y - 1.0, z + dz2);
+        radiator.userData.fixed = true;
+        radiator.castShadow = radiator.receiveShadow = true;
+        foundation.add(radiator);
+      }
     }
   }
   const px2 = -1430, pz2 = 3294, py2 = surface.heightAt(px2, pz2);
@@ -66541,6 +67775,14 @@ function createHabitatWorld(scene2, surface, tier2, checkpoint, options = {}) {
     light.emissiveIntensity =
       time < 64 ? 0 : 0.14 * Math.min(1, (time - 64) / 18);
     gauge.scale.y = 0.08 + Math.min(1, display.state.stored / 65) * 0.92;
+    // M4: the first 18 units of recovered water (the settlement threshold) fill
+    // module 1, then module 2. A thin annulus filled to arc fraction f has its
+    // level at -R cos(pi f). Once the threshold event exists the walls stay full.
+    const recovered = display.state.eventAt !== null ? 1 : Math.min(1, (display.state.pumped || 0) / 18);
+    for (let i = 0; i < waterJackets.length; i++) {
+      const f = MathUtils.clamp(recovered * waterJackets.length - i, 0, 1);
+      waterJackets[i].value = -(JACKET_R + 0.15) * Math.cos(Math.PI * f);
+    }
   }
   function frame(camera2, blend = 1, liveTarget = null) {
     const p = smooth5(blend);
@@ -67714,7 +68956,7 @@ function createQ3Mobility(T, hull, rig, tier = "mid") {
   hull.add(group);
   const finish = (color, metalness, roughness) => new T.MeshStandardMaterial({color, metalness, roughness});
   const graphite = finish(0x363a3b,.48,.76), metal = finish(0x7e8584,.70,.48);
-  const ceramic = finish(0xb5b4a9,.43,.64), cleats = finish(0x525759,.65,.58);
+  const ceramic = finish(0xb3b3b3,.43,.64), cleats = finish(0xb4b0a8,.35,.55);
   function instances(name, geometry, material, count = 4) {
     const m = new T.InstancedMesh(geometry, material, count);
     m.name = name;
@@ -67733,7 +68975,7 @@ function createQ3Mobility(T, hull, rig, tier = "mid") {
     [.34,-halfWidth+.04],[.49,-halfWidth],[.64,-halfWidth+.035],[.703,-.14],
     [.703,.14],[.64,halfWidth-.035],[.49,halfWidth],[.34,halfWidth-.04],
     [.34,-halfWidth+.04],
-  ]),graphite);
+  ]),nitiTyreMaterial(T, { radius: .703, cells: 56, tier }));
   const hub = instances("q3-drive-hub",lathe([
     [0,-.246],[.24,-.246],[.37,-.18],[.39,-.13],[.39,.13],[.37,.18],[.24,.246],[0,.246],
   ]),metal);
@@ -67870,7 +69112,7 @@ return { createQ3Mobility };
 
 // works/first_dawn/maintenance-vehicle.js
 const { createMaintenanceVehicle } = (() => {
-const T = { BoxGeometry, BufferGeometry, CanvasTexture, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, MathUtils, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, SRGBColorSpace, Vector3 };
+const T = { BoxGeometry, BufferGeometry, CanvasTexture, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, SRGBColorSpace, SphereGeometry, Vector3 };
 // The approved second scale sheet gives 315:185 relative to the 2.54-unit TR-R01.
 const MODEL_SCALE = 2.54 * (315 / 185) / 4.49;
 const WHEEL_RADIUS = .51, HALF_TRACK = .95, HALF_WHEELBASE = 1.45;
@@ -67898,11 +69140,14 @@ function createMaintenanceVehicle(tier = "mid", id = "TR-W01") {
   const v = (x, y, z) => new T.Vector3(x, y, z);
   const material = (color, roughness, metalness) =>
     new T.MeshStandardMaterial({color, roughness, metalness});
-  const enamel = material(0xc8c4b6, .56, .26);
+  const enamel = material(0xc4c4c4, .56, .26);
   const panel = settlementFinish(enamel, tier, .004);
   const frame = material(0x414646, .61, .48);
   const steel = material(0x929390, .39, .69);
   const rubber = material(0x393b38, .83, .04);
+  // H2: woven NiTi carcass and titanium chevrons replace the rubber tyre.
+  const niti = nitiTyreMaterial(T, { radius: .487, cells: 40, tier });
+  const chevron = material(0xb4b0a8, .55, .35);
   const seal = material(0x222724, .79, .09);
   const copper = material(0x9e8652, .47, .54);
   const glass = material(0x303f43, .19, .34);
@@ -67911,6 +69156,11 @@ function createMaintenanceVehicle(tier = "mid", id = "TR-W01") {
   glass.side = T.DoubleSide;
   glass.depthWrite = false;
   const lamp = material(0xbec6bc, .28, .27);
+  // M6 suitport cab (2026-12-09). Stacked thick panes read as a dark, glossy,
+  // almost opaque block; the suit outer layer is a matte woven white.
+  const thick = material(0x141c1f, .12, .38);
+  const fabric = material(0xd8d8d2, .86, .02);
+  const visor = material(0x3a301a, .14, .86);
 
   // Batch fixed hardware per moving owner and finish. Links and wheel hubs can
   // still articulate, without an individual draw for each lug or screw.
@@ -67971,7 +69221,6 @@ function createMaintenanceVehicle(tier = "mid", id = "TR-W01") {
   for (const side of [-1, 1]) {
     block(group, frame, side * .65, .62, .04, .18, .25, 4.15);
     block(group, frame, side * .79, .89, .02, .27, .12, 4.18);
-    block(group, steel, side * .94, .72, -.40, .26, .08, .64);
     for (const z of [-HALF_WHEELBASE, HALF_WHEELBASE]) {
       strut(group, frame, v(side * .46, .82, z - .25), v(side * .91, .51, z), .063);
       strut(group, steel, v(side * .67, 1.03, z + .27), v(side * .87, .54, z), .049);
@@ -68020,26 +69269,76 @@ function createMaintenanceVehicle(tier = "mid", id = "TR-W01") {
     rectangle(.055,.075,.16,.89,seal); rectangle(.925,.945,.16,.89,seal);
     rectangle(.075,.925,.16,.89,glass);
   }
+  // M6: the pressure cabin keeps only what the crew needs to see. Two small
+  // thick ports face forward, and one work bay on the service side (+X) cants
+  // its pane downward to the ground and the front wheel. Every pane is a
+  // pressure, thermal and radiation weak point, so the rest of the shell is solid.
+  function facetFrame(corners, normal) {
+    const [a,b,c,d] = corners;
+    const n = b.clone().sub(a).cross(d.clone().sub(a)).normalize();
+    if (n.dot(normal) < 0) n.negate();
+    const du = b.clone().sub(a).normalize(), dh = d.clone().sub(a).normalize();
+    const p = (u,h,o=0) => a.clone().lerp(b,u).lerp(d.clone().lerp(c,u),h).addScaledVector(n,o);
+    const width = (a.distanceTo(b)+d.distanceTo(c))/2, height = (a.distanceTo(d)+b.distanceTo(c))/2;
+    return {n,du,dh,p,width,height};
+  }
+  function quad(finish, q, out) { face(group, finish, q, out); }
+  // A pane framed by a rim and a seal line, on any four corners.
+  function pane(corners, out, rim) {
+    const [a,b,c,d] = corners;
+    const span = (a.distanceTo(b)+d.distanceTo(c))/2, rise = (a.distanceTo(d)+b.distanceTo(c))/2;
+    const ru = rim/span, rh = rim/rise, su = .014/span, sh = .014/rise;
+    const p = (u,h) => a.clone().lerp(b,u).lerp(d.clone().lerp(c,u),h);
+    const rect = (u0,u1,h0,h1,finish) => quad(finish,[p(u0,h0),p(u1,h0),p(u1,h1),p(u0,h1)],out);
+    rect(0,1,0,rh,enamel); rect(0,1,1-rh,1,enamel); rect(0,ru,rh,1-rh,enamel); rect(1-ru,1,rh,1-rh,enamel);
+    rect(ru,1-ru,rh,rh+sh,seal); rect(ru,1-ru,1-rh-sh,1-rh,seal);
+    rect(ru,ru+su,rh+sh,1-rh-sh,seal); rect(1-ru-su,1-ru,rh+sh,1-rh-sh,seal);
+    rect(ru+su,1-ru-su,rh+sh,1-rh-sh,thick);
+  }
+  // Thick port: a deep bezel stands proud of the shell and the pane stack sits
+  // back at the wall, so its depth shows at every oblique view.
+  function port(corners, normal, u0,u1,h0,h1) {
+    const {n,du,dh,p,width,height} = facetFrame(corners,normal);
+    const depth = .085, eu = .05/width, eh = .05/height;
+    const U0=u0-eu, U1=u1+eu, H0=h0-eh, H1=h1+eh;
+    const at = (u,h,o) => p(u,h,o);
+    for (const [a0,a1,b0,b1] of [[U0,U1,H0,h0],[U0,U1,h1,H1],[U0,u0,h0,h1],[u1,U1,h0,h1]])
+      quad(steel,[at(a0,b0,depth),at(a1,b0,depth),at(a1,b1,depth),at(a0,b1,depth)],n);
+    const skirt = (ua,ha,ub,hb,out,o0,o1,finish) =>
+      quad(finish,[at(ua,ha,o0),at(ub,hb,o0),at(ub,hb,o1),at(ua,ha,o1)],out);
+    skirt(U0,H0,U1,H0,dh.clone().negate(),.002,depth,frame); skirt(U0,H1,U1,H1,dh,.002,depth,frame);
+    skirt(U0,H0,U0,H1,du.clone().negate(),.002,depth,frame); skirt(U1,H0,U1,H1,du,.002,depth,frame);
+    skirt(u0,h0,u1,h0,dh,.006,depth,seal); skirt(u0,h1,u1,h1,dh.clone().negate(),.006,depth,seal);
+    skirt(u0,h0,u0,h1,du,.006,depth,seal); skirt(u1,h0,u1,h1,du.clone().negate(),.006,depth,seal);
+    quad(thick,[at(u0,h0,.006),at(u1,h0,.006),at(u1,h1,.006),at(u0,h1,.006)],n);
+  }
+  // Work bay: the hood projects at its head, so the pane looks out and down.
+  function workBay(corners, normal, u0,u1,h0,h1) {
+    const {n,du,dh,p,height} = facetFrame(corners,normal);
+    const D = .26, lh = (h1-h0)*height;
+    const A=p(u0,h0,.003), B=p(u1,h0,.003), C=p(u1,h1,D), E=p(u0,h1,D), F=p(u1,h1,.003), G=p(u0,h1,.003);
+    const look = n.clone().multiplyScalar(lh).addScaledVector(dh,-D);
+    quad(enamel,[G,F,C,E],dh);
+    quad(enamel,[A,G,E,E],du.clone().negate()); quad(enamel,[B,C,F,F],du);
+    quad(frame,[E.clone().addScaledVector(dh,.022),C.clone().addScaledVector(dh,.022),C,E],look);
+    pane([A,B,C,E],look,.045);
+    quad(frame,[p(u0-.02,h0-.035,.004),p(u1+.02,h0-.035,.004),p(u1+.02,h0,.004),p(u0-.02,h0,.004)],n);
+  }
   for (let i=0; i<6; i++) {
     const j = (i+1)%6, normal = v((belt[i].x+belt[j].x)/2,0,(belt[i].z+belt[j].z)/2+1.08);
     face(group,panel,[sill[i],sill[j],belt[j],belt[i]],normal,"shell");
     face(group,enamel,[roof[i],roof[j],crown[j],crown[i]],normal);
     const wall = [belt[i],belt[j],roof[j],roof[i]];
-    if (i === 0 || i === 1 || i === 5) window(wall,normal);
-    else if (i === 2 || i === 4) {
-      // Split the lateral facet for the fixed side glazing and the pressure hatch.
-      const t = i === 2 ? .57 : .43;
-      const low = belt[i].clone().lerp(belt[j],t), high = roof[i].clone().lerp(roof[j],t);
-      const first = [belt[i],low,high,roof[i]], last = [low,belt[j],roof[j],high];
-      window(i===2 ? first : last,normal);
-      face(group,enamel,i===2 ? last : first,normal);
-    } else face(group,panel,wall,normal,"shell");
+    face(group,panel,wall,normal,"shell");
+    if (i === 0) for (const [u0,u1] of [[.17,.41],[.59,.83]]) port(wall,normal,u0,u1,.40,.78);
+    if (i === 2) workBay(wall,normal,.10,.42,.30,.82);
   }
   face(group,panel,[crown[0],crown[1],crown[2],crown[5]],up,"shell");
   face(group,panel,[crown[5],crown[2],crown[3],crown[4]],up,"shell");
   block(group, frame, 0, 1.01, -2.22, 1.33, .11, .16);
-  block(group,frame,0,1.135,-2.259,.51,.12,.042);
-  for(let i=0;i<7;i++) block(group,steel,-.20+i*.067,1.135,-2.286,.017,.076,.013);
+  // H2: no air intake. A closed white panel with a narrow sensor strip.
+  block(group,panel,0,1.135,-2.252,.51,.12,.03,"cover");
+  block(group,seal,0,1.135,-2.27,.34,.026,.008);
   for (const side of [-1,1]){
     const a=v(side*.52,.99,-2.23), b=v(side*.52,.90,-2.26), c=v(side*.40,.90,-2.26);
     strut(group,steel,a,b,.025);strut(group,steel,b,c,.025);strut(group,steel,c,v(side*.40,.99,-2.23),.025);
@@ -68059,17 +69358,54 @@ function createMaintenanceVehicle(tier = "mid", id = "TR-W01") {
     const door = (y,z,inset) => v(side*(.91-(y-1.29)*.107+inset),y,z);
     const hatch = (finish, y0,y1,z0,z1,inset,skin) =>
       face(group,finish,[door(y0,z0,inset),door(y0,z1,inset),door(y1,z1,inset),door(y1,z0,inset)],normal,skin);
-    hatch(seal,1.08,2.008,-.67,-.08,.013);
-    hatch(panel,1.105,1.983,-.645,-.105,.019,"hatch");
-    hatch(frame,1.874,1.943,-.50,-.23,.023);
-    for (const y of [1.25,1.82]) drum(group,steel,door(y,-.11,.025).x,y,-.11,.035,.10,"y",8);
-    block(group, frame, side*.88,1.49,-.55,.06,.04,.12);
+    // M6 suitport: the suit hangs on the hull and its backpack is the hatch.
+    // The crew climbs into it from the cabin, so no airlock volume is vented and
+    // the suit's dusty outer layer never enters the cabin. Aft end of each side:
+    // the rear wall is taken by the deck and the folded arm.
+    hatch(seal,1.12,1.95,-.72,-.03,.013);
+    hatch(frame,1.15,1.92,-.69,-.06,.019);
+    hatch(panel,1.185,1.885,-.655,-.095,.022,"hatch");
+    const lean = side*.106, wall = door(1.54,-.375,.022);
+    const place = new T.Matrix4().makeTranslation(wall.x,wall.y,wall.z)
+      .multiply(new T.Matrix4().makeRotationZ(lean))
+      .multiply(new T.Matrix4().makeRotationY(side > 0 ? 0 : Math.PI))
+      .multiply(new T.Matrix4().makeScale(.95,.95,.95));
+    // Suit parts in a frame where +X leaves the hull, +Y runs up the wall.
+    const wear = (finish, g, x, y, z) => add(group, finish, g.translate(x, y, z).applyMatrix4(place));
+    const limb = (finish, a, b, r) => {
+      const d = b.clone().sub(a), g = new T.CylinderGeometry(r, r*.92, d.length(), round);
+      g.applyQuaternion(new T.Quaternion().setFromUnitVectors(up, d.clone().normalize()));
+      wear(finish, g, ...a.clone().lerp(b,.5).toArray());
+    };
+    const ball = (finish, r, x, y, z, ws = round, hs = Math.max(6, round >> 1)) =>
+      wear(finish, new T.SphereGeometry(r, ws, hs), x, y, z);
+    wear(fabric, new T.BoxGeometry(.22,.64,.50), .13,-.01,0);
+    wear(frame, new T.BoxGeometry(.03,.56,.44), .255,-.01,0);
+    wear(fabric, new T.CylinderGeometry(.27,.24,.58,round).scale(.62,1,1), .38,.02,0);
+    wear(frame, new T.BoxGeometry(.08,.12,.22), .56,.04,0);
+    for (const s of [-1,1]) {
+      wear(steel, new T.CylinderGeometry(.085,.085,.06,round).rotateX(Math.PI/2), .38,.20,s*.29);
+      limb(fabric, v(.38,.20,s*.33), v(.42,-.12,s*.35), .075);
+      limb(fabric, v(.42,-.12,s*.35), v(.49,-.36,s*.33), .066);
+      wear(frame, new T.CylinderGeometry(.07,.07,.04,round), .495,-.37,s*.33);
+      ball(frame, .07, .51,-.43,s*.32);
+      limb(fabric, v(.38,-.48,s*.12), v(.40,-.90,s*.13), .095);
+      wear(frame, new T.CylinderGeometry(.092,.092,.035,round), .40,-.90,s*.13);
+      limb(fabric, v(.40,-.90,s*.13), v(.40,-1.20,s*.13), .085);
+      wear(frame, new T.BoxGeometry(.31,.12,.17), .45,-1.26,s*.13);
+    }
+    wear(steel, new T.CylinderGeometry(.15,.15,.05,round), .38,.29,0);
+    ball(fabric, .165, .38,.45,0);
+    wear(visor, new T.SphereGeometry(.172, round, Math.max(6, round >> 1), Math.PI-1.0, 2.0, .9, 1.15), .38,.45,0);
+    wear(frame, new T.CylinderGeometry(.22,.22,.04,round).scale(.75,1,1), .38,-.27,0);
+    wear(fabric, new T.CylinderGeometry(.23,.21,.22,round).scale(.66,1,1), .38,-.38,0);
     block(group, frame, side*.52,1.13,-2.235,.29,.105,.065);
     block(group, lamp, side*.52,1.14,-2.274,.21,.062,.019);
   }
-  // One compact thermal-control box behind the cab, with actual slatted vents.
+  // One compact thermal-control box behind the cab. H2: its radiator faces the
+  // sky under white louvres; heat leaves by radiation, there is no air to blow.
   block(group, panel, -.42,1.65,.38,.82,.29,.53,"cover");
-  for (let i=0; i<6; i++) block(group, frame,-.72+i*.114,1.65,.654,.063,.15,.023);
+  for (let i=0; i<6; i++) add(group, enamel, new T.BoxGeometry(.74,.012,.075).rotateX(-.5), -.42,1.812,.165+i*.086);
 
   // Recessed umbilical reel. Its drum runs fore-aft, so the cable turns and
   // connector collar can both be read from the service side.
@@ -68092,7 +69428,7 @@ function createMaintenanceVehicle(tier = "mid", id = "TR-W01") {
     for (let j=0;j<profile.length-1;j++) {
       const [x,r]=profile[j],[xx,rr]=profile[j+1];
       const normal = v(r-rr,-(xx-x)*Math.cos(a),(xx-x)*Math.sin(a));
-      face(wheel,rubber,[ringPoint(x,r,a),ringPoint(xx,rr,a),ringPoint(xx,rr,b),ringPoint(x,r,b)],normal);
+      face(wheel,niti,[ringPoint(x,r,a),ringPoint(xx,rr,a),ringPoint(xx,rr,b),ringPoint(x,r,b)],normal);
     }
     for (const side of [-1,1]) {
       const arc=(b-a)*.45, lead=(b-a)*.30;
@@ -68100,11 +69436,11 @@ function createMaintenanceVehicle(tier = "mid", id = "TR-W01") {
         ringPoint(side*.14,.449,a+lead+arc),ringPoint(side*.009,.487,a+arc)];
       const top=[ringPoint(side*.009,WHEEL_RADIUS,a),ringPoint(side*.142,.477,a+lead),
         ringPoint(side*.142,.477,a+lead+arc),ringPoint(side*.009,WHEEL_RADIUS,a+arc)];
-      face(wheel, rubber,top,ringPoint(side*.25,1,a));
+      face(wheel, chevron,top,ringPoint(side*.25,1,a));
       for(let j=0;j<4;j++){
         const k=(j+1)%4, inside=top[0].clone().lerp(top[2],.5);
         const normal=top[j].clone().lerp(top[k],.5).sub(inside);
-        face(wheel,rubber,[inner[j],inner[k],top[k],top[j]],normal);
+        face(wheel,chevron,[inner[j],inner[k],top[k],top[j]],normal);
       }
     }
   }
@@ -68198,7 +69534,7 @@ function createMaintenanceVehicle(tier = "mid", id = "TR-W01") {
     const ink=new T.MeshStandardMaterial({map,transparent:true,depthWrite:false,roughness:.83});
     for(const side of [-1,1]) {
       const id=new T.Mesh(new T.PlaneGeometry(.39,.099),ink);
-      id.position.set(side*.912,1.28,-.87);
+      id.position.set(side*.913,1.30,-1.12);
       id.rotation.y=side*Math.PI/2;
       id.userData.blueprintOmit=true;
       group.add(id);
@@ -68553,9 +69889,9 @@ var smooth6 = (x) => {
 var schedule = [
   { start: 1.5, duration: 69, z: -150, x: 50, y: 20, scale: 1.6 },
   { start: 4, duration: 70, z: -1400, x: -800, y: 220, scale: 0.65 },
-  { start: 6, duration: 72, z: -1750, x: 1050, y: 420, scale: 0.74 },
-  { start: 8, duration: 73, z: -2500, x: -1620, y: 80, scale: 0.6 },
-  { start: 9.5, duration: 74, z: -3200, x: 1830, y: 490, scale: 0.62 },
+  { start: 6, duration: 72, z: -1750, x: 1050, y: 420, scale: 0.906 },
+  { start: 8, duration: 73, z: -2500, x: -1620, y: 80, scale: 0.735 },
+  { start: 9.5, duration: 74, z: -3200, x: 1830, y: 490, scale: 0.759 },
   { start: 3, duration: 92, z: -4100, x: -1250, y: 620, scale: 2.8 }
 ];
 var motion = schedule.map(() => ({ approach: 0, deploy: 0 }));

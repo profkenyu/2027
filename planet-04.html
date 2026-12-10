@@ -29555,7 +29555,7 @@ function createRoverContact(rover, heightAt) {
     if (instant) rover.group.quaternion.copy(rotation);
     else if (dt > 0)
       rover.group.quaternion.slerp(rotation, 1 - Math.exp(-9 * dt));
-    const targetY = mean + rover.wheelRadius - my;
+    const targetY = mean + rover.wheelRadius * (1 - WHEEL_SAG_P4) - my;
     rover.group.position.x = position.x;
     rover.group.position.z = position.z;
     if (instant) rover.group.position.y = targetY;
@@ -29578,7 +29578,7 @@ function createRoverContact(rover, heightAt) {
         .applyQuaternion(rover.group.quaternion)
         .add(rover.group.position);
       heights[i] = wheelHubHeight(heightAt, center.x, center.z, forward.x, forward.z,
-        axle.x, axle.y, axle.z, rover.wheelRadius, shoulder);
+        axle.x, axle.y, axle.z, rover.wheelRadius * (1 - WHEEL_SAG_P4), shoulder);
       const required = heights[i] - center.y + rover.group.position.y;
       minimum = Math.max(minimum, required - rover.wheelTravel * supportTravel);
       maximum = Math.min(maximum, required + rover.wheelTravel * supportTravel);
@@ -33414,6 +33414,8 @@ function h2DropRoverGrille(g, b) {
 function h2RoverFront(group, meshes, tier2) {
   const white = sourceMaterial({ rgb: [0.738, 0.738, 0.738], profile: "white", roughness: 0.7, metalness: 0.2 }, tier2);
   const sapphire = flightMaterial([0.01, 0.035, 0.052], "glass", tier2);
+  const louvre = edsMaterial(sourceMaterial({ rgb: [0.738, 0.738, 0.738], profile: "white", roughness: 0.7, metalness: 0.2 }, tier2), 1.24 * 0.17, true, false);
+  const optics = edsMaterial(flightMaterial([0.01, 0.035, 0.052], "glass", tier2), 1.24 * 0.17, false, true);
   const W = 1.24, LEN = 1.96;
   const part = (geometry, material, x, y, z, rx = 0) => {
     geometry.rotateX(rx);
@@ -33425,14 +33427,66 @@ function h2RoverFront(group, meshes, tier2) {
     return m;
   };
   part(new BoxGeometry(W * 0.52, 0.213, 0.03), white, 0, -0.006, -LEN * 0.606);
-  part(new BoxGeometry(W * 0.34, 0.034, 0.008), sapphire, 0, 0.03, -LEN * 0.606 - 0.019);
+  part(new BoxGeometry(W * 0.34, 0.034, 0.008), optics, 0, 0.03, -LEN * 0.606 - 0.019);
   for (const x of [-W * 0.2, W * 0.2])
-    part(new CylinderGeometry(0.018, 0.018, 0.01, 16), sapphire, x, -0.045, -LEN * 0.606 - 0.018, Math.PI / 2);
-  part(new BoxGeometry(W * 0.34, 0.008, LEN * 0.2), white, 0, 0.205, -LEN * 0.205);
+    part(new CylinderGeometry(0.018, 0.018, 0.01, 16), optics, x, -0.045, -LEN * 0.606 - 0.018, Math.PI / 2);
+  part(new BoxGeometry(W * 0.34, 0.008, LEN * 0.2), louvre, 0, 0.205, -LEN * 0.205);
   for (let i = 0; i < 7; i++)
-    part(new BoxGeometry(W * 0.32, 0.004, 0.05), white, 0, 0.221, -LEN * (0.12 + i * 0.029), -0.45);
+    part(new BoxGeometry(W * 0.32, 0.004, 0.05), louvre, 0, 0.221, -LEN * (0.12 + i * 0.029), -0.45);
 }
 // Lathe profile of the survey wheel carcass (radius / R, axle / width).
+// M1 wheel deflection (2026-12-09). Static deflection d = m*g/k is linear in surface
+// gravity; the site uses half of the proposal mockup's exaggerated scale:
+// d = 0.0643*g*R, so on P4 (0.8 g) d = 0.0514 R = 15 mm for R = 0.29 m.
+var WHEEL_SAG_P4 = 0.0643 * 0.8;
+function wheelSagGLSL(R) {
+  return `vec3 wheelSag(vec3 p){vec3 dn=(vec4(0.,-1.,0.,0.)*modelMatrix).xyz;vec2 d2=normalize(dn.yz+vec2(-1e-5,0.));
+  float r=max(length(p.yz),1e-5);float c=dot(p.yz,d2)/r;float s=min(1.,${(1 - WHEEL_SAG_P4).toFixed(5)}/max(c,1e-3));
+  float f=smoothstep(${(0.64 * R).toFixed(5)},${(0.88 * R).toFixed(5)},r);float k=1.-f*(1.-s);
+  return vec3(p.x*(1.+.6*f*(1.-s)),p.yz*k);}`;
+}
+// Carcass and chevrons flatten onto a contact plane R - d below the hub (rim rigid).
+function sagWheelMaterial(material, R, key) {
+  const base = material.onBeforeCompile;
+  material.onBeforeCompile = function (shader, renderer2) {
+    base.call(this, shader, renderer2);
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\n" + wheelSagGLSL(R))
+      .replace("vHullPosition=position;", "vHullPosition=position;\ntransformed=wheelSag(transformed);");
+  };
+  material.customProgramCacheKey = () => key;
+  return material;
+}
+// M5 electrodynamic dust shield. Transparent electrode lines in the sensor glass and
+// the sky-facing louvres carry a travelling wave that walks the dust off sideways.
+var EDS_P4 = { front: { value: -1 }, active: { value: 0 }, recover: { value: 1 }, dust: { value: 0.1 } };
+function edsMaterial(material, halfWidth, up, glass) {
+  const base = material.onBeforeCompile, key = material.customProgramCacheKey();
+  material.onBeforeCompile = function (shader, renderer2) {
+    base.call(this, shader, renderer2);
+    shader.uniforms.edsFront = EDS_P4.front;
+    shader.uniforms.edsActive = EDS_P4.active;
+    shader.uniforms.edsRecover = EDS_P4.recover;
+    shader.uniforms.edsDust = EDS_P4.dust;
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying float vEdsUp;")
+      .replace("vHullPosition=position;", "vHullPosition=position;\nvEdsUp=normalize(mat3(modelMatrix)*objectNormal).y;");
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>",
+      "#include <common>\nvarying float vEdsUp;\nuniform float edsFront,edsActive,edsRecover,edsDust;")
+      .replace("#include <color_fragment>", `#include <color_fragment>
+      {
+        float edsS=abs(vHullPosition.x)/${halfWidth.toFixed(4)};
+        float tu=vHullPosition.x/.012,tw=fwidth(tu),td=abs(fract(tu)-.5);
+        diffuseColor.rgb*=1.-(1.-smoothstep(.06,.06+tw,td))*(1.-smoothstep(.25,.5,tw))*.09;
+        float lie=${up ? "pow(max(vEdsUp,0.),2.)" : "1."};
+        float cleared=1.-smoothstep(edsFront-.05,edsFront+.03,edsS);
+        float q=(edsS-edsFront-.06)/.05;
+        float live=mix(1.,.1,cleared)*(1.+1.1*exp(-q*q));
+        float cover=clamp(lie*edsDust*mix(mix(.1,1.,edsRecover),live,edsActive),0.,.85)*${glass ? "0.7" : "1.0"};
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.36,.31,.26)*${glass ? "0.62" : "1.0"},cover);
+      }`);
+  };
+  material.customProgramCacheKey = () => key + "-eds";
+  return material;
+}
 const H2_CARCASS = [[0.64, 0.48], [0.73, 0.54], [0.83, 0.57], [0.89, 0.5], [0.91, 0.41]];
 function h2NiTiTread(mesh, R, tier2) {
   const W = 0.285, g = mesh.geometry, p = g.attributes.position.array;
@@ -33461,9 +33515,9 @@ function h2NiTiTread(mesh, R, tier2) {
       .replace("#include <alphatest_fragment>", `#include <alphatest_fragment>
       diffuseColor.rgb *= nitiWeave(vHullPosition, ${R0.toFixed(5)}, ${pitch.toFixed(5)}, .2, ${cut});`);
   };
-  niti.customProgramCacheKey = () => `flight-niti-v1-${cut}`;
+  sagWheelMaterial(niti, R, `flight-niti-v2-${cut}-sag`);
   niti.name = "niti-woven-tyre";
-  const chevron = h1Tune(flightMaterial([0.42, 0.4, 0.38], "metal", tier2, "titanium"), "titanium");
+  const chevron = sagWheelMaterial(h1Tune(flightMaterial([0.42, 0.4, 0.38], "metal", tier2, "titanium"), "titanium"), R, "flight-chevron-sag-" + tier2);
   chevron.vertexColors = true;
   const cleat = new Mesh(split(cleats), chevron);
   cleat.castShadow = cleat.receiveShadow = true;
@@ -53424,6 +53478,7 @@ var initialCamera = new Vector3();
 var initialTarget = new Vector3();
 var bayCamera = new Vector3();
 var bayTarget = new Vector3();
+var edsCamera = new Vector3(), edsTarget = new Vector3();
 var readout = document.getElementById("readout");
 var controls = document.getElementById("controls");
 var intro = document.getElementById("intro");
@@ -53651,6 +53706,10 @@ function placeRover(dt = 0, snap = false) {
   roverContact ??= createRoverContact(rover, roverHeightAt);
   roverContact.update(position, forward, dt, snap);
   rover.spin(travel, Math.atan2(-forward.x, -forward.z), snap);
+  // Dust builds with the survey distance; the shielded surfaces stay clean after the run.
+  EDS_P4.dust.value = Math.min(0.5, 0.1 + travel / 500);
+  EDS_P4.recover.value = departurePhases.has(state.phase) || state.phase === "dock" ? 0 : 1;
+  if (state.phase !== "align") EDS_P4.active.value = 0;
   const phase = state.phase, time = state.phaseTime;
   const deployment = phase === "survey" ? MathUtils.smoothstep(time, 0, 1.4)
     : phase === "return" ? 1 : phase === "align" ? 1 - MathUtils.smoothstep(time, 0, 2.2) : 0;
@@ -53842,7 +53901,16 @@ function update(dt, draw = true) {
     forward.set(Math.sin(angle), 0, Math.cos(angle));
     if (state.phaseTime >= 3) {
       forward.set(0, 0, 1);
-      setPhase("dock");
+      // M5: the dust shield runs once at the ramp foot, before the rover drives up.
+      const t = state.phaseTime;
+      EDS_P4.active.value = 1;
+      EDS_P4.front.value = -0.1 + 1.4 * MathUtils.smootherstep(t, 4.2, 6.4);
+      message("먼지 차폐 전극 작동", "센서창 · 방열 루버의 먼지 제거 · 경사로 진입 전");
+      if (t >= 7.2) {
+        EDS_P4.active.value = 0;
+        EDS_P4.front.value = -1;
+        setPhase("dock");
+      }
     }
   } else if (state.phase === "dock") {
     message("\uB85C\uBC84 \uC218\uB0A9\uC2E4 \uC9C4\uC785", "\uAD00\uCE21 \uC790\uB8CC \uD1B5\uD569 \xB7 \uB85C\uBC84 \uACE0\uC815 \uC900\uBE44");
@@ -53950,6 +54018,17 @@ function render(dt = 0, vehicleStateReady = false) {
     target.lerp(departureTarget, rise);
   }
 
+  if (state.phase === "align") {
+    // M5: hold on the sensor nose and the sky-facing louvres while the shield runs.
+    const w = MathUtils.smootherstep(state.phaseTime, 3, 4.1) * (1 - MathUtils.smootherstep(state.phaseTime, 6.5, 7.2));
+    if (w > 0) {
+      const g = surface.heightAt(position.x, position.z);
+      edsCamera.set(position.x + forward.x * 3.4 - forward.z * 2.2, g + 2.0, position.z + forward.z * 3.4 + forward.x * 2.2);
+      edsTarget.set(position.x + forward.x * 0.45, g + 0.3, position.z + forward.z * 0.45);
+      offset.lerp(edsCamera, w);
+      target.lerp(edsTarget, w);
+    }
+  }
   if (state.phase === "egress" || state.phase === "dock") {
     const fromHatch = Math.abs(position.z - (landing.z - 0.58));
     const proximity = 1 - MathUtils.smootherstep(fromHatch, 11, 17);

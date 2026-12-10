@@ -1915,6 +1915,40 @@ function buildCrewFerry(T, group, tier, legs) {
     shellGeometry(false),
     hullFinish,
   );
+  // M4 water wall (2026-12-09): two quilted water rings wrap the crew cabin, one
+  // under the window belt and one over the shoulder. The window belt and the
+  // door face stay rigid. The ferry is filled in orbit and lands full.
+  {
+    const wallFinish = material(0xe1e1db, 0.04, 0.66);
+    const per = { low: 3, mid: 4, high: 6 }[tier] ?? 4;
+    const rows = [[2.47, 2.85], [3.74, 4.1], [4.1, 4.46]];
+    const pos = [], indices = [];
+    const slopeAt = (y) => {
+      const a = Math.max(1.33, y - 0.05), b = Math.min(4.87, y + 0.05);
+      return (section(b) - section(a)) / (b - a);
+    };
+    for (let i = 0; i < sectors; i++) {
+      if (i >= 6 && i <= 9) continue;
+      for (const [y0, y1] of rows) {
+        const base = pos.length / 3;
+        for (let b = 0; b <= per; b++)
+          for (let a = 0; a <= per; a++) {
+            const u = a / per, v = b / per;
+            const t = ((i + 0.03 + 0.94 * u) * Math.PI * 2) / sectors;
+            const y = y0 + (y1 - y0) * (0.05 + 0.9 * v), r = section(y);
+            const n = new T.Vector3(Math.sin(t), -slopeAt(y), Math.cos(t)).normalize();
+            const lift = 0.012 + 0.085 * Math.sin(Math.PI * u) * Math.sin(Math.PI * v);
+            pos.push(r * Math.sin(t) + n.x * lift, y + n.y * lift, r * Math.cos(t) + n.z * lift);
+          }
+        for (let b = 0; b < per; b++)
+          for (let a = 0; a < per; a++) {
+            const q = base + b * (per + 1) + a, s = q + per + 1;
+            indices.push(q, q + 1, s + 1, q, s + 1, s);
+          }
+      }
+    }
+    mesh(cabin, "ferry-water-wall", surfaceGeometry(pos, indices), wallFinish);
+  }
   const disc = new T.CylinderGeometry(1, 1, 1, 16 * detail);
   part(disc, graphite, [0, 1.32, 0], [2.84, 0.12, 2.84]);
   // The four recessed throats sit clear of the air stair and lander feet.
@@ -37959,6 +37993,85 @@ function createHabitatWorld(scene, surface, tier2, checkpoint, options = {}) {
     [-1377, 3302]
   ];
   const lamps = [];
+  // M4 water wall (2026-12-09). Water is the most hydrogen-rich shield a crew can
+  // make on site: heavy cosmic-ray ions break into light fragments with little
+  // secondary radiation. HAB-01 wears a quilted 0.2 m water jacket. It travels
+  // dry and is filled on P4 from the recovered basin water; the waterline rises
+  // level under gravity, and the walls are full before the crew may land.
+  const JACKET_R = 4.02, JACKET_RISE = 0.16;
+  const waterJackets = [];
+  const jacketGeometry = (() => {
+    const per = tier2 === "low" ? 2 : tier2 === "high" ? 5 : 4, ring = 24 * per;
+    const segments = [
+      [-11.75, -10.6, -9.45, -8.3],
+      [-7.7, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 7.7],
+      [8.3, 9.45, 10.6, 11.75],
+    ];
+    // Window bays: the two cells above the +X waterline at each window station.
+    const windowRows = new Set([-5.5, -4.5, -0.5, 0.5, 4.5, 5.5]);
+    const pos = [], nor = [], cell = [], index = [];
+    for (const bounds of segments) {
+      const base = pos.length / 3, rows = (bounds.length - 1) * per;
+      for (let j = 0; j <= rows; j++) {
+        const k = Math.min(bounds.length - 2, Math.floor(j / per)), t = j / per - k;
+        const z = bounds[k] + (bounds[k + 1] - bounds[k]) * t;
+        const bay = windowRows.has((bounds[k] + bounds[k + 1]) / 2);
+        for (let i = 0; i <= ring; i++) {
+          const a = (i / ring) * Math.PI * 2, c = Math.min(23, Math.floor(i / per));
+          pos.push(JACKET_R * Math.sin(a), -JACKET_R * Math.cos(a), z);
+          nor.push(Math.sin(a), -Math.cos(a), 0);
+          cell.push(i / per, j / per, bay && (c === 6 || c === 7) ? 1 : 0);
+        }
+      }
+      for (let j = 0; j < rows; j++)
+        for (let i = 0; i < ring; i++) {
+          const a = base + j * (ring + 1) + i, b = a + ring + 1;
+          index.push(a, a + 1, b, a + 1, b + 1, b);
+        }
+    }
+    const g = new BufferGeometry();
+    g.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute("normal", new BufferAttribute(new Float32Array(nor), 3));
+    g.setAttribute("jacketCell", new BufferAttribute(new Float32Array(cell), 3));
+    g.setIndex(index);
+    g.computeBoundingSphere();
+    return g;
+  })();
+  function waterJacket() {
+    const level = { value: -JACKET_R - 1 };
+    const material = new MeshStandardMaterial({ color: 0xc6c9c7, roughness: 0.84, metalness: 0.02 });
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.jacketLevel = level;
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", `#include <common>
+attribute vec3 jacketCell; uniform float jacketLevel; varying vec3 vJacket; varying float vJacketBay;`)
+        .replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>
+vec2 jf = fract(jacketCell.xy);
+float jFill = smoothstep(-.12, .12, jacketLevel - position.y) * (1. - jacketCell.z);
+float ju = sin(3.14159265 * jf.x), jv = sin(3.14159265 * jf.y), jRise = ${JACKET_RISE.toFixed(3)} * jFill;
+vec3 jr = normalize(vec3(position.xy, 0.)), jt = vec3(-jr.y, jr.x, 0.);
+objectNormal = normalize(jr - jRise * 3.14159265 * cos(3.14159265 * jf.x) * jv / ${(2 * Math.PI * JACKET_R / 24).toFixed(4)} * jt
+  - jRise * 3.14159265 * ju * cos(3.14159265 * jf.y) / 1.06 * vec3(0., 0., 1.));
+vJacket = vec3(jacketCell.xy, jFill); vJacketBay = jacketCell.z;`)
+        .replace("#include <begin_vertex>", `#include <begin_vertex>
+transformed += jr * (jRise * ju * jv);`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", `#include <common>
+varying vec3 vJacket; varying float vJacketBay;`)
+        .replace("#include <color_fragment>", `#include <color_fragment>
+vec2 jq = fract(vJacket.xy);
+float jSeam = 1. - smoothstep(.015, .06, min(min(jq.x, 1. - jq.x), min(jq.y, 1. - jq.y)));
+// Filled cells: P4 water seen through the translucent bladder reads dark and glossy.
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.16, .2, .225), vJacket.z * .8);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.2, .22, .23), vJacketBay);
+diffuseColor.rgb *= 1. - .36 * jSeam;`)
+        .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
+roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`);
+    };
+    material.customProgramCacheKey = () => "m4-water-jacket-" + tier2;
+    material.userData.jacketLevel = level;
+    return { material, level };
+  }
   for (const [x, z] of modulePoints) {
     const y = surface.heightAt(x, z) + 4;
     const first = group.children.length;
@@ -37985,6 +38098,15 @@ function createHabitatWorld(scene, surface, tier2, checkpoint, options = {}) {
     }
     lamps.push(box(3, 0.7, 0.35, light, x, y + 1.5, z - 12.25));
     box(7, 0.8, 16, dark, x, y + 4, z);
+    {
+      const jacket = waterJacket();
+      const mesh = new Mesh(jacketGeometry, jacket.material);
+      mesh.name = "hab-01-water-wall";
+      mesh.position.set(x, y, z);
+      mesh.castShadow = mesh.receiveShadow = true;
+      group.add(mesh);
+      waterJackets.push(jacket.level);
+    }
     for (const dz2 of [-5, 0, 5])
       box(0.3, 1.9, 2, glass, x + 3.9, y + 1, z + dz2);
     payloadSince(first, new Vector3(x, y, z), `sealed-habitat-${payloads.length + 1}`);
@@ -38151,6 +38273,14 @@ function createHabitatWorld(scene, surface, tier2, checkpoint, options = {}) {
     light.emissiveIntensity =
       time < 64 ? 0 : 0.14 * Math.min(1, (time - 64) / 18);
     gauge.scale.y = 0.08 + Math.min(1, display.state.stored / 65) * 0.92;
+    // M4: the first 18 units of recovered water (the settlement threshold) fill
+    // module 1, then module 2. A thin annulus filled to arc fraction f has its
+    // level at -R cos(pi f). Once the threshold event exists the walls stay full.
+    const recovered = display.state.eventAt !== null ? 1 : Math.min(1, (display.state.pumped || 0) / 18);
+    for (let i = 0; i < waterJackets.length; i++) {
+      const f = MathUtils.clamp(recovered * waterJackets.length - i, 0, 1);
+      waterJackets[i].value = -(JACKET_R + 0.15) * Math.cos(Math.PI * f);
+    }
   }
   function frame(camera, blend = 1, liveTarget = null) {
     const p = smooth2(blend);
@@ -57864,7 +57994,7 @@ return { createQ3Mobility };
 
 // works/first_dawn/maintenance-vehicle.js
 const { createMaintenanceVehicle } = (() => {
-const T = { BoxGeometry, BufferGeometry, CanvasTexture, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, MathUtils, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, SRGBColorSpace, Vector3 };
+const T = { BoxGeometry, BufferGeometry, CanvasTexture, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, SRGBColorSpace, SphereGeometry, Vector3 };
 // The approved second scale sheet gives 315:185 relative to the 2.54-unit TR-R01.
 const MODEL_SCALE = 2.54 * (315 / 185) / 4.49;
 const WHEEL_RADIUS = .51, HALF_TRACK = .95, HALF_WHEELBASE = 1.45;
@@ -57908,6 +58038,11 @@ function createMaintenanceVehicle(tier = "mid", id = "TR-W01") {
   glass.side = T.DoubleSide;
   glass.depthWrite = false;
   const lamp = material(0xbec6bc, .28, .27);
+  // M6 suitport cab (2026-12-09). Stacked thick panes read as a dark, glossy,
+  // almost opaque block; the suit outer layer is a matte woven white.
+  const thick = material(0x141c1f, .12, .38);
+  const fabric = material(0xd8d8d2, .86, .02);
+  const visor = material(0x3a301a, .14, .86);
 
   // Batch fixed hardware per moving owner and finish. Links and wheel hubs can
   // still articulate, without an individual draw for each lug or screw.
@@ -57968,7 +58103,6 @@ function createMaintenanceVehicle(tier = "mid", id = "TR-W01") {
   for (const side of [-1, 1]) {
     block(group, frame, side * .65, .62, .04, .18, .25, 4.15);
     block(group, frame, side * .79, .89, .02, .27, .12, 4.18);
-    block(group, steel, side * .94, .72, -.40, .26, .08, .64);
     for (const z of [-HALF_WHEELBASE, HALF_WHEELBASE]) {
       strut(group, frame, v(side * .46, .82, z - .25), v(side * .91, .51, z), .063);
       strut(group, steel, v(side * .67, 1.03, z + .27), v(side * .87, .54, z), .049);
@@ -58017,20 +58151,69 @@ function createMaintenanceVehicle(tier = "mid", id = "TR-W01") {
     rectangle(.055,.075,.16,.89,seal); rectangle(.925,.945,.16,.89,seal);
     rectangle(.075,.925,.16,.89,glass);
   }
+  // M6: the pressure cabin keeps only what the crew needs to see. Two small
+  // thick ports face forward, and one work bay on the service side (+X) cants
+  // its pane downward to the ground and the front wheel. Every pane is a
+  // pressure, thermal and radiation weak point, so the rest of the shell is solid.
+  function facetFrame(corners, normal) {
+    const [a,b,c,d] = corners;
+    const n = b.clone().sub(a).cross(d.clone().sub(a)).normalize();
+    if (n.dot(normal) < 0) n.negate();
+    const du = b.clone().sub(a).normalize(), dh = d.clone().sub(a).normalize();
+    const p = (u,h,o=0) => a.clone().lerp(b,u).lerp(d.clone().lerp(c,u),h).addScaledVector(n,o);
+    const width = (a.distanceTo(b)+d.distanceTo(c))/2, height = (a.distanceTo(d)+b.distanceTo(c))/2;
+    return {n,du,dh,p,width,height};
+  }
+  function quad(finish, q, out) { face(group, finish, q, out); }
+  // A pane framed by a rim and a seal line, on any four corners.
+  function pane(corners, out, rim) {
+    const [a,b,c,d] = corners;
+    const span = (a.distanceTo(b)+d.distanceTo(c))/2, rise = (a.distanceTo(d)+b.distanceTo(c))/2;
+    const ru = rim/span, rh = rim/rise, su = .014/span, sh = .014/rise;
+    const p = (u,h) => a.clone().lerp(b,u).lerp(d.clone().lerp(c,u),h);
+    const rect = (u0,u1,h0,h1,finish) => quad(finish,[p(u0,h0),p(u1,h0),p(u1,h1),p(u0,h1)],out);
+    rect(0,1,0,rh,enamel); rect(0,1,1-rh,1,enamel); rect(0,ru,rh,1-rh,enamel); rect(1-ru,1,rh,1-rh,enamel);
+    rect(ru,1-ru,rh,rh+sh,seal); rect(ru,1-ru,1-rh-sh,1-rh,seal);
+    rect(ru,ru+su,rh+sh,1-rh-sh,seal); rect(1-ru-su,1-ru,rh+sh,1-rh-sh,seal);
+    rect(ru+su,1-ru-su,rh+sh,1-rh-sh,thick);
+  }
+  // Thick port: a deep bezel stands proud of the shell and the pane stack sits
+  // back at the wall, so its depth shows at every oblique view.
+  function port(corners, normal, u0,u1,h0,h1) {
+    const {n,du,dh,p,width,height} = facetFrame(corners,normal);
+    const depth = .085, eu = .05/width, eh = .05/height;
+    const U0=u0-eu, U1=u1+eu, H0=h0-eh, H1=h1+eh;
+    const at = (u,h,o) => p(u,h,o);
+    for (const [a0,a1,b0,b1] of [[U0,U1,H0,h0],[U0,U1,h1,H1],[U0,u0,h0,h1],[u1,U1,h0,h1]])
+      quad(steel,[at(a0,b0,depth),at(a1,b0,depth),at(a1,b1,depth),at(a0,b1,depth)],n);
+    const skirt = (ua,ha,ub,hb,out,o0,o1,finish) =>
+      quad(finish,[at(ua,ha,o0),at(ub,hb,o0),at(ub,hb,o1),at(ua,ha,o1)],out);
+    skirt(U0,H0,U1,H0,dh.clone().negate(),.002,depth,frame); skirt(U0,H1,U1,H1,dh,.002,depth,frame);
+    skirt(U0,H0,U0,H1,du.clone().negate(),.002,depth,frame); skirt(U1,H0,U1,H1,du,.002,depth,frame);
+    skirt(u0,h0,u1,h0,dh,.006,depth,seal); skirt(u0,h1,u1,h1,dh.clone().negate(),.006,depth,seal);
+    skirt(u0,h0,u0,h1,du,.006,depth,seal); skirt(u1,h0,u1,h1,du.clone().negate(),.006,depth,seal);
+    quad(thick,[at(u0,h0,.006),at(u1,h0,.006),at(u1,h1,.006),at(u0,h1,.006)],n);
+  }
+  // Work bay: the hood projects at its head, so the pane looks out and down.
+  function workBay(corners, normal, u0,u1,h0,h1) {
+    const {n,du,dh,p,height} = facetFrame(corners,normal);
+    const D = .26, lh = (h1-h0)*height;
+    const A=p(u0,h0,.003), B=p(u1,h0,.003), C=p(u1,h1,D), E=p(u0,h1,D), F=p(u1,h1,.003), G=p(u0,h1,.003);
+    const look = n.clone().multiplyScalar(lh).addScaledVector(dh,-D);
+    quad(enamel,[G,F,C,E],dh);
+    quad(enamel,[A,G,E,E],du.clone().negate()); quad(enamel,[B,C,F,F],du);
+    quad(frame,[E.clone().addScaledVector(dh,.022),C.clone().addScaledVector(dh,.022),C,E],look);
+    pane([A,B,C,E],look,.045);
+    quad(frame,[p(u0-.02,h0-.035,.004),p(u1+.02,h0-.035,.004),p(u1+.02,h0,.004),p(u0-.02,h0,.004)],n);
+  }
   for (let i=0; i<6; i++) {
     const j = (i+1)%6, normal = v((belt[i].x+belt[j].x)/2,0,(belt[i].z+belt[j].z)/2+1.08);
     face(group,panel,[sill[i],sill[j],belt[j],belt[i]],normal,"shell");
     face(group,enamel,[roof[i],roof[j],crown[j],crown[i]],normal);
     const wall = [belt[i],belt[j],roof[j],roof[i]];
-    if (i === 0 || i === 1 || i === 5) window(wall,normal);
-    else if (i === 2 || i === 4) {
-      // Split the lateral facet for the fixed side glazing and the pressure hatch.
-      const t = i === 2 ? .57 : .43;
-      const low = belt[i].clone().lerp(belt[j],t), high = roof[i].clone().lerp(roof[j],t);
-      const first = [belt[i],low,high,roof[i]], last = [low,belt[j],roof[j],high];
-      window(i===2 ? first : last,normal);
-      face(group,enamel,i===2 ? last : first,normal);
-    } else face(group,panel,wall,normal,"shell");
+    face(group,panel,wall,normal,"shell");
+    if (i === 0) for (const [u0,u1] of [[.17,.41],[.59,.83]]) port(wall,normal,u0,u1,.40,.78);
+    if (i === 2) workBay(wall,normal,.10,.42,.30,.82);
   }
   face(group,panel,[crown[0],crown[1],crown[2],crown[5]],up,"shell");
   face(group,panel,[crown[5],crown[2],crown[3],crown[4]],up,"shell");
@@ -58057,11 +58240,47 @@ function createMaintenanceVehicle(tier = "mid", id = "TR-W01") {
     const door = (y,z,inset) => v(side*(.91-(y-1.29)*.107+inset),y,z);
     const hatch = (finish, y0,y1,z0,z1,inset,skin) =>
       face(group,finish,[door(y0,z0,inset),door(y0,z1,inset),door(y1,z1,inset),door(y1,z0,inset)],normal,skin);
-    hatch(seal,1.08,2.008,-.67,-.08,.013);
-    hatch(panel,1.105,1.983,-.645,-.105,.019,"hatch");
-    hatch(frame,1.874,1.943,-.50,-.23,.023);
-    for (const y of [1.25,1.82]) drum(group,steel,door(y,-.11,.025).x,y,-.11,.035,.10,"y",8);
-    block(group, frame, side*.88,1.49,-.55,.06,.04,.12);
+    // M6 suitport: the suit hangs on the hull and its backpack is the hatch.
+    // The crew climbs into it from the cabin, so no airlock volume is vented and
+    // the suit's dusty outer layer never enters the cabin. Aft end of each side:
+    // the rear wall is taken by the deck and the folded arm.
+    hatch(seal,1.12,1.95,-.72,-.03,.013);
+    hatch(frame,1.15,1.92,-.69,-.06,.019);
+    hatch(panel,1.185,1.885,-.655,-.095,.022,"hatch");
+    const lean = side*.106, wall = door(1.54,-.375,.022);
+    const place = new T.Matrix4().makeTranslation(wall.x,wall.y,wall.z)
+      .multiply(new T.Matrix4().makeRotationZ(lean))
+      .multiply(new T.Matrix4().makeRotationY(side > 0 ? 0 : Math.PI))
+      .multiply(new T.Matrix4().makeScale(.95,.95,.95));
+    // Suit parts in a frame where +X leaves the hull, +Y runs up the wall.
+    const wear = (finish, g, x, y, z) => add(group, finish, g.translate(x, y, z).applyMatrix4(place));
+    const limb = (finish, a, b, r) => {
+      const d = b.clone().sub(a), g = new T.CylinderGeometry(r, r*.92, d.length(), round);
+      g.applyQuaternion(new T.Quaternion().setFromUnitVectors(up, d.clone().normalize()));
+      wear(finish, g, ...a.clone().lerp(b,.5).toArray());
+    };
+    const ball = (finish, r, x, y, z, ws = round, hs = Math.max(6, round >> 1)) =>
+      wear(finish, new T.SphereGeometry(r, ws, hs), x, y, z);
+    wear(fabric, new T.BoxGeometry(.22,.64,.50), .13,-.01,0);
+    wear(frame, new T.BoxGeometry(.03,.56,.44), .255,-.01,0);
+    wear(fabric, new T.CylinderGeometry(.27,.24,.58,round).scale(.62,1,1), .38,.02,0);
+    wear(frame, new T.BoxGeometry(.08,.12,.22), .56,.04,0);
+    for (const s of [-1,1]) {
+      wear(steel, new T.CylinderGeometry(.085,.085,.06,round).rotateX(Math.PI/2), .38,.20,s*.29);
+      limb(fabric, v(.38,.20,s*.33), v(.42,-.12,s*.35), .075);
+      limb(fabric, v(.42,-.12,s*.35), v(.49,-.36,s*.33), .066);
+      wear(frame, new T.CylinderGeometry(.07,.07,.04,round), .495,-.37,s*.33);
+      ball(frame, .07, .51,-.43,s*.32);
+      limb(fabric, v(.38,-.48,s*.12), v(.40,-.90,s*.13), .095);
+      wear(frame, new T.CylinderGeometry(.092,.092,.035,round), .40,-.90,s*.13);
+      limb(fabric, v(.40,-.90,s*.13), v(.40,-1.20,s*.13), .085);
+      wear(frame, new T.BoxGeometry(.31,.12,.17), .45,-1.26,s*.13);
+    }
+    wear(steel, new T.CylinderGeometry(.15,.15,.05,round), .38,.29,0);
+    ball(fabric, .165, .38,.45,0);
+    wear(visor, new T.SphereGeometry(.172, round, Math.max(6, round >> 1), Math.PI-1.0, 2.0, .9, 1.15), .38,.45,0);
+    wear(frame, new T.CylinderGeometry(.22,.22,.04,round).scale(.75,1,1), .38,-.27,0);
+    wear(fabric, new T.CylinderGeometry(.23,.21,.22,round).scale(.66,1,1), .38,-.38,0);
     block(group, frame, side*.52,1.13,-2.235,.29,.105,.065);
     block(group, lamp, side*.52,1.14,-2.274,.21,.062,.019);
   }
@@ -58197,7 +58416,7 @@ function createMaintenanceVehicle(tier = "mid", id = "TR-W01") {
     const ink=new T.MeshStandardMaterial({map,transparent:true,depthWrite:false,roughness:.83});
     for(const side of [-1,1]) {
       const id=new T.Mesh(new T.PlaneGeometry(.39,.099),ink);
-      id.position.set(side*.912,1.28,-.87);
+      id.position.set(side*.913,1.30,-1.12);
       id.rotation.y=side*Math.PI/2;
       id.userData.blueprintOmit=true;
       group.add(id);
