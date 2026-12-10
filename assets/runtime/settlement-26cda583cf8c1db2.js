@@ -1998,6 +1998,7 @@ function createInstallation(
             angle: Math.atan2(tipY - headY, span), mainAngle});
         }
       }
+      finishPlainParts(g, true);
       Object.assign(result, { group: g, ramp, rig, handrails, missionBay, toeTracks, run, nominalLength, toeHeight,
         floorY: dock.floorY, poseStairs: ferry?.poseStairs });
     }
@@ -2009,8 +2010,10 @@ function createInstallation(
   let maintenance = null, serviceTime = null;
   function poseMaintenance(time) {
     serviceTime = crewService ? time : null;
-    if (serviceTime !== null && serviceTime >= MAINTENANCE_SHOT.begin && !maintenance)
+    if (serviceTime !== null && serviceTime >= MAINTENANCE_SHOT.begin && !maintenance) {
       maintenance = createHabitatMaintenance(habitat, heightAt, tier);
+      finishPlainParts(habitat.group, true);
+    }
     maintenance?.update(serviceTime);
   }
   const cargo = new T.Group();
@@ -43642,7 +43645,7 @@ function createFleet(tier, count = 5, readableAccess = false) {
       for (const side of [-1, 1]) supportBox(side * 74, -366, 44, 12, 74);
     }
     if (carrier) {
-      const length = 334, z = -193, y = -section(z).h - 34;
+      const length = 334, z = -117, y = -section(z).h - 34;
       // The cargo skid has a two-leaf access hatch between its lifting frames.
       // Build the reveal into the shell so the underside stays legible at grazing angles.
       const positions = [], colors = [], uvs = [];
@@ -44184,19 +44187,19 @@ function createFleet(tier, count = 5, readableAccess = false) {
       root.add(crewDock);
     }
     const deployables = [];
-    const radiatorZ = -335, radiatorLength = 235;
+    const radiatorZ = index === 0 ? -287 : index === 1 ? -271 : -335, radiatorLength = 235;
     for (const side of [-1, 1]) {
       const rootWidth = Math.max(section(-435).w, section(-335).w, section(-235).w) + 14;
       const position = new Vector3(side * rootWidth, 4, radiatorZ);
       beam(
-        [side * (section(-335).w - 8), 4, -335],
-        [position.x + side * 4, 4, -250],
+        [side * (section(radiatorZ).w - 8), 4, radiatorZ],
+        [position.x + side * 4, 4, radiatorZ + 85],
         5,
       );
       for (const dz of [-75, 75])
         beam(
-          [side * (section(-335 + dz).w - 8), 4, -335 + dz],
-          [position.x - side * 19, 4, -250 + dz],
+          [side * (section(radiatorZ + dz).w - 8), 4, radiatorZ + dz],
+          [position.x - side * 19, 4, radiatorZ + 85 + dz],
           5,
         );
       deployables.push(
@@ -45006,6 +45009,45 @@ function createReferenceArk(tier, readableAccess = false) {
     const propulsion=new LatheGeometry(propulsionProfile.map(([r,z])=>new Vector2(r,z)),radial);
     propulsion.rotateX(Math.PI/2);
     mesh(propulsion,1,0,0,0).name="axial-propulsion-jacket";
+    // Reactor engines keep the current layout. Each core sits just forward of its
+    // bell throat behind a W/LiH frustum whose 49.7 deg umbra covers both rings,
+    // the pressure modules and the truss (shield mass approximate, review 12-10).
+    {
+      const shieldParts = [], vesselParts = [], finParts = [];
+      const cores = [[0, 0, 3, 1.5]];
+      for (let i = 0; i < 8; i++) {
+        const angle = (i + .5) * Math.PI / 4;
+        cores.push([72 * Math.cos(angle), 72 * Math.sin(angle), 1.8, .9]);
+      }
+      const K = 1.18, coreZ = -462;
+      for (const [x, y, size, rc] of cores) {
+        const z0 = coreZ + size, z1 = coreZ + 2.4 * size;
+        const r0 = rc + K * size, r1 = rc + K * 2.4 * size;
+        const shield = new LatheGeometry([[0, z0], [r0, z0], [r1, z1], [r1 * .985, z1 + .12], [0, z1 + .12]]
+          .map(([r, z]) => new Vector2(r, z)), radial);
+        shield.rotateX(Math.PI / 2);
+        shieldParts.push(shield.translate(x, y, 0));
+        const vessel = new LatheGeometry([[0, -.8], [.92, -.8], [1.15, -.55], [1.15, .55], [.92, .9], [0, .9]]
+          .map(([r, z]) => new Vector2(r * rc, coreZ + z * size)), Math.max(10, radial >> 1));
+        vessel.rotateX(Math.PI / 2);
+        vesselParts.push(vessel.translate(x, y, 0));
+      }
+      ship.add(mergedShipDetail(shieldParts, mats[2], "reactor-shield-frusta", 3));
+      ship.add(mergedShipDetail(vesselParts, mats[1], "reactor-pressure-vessels", 3));
+      // Two radiator fins on the spine centreline, about 20 x 106 m each (4,240 m2
+      // for an assumed 24 MW at 500 K), six panels on a root header. None existed
+      // before the reactor change.
+      for (const [rootY, dir] of [[30.75, 1], [-7, -1]]) {
+        const header = new BoxGeometry(2.2, 1.6, 110);
+        finParts.push(header.translate(0, rootY + dir * .8, -335 + 54.3));
+        for (let k = 0; k < 6; k++) {
+          const panel = new BoxGeometry(.7, 18.8, 17.4);
+          finParts.push(panel.translate(0, rootY + dir * 10.6, -335 + 9.05 + k * 18.1));
+        }
+      }
+      const finFinish = shipMaterial("titanium", tier, { color: 0x63717e, roughness: .67, metalness: .58 });
+      ship.add(mergedShipDetail(finParts, finFinish, "spine-radiator-fins", 3));
+    }
     for(const z of [-389,-420,-451]) {
       const band=new TorusGeometry(z===-451?58:62,2.3,6,radial);
       mesh(band,2,0,0,z);
@@ -48395,8 +48437,10 @@ var ARRIVAL_FLEET_AT = 82;
 var ARRIVAL_GROUND_AT = 102;
 var arrivalStoryTime = (t) => t < ARRIVAL_FLEET_AT ? 68 + (t - 68) * (14 / (ARRIVAL_FLEET_AT - 68)) : t < ARRIVAL_GROUND_AT ? 82 + (t - ARRIVAL_FLEET_AT) * (26 / (ARRIVAL_GROUND_AT - ARRIVAL_FLEET_AT)) : t + 108 - ARRIVAL_GROUND_AT;
 var arrivalShot = (t) => t < ARRIVAL_FLEET_AT ? "surface-overhead" : t < ARRIVAL_GROUND_AT ? "surface-fleet" : "surface";
-var arrivalSpeedRatio = [1.08, 0.1, 2.5, 0.55, 1.75, 0.36];
-var arrivalFormation = [[-390, 300, 850, 1.25], [620, 640, 2700, 0.7], [1320, 640, 3700, 0.796], [-1160, 340, 3200, 0.674], [220, 920, 4100, 0.735], [-330, 270, 2400, 1.7]];
+// 2026-12-10: TR-X03..X05 fly a nearer, slower-closing line so they read at
+// planet 4 (they were 4.7-6.7 km out when the ground shot ended).
+var arrivalSpeedRatio = [1.08, 0.1, 0.9, 0.75, 0.8, 0.36];
+var arrivalFormation = [[-390, 300, 850, 1.25], [620, 640, 2700, 0.7], [950, 166, 1507, 0.796], [-1000, 48, 1597, 0.674], [420, 355, 1945, 0.735], [-330, 270, 2400, 1.7]];
 var flightLength = Math.hypot(780, 1500);
 var flightX = 780 / flightLength;
 var flightZ = 1500 / flightLength;
@@ -70003,6 +70047,126 @@ function phaseURL(phaseName) {
   }
   return url.href;
 }
+// Compile every program and upload every texture and buffer behind the
+// loading veil. Objects that first appear later (other vehicles, the rover at
+// deployment, plumes and jets) would otherwise compile on the frame they appear
+// and stall the show. Lights keep the visibility they really have.
+// Finish pass (2026-12-10): every vehicle, rig and settlement module carries
+// the same surface finish as the spine ships. Plain standard materials under
+// the named hardware roots get the aerospace detail maps (albedo grain, roughness
+// field, relief) at one physical texel scale (0.85 tile/m, box-projected). The
+// art-directed mean colour and roughness are kept: the map means are divided out.
+// Glass (roughness < .3), emissive, transparent and shader-patched materials stay.
+// (B) Micro-surface statistics, not modelled panel-by-panel geometry.
+const FINISH_PASS_ROOTS = new Set(["uncrewed-installation-mission", "sealed-first-settlement",
+  "roof-mounted-uplink", "preservation-survey-stakes", "tr-t1-transfer-stage", "survey-lander-flight"]);
+const finishPassMeans = new Map();
+function finishPassMean(kind, tier) {
+  const key = kind + ":" + tier;
+  if (!finishPassMeans.has(key)) {
+    const maps = aerospaceTextures(kind, tier), c = maps.color.image.data, d = maps.data.image.data;
+    const lin = (x) => (x <= .04045 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4));
+    let tone = 0, rough = 0;
+    for (let i = 0; i < c.length; i += 4) { tone += lin(c[i + 1] / 255); rough += d[i + 1] / 255; }
+    finishPassMeans.set(key, { maps, tone: tone / (c.length / 4), rough: rough / (d.length / 4) });
+  }
+  return finishPassMeans.get(key);
+}
+function finishPassKind(m) {
+  const c = m.color, lum = .2126 * c.r + .7152 * c.g + .0722 * c.b;
+  if (m.metalness >= .6) return m.roughness < .5 ? "steel" : "aluminum";
+  if (m.metalness >= .3) return lum >= .07 ? "titanium" : "thermal";
+  return lum >= .045 ? "white" : "thermal";
+}
+function finishPassPlain(m) {
+  return m && m.isMeshStandardMaterial && !m.isMeshPhysicalMaterial && !m.userData.finishPass &&
+    !m.map && !m.normalMap && !m.roughnessMap && !m.bumpMap && !m.alphaMap && !m.emissiveMap &&
+    !m.transparent && m.opacity === 1 && m.roughness >= .3 &&
+    (m.emissive.r + m.emissive.g + m.emissive.b) === 0 &&
+    !Object.prototype.hasOwnProperty.call(m, "onBeforeCompile") &&
+    !Object.prototype.hasOwnProperty.call(m, "customProgramCacheKey");
+}
+// own: treat the given object itself as a hardware root (parts built after warm-up).
+function finishPlainParts(scene, own = false) {
+  let tier = "mid";
+  scene.traverse((o) => {
+    const a = o.isMesh && [o.material].flat().find((m) => m?.userData?.aerospace)?.userData.aerospace;
+    if (a) tier = a.resolution >= 512 ? "high" : a.resolution <= 128 ? "low" : "mid";
+  });
+  const roots = own ? [scene] : [];
+  if (!own) scene.traverse((o) => { if (FINISH_PASS_ROOTS.has(o.name)) roots.push(o); });
+  const keep = new Set(), targets = [];
+  for (const root of roots) root.traverse((o) => {
+    if (!o.isMesh || !o.geometry) return;
+    const mats = [o.material].flat();
+    if (mats.some(finishPassPlain) || (!o.geometry.userData.finishUV && mats.some((m) => m?.userData?.finishPass))) targets.push(o);
+    if (mats.some((m) => m && (m.map || m.bumpMap || m.normalMap) && !m.userData?.finishPass)) keep.add(o.geometry);
+  });
+  const done = new Map();
+  for (const o of targets) {
+    for (const m of [o.material].flat()) {
+      if (!finishPassPlain(m)) continue;
+      const kind = finishPassKind(m), mean = finishPassMean(kind, tier), finish = AEROSPACE_FINISH[kind];
+      m.color.multiplyScalar(1 / mean.tone);
+      m.roughness = Math.min(1, m.roughness / mean.rough);
+      m.map = mean.maps.color;
+      m.roughnessMap = mean.maps.data;
+      if (tier !== "low") { m.bumpMap = mean.maps.data; m.bumpScale = finish.bump; }
+      m.userData.finishPass = kind;
+      m.needsUpdate = true;
+    }
+    let g = o.geometry;
+    if (done.has(g)) { o.geometry = done.get(g); continue; }
+    if (g.userData.finishUV || !g.attributes.normal || !g.attributes.position) { done.set(g, g); continue; }
+    const out = keep.has(g) && g.attributes.uv ? g.clone() : g;
+    aerospaceUV(out, .85);
+    out.userData.finishUV = true;
+    done.set(g, out);
+    o.geometry = out;
+  }
+  return targets.length;
+}
+async function warmRenderer() {
+  finishPlainParts(scene);
+  const objects = [],
+    lights = [];
+  scene.traverse((object) => {
+    if (object.isLight) {
+      let shown = true;
+      for (let node = object; node; node = node.parent) shown = shown && node.visible;
+      lights.push([object, object.visible, shown]);
+    } else objects.push([object, object.visible, object.frustumCulled]);
+  });
+  // An instanced mesh whose shader reads instanceColor gets its colour buffer
+  // on first use. Give it a temporary one so the program compiled here is the
+  // one that will run (and not an invalid variant without the attribute).
+  const uncoloured = [];
+  const zero = { toArray(array, offset) { array[offset] = array[offset + 1] = array[offset + 2] = 0; } };
+  for (const [object] of objects) {
+    object.visible = true;
+    object.frustumCulled = false;
+    if (object.isInstancedMesh && !object.instanceColor &&
+      [object.material].flat().some((material) => /instanceColor/.test(material?.vertexShader || ""))) {
+      object.setColorAt(0, zero);
+      uncoloured.push(object);
+    }
+  }
+  for (const [light, , shown] of lights) light.visible = shown;
+  try {
+    await renderer.compileAsync(scene, camera);
+    renderer.shadowMap.needsUpdate = true;
+    renderer.render(scene, camera);
+  } catch (error) {
+    console.warn("warm-up skipped", error);
+  } finally {
+    for (const [object, visible, culled] of objects) {
+      object.visible = visible;
+      object.frustumCulled = culled;
+    }
+    for (const [light, visible] of lights) light.visible = visible;
+    for (const object of uncoloured) object.instanceColor = null;
+  }
+}
 async function next() {
   if (leaving || performance.now() < transferRetryAt) return;
   if (phase === "arrival" && seconds < endTime) return;
@@ -70449,6 +70613,12 @@ try {
     habitat.update(installation.physicsTime(seconds - surfaceStart, basinOrigin));
     installation.update(seconds - surfaceStart, habitat.model);
   }
+  render2(seconds);
+  // Arrival builds the (hidden) installation at surface clock 132; build it
+  // here behind the veil instead of on a frame near the end of the shot.
+  installation?.snapshot();
+  await warmRenderer();
+  renderer.shadowMap.needsUpdate = true;
   render2(seconds);
   document.getElementById("loading").classList.add("done");
   setTimeout(() => {

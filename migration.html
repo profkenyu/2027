@@ -36673,7 +36673,7 @@ function createFleet(tier, count = 5, readableAccess = false) {
             for (const side of [-1, 1]) supportBox(side * 74, -366, 44, 12, 74);
           }
           if (carrier) {
-            const length = 334, z = -193, y = -section(z).h - 34;
+            const length = 334, z = -117, y = -section(z).h - 34;
             // The cargo skid has a two-leaf access hatch between its lifting frames.
             // Build the reveal into the shell so the underside stays legible at grazing angles.
             const positions = [], colors = [], uvs = [];
@@ -37215,19 +37215,19 @@ function createFleet(tier, count = 5, readableAccess = false) {
             root.add(crewDock);
           }
           const deployables = [];
-          const radiatorZ = -335, radiatorLength = 235;
+          const radiatorZ = index === 0 ? -287 : index === 1 ? -271 : -335, radiatorLength = 235;
           for (const side of [-1, 1]) {
             const rootWidth = Math.max(section(-435).w, section(-335).w, section(-235).w) + 14;
             const position = new Vector3(side * rootWidth, 4, radiatorZ);
             beam(
-              [side * (section(-335).w - 8), 4, -335],
-              [position.x + side * 4, 4, -250],
+              [side * (section(radiatorZ).w - 8), 4, radiatorZ],
+              [position.x + side * 4, 4, radiatorZ + 85],
               5,
             );
             for (const dz of [-75, 75])
               beam(
-                [side * (section(-335 + dz).w - 8), 4, -335 + dz],
-                [position.x - side * 19, 4, -250 + dz],
+                [side * (section(radiatorZ + dz).w - 8), 4, radiatorZ + dz],
+                [position.x - side * 19, 4, radiatorZ + 85 + dz],
                 5,
               );
             deployables.push(
@@ -38053,6 +38053,45 @@ function createFleet(tier, count = 5, readableAccess = false) {
           const propulsion=new LatheGeometry(propulsionProfile.map(([r,z])=>new Vector2(r,z)),radial);
           propulsion.rotateX(Math.PI/2);
           mesh(propulsion,1,0,0,0).name="axial-propulsion-jacket";
+          // Reactor engines keep the current layout. Each core sits just forward of its
+          // bell throat behind a W/LiH frustum whose 49.7 deg umbra covers both rings,
+          // the pressure modules and the truss (shield mass approximate, review 12-10).
+          {
+            const shieldParts = [], vesselParts = [], finParts = [];
+            const cores = [[0, 0, 3, 1.5]];
+            for (let i = 0; i < 8; i++) {
+              const angle = (i + .5) * Math.PI / 4;
+              cores.push([72 * Math.cos(angle), 72 * Math.sin(angle), 1.8, .9]);
+            }
+            const K = 1.18, coreZ = -462;
+            for (const [x, y, size, rc] of cores) {
+              const z0 = coreZ + size, z1 = coreZ + 2.4 * size;
+              const r0 = rc + K * size, r1 = rc + K * 2.4 * size;
+              const shield = new LatheGeometry([[0, z0], [r0, z0], [r1, z1], [r1 * .985, z1 + .12], [0, z1 + .12]]
+                .map(([r, z]) => new Vector2(r, z)), radial);
+              shield.rotateX(Math.PI / 2);
+              shieldParts.push(shield.translate(x, y, 0));
+              const vessel = new LatheGeometry([[0, -.8], [.92, -.8], [1.15, -.55], [1.15, .55], [.92, .9], [0, .9]]
+                .map(([r, z]) => new Vector2(r * rc, coreZ + z * size)), Math.max(10, radial >> 1));
+              vessel.rotateX(Math.PI / 2);
+              vesselParts.push(vessel.translate(x, y, 0));
+            }
+            ship.add(mergedShipDetail(shieldParts, mats[2], "reactor-shield-frusta", 3));
+            ship.add(mergedShipDetail(vesselParts, mats[1], "reactor-pressure-vessels", 3));
+            // Two radiator fins on the spine centreline, about 20 x 106 m each (4,240 m2
+            // for an assumed 24 MW at 500 K), six panels on a root header. None existed
+            // before the reactor change.
+            for (const [rootY, dir] of [[30.75, 1], [-7, -1]]) {
+              const header = new BoxGeometry(2.2, 1.6, 110);
+              finParts.push(header.translate(0, rootY + dir * .8, -335 + 54.3));
+              for (let k = 0; k < 6; k++) {
+                const panel = new BoxGeometry(.7, 18.8, 17.4);
+                finParts.push(panel.translate(0, rootY + dir * 10.6, -335 + 9.05 + k * 18.1));
+              }
+            }
+            const finFinish = shipMaterial("titanium", tier, { color: 0x63717e, roughness: .67, metalness: .58 });
+            ship.add(mergedShipDetail(finParts, finFinish, "spine-radiator-fins", 3));
+          }
           for(const z of [-389,-420,-451]) {
             const band=new TorusGeometry(z===-451?58:62,2.3,6,radial);
             mesh(band,2,0,0,z);
@@ -60718,6 +60757,39 @@ leadShadowUniform.value = phase2 === "migration" ? 1 : 0;
           }),
         });
       }
+      // Compile every program and upload every texture and buffer behind the
+      // loading veil. Ships hidden before the 30 s cut, near LOD meshes and the
+      // shadow-depth variants would otherwise compile on the frame they first
+      // appear and stall the show. Lights keep the visibility they really have.
+      async function warmRenderer() {
+        const objects = [],
+          lights = [];
+        scene.traverse((object) => {
+          if (object.isLight) {
+            let shown = true;
+            for (let node = object; node; node = node.parent) shown = shown && node.visible;
+            lights.push([object, object.visible, shown]);
+          } else objects.push([object, object.visible, object.frustumCulled]);
+        });
+        for (const [object] of objects) {
+          object.visible = true;
+          object.frustumCulled = false;
+        }
+        for (const [light, , shown] of lights) light.visible = shown;
+        try {
+          await renderer.compileAsync(scene, camera);
+          renderer.shadowMap.needsUpdate = true;
+          renderer.render(scene, camera);
+        } catch (error) {
+          console.warn("warm-up skipped", error);
+        } finally {
+          for (const [object, visible, culled] of objects) {
+            object.visible = visible;
+            object.frustumCulled = culled;
+          }
+          for (const [light, visible] of lights) light.visible = visible;
+        }
+      }
       function tick2(now3) {
         if (
           (requestAnimationFrame(tick2),
@@ -60837,6 +60909,9 @@ leadShadowUniform.value = phase2 === "migration" ? 1 : 0;
               tier,
               sunlightOffset,
             )),
+          render2(seconds),
+          await warmRenderer(),
+          (renderer.shadowMap.needsUpdate = !0),
           render2(seconds),
           document.getElementById("loading").classList.add("done"),
           setTimeout(() => {

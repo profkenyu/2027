@@ -34660,9 +34660,100 @@ async function loadCandidateVehicles(tier2, { reload = false } = {}) {
   const models = { [tier2]: data };
   return {
     rover: decodeVehicle(models, "rover", tier2),
-    lander: decodeVehicle(models, "lander", tier2),
+    lander: withQ1HullFittings(decodeVehicle(models, "lander", tier2), tier2),
     info: { tier: tier2, file: entry.file, bytes: entry.bytes }
   };
+}
+
+// Q1 hull fittings (2026-12-10): the passive docking ring on the aft face and the
+// eight transfer / attitude outlets that the space pages show on TR-Q1. They are
+// built in the same lander coordinates as the transit export (ramp at z = -3.78),
+// so the numbers are the space pages' own. Landed, the outlets carry no gas.
+// (A) Placement and cant follow the space pages: 12.6 deg aft / 13.7 deg forward,
+// so the transfer thrust line passes the centre of mass.
+function addQ1HullFittings(hull, tier = "mid") {
+  if (hull.getObjectByName("q1-hull-fittings")) return null;
+  const ring = { low: 20, mid: 32, high: 48 }[tier] ?? 32;
+  const around = { low: 10, mid: 16, high: 24 }[tier] ?? 16;
+  const fittings = new Group();
+  fittings.name = "q1-hull-fittings";
+  const titanium = new MeshStandardMaterial({ roughness: 0.38, metalness: 0.9, envMapIntensity: 0.68, side: 2 });
+  titanium.color.setRGB(0.44, 0.46, 0.48);
+  const bellMetal = new MeshStandardMaterial({ vertexColors: true, metalness: 0.66, roughness: 0.44, side: 2 });
+  function revolveZ(profile) {
+    const positions = [], indices = [];
+    for (const [r, z] of profile)
+      for (let i = 0; i < ring; i++) {
+        const a = i * 2 * Math.PI / ring;
+        positions.push(r * Math.cos(a), r * Math.sin(a), z);
+      }
+    for (let row = 1; row < profile.length; row++)
+      for (let i = 0; i < ring; i++) {
+        const a = (row - 1) * ring + i, b = (row - 1) * ring + (i + 1) % ring;
+        indices.push(a, b, a + ring, b, b + ring, a + ring);
+      }
+    const g = new BufferGeometry();
+    g.setAttribute("position", new Float32BufferAttribute(positions, 3));
+    g.setIndex(indices);
+    g.computeVertexNormals();
+    return g.toNonIndexed();
+  }
+  function bell(radius, depth, seat) {
+    const profile = [
+      [.70, -seat, .22], [.92, -depth * 1.05, .31], [.72, -depth * .90, .19],
+      [.59, -depth * .69, .25], [.74, -depth * .38, .39], [.99, -depth * .08, .48],
+      [1, -.006, .60], [.94, 0, .69], [.86, -.006, .45],
+      [.68, -depth * .36, .22], [.44, -depth * .74, .12], [.24, -depth, .042],
+      [.02, -depth * 1.01, .012],
+    ];
+    const positions = [], colors = [], indices = [];
+    for (const [r, y, shade] of profile)
+      for (let i = 0; i < around; i++) {
+        const a = i * 2 * Math.PI / around;
+        positions.push(radius * r * Math.cos(a), y, radius * r * Math.sin(a));
+        colors.push(shade * 1.03, shade, shade * .95);
+      }
+    for (let row = 1; row < profile.length; row++)
+      for (let i = 0; i < around; i++) {
+        const a = (row - 1) * around + i, b = (row - 1) * around + (i + 1) % around;
+        indices.push(a, a + around, b, b, a + around, b + around);
+      }
+    const g = new BufferGeometry();
+    g.setAttribute("position", new Float32BufferAttribute(positions, 3));
+    g.setAttribute("color", new Float32BufferAttribute(colors, 3));
+    g.setIndex(indices);
+    g.computeVertexNormals();
+    return g;
+  }
+  // Passive ring on the aft face: collar, latch face and closed hatch (axis y 3.6).
+  const collar = new Mesh(revolveZ([
+    [0, 3.45], [0.98, 3.45], [0.98, 3.45], [0.98, 4.10], [0.98, 4.10], [0.92, 4.14],
+    [0.92, 4.25], [0.92, 4.25], [0.62, 4.25], [0.62, 4.25], [0.62, 4.06], [0.62, 4.06], [0, 4.06],
+  ]), titanium);
+  collar.name = "q1-passive-docking-ring";
+  collar.position.y = 3.6;
+  fittings.add(collar);
+  const attitudeBell = bell(.123, .19, .72), axialBell = bell(.23, .25, .88);
+  const up = new Vector3(0, 1, 0), aim = new Vector3();
+  for (const side of [-1, 1]) for (const end of [-1, 1]) {
+    const attitude = new Mesh(attitudeBell, bellMetal);
+    attitude.name = "survey-attitude-outlet";
+    attitude.position.set(side * 4.09, 4.35, end * 1.62);
+    attitude.quaternion.setFromUnitVectors(up, aim.set(side, 0, 0));
+    const transfer = new Mesh(axialBell, bellMetal);
+    transfer.name = "survey-transfer-outlet";
+    transfer.position.set(side * 2.30, 3.68, end * (end === 1 ? 3.93 : 3.60));
+    transfer.quaternion.setFromUnitVectors(up, end === 1
+      ? aim.set(0, Math.sin(.2199), Math.cos(.2199)) : aim.set(0, Math.sin(.2391), -Math.cos(.2391)));
+    fittings.add(attitude, transfer);
+  }
+  fittings.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+  hull.add(fittings);
+  return fittings;
+}
+function withQ1HullFittings(vehicle, tier2) {
+  addQ1HullFittings(vehicle.group, tier2);
+  return vehicle;
 }
 
 // works/candidate/uplink.js
@@ -54134,6 +54225,126 @@ function resume() {
   pacer.reset();
   audio.resume();
 }
+// Compile every program and upload every texture and buffer behind the
+// loading veil. Objects that first appear later (other vehicles, the rover at
+// deployment, plumes and jets) would otherwise compile on the frame they appear
+// and stall the show. Lights keep the visibility they really have.
+// Finish pass (2026-12-10): every vehicle, rig and settlement module carries
+// the same surface finish as the spine ships. Plain standard materials under
+// the named hardware roots get the aerospace detail maps (albedo grain, roughness
+// field, relief) at one physical texel scale (0.85 tile/m, box-projected). The
+// art-directed mean colour and roughness are kept: the map means are divided out.
+// Glass (roughness < .3), emissive, transparent and shader-patched materials stay.
+// (B) Micro-surface statistics, not modelled panel-by-panel geometry.
+const FINISH_PASS_ROOTS = new Set(["q1-hull-fittings", "uncrewed-installation-mission", "sealed-first-settlement",
+  "roof-mounted-uplink", "preservation-survey-stakes", "tr-t1-transfer-stage", "survey-lander-flight"]);
+const finishPassMeans = new Map();
+function finishPassMean(kind, tier) {
+  const key = kind + ":" + tier;
+  if (!finishPassMeans.has(key)) {
+    const maps = aerospaceTextures(kind, tier), c = maps.color.image.data, d = maps.data.image.data;
+    const lin = (x) => (x <= .04045 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4));
+    let tone = 0, rough = 0;
+    for (let i = 0; i < c.length; i += 4) { tone += lin(c[i + 1] / 255); rough += d[i + 1] / 255; }
+    finishPassMeans.set(key, { maps, tone: tone / (c.length / 4), rough: rough / (d.length / 4) });
+  }
+  return finishPassMeans.get(key);
+}
+function finishPassKind(m) {
+  const c = m.color, lum = .2126 * c.r + .7152 * c.g + .0722 * c.b;
+  if (m.metalness >= .6) return m.roughness < .5 ? "steel" : "aluminum";
+  if (m.metalness >= .3) return lum >= .07 ? "titanium" : "thermal";
+  return lum >= .045 ? "white" : "thermal";
+}
+function finishPassPlain(m) {
+  return m && m.isMeshStandardMaterial && !m.isMeshPhysicalMaterial && !m.userData.finishPass &&
+    !m.map && !m.normalMap && !m.roughnessMap && !m.bumpMap && !m.alphaMap && !m.emissiveMap &&
+    !m.transparent && m.opacity === 1 && m.roughness >= .3 &&
+    (m.emissive.r + m.emissive.g + m.emissive.b) === 0 &&
+    !Object.prototype.hasOwnProperty.call(m, "onBeforeCompile") &&
+    !Object.prototype.hasOwnProperty.call(m, "customProgramCacheKey");
+}
+// own: treat the given object itself as a hardware root (parts built after warm-up).
+function finishPlainParts(scene, own = false) {
+  let tier = "mid";
+  scene.traverse((o) => {
+    const a = o.isMesh && [o.material].flat().find((m) => m?.userData?.aerospace)?.userData.aerospace;
+    if (a) tier = a.resolution >= 512 ? "high" : a.resolution <= 128 ? "low" : "mid";
+  });
+  const roots = own ? [scene] : [];
+  if (!own) scene.traverse((o) => { if (FINISH_PASS_ROOTS.has(o.name)) roots.push(o); });
+  const keep = new Set(), targets = [];
+  for (const root of roots) root.traverse((o) => {
+    if (!o.isMesh || !o.geometry) return;
+    const mats = [o.material].flat();
+    if (mats.some(finishPassPlain) || (!o.geometry.userData.finishUV && mats.some((m) => m?.userData?.finishPass))) targets.push(o);
+    if (mats.some((m) => m && (m.map || m.bumpMap || m.normalMap) && !m.userData?.finishPass)) keep.add(o.geometry);
+  });
+  const done = new Map();
+  for (const o of targets) {
+    for (const m of [o.material].flat()) {
+      if (!finishPassPlain(m)) continue;
+      const kind = finishPassKind(m), mean = finishPassMean(kind, tier), finish = AEROSPACE_FINISH[kind];
+      m.color.multiplyScalar(1 / mean.tone);
+      m.roughness = Math.min(1, m.roughness / mean.rough);
+      m.map = mean.maps.color;
+      m.roughnessMap = mean.maps.data;
+      if (tier !== "low") { m.bumpMap = mean.maps.data; m.bumpScale = finish.bump; }
+      m.userData.finishPass = kind;
+      m.needsUpdate = true;
+    }
+    let g = o.geometry;
+    if (done.has(g)) { o.geometry = done.get(g); continue; }
+    if (g.userData.finishUV || !g.attributes.normal || !g.attributes.position) { done.set(g, g); continue; }
+    const out = keep.has(g) && g.attributes.uv ? g.clone() : g;
+    aerospaceUV(out, .85);
+    out.userData.finishUV = true;
+    done.set(g, out);
+    o.geometry = out;
+  }
+  return targets.length;
+}
+async function warmRenderer() {
+  finishPlainParts(scene);
+  const objects = [],
+    lights = [];
+  scene.traverse((object) => {
+    if (object.isLight) {
+      let shown = true;
+      for (let node = object; node; node = node.parent) shown = shown && node.visible;
+      lights.push([object, object.visible, shown]);
+    } else objects.push([object, object.visible, object.frustumCulled]);
+  });
+  // An instanced mesh whose shader reads instanceColor gets its colour buffer
+  // on first use. Give it a temporary one so the program compiled here is the
+  // one that will run (and not an invalid variant without the attribute).
+  const uncoloured = [];
+  const zero = { toArray(array, offset) { array[offset] = array[offset + 1] = array[offset + 2] = 0; } };
+  for (const [object] of objects) {
+    object.visible = true;
+    object.frustumCulled = false;
+    if (object.isInstancedMesh && !object.instanceColor &&
+      [object.material].flat().some((material) => /instanceColor/.test(material?.vertexShader || ""))) {
+      object.setColorAt(0, zero);
+      uncoloured.push(object);
+    }
+  }
+  for (const [light, , shown] of lights) light.visible = shown;
+  try {
+    await renderer.compileAsync(scene, camera);
+    renderer.shadowMap.needsUpdate = true;
+    renderer.render(scene, camera);
+  } catch (error) {
+    console.warn("warm-up skipped", error);
+  } finally {
+    for (const [object, visible, culled] of objects) {
+      object.visible = visible;
+      object.frustumCulled = culled;
+    }
+    for (const [light, visible] of lights) light.visible = visible;
+    for (const object of uncoloured) object.instanceColor = null;
+  }
+}
 async function prepareVehicles() {
   const loading = document.getElementById("loading");
   const error2 = document.getElementById("error");
@@ -54257,6 +54468,8 @@ try {
     render();
   });
   installJourneyControls(audio, sound);
+  await warmRenderer();
+  renderer.shadowMap.needsUpdate = true;
   document.getElementById("loading").hidden = true;
   render();
   document.getElementById("auto").addEventListener("click", () => {

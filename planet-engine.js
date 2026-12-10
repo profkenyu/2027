@@ -50532,7 +50532,8 @@ var<${access}> ${name} : ${structName};`;
     ),
     FOOT_RADIUS = 6;
   // Pad sinkage under the lander's own weight. Load: an assumed 18 t landed mass
-  // on four 0.9 m pads, at each planet's stated surface gravity.
+  // on four 0.9 m pads, at each planet's stated surface gravity
+  // (2026-12-10: P1 0.2 g, P2 0.3 g, P3 0.1 g; P4 keeps 0.8 g in its own page).
   //   terra   fibre mat, van Wyk compression p = K((T0/T)^3 - 1)
   //   desert  loose dune sand, Bekker z = (p / (kc/b + kphi))^(1/n); n and kc are
   //           dry-sand values (Wong), kphi is lowered for an uncompacted dune skin
@@ -50540,11 +50541,15 @@ var<${access}> ${name} : ${structName};`;
   //           only the loose grit skin compacts
   var PAD_LOAD = Object.freeze({ mass: 18e3, pads: 4, radius: 0.9, g: 9.81 }),
     PAD_SOILS = Object.freeze({
-      terra: Object.freeze({ gravity: 0.5, model: "fibre", mat: 0.12, modulus: 4.8 }),
-      desert: Object.freeze({ gravity: 1.5, model: "bekker", n: 1.1, kc: 0.99, kphi: 300 }),
-      granite: Object.freeze({ gravity: 2, model: "elastic", modulus: 5e7, poisson: 0.25, skin: 0.002 }),
+      terra: Object.freeze({ gravity: 0.2, model: "fibre", mat: 0.12, modulus: 4.8 }),
+      desert: Object.freeze({ gravity: 0.3, model: "bekker", n: 1.1, kc: 0.99, kphi: 300 }),
+      granite: Object.freeze({ gravity: 0.1, model: "elastic", modulus: 5e7, poisson: 0.25, skin: 0.002 }),
     }),
     PAD_WORLD = "terra";
+  // Loose grains and purge condensate fall at the current planet's gravity.
+  // Ballistic arcs lengthen as 1/g; life stretches so they land, not vanish.
+  var dustGravity = () => (PAD_SOILS[PAD_WORLD] ?? PAD_SOILS.terra).gravity * 9.81,
+    dustLife = (life) => Math.min(4.5, life * Math.max(1, 3.71 / dustGravity()));
   function padSinkage(world) {
     let soil = PAD_SOILS[world] ?? PAD_SOILS.terra,
       load = (PAD_LOAD.mass * PAD_LOAD.g * soil.gravity) / PAD_LOAD.pads / 1e3,
@@ -50556,7 +50561,7 @@ var<${access}> ${name} : ${structName};`;
         : (load * (1 - soil.poisson ** 2)) / (2 * PAD_LOAD.radius * soil.modulus) + soil.skin;
   }
   // Leg stroke at touchdown. A spring leg's static deflection is linear in g; it is
-  // drawn as sqrt(g) so the 2 g stroke stays inside the leg's travel.
+  // drawn as sqrt(g) so a light landing still reads (P3 0.1 g: 39 mm).
   function padStroke(world) {
     let soil = PAD_SOILS[world] ?? PAD_SOILS.terra;
     return 0.11 * Math.sqrt(soil.gravity / 0.8);
@@ -51677,7 +51682,7 @@ var<${access}> ${name} : ${structName};`;
   // M1 wheel deflection (2026-12-09). The same NiTi wheel on four grounds: static
   // deflection d = m*g/k is linear in surface gravity. The proposal mockup drew
   // d = 0.129*g*R (exaggerated to be seen); the site uses half of it,
-  // d = 0.0643*g*R: P1 0.5 g 9 mm, P2 1.5 g 28 mm, P3 2 g 37 mm (R = 0.29 m).
+  // d = 0.0643*g*R: P1 0.2 g 3.7 mm, P2 0.3 g 5.6 mm, P3 0.1 g 1.9 mm (R = 0.29 m).
   var WHEEL_SAG_PER_G = 0.0643,
     wheelSag = uniform2(WHEEL_SAG_PER_G * 0.5),
     // M5 electrodynamic dust shield: front of the travelling wave across the panel
@@ -53202,7 +53207,7 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
         (this.vel[p + 1] =
           D3.liftBase + Math.abs(spread) * D3.liftVariance + severity * D3.liftShock),
         (this.vel[p + 2] = -forwardZ * kick + sideZ * spread * D3.lateral),
-        (this.life[i] = D3.life));
+        (this.life[i] = dustLife(D3.life)));
     }
     clear() {
       (this.life.fill(0), this.vel.fill(0));
@@ -53253,7 +53258,7 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
         changed = !0;
         let p = i * 3;
         ((this.life[i] -= dt),
-          (this.vel[p + 1] -= D3.gravity * dt),
+          (this.vel[p + 1] -= dustGravity() * dt),
           (this.pos[p] += this.vel[p] * dt),
           (this.pos[p + 1] += this.vel[p + 1] * dt),
           (this.pos[p + 2] += this.vel[p + 2] * dt));
@@ -62247,7 +62252,7 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
     }
     async update(probe, now2, worldActive = !0) {
       if (
-        ((this.group.visible = worldActive && this.state !== "inactive"),
+        ((this.group.visible = worldActive && this.state !== "inactive" && !this.compiling),
         !this.group.visible ||
           ((this.uTime.value = now2 * 0.001),
           (this.uCurrent.value = this.current),
@@ -66381,7 +66386,7 @@ return class LanderExhaust {
           if (
             ((this.pos[p + 1] -= carrierDeltaY),
             (this.life[i] -= dt),
-            (this.vel[p + 1] -= cfg().dust.gravity * dt),
+            (this.vel[p + 1] -= dustGravity() * dt),
             (this.pos[p] += this.vel[p] * dt),
             (this.pos[p + 1] += this.vel[p + 1] * dt),
             (this.pos[p + 2] += this.vel[p + 2] * dt),
@@ -66891,6 +66896,85 @@ function findTerraLandingSite(
       candidates = strict.length ? strict : relaxed.length ? relaxed : refined;
     return (candidates.sort((a, b) => a.score - b.score), candidates[0]);
   }
+  // Q1 hull fittings (2026-12-11): passive docking ring on the aft face and the
+  // eight transfer / attitude outlets the space pages show on TR-Q1, in this
+  // lander's own coordinates (aft face z = 3.93, ramp at z = -3.78). Landed, the
+  // outlets carry no gas. (A) cant as in the space pages, 12.6 deg aft and 13.7
+  // deg forward, so the transfer thrust line passes the centre of mass.
+  function addLanderQ1Fittings(lander, tier) {
+    let ring = { low: 20, mid: 32, high: 48 }[tier] ?? 32,
+      around = { low: 10, mid: 16, high: 24 }[tier] ?? 16,
+      fittings = new Group(),
+      collarMetal = shaded([0.44, 0.46, 0.48], 0.44, 68, "titanium"),
+      bellMetal = shaded([0.36, 0.355, 0.35], 0.4, 60, "titanium"),
+      throat = shaded([0.045, 0.045, 0.047], 0.06, 24, "cmc"),
+      sweep = (profile, segments, toPoint, outward) => {
+        let positions = [], indices = [];
+        for (let row of profile)
+          for (let i = 0; i < segments; i++) positions.push(...toPoint(row, (i * 2 * Math.PI) / segments));
+        for (let row = 1; row < profile.length; row++)
+          for (let i = 0; i < segments; i++) {
+            let a = (row - 1) * segments + i,
+              b = (row - 1) * segments + ((i + 1) % segments);
+            outward ? indices.push(a, b, a + segments, b, b + segments, a + segments) : indices.push(a, a + segments, b, b, a + segments, b + segments);
+          }
+        let g = new BufferGeometry();
+        return (g.setAttribute("position", new Float32BufferAttribute(positions, 3)), g.setIndex(indices), g.computeVertexNormals(), g.toNonIndexed());
+      },
+      collar = new Mesh(
+        sweep(
+          [
+            [0, 3.45], [0.98, 3.45], [0.98, 3.45], [0.98, 4.1], [0.98, 4.1], [0.92, 4.14], [0.92, 4.25],
+            [0.92, 4.25], [0.62, 4.25], [0.62, 4.25], [0.62, 4.06], [0.62, 4.06], [0, 4.06],
+          ],
+          ring,
+          ([r, z], a) => [r * Math.cos(a), r * Math.sin(a), z],
+          !0,
+        ),
+        collarMetal,
+      );
+    ((collar.name = "q1-passive-docking-ring"), (collar.position.y = 3.6), fittings.add(collar));
+    let bell = (radius, depth, seat) => {
+        let rows = [
+            [0.7, -seat], [0.92, -depth * 1.05], [0.72, -depth * 0.9], [0.59, -depth * 0.69],
+            [0.74, -depth * 0.38], [0.99, -depth * 0.08], [1, -0.006], [0.94, 0],
+            [0.86, -0.006], [0.68, -depth * 0.36], [0.44, -depth * 0.74], [0.24, -depth], [0.02, -depth * 1.01],
+          ],
+          point = ([r, y], a) => [radius * r * Math.cos(a), y, radius * r * Math.sin(a)];
+        return [sweep(rows.slice(0, 8), around, point, !1), sweep(rows.slice(7), around, point, !1)];
+      },
+      [attitudeShell, attitudeThroat] = bell(0.123, 0.19, 0.72),
+      [transferShell, transferThroat] = bell(0.23, 0.25, 0.88),
+      up = new Vector3(0, 1, 0),
+      aim = new Vector3(),
+      bells = [];
+    for (let side of [-1, 1])
+      for (let end of [-1, 1]) {
+        let attitude = new Group(),
+          transfer = new Group();
+        ((attitude.name = "survey-attitude-outlet"),
+          attitude.position.set(side * 4.09, 4.35, end * 1.62),
+          attitude.quaternion.setFromUnitVectors(up, aim.set(side, 0, 0)),
+          (transfer.name = "survey-transfer-outlet"),
+          transfer.position.set(side * 2.3, 3.68, end * (end === 1 ? 3.93 : 3.6)),
+          transfer.quaternion.setFromUnitVectors(
+            up,
+            end === 1 ? aim.set(0, Math.sin(0.2199), Math.cos(0.2199)) : aim.set(0, Math.sin(0.2391), -Math.cos(0.2391)),
+          ));
+        for (let [group, shell, inner] of [[attitude, attitudeShell, attitudeThroat], [transfer, transferShell, transferThroat]]) {
+          let a = new Mesh(shell, bellMetal),
+            b = new Mesh(inner, throat);
+          (group.add(a, b), fittings.add(group), bells.push(a, b));
+        }
+      }
+    ((fittings.name = "q1-hull-fittings"),
+      fittings.traverse((o) => {
+        o.isMesh && (o.castShadow = o.receiveShadow = !0);
+      }),
+      lander.core.add(fittings),
+      lander._track(3, collar),
+      lander._track(0, ...bells));
+  }
   var Lander = class {
     constructor(heightAt) {
       ((this.h = heightAt),
@@ -66943,6 +67027,7 @@ function findTerraLandingSite(
       }),
         this._track(3, markSurveyor(this.core, markingTargets, markingConfig.tier)),
         this._track(0, markSurveyorEngine(this.core, markingTargets, markingConfig.tier)),
+        addLanderQ1Fittings(this, markingConfig.tier),
         this.setLegFold(0),
         this._prepareRestoration(),
         (this.exhaust = new LanderExhaust()),
@@ -72374,6 +72459,7 @@ function candidateEvidence(missions = {}) {
         waterMission.reset();
         const model = missionMemory.composeBody03({ start: planet.start, surveys: fieldArchive.data.missions, heightAt: heightCPU });
         geologicalMemory.activate(model, now2);
+        revealAfterCompile(geologicalMemory);
         fieldArchive.registerStations(fieldArchiveStationsFor("granite"));
         shotDirector.mission = geologicalMemory;
         rover.auto = true;
@@ -72605,8 +72691,56 @@ matterPassage?.resume(now2),
       rc.field = t2 - t1;
       rc.scatter = performance.now() - t2;
     }
+    async function compileEverything() {
+      // Objects that first appear later (stowed vehicles, jets, debris, archive
+      // props) would otherwise build their pipelines on that frame.
+      const objects = [],
+        lights = [];
+      scene.traverse((object) => {
+        if (object.isLight) {
+          let shown = !0;
+          for (let node = object; node; node = node.parent) shown = shown && node.visible;
+          lights.push([object, object.visible, shown]);
+        } else objects.push([object, object.visible, object.frustumCulled]);
+      });
+      for (let [object] of objects) ((object.visible = !0), (object.frustumCulled = !1));
+      for (let [light, , shown] of lights) light.visible = shown;
+      let ok = !0;
+      try {
+        await renderer.compileAsync(scene, camera);
+      } catch (e) {
+        ((ok = !1), console.warn("prewarm of hidden objects skipped", e));
+      } finally {
+        for (let [object, visible, culled] of objects)
+          ((object.visible = visible), (object.frustumCulled = culled));
+        for (let [light, visible] of lights) light.visible = visible;
+      }
+      ok || (await renderer.compileAsync(scene, camera));
+    }
+    function revealAfterCompile(memory) {
+      let group = memory.group,
+        shown = [],
+        pending = null;
+      group.traverse((object) => {
+        object.isLight ||
+          (shown.push([object, object.visible, object.frustumCulled]),
+          (object.visible = !0),
+          (object.frustumCulled = !1));
+      });
+      memory.compiling = !0;
+      try {
+        pending = renderer.compileAsync(group, camera, scene);
+      } catch (e) {
+        pending = null;
+      } finally {
+        for (let [object, visible, culled] of shown)
+          ((object.visible = visible), (object.frustumCulled = culled));
+      }
+      let reveal = () => (memory.compiling = !1);
+      (setTimeout(reveal, 1500), Promise.resolve(pending).then(reveal, reveal));
+    }
     async function prewarmPipelines() {
-      await renderer.compileAsync(scene, camera);
+      await compileEverything();
       let hidden = [matterPassage.group, graniteField.mesh, geologicalMemory.group];
       for (let object of hidden) {
         if (!object) continue;
@@ -72618,7 +72752,7 @@ matterPassage?.resume(now2),
           object.visible = visible;
         }
       }
-      (off("wake") || (await wake.step(renderer, 0, 0, 0, 0, 0)),
+      (off("wake") || (await wake.step(renderer, 0, 0, 0, 0, 0), await wake.shift(renderer, 0, 0)),
         await matterPassage.prewarm(),
         lens
           ? await lens.prewarm()
