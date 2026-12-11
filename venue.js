@@ -41,8 +41,7 @@
     return;
   }
   if (asked === "1" || asked === "projector" || asked === "station") {
-    const role =
-      asked === "1" ? (page === "index.html" && !sub ? "projector" : "station") : asked;
+    const role = asked === "1" ? (page === "index.html" && !sub ? "projector" : "station") : asked;
     const homeParam = here.searchParams.get("home");
     const entry = new URL(here.href);
     for (const k of ["venue", "home", "fresh", "intro"]) entry.searchParams.delete(k);

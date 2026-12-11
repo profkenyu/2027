@@ -1,3 +1,18 @@
+/* ═══════════ 20회 개인전 《BEYOND THE KNOWN》 · planet-engine.js ═══════════
+ *
+ * 무엇   행성 1~3 공용 엔진 — 지형, 로버, 착륙선, 관측 미션, 소리. WebGPU 우선, 없으면 WebGL2 저사양 경로.
+ * 순서   planet-01/02/03.html 이 불러 씀
+ * 함께   site-ui.js, venue.js
+ *
+ * 구성   이 스크립트에는 두 종류의 구역이 번갈아 나온다. 구역마다 앞에 표시 줄이 있다.
+ *          // ────── [외부 라이브러리] …  원본 그대로 둔 구역. 정리·수정하지 않는다.
+ *          // ────── [전시 코드] …        이 작품을 위해 쓴 코드. 서식을 정리했다.
+ *        외부 라이브러리: three.js r185 (WebGPU 빌드), anime.js
+ *        "// works/…/파일.js" 같은 줄은 원래 소스 파일이 시작하는 자리다.
+ *        (works/shared)
+ *
+ * 지도   사이트 전체의 파일 구성과 여정 순서: README.md
+ * ════════════════════════════════════════════════════════════════════ */
 // works/shared/survey-review.js
 // The flight program supplies field photographs and decides when a survey is complete.
 (() => {
@@ -68,7 +83,10 @@
     for (const option of options) {
       const button = document.createElement("button");
       button.type = "button";
-      if (typeof option.image === "string" && /^data:image\/(?:jpeg|png|webp);base64,/i.test(option.image)) {
+      if (
+        typeof option.image === "string" &&
+        /^data:image\/(?:jpeg|png|webp);base64,/i.test(option.image)
+      ) {
         const image = document.createElement("img");
         image.src = option.image;
         image.alt = option.label + " 관측 사진";
@@ -88,15 +106,15 @@
     dialog.append(choices);
     // Keep Space/arrow key presses on the native controls while comparing sites.
     for (const type of ["keydown", "keyup"]) {
-      dialog.addEventListener(type, event => {
+      dialog.addEventListener(type, (event) => {
         if (event.key !== "=") event.stopPropagation();
       });
     }
-    dialog.addEventListener("cancel", event => event.preventDefault());
+    dialog.addEventListener("cancel", (event) => event.preventDefault());
     document.body.append(dialog);
     active = dialog;
     dialog.showModal();
-    if (autoId != null && options.some(option => option.id === autoId)) {
+    if (autoId != null && options.some((option) => option.id === autoId)) {
       timer = setTimeout(() => select(autoId), autoDelay);
     }
     return true;
@@ -111,6 +129,8 @@
   var __export = (target, all3) => {
     for (var name in all3) __defProp(target, name, { get: all3[name], enumerable: !0 });
   };
+
+  // ────── [전시 코드] ────── 이 작품을 위해 쓴 코드
   function performanceTier(
     params = new URLSearchParams(globalThis.location?.search || ""),
     device = globalThis.navigator || {},
@@ -182,6 +202,8 @@
       };
     }
   };
+
+  // ────── [외부 라이브러리] three.js r185 WebGPU 빌드 (TSL 포함) ────── 원본 그대로 둔 구역 (정리·수정하지 않음)
   var CullFaceNone = 0,
     CullFaceBack = 1,
     CullFaceFront = 2;
@@ -50434,6 +50456,8 @@ var<${access}> ${name} : ${structName};`;
     workgroupId2 = TSL.workgroupId,
     workingToColorSpace2 = TSL.workingToColorSpace,
     xor2 = TSL.xor;
+
+  // ────── [전시 코드] ────── 이 작품을 위해 쓴 코드
   var inverseBay = uniform2(new Matrix4()),
     enabled = uniform2(0),
     inverseRamp = uniform2(new Matrix4()),
@@ -50543,7 +50567,13 @@ var<${access}> ${name} : ${structName};`;
     PAD_SOILS = Object.freeze({
       terra: Object.freeze({ gravity: 0.2, model: "fibre", mat: 0.12, modulus: 4.8 }),
       desert: Object.freeze({ gravity: 0.3, model: "bekker", n: 1.1, kc: 0.99, kphi: 300 }),
-      granite: Object.freeze({ gravity: 0.1, model: "elastic", modulus: 5e7, poisson: 0.25, skin: 0.002 }),
+      granite: Object.freeze({
+        gravity: 0.1,
+        model: "elastic",
+        modulus: 5e7,
+        poisson: 0.25,
+        skin: 0.002,
+      }),
     }),
     PAD_WORLD = "terra";
   // Loose grains and purge condensate fall at the current planet's gravity.
@@ -50577,7 +50607,10 @@ var<${access}> ${name} : ${structName};`;
         return x * x * (3 - 2 * x);
       },
       igniter = ramp(0, 90) * (1 - 0.18 * Math.sin(e * 0.093) * (1 - ramp(160, 360)));
-    return igniter * (0.22 + 0.56 * ramp(240, spoolMs * 0.5) + 0.22 * ramp(spoolMs * 0.5, spoolMs * 0.75));
+    return (
+      igniter *
+      (0.22 + 0.56 * ramp(240, spoolMs * 0.5) + 0.22 * ramp(spoolMs * 0.5, spoolMs * 0.75))
+    );
   }
   // Jet scour exposure: integral of p^2 / (1 + alt/1.2)^2 dt over a nominal powered
   // descent (P4 law, p from VoyageSequence._engineThrust). Same on all three planets
@@ -50597,11 +50630,22 @@ var<${access}> ${name} : ${structName};`;
   // r legFrom to the foot at FOOT_RADIUS, and the foot pad; the rover is three discs on
   // its axle line. Route: autonomous drives go round a circle of radius `route`
   // (pad edge 6.9 m + rover 0.9 m + 2.4 m clearance; P4's survey keep-out is also 10.2 m).
-  var LANDER_KEEP = Object.freeze({ body: 3.15, legFrom: 3.4, leg: 0.5, pad: 0.95, rover: 0.9, route: 10.2 }),
+  var LANDER_KEEP = Object.freeze({
+      body: 3.15,
+      legFrom: 3.4,
+      leg: 0.5,
+      pad: 0.95,
+      rover: 0.9,
+      route: 10.2,
+    }),
     KEEP_NORMAL = { x: 0, z: 0 },
     KEEP_DETOUR = { x: 0, z: 0, side: 0 };
   function landerGrounded(lander) {
-    return !!lander?.site && lander.group.visible && Math.abs(lander.group.position.y - lander.site.y) < 0.6;
+    return (
+      !!lander?.site &&
+      lander.group.visible &&
+      Math.abs(lander.group.position.y - lander.site.y) < 0.6
+    );
   }
   function landerCorridor(lander, lx, lz) {
     let d = lander.dock;
@@ -50617,14 +50661,16 @@ var<${access}> ${name} : ${structName};`;
           d = Math.hypot(dx, dz),
           pen = or + r - d;
         pen > depth &&
-          ((depth = pen), d > 1e-6 ? ((out.x = dx / d), (out.z = dz / d)) : ((out.x = 0), (out.z = -1)));
+          ((depth = pen),
+          d > 1e-6 ? ((out.x = dx / d), (out.z = dz / d)) : ((out.x = 0), (out.z = -1)));
       };
     corridor || test(0, 0, LANDER_KEEP.body);
     for (let { angle } of LANDING_MOUNTS) {
       let c = Math.cos(angle),
         s = Math.sin(angle),
         t = Math.max(LANDER_KEEP.legFrom, Math.min(FOOT_RADIUS, cx * c + cz * s));
-      (test(c * t, s * t, LANDER_KEEP.leg), test(c * FOOT_RADIUS, s * FOOT_RADIUS, LANDER_KEEP.pad));
+      (test(c * t, s * t, LANDER_KEEP.leg),
+        test(c * FOOT_RADIUS, s * FOOT_RADIUS, LANDER_KEEP.pad));
     }
     return depth;
   }
@@ -50639,7 +50685,16 @@ var<${access}> ${name} : ${structName};`;
       lfz = fx * Math.sin(yaw) + fz * Math.cos(yaw),
       worst = -1 / 0;
     for (let a of ROVER_AXLES)
-      worst = Math.max(worst, landerOverlap(local.x + lfx * a, local.z + lfz * a, LANDER_KEEP.rover, corridor, KEEP_NORMAL));
+      worst = Math.max(
+        worst,
+        landerOverlap(
+          local.x + lfx * a,
+          local.z + lfz * a,
+          LANDER_KEEP.rover,
+          corridor,
+          KEEP_NORMAL,
+        ),
+      );
     return { gap: -worst, x: local.x, z: local.z, corridor };
   }
   // Push the rover out of the lander after its step (all drive modes).
@@ -50657,7 +50712,13 @@ var<${access}> ${name} : ${structName};`;
         nx = 0,
         nz = 0;
       for (let a of ROVER_AXLES) {
-        let depth = landerOverlap(local.x + lfx * a, local.z + lfz * a, LANDER_KEEP.rover, corridor, KEEP_NORMAL);
+        let depth = landerOverlap(
+          local.x + lfx * a,
+          local.z + lfz * a,
+          LANDER_KEEP.rover,
+          corridor,
+          KEEP_NORMAL,
+        );
         depth > worst && ((worst = depth), (nx = KEEP_NORMAL.x), (nz = KEEP_NORMAL.z));
       }
       if (worst <= 0) return;
@@ -50688,7 +50749,12 @@ var<${access}> ${name} : ${structName};`;
     if (closest >= R || rb < R || closest > ra - 0.3) return null;
     let cross = a.x * b.z - a.z * b.x,
       // Keep the side already chosen while the goal is nearly straight across.
-      side = Math.abs(cross) < 0.12 * ra * rb && KEEP_DETOUR.side ? KEEP_DETOUR.side : cross >= 0 ? 1 : -1,
+      side =
+        Math.abs(cross) < 0.12 * ra * rb && KEEP_DETOUR.side
+          ? KEEP_DETOUR.side
+          : cross >= 0
+            ? 1
+            : -1,
       from = Math.atan2(a.z, a.x),
       // Outside: aim past the tangent point. Inside: spiral out while circling.
       angle = from + side * (ra > R ? Math.acos(R / ra) + 0.25 : 0.55),
@@ -50717,7 +50783,10 @@ var<${access}> ${name} : ${structName};`;
     if (world === "desert")
       return Math.min(1, 0.8 * (1 - Math.exp(-t / 85)) + 0.2 * MathUtils.smoothstep(t, 120, 1e3));
     if (world === "terra")
-      return (1 - Math.exp(-t / 60)) * (1 + 0.24 * Math.sin(Math.PI * Math.min(1, t / 900)) ** 2 * (1 - Math.min(1, t / 900)));
+      return (
+        (1 - Math.exp(-t / 60)) *
+        (1 + 0.24 * Math.sin(Math.PI * Math.min(1, t / 900)) ** 2 * (1 - Math.min(1, t / 900)))
+      );
     return MathUtils.smoothstep(t, 0, 120);
   }
   function deviceTier() {
@@ -51058,161 +51127,203 @@ var<${access}> ${name} : ${structName};`;
             let site = this.scourSite,
               d = position.xz.sub(site.xy).toVar(),
               full = cfg().tier !== "low";
-            If2(this.scour.greaterThan(0.001).and(d.dot(d).lessThan(SCOUR_REACH * SCOUR_REACH)), () => {
-              let c = site.z,
-                s = site.w,
-                q = vec22(d.x.mul(c).sub(d.y.mul(s)), d.x.mul(s).add(d.y.mul(c))).toVar(),
-                mx = float2(0).toVar(),
-                mz = float2(0).toVar(),
-                tsum = float2(0).toVar(),
-                stag = float2(0).toVar(),
-                pA = float2(0).toVar(),
-                pB = float2(0).toVar(),
-                pC = float2(0).toVar(),
-                th0 = float2(0).toVar(),
-                bX = float2(0).toVar(),
-                bZ = float2(0).toVar(),
-                hX = float2(0).toVar(),
-                hZ = float2(0).toVar(),
-                burn = float2(0).toVar(),
-                I = this.scourI,
-                sand = this.soilSand.greaterThan(0.5);
-              for (let i = 0; i < LANDER_NOZZLES.length; i++) {
-                let [nx, nz, width] = LANDER_NOZZLES[i],
-                  main = i === 0,
-                  a = 0.44 * width,
-                  b = a + 0.26 * SCOUR_HEIGHT,
-                  e = q.sub(vec22(nx, nz)).toVar(),
-                  rr = e.dot(e).add(1e-4),
-                  r = sqrt2(rr).toVar(),
-                  U = r.mul((2 * a) / 0.74).div(rr.add(b * b)),
-                  U2 = U.mul(U),
-                  ex = e.x.div(r).toVar(),
-                  ez = e.y.div(r).toVar();
-                (mx.addAssign(U2.mul(ex)),
-                  mz.addAssign(U2.mul(ez)),
-                  tsum.addAssign(U2),
-                  stag.addAssign(exp3(rr.mul(-1 / (b * b))).mul((a / 0.88) ** 2)),
-                  burn.addAssign(exp3(rr.mul(main ? -1 / 1.56 : -1 / 0.3)).mul(main ? 1 : 0.6)));
-                if (main || full) {
-                  // theta_i and its gradient (-e.z, e.x) / r^2, weighted by the streak count.
-                  let th = atan2(e.y, e.x),
-                    [nA, nB, nC] = main ? [64, 23, 151] : [10, 4, 24],
-                    tx = e.y.negate().div(rr),
-                    tz = e.x.div(rr);
-                  (main && th0.assign(th),
-                    pA.addAssign(th.mul(nA)),
-                    pB.addAssign(th.mul(nB)),
-                    pC.addAssign(th.mul(nC)),
-                    bX.addAssign(tx.mul(nB)),
-                    bZ.addAssign(tz.mul(nB)));
-                }
-                // Sand: a bowl under each bell, h = -D (1 - (r/R)^2)^2.
-                If2(sand, () => {
-                  let D = main ? 0.12 : 0.05,
-                    R = main ? 1.9 : 0.75,
-                    u = r.div(R),
-                    inside = float2(1).sub(step2(1, u)),
-                    dh = u.mul(float2(1).sub(u.mul(u))).mul((4 * D) / R).mul(inside).mul(I);
-                  (hX.addAssign(dh.mul(ex)), hZ.addAssign(dh.mul(ez)));
-                  if (main) {
-                    // Low rim of thrown sand, h = H exp(-((r - Rr)/w)^2).
-                    let w = 0.45,
-                      t = r.sub(2.35).div(w),
-                      dr = exp3(t.mul(t).negate()).mul(t).mul((-2 * 0.035) / w).mul(I);
-                    (hX.addAssign(dr.mul(ex)), hZ.addAssign(dr.mul(ez)));
+            If2(
+              this.scour.greaterThan(0.001).and(d.dot(d).lessThan(SCOUR_REACH * SCOUR_REACH)),
+              () => {
+                let c = site.z,
+                  s = site.w,
+                  q = vec22(d.x.mul(c).sub(d.y.mul(s)), d.x.mul(s).add(d.y.mul(c))).toVar(),
+                  mx = float2(0).toVar(),
+                  mz = float2(0).toVar(),
+                  tsum = float2(0).toVar(),
+                  stag = float2(0).toVar(),
+                  pA = float2(0).toVar(),
+                  pB = float2(0).toVar(),
+                  pC = float2(0).toVar(),
+                  th0 = float2(0).toVar(),
+                  bX = float2(0).toVar(),
+                  bZ = float2(0).toVar(),
+                  hX = float2(0).toVar(),
+                  hZ = float2(0).toVar(),
+                  burn = float2(0).toVar(),
+                  I = this.scourI,
+                  sand = this.soilSand.greaterThan(0.5);
+                for (let i = 0; i < LANDER_NOZZLES.length; i++) {
+                  let [nx, nz, width] = LANDER_NOZZLES[i],
+                    main = i === 0,
+                    a = 0.44 * width,
+                    b = a + 0.26 * SCOUR_HEIGHT,
+                    e = q.sub(vec22(nx, nz)).toVar(),
+                    rr = e.dot(e).add(1e-4),
+                    r = sqrt2(rr).toVar(),
+                    U = r.mul((2 * a) / 0.74).div(rr.add(b * b)),
+                    U2 = U.mul(U),
+                    ex = e.x.div(r).toVar(),
+                    ez = e.y.div(r).toVar();
+                  (mx.addAssign(U2.mul(ex)),
+                    mz.addAssign(U2.mul(ez)),
+                    tsum.addAssign(U2),
+                    stag.addAssign(exp3(rr.mul(-1 / (b * b))).mul((a / 0.88) ** 2)),
+                    burn.addAssign(exp3(rr.mul(main ? -1 / 1.56 : -1 / 0.3)).mul(main ? 1 : 0.6)));
+                  if (main || full) {
+                    // theta_i and its gradient (-e.z, e.x) / r^2, weighted by the streak count.
+                    let th = atan2(e.y, e.x),
+                      [nA, nB, nC] = main ? [64, 23, 151] : [10, 4, 24],
+                      tx = e.y.negate().div(rr),
+                      tz = e.x.div(rr);
+                    (main && th0.assign(th),
+                      pA.addAssign(th.mul(nA)),
+                      pB.addAssign(th.mul(nB)),
+                      pC.addAssign(th.mul(nC)),
+                      bX.addAssign(tx.mul(nB)),
+                      bZ.addAssign(tz.mul(nB)));
                   }
+                  // Sand: a bowl under each bell, h = -D (1 - (r/R)^2)^2.
+                  If2(sand, () => {
+                    let D = main ? 0.12 : 0.05,
+                      R = main ? 1.9 : 0.75,
+                      u = r.div(R),
+                      inside = float2(1).sub(step2(1, u)),
+                      dh = u
+                        .mul(float2(1).sub(u.mul(u)))
+                        .mul((4 * D) / R)
+                        .mul(inside)
+                        .mul(I);
+                    (hX.addAssign(dh.mul(ex)), hZ.addAssign(dh.mul(ez)));
+                    if (main) {
+                      // Low rim of thrown sand, h = H exp(-((r - Rr)/w)^2).
+                      let w = 0.45,
+                        t = r.sub(2.35).div(w),
+                        dr = exp3(t.mul(t).negate())
+                          .mul(t)
+                          .mul((-2 * 0.035) / w)
+                          .mul(I);
+                      (hX.addAssign(dr.mul(ex)), hZ.addAssign(dr.mul(ez)));
+                    }
+                  });
+                }
+                let tau = sqrt2(mx.mul(mx).add(mz.mul(mz))).toVar(),
+                  kap = tau.div(tsum.add(1e-4)),
+                  zeta = tau.add(stag.mul(0.6)).mul(this.scour).toVar(),
+                  r0 = length2(q).toVar(),
+                  er = q.div(r0.add(1e-4)).toVar(),
+                  // Streak lines thinner than ~1.5 px fade out (spacing 2 pi / |grad psi|).
+                  aaA = float2(1)
+                    .sub(smoothstep3(0.6, 1.5, pix.mul(64).div(max2(r0, float2(0.4)))))
+                    .toVar(),
+                  aaB = float2(1)
+                    .sub(smoothstep3(0.6, 1.5, pix.mul(23).div(max2(r0, float2(0.4)))))
+                    .toVar(),
+                  aaC = float2(1).sub(
+                    smoothstep3(0.5, 1.3, pix.mul(151).div(max2(r0, float2(0.4)))),
+                  ),
+                  phA = pA.add(r0.mul(0.8)).toVar(),
+                  phB = pB.sub(r0.mul(1.3)).add(1.7).toVar(),
+                  // Ray strength varies by sector (periodic in angle, so no seam): strong
+                  // clusters and quiet gaps instead of an even sunburst.
+                  sector = sin2(th0.mul(3).add(1.3))
+                    .mul(0.4)
+                    .add(sin2(th0.mul(7).add(4.1)).mul(0.3))
+                    .add(sin2(th0.mul(11).add(2.2)).mul(0.2))
+                    .add(sin2(th0.mul(17).add(0.4)).mul(0.1))
+                    .mul(0.5)
+                    .add(0.5)
+                    .toVar(),
+                  rays = sin2(phA)
+                    .mul(aaA.mul(0.55))
+                    .add(sin2(phB).mul(aaB.mul(0.45)))
+                    .mul(sector.mul(0.9).add(0.3))
+                    .toVar(),
+                  edge = smoothstep3(0.8, 3, r0),
+                  reach = float2(1)
+                    .add(rays.mul(0.25).add(sector.sub(0.5).mul(0.35)).mul(edge))
+                    .toVar(),
+                  // Rock: a crisper, rounder sweep line (the grit goes or stays).
+                  reachRock = float2(1)
+                    .add(rays.mul(0.1).add(sector.sub(0.5).mul(0.2)).mul(edge))
+                    .toVar(),
+                  // Fountain seams: the wall jets of two bells meet head-on.
+                  seam = float2(1)
+                    .sub(smoothstep3(0.25, 0.55, kap))
+                    .mul(smoothstep3(0.3, 0.8, tsum))
+                    .mul(I)
+                    .toVar(),
+                  gx = hX.toVar(),
+                  gz = hZ.toVar(),
+                  tone = float2(1).toVar();
+                // P2 sand: stripped, darker unsorted grains in grooves; settled fines downwind.
+                If2(sand, () => {
+                  let strip = smoothstep3(0.12, 0.4, zeta.mul(reach)).mul(I),
+                    // Shallow grooves along the coarse streamlines, between crater and halo edge.
+                    groove = strip
+                      .mul(0.008)
+                      .mul(smoothstep3(0.9, 1.6, r0))
+                      .mul(float2(1).sub(smoothstep3(3.5, 6, r0))),
+                    cb = cos2(phB).mul(aaB),
+                    wx = D2.windCos,
+                    wz = D2.windSin,
+                    u = d.x.mul(wx).add(d.y.mul(wz)).sub(4.5).div(5),
+                    v = d.y.mul(wx).sub(d.x.mul(wz)).div(3.4),
+                    apron = exp3(u.mul(u).add(v.mul(v)).negate())
+                      .mul(float2(1).sub(strip))
+                      .mul(I);
+                  (gx.addAssign(groove.mul(cb).mul(bX.sub(er.x.mul(1.3)))),
+                    gz.addAssign(groove.mul(cb).mul(bZ.sub(er.y.mul(1.3)))),
+                    tone.mulAssign(float2(1).sub(strip.mul(float2(0.15).add(rays.mul(0.06))))),
+                    tone.mulAssign(float2(1).add(apron.mul(0.07)).add(seam.mul(0.05))));
                 });
-              }
-              let tau = sqrt2(mx.mul(mx).add(mz.mul(mz))).toVar(),
-                kap = tau.div(tsum.add(1e-4)),
-                zeta = tau.add(stag.mul(0.6)).mul(this.scour).toVar(),
-                r0 = length2(q).toVar(),
-                er = q.div(r0.add(1e-4)).toVar(),
-                // Streak lines thinner than ~1.5 px fade out (spacing 2 pi / |grad psi|).
-                aaA = float2(1).sub(smoothstep3(0.6, 1.5, pix.mul(64).div(max2(r0, float2(0.4))))).toVar(),
-                aaB = float2(1).sub(smoothstep3(0.6, 1.5, pix.mul(23).div(max2(r0, float2(0.4))))).toVar(),
-                aaC = float2(1).sub(smoothstep3(0.5, 1.3, pix.mul(151).div(max2(r0, float2(0.4))))),
-                phA = pA.add(r0.mul(0.8)).toVar(),
-                phB = pB.sub(r0.mul(1.3)).add(1.7).toVar(),
-                // Ray strength varies by sector (periodic in angle, so no seam): strong
-                // clusters and quiet gaps instead of an even sunburst.
-                sector = sin2(th0.mul(3).add(1.3)).mul(0.4)
-                  .add(sin2(th0.mul(7).add(4.1)).mul(0.3))
-                  .add(sin2(th0.mul(11).add(2.2)).mul(0.2))
-                  .add(sin2(th0.mul(17).add(0.4)).mul(0.1))
-                  .mul(0.5)
-                  .add(0.5)
-                  .toVar(),
-                rays = sin2(phA).mul(aaA.mul(0.55)).add(sin2(phB).mul(aaB.mul(0.45))).mul(sector.mul(0.9).add(0.3)).toVar(),
-                edge = smoothstep3(0.8, 3, r0),
-                reach = float2(1).add(rays.mul(0.25).add(sector.sub(0.5).mul(0.35)).mul(edge)).toVar(),
-                // Rock: a crisper, rounder sweep line (the grit goes or stays).
-                reachRock = float2(1).add(rays.mul(0.1).add(sector.sub(0.5).mul(0.2)).mul(edge)).toVar(),
-                // Fountain seams: the wall jets of two bells meet head-on.
-                seam = float2(1).sub(smoothstep3(0.25, 0.55, kap)).mul(smoothstep3(0.3, 0.8, tsum)).mul(I).toVar(),
-                gx = hX.toVar(),
-                gz = hZ.toVar(),
-                tone = float2(1).toVar();
-              // P2 sand: stripped, darker unsorted grains in grooves; settled fines downwind.
-              If2(sand, () => {
-                let strip = smoothstep3(0.12, 0.4, zeta.mul(reach)).mul(I),
-                  // Shallow grooves along the coarse streamlines, between crater and halo edge.
-                  groove = strip.mul(0.008).mul(smoothstep3(0.9, 1.6, r0)).mul(float2(1).sub(smoothstep3(3.5, 6, r0))),
-                  cb = cos2(phB).mul(aaB),
-                  wx = D2.windCos,
-                  wz = D2.windSin,
-                  u = d.x.mul(wx).add(d.y.mul(wz)).sub(4.5).div(5),
-                  v = d.y.mul(wx).sub(d.x.mul(wz)).div(3.4),
-                  apron = exp3(u.mul(u).add(v.mul(v)).negate()).mul(float2(1).sub(strip)).mul(I);
-                (gx.addAssign(groove.mul(cb).mul(bX.sub(er.x.mul(1.3)))),
-                  gz.addAssign(groove.mul(cb).mul(bZ.sub(er.y.mul(1.3)))),
-                  tone.mulAssign(float2(1).sub(strip.mul(float2(0.15).add(rays.mul(0.06))))),
-                  tone.mulAssign(float2(1).add(apron.mul(0.07)).add(seam.mul(0.05))));
-              });
-              // P1 fibre: strands laid along the streamlines, charred under the bells;
-              // along the seams the opposed jets stand them up instead.
-              If2(this.soilFibre.greaterThan(0.5), () => {
-                let laid = smoothstep3(0.2, 0.5, zeta.mul(reach)).mul(I).mul(float2(1).sub(seam)),
-                  comb = sin2(pC.add(sin2(r0.mul(7)).mul(1.4))).mul(aaC),
-                  fl = max2(tau, float2(1e-4)),
-                  fx = mx.div(fl),
-                  fz = mz.div(fl),
-                  burnt = min2(burn, float2(1)).mul(I),
-                  // Laid strands show their flanks when they point away from the viewer
-                  // and their cut ends when they point toward it (mown-lawn striping).
-                  look = normalize3(position.xz.sub(cameraPosition2.xz).add(vec22(1e-4, 0))),
-                  sheen = fx.mul(c).add(fz.mul(s)).mul(look.x).add(fz.mul(c).sub(fx.mul(s)).mul(look.y));
-                (tone.mulAssign(float2(1).add(laid.mul(sheen).mul(0.24))),
-                  tone.mulAssign(float2(1).sub(laid.mul(float2(0.06).add(comb.mul(0.08))))),
-                  tone.mulAssign(float2(1).sub(burnt.mul(0.7))),
-                  gx.addAssign(fz.negate().mul(comb).mul(laid).mul(0.1)),
-                  gz.addAssign(fx.mul(comb).mul(laid).mul(0.1)));
-              });
-              // P3 granite: grit skin swept to bare rock; piled pale at the edge and in seams.
-              If2(this.soilRock.greaterThan(0.5), () => {
-                let z = zeta.mul(reachRock),
-                  bare = smoothstep3(0.42, 0.56, z).mul(I).mul(float2(1).sub(seam.mul(0.85))),
-                  piled = smoothstep3(0.26, 0.4, z).sub(smoothstep3(0.42, 0.56, z)).mul(I),
-                  heat = exp3(r0.mul(r0).mul(-1 / 0.81)).mul(I);
-                tone.mulAssign(
-                  float2(1)
-                    .sub(bare.mul(float2(0.3).add(rays.mul(0.1))))
-                    .add(piled.mul(0.15))
-                    .add(seam.mul(0.1))
-                    .sub(heat.mul(0.1)),
+                // P1 fibre: strands laid along the streamlines, charred under the bells;
+                // along the seams the opposed jets stand them up instead.
+                If2(this.soilFibre.greaterThan(0.5), () => {
+                  let laid = smoothstep3(0.2, 0.5, zeta.mul(reach)).mul(I).mul(float2(1).sub(seam)),
+                    comb = sin2(pC.add(sin2(r0.mul(7)).mul(1.4))).mul(aaC),
+                    fl = max2(tau, float2(1e-4)),
+                    fx = mx.div(fl),
+                    fz = mz.div(fl),
+                    burnt = min2(burn, float2(1)).mul(I),
+                    // Laid strands show their flanks when they point away from the viewer
+                    // and their cut ends when they point toward it (mown-lawn striping).
+                    look = normalize3(position.xz.sub(cameraPosition2.xz).add(vec22(1e-4, 0))),
+                    sheen = fx
+                      .mul(c)
+                      .add(fz.mul(s))
+                      .mul(look.x)
+                      .add(fz.mul(c).sub(fx.mul(s)).mul(look.y));
+                  (tone.mulAssign(float2(1).add(laid.mul(sheen).mul(0.24))),
+                    tone.mulAssign(float2(1).sub(laid.mul(float2(0.06).add(comb.mul(0.08))))),
+                    tone.mulAssign(float2(1).sub(burnt.mul(0.7))),
+                    gx.addAssign(fz.negate().mul(comb).mul(laid).mul(0.1)),
+                    gz.addAssign(fx.mul(comb).mul(laid).mul(0.1)));
+                });
+                // P3 granite: grit skin swept to bare rock; piled pale at the edge and in seams.
+                If2(this.soilRock.greaterThan(0.5), () => {
+                  let z = zeta.mul(reachRock),
+                    bare = smoothstep3(0.42, 0.56, z)
+                      .mul(I)
+                      .mul(float2(1).sub(seam.mul(0.85))),
+                    piled = smoothstep3(0.26, 0.4, z)
+                      .sub(smoothstep3(0.42, 0.56, z))
+                      .mul(I),
+                    heat = exp3(r0.mul(r0).mul(-1 / 0.81)).mul(I);
+                  tone.mulAssign(
+                    float2(1)
+                      .sub(bare.mul(float2(0.3).add(rays.mul(0.1))))
+                      .add(piled.mul(0.15))
+                      .add(seam.mul(0.1))
+                      .sub(heat.mul(0.1)),
+                  );
+                });
+                // Back to world: lander-local gradient rotated by the lander's yaw.
+                out.assign(
+                  vec42(
+                    out.x.add(gx.mul(c)).add(gz.mul(s)),
+                    out.y.sub(gx.mul(s)).add(gz.mul(c)),
+                    out.z,
+                    out.w.mul(tone),
+                  ),
                 );
-              });
-              // Back to world: lander-local gradient rotated by the lander's yaw.
-              out.assign(
-                vec42(
-                  out.x.add(gx.mul(c)).add(gz.mul(s)),
-                  out.y.sub(gx.mul(s)).add(gz.mul(c)),
-                  out.z,
-                  out.w.mul(tone),
-                ),
-              );
-            });
+              },
+            );
           }),
           // P1 fibre: heat left in the mat under the five bells, glowing while it cools.
           (this.scourGlow = Fn2(([position]) => {
@@ -51229,11 +51340,17 @@ var<${access}> ${name} : ${structName};`;
                 for (let i = 0; i < LANDER_NOZZLES.length; i++) {
                   let [nx, nz] = LANDER_NOZZLES[i],
                     e = q.sub(vec22(nx, nz));
-                  spot.addAssign(exp3(e.dot(e).mul(i === 0 ? -1 / 0.6 : -1 / 0.09)).mul(i === 0 ? 1 : 0.55));
+                  spot.addAssign(
+                    exp3(e.dot(e).mul(i === 0 ? -1 / 0.6 : -1 / 0.09)).mul(i === 0 ? 1 : 0.55),
+                  );
                 }
                 // Embers sit in single tufts (~6 cm cells); finer than a pixel they average.
                 let cell = floor2(position.xz.mul(16)),
-                  speck = smoothstep3(0.3, 0.95, fract2(sin2(cell.dot(vec22(12.9898, 78.233))).mul(43758.5453))),
+                  speck = smoothstep3(
+                    0.3,
+                    0.95,
+                    fract2(sin2(cell.dot(vec22(12.9898, 78.233))).mul(43758.5453)),
+                  ),
                   grain = mix2(float2(0.5), speck, float2(1).sub(smoothstep3(0.04, 0.12, pix))),
                   h = this.scourHeat;
                 out.assign(vec32(1, 0.24, 0.05).mul(spot.mul(h).mul(h).mul(grain).mul(1.1)));
@@ -51336,7 +51453,10 @@ var<${access}> ${name} : ${structName};`;
               d = p.xz.sub(this.site.xz);
             return (
               If2(
-                this.soilFibre.greaterThan(0.5).and(this.pressRatio.greaterThan(0.001)).and(d.dot(d).lessThan(196)),
+                this.soilFibre
+                  .greaterThan(0.5)
+                  .and(this.pressRatio.greaterThan(0.001))
+                  .and(d.dot(d).lessThan(196)),
                 () => {
                   for (let i = 0; i < LANDING_MOUNTS.length; i++) {
                     let f = this.footNodes.element(i),
@@ -51345,8 +51465,12 @@ var<${access}> ${name} : ${structName};`;
                     If2(f.w.greaterThan(0.5).and(rr.lessThan(4.6)), () => {
                       let r = sqrt2(rr.add(1e-6)),
                         press = min2(this.pressRatio, float2(1.25)),
-                        comb = float2(1).sub(smoothstep3(1.25, 2.1, r)).mul(press),
-                        crush = float2(1).sub(smoothstep3(0.8, 1.0, r)).mul(press);
+                        comb = float2(1)
+                          .sub(smoothstep3(1.25, 2.1, r))
+                          .mul(press),
+                        crush = float2(1)
+                          .sub(smoothstep3(0.8, 1.0, r))
+                          .mul(press);
                       If2(comb.greaterThan(out.z), () => {
                         out.assign(vec42(q.div(r), comb, crush));
                       });
@@ -51376,7 +51500,10 @@ var<${access}> ${name} : ${structName};`;
                 If2(rr.lessThan(64), () => {
                   let r = sqrt2(rr.add(1e-4)),
                     R = this.scourLay,
-                    lay = float2(1).sub(smoothstep3(R.mul(0.55), R, r)).mul(this.scourI).mul(0.9),
+                    lay = float2(1)
+                      .sub(smoothstep3(R.mul(0.55), R, r))
+                      .mul(this.scourI)
+                      .mul(0.9),
                     crush = exp3(rr.mul(-1 / 1.56)).mul(this.scourI);
                   If2(lay.greaterThan(out.z), () => {
                     out.assign(vec42(q.div(r), lay, max2(out.w, crush)));
@@ -51462,12 +51589,18 @@ var<${access}> ${name} : ${structName};`;
         // Smouldering fibre cools once the jets leave it (time constant 3 s).
         this.scourHeat.value > 0 &&
           this.blastAge > 0.15 &&
-          (this.scourHeat.value = this.scourHeat.value < 0.003 ? 0 : this.scourHeat.value * Math.exp(-Math.max(0, dt) / 3));
+          (this.scourHeat.value =
+            this.scourHeat.value < 0.003
+              ? 0
+              : this.scourHeat.value * Math.exp(-Math.max(0, dt) / 3));
         // Fibre springs back once the jet stops (time constant 0.35 s).
         ((this.blastAge += Math.max(0, dt)),
           this.blastAge > 0.15 &&
             this.blast.value.z > 0 &&
-            (this.blast.value.z = this.blast.value.z < 0.004 ? 0 : this.blast.value.z * Math.exp(-Math.max(0, dt) / 0.35)));
+            (this.blast.value.z =
+              this.blast.value.z < 0.004
+                ? 0
+                : this.blast.value.z * Math.exp(-Math.max(0, dt) / 0.35)));
       }
       setBlast(x, z, power, yaw = 0, altitude = 0) {
         // Scour exposure, integrated on the wall clock like the flight itself, so a slow
@@ -51483,12 +51616,17 @@ var<${access}> ${name} : ${structName};`;
             (this.setScour(this.scourExposure + p * p * near * near * gap),
             // Fibre under the bells smoulders while the jets dwell on it.
             this.soilWorld === "terra" &&
-              (this.scourHeat.value = Math.min(1, this.scourHeat.value + (p * p * near * near * gap) / 1.2))));
+              (this.scourHeat.value = Math.min(
+                1,
+                this.scourHeat.value + (p * p * near * near * gap) / 1.2,
+              ))));
         (this.blast.value.set(x, z, p, 0),
           (this.blastAge = 0),
           (this.blastAlt = altitude),
           // Before touchdown the footprint follows the lander; after it, it is fixed.
-          !this.stamped && power > 0.02 && this.scourSite.value.set(x, z, Math.cos(yaw), Math.sin(yaw)));
+          !this.stamped &&
+            power > 0.02 &&
+            this.scourSite.value.set(x, z, Math.cos(yaw), Math.sin(yaw)));
       }
       setScour(exposure) {
         let s = (this.scourExposure = Math.max(0, exposure)) / SCOUR_LAND;
@@ -51698,10 +51836,19 @@ var<${access}> ${name} : ${structName};`;
       d2 = TSL.normalize(TSL.vec2(dn.y, dn.z).add(TSL.vec2(-1e-5, 0))),
       r = TSL.max(TSL.length(p.yz), float2(1e-5)),
       c = TSL.dot(p.yz, d2).div(r),
-      s = TSL.min(float2(1), float2(1).sub(wheelSag).div(TSL.max(c, float2(1e-3)))),
+      s = TSL.min(
+        float2(1),
+        float2(1)
+          .sub(wheelSag)
+          .div(TSL.max(c, float2(1e-3))),
+      ),
       f = TSL.smoothstep(R * 0.64, R * 0.88, r),
       k = float2(1).sub(f.mul(float2(1).sub(s)));
-    return TSL.vec3(p.x.mul(float2(1).add(f.mul(float2(1).sub(s)).mul(0.6))), p.y.mul(k), p.z.mul(k));
+    return TSL.vec3(
+      p.x.mul(float2(1).add(f.mul(float2(1).sub(s)).mul(0.6))),
+      p.y.mul(k),
+      p.z.mul(k),
+    );
   }
   // Dust on the shielded surfaces. Sky-facing faces collect it; the wave walks it
   // sideways from the centre line, piling a ridge just ahead of the front.
@@ -51764,220 +51911,263 @@ var<${access}> ${name} : ${structName};`;
         reader.readAsDataURL(blob));
     });
   }
-  
-// Place recording: generated from the same modules as the authoring edition.
-var bundledPlaceRecords = (() => {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-  // <stdin>
-  var stdin_exports = {};
-  __export(stdin_exports, {
-    openExhibition: () => openExhibition,
-    writeExhibitionRecord: () => writeExhibitionRecord
-  });
-
-  // works/shared/surface-exposure.js
-  function isSurfaceMoisture(stage, liquid, ice) {
-    if (!Number.isFinite(liquid) || !Number.isFinite(ice) || liquid < 0 || ice < 0) return false;
-    if (stage === "surface-wet") return liquid >= 0.065 && ice <= 0.012;
-    if (stage === "surface-dry") return liquid <= 3e-3 && liquid + ice <= 0.012;
-    return false;
-  }
-  function exactView(record) {
-    const c = record.camera, site = record.site;
-    if (!site || !(c?.aspect > 0) || !(c.fov > 0 && c.fov < 180) || !Array.isArray(c.position) || c.position.length !== 3 || !Array.isArray(c.quaternion) || c.quaternion.length !== 4) return null;
-    const values = [...c.position, ...c.quaternion, c.fov, c.aspect, site.x, site.z, site.size];
-    return values.every(Number.isFinite) ? values.join("/") : null;
-  }
-  function matchingSurfaceObservation(records) {
-    const observed = (r, stage) => r?.stage === stage && r.id === stage && r.viewpoint === "equipment-ground-v1" && Number.isFinite(r.seconds) && r.seconds >= 64 && Number.isFinite(r.surface?.x) && Number.isFinite(r.surface?.z) && isSurfaceMoisture(stage, r.surface.liquid, r.surface.ice);
-    const wet = records.find((r) => observed(r, "surface-wet"));
-    const lens = wet && exactView(wet);
-    if (!lens) return [];
-    const dry = records.find((r) => observed(r, "surface-dry") && typeof wet.capturedAt === "string" && Number.isFinite(Date.parse(wet.capturedAt)) && r.surface.wetCapturedAt === wet.capturedAt && r.surface.wetAt === wet.seconds && r.seconds > wet.seconds && r.surface.x === wet.surface.x && r.surface.z === wet.surface.z && exactView(r) === lens);
-    return dry ? [wet, dry] : [wet];
-  }
-
-  // works/shared/exhibition-store.js
-  var EXHIBITION_DB = "beyond-known-place-v1";
-  var META = "record-meta";
-  var AFTERMATH_INDEX = "stage-seconds";
-  var connection;
-  var blocked = false;
-  function isRecordImage(image) {
-    return typeof Blob !== "undefined" && image instanceof Blob && image.type === "image/jpeg" && image.size > 0 || typeof image === "string" && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(image);
-  }
-  function recordMetadata(collection, record) {
-    const { image, ...fields } = record;
-    return {
-      collection,
-      id: record.id,
-      revision: crypto.randomUUID?.() ?? String(Math.random()),
-      data: { ...fields, hasImage: isRecordImage(image) }
+  // Place recording: generated from the same modules as the authoring edition.
+  var bundledPlaceRecords = (() => {
+    var __defProp = Object.defineProperty;
+    var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+    var __getOwnPropNames = Object.getOwnPropertyNames;
+    var __hasOwnProp = Object.prototype.hasOwnProperty;
+    var __export = (target, all) => {
+      for (var name in all) __defProp(target, name, { get: all[name], enumerable: true });
     };
-  }
-  function openExhibition() {
-    if (blocked) return Promise.reject(new Error("Installation storage is blocked by an older tab"));
-    if (connection) return connection;
-    let request;
-    try {
-      request = indexedDB.open(EXHIBITION_DB, 2);
-    } catch (error) {
-      return Promise.reject(error);
-    }
-    connection = new Promise((resolve, reject) => {
-      request.onupgradeneeded = () => {
-        const db = request.result;
-        const tx = request.transaction;
-        for (const name of ["world", "frames", "vehicles"]) {
-          if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: "id" });
-        }
-        tx.objectStore("frames").createIndex(AFTERMATH_INDEX, ["stage", "seconds"]);
-        const meta = db.createObjectStore(META, { keyPath: ["collection", "id"] });
-        for (const name of ["frames", "vehicles"]) {
-          const scan = tx.objectStore(name).openCursor();
-          scan.onsuccess = () => {
-            const cursor = scan.result;
-            if (!cursor) return;
-            meta.put(recordMetadata(name, cursor.value));
-            cursor.continue();
-          };
-        }
-      };
-      request.onblocked = () => {
-        blocked = true;
-        reject(new Error("Installation storage is blocked by an older tab"));
-      };
-      request.onsuccess = () => {
-        const db = request.result;
-        blocked = false;
-        connection = Promise.resolve(db);
-        const release = () => {
-          db.close();
-          connection = void 0;
-        };
-        db.onversionchange = release;
-        db.onclose = () => {
-          connection = void 0;
-        };
-        resolve(db);
-      };
-      request.onerror = () => {
-        blocked = false;
-        connection = void 0;
-        reject(request.error);
-      };
-    });
-    return connection;
-  }
-  function complete(tx, result) {
-    return new Promise((resolve, reject) => {
-      tx.oncomplete = () => resolve(result());
-      tx.onabort = () => reject(tx.error || new Error("Storage transaction aborted"));
-    });
-  }
-  function comparePlaceProgress(a, b) {
-    const clock = (value) => Number.isFinite(value) ? value : -1;
-    return clock(a?.basin?.state?.time) - clock(b?.basin?.state?.time) || clock(a?.installation?.elapsed) - clock(b?.installation?.elapsed);
-  }
-  function worldRecord(state) {
-    return {
-      id: "basin",
-      version: 1,
-      basin: state.basin,
-      ...state.installation ? { installation: { ...state.installation } } : {},
-      seed: state.seed,
-      evidence: state.evidence,
-      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-  }
-  function trimAftermath(frames, meta) {
-    const range = IDBKeyRange.bound(["aftermath", 0], ["aftermath", Infinity]);
-    const request = frames.index(AFTERMATH_INDEX).openKeyCursor(range, "prev");
-    let count = 0;
-    request.onsuccess = () => {
-      const cursor = request.result;
-      if (!cursor) return;
-      if (++count > 32) {
-        frames.delete(cursor.primaryKey);
-        meta.delete(["frames", cursor.primaryKey]);
+    var __copyProps = (to, from, except, desc) => {
+      if ((from && typeof from === "object") || typeof from === "function") {
+        for (let key of __getOwnPropNames(from))
+          if (!__hasOwnProp.call(to, key) && key !== except)
+            __defProp(to, key, {
+              get: () => from[key],
+              enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable,
+            });
       }
-      cursor.continue();
+      return to;
     };
-  }
-  function writeCapture(record, kind, checkpoint, surface) {
-    if (!record || typeof record.id !== "string" || !record.id || !isRecordImage(record.image))
-      throw new Error("Invalid recorded photograph");
-    if (kind === "frames" && (!Number.isFinite(record.seconds) || record.seconds < 0))
-      throw new Error("Invalid exposure time");
-    if (checkpoint && (!checkpoint.basin?.equipment || !Number.isFinite(checkpoint.basin.state?.time)))
-      throw new Error("Invalid capture checkpoint");
-    return openExhibition().then((db) => {
-      const withWorld = checkpoint || kind === "frames" && record.id === "before";
-      const tx = db.transaction(withWorld ? [kind, META, "world"] : [kind, META], "readwrite");
-      const collection = tx.objectStore(kind), meta = tx.objectStore(META);
-      const existing = collection.getKey(record.id);
-      const wet = surface ? meta.get(["frames", "surface-wet"]) : null;
-      const dry = surface ? meta.getKey(["frames", "surface-dry"]) : null;
-      const world = withWorld ? tx.objectStore("world").get("basin") : null;
-      const lastRequest = world || dry || existing;
-      let result = true;
-      lastRequest.onsuccess = () => {
-        if (surface) result = { wet: wet.result?.data, dry: dry.result !== void 0 };
-        if (kind === "frames" && existing.result !== void 0) return;
-        if (record.id === "before" && world?.result) {
-          result = false;
-          return;
-        }
-        if (surface) {
-          const wetStage = record.id === "surface-wet";
-          const pair = matchingSurfaceObservation(wetStage ? [record] : [result.wet, record]);
-          if (result.dry || pair.length !== (wetStage ? 1 : 2)) return;
-        }
-        if (kind === "frames") collection.add(record);
-        else collection.put(record);
-        const row = recordMetadata(kind, record);
-        meta.put(row);
-        if (checkpoint && comparePlaceProgress(checkpoint, world.result) >= 0)
-          tx.objectStore("world").put(worldRecord(checkpoint));
-        if (kind === "frames" && record.stage === "aftermath") trimAftermath(collection, meta);
-        if (surface) {
-          if (record.id === "surface-wet") result.wet = row.data;
-          else result.dry = true;
-        }
-      };
-      return complete(tx, () => result);
+    var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+    // <stdin>
+    var stdin_exports = {};
+    __export(stdin_exports, {
+      openExhibition: () => openExhibition,
+      writeExhibitionRecord: () => writeExhibitionRecord,
     });
-  }
-  async function writeExhibitionRecord(record, kind = "frames", checkpoint) {
-    if (kind !== "frames" && kind !== "vehicles") throw new Error("Unknown record store");
-    if (kind === "frames" && (record?.id === "surface-wet" || record?.id === "surface-dry"))
-      throw new Error("Use the linked surface exposure writer");
-    return writeCapture(record, kind, checkpoint, false);
-  }
-  return __toCommonJS(stdin_exports);
-})();
 
-var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
+    // works/shared/surface-exposure.js
+    function isSurfaceMoisture(stage, liquid, ice) {
+      if (!Number.isFinite(liquid) || !Number.isFinite(ice) || liquid < 0 || ice < 0) return false;
+      if (stage === "surface-wet") return liquid >= 0.065 && ice <= 0.012;
+      if (stage === "surface-dry") return liquid <= 3e-3 && liquid + ice <= 0.012;
+      return false;
+    }
+    function exactView(record) {
+      const c = record.camera,
+        site = record.site;
+      if (
+        !site ||
+        !(c?.aspect > 0) ||
+        !(c.fov > 0 && c.fov < 180) ||
+        !Array.isArray(c.position) ||
+        c.position.length !== 3 ||
+        !Array.isArray(c.quaternion) ||
+        c.quaternion.length !== 4
+      )
+        return null;
+      const values = [...c.position, ...c.quaternion, c.fov, c.aspect, site.x, site.z, site.size];
+      return values.every(Number.isFinite) ? values.join("/") : null;
+    }
+    function matchingSurfaceObservation(records) {
+      const observed = (r, stage) =>
+        r?.stage === stage &&
+        r.id === stage &&
+        r.viewpoint === "equipment-ground-v1" &&
+        Number.isFinite(r.seconds) &&
+        r.seconds >= 64 &&
+        Number.isFinite(r.surface?.x) &&
+        Number.isFinite(r.surface?.z) &&
+        isSurfaceMoisture(stage, r.surface.liquid, r.surface.ice);
+      const wet = records.find((r) => observed(r, "surface-wet"));
+      const lens = wet && exactView(wet);
+      if (!lens) return [];
+      const dry = records.find(
+        (r) =>
+          observed(r, "surface-dry") &&
+          typeof wet.capturedAt === "string" &&
+          Number.isFinite(Date.parse(wet.capturedAt)) &&
+          r.surface.wetCapturedAt === wet.capturedAt &&
+          r.surface.wetAt === wet.seconds &&
+          r.seconds > wet.seconds &&
+          r.surface.x === wet.surface.x &&
+          r.surface.z === wet.surface.z &&
+          exactView(r) === lens,
+      );
+      return dry ? [wet, dry] : [wet];
+    }
 
-  
-  
+    // works/shared/exhibition-store.js
+    var EXHIBITION_DB = "beyond-known-place-v1";
+    var META = "record-meta";
+    var AFTERMATH_INDEX = "stage-seconds";
+    var connection;
+    var blocked = false;
+    function isRecordImage(image) {
+      return (
+        (typeof Blob !== "undefined" &&
+          image instanceof Blob &&
+          image.type === "image/jpeg" &&
+          image.size > 0) ||
+        (typeof image === "string" && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(image))
+      );
+    }
+    function recordMetadata(collection, record) {
+      const { image, ...fields } = record;
+      return {
+        collection,
+        id: record.id,
+        revision: crypto.randomUUID?.() ?? String(Math.random()),
+        data: { ...fields, hasImage: isRecordImage(image) },
+      };
+    }
+    function openExhibition() {
+      if (blocked)
+        return Promise.reject(new Error("Installation storage is blocked by an older tab"));
+      if (connection) return connection;
+      let request;
+      try {
+        request = indexedDB.open(EXHIBITION_DB, 2);
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      connection = new Promise((resolve, reject) => {
+        request.onupgradeneeded = () => {
+          const db = request.result;
+          const tx = request.transaction;
+          for (const name of ["world", "frames", "vehicles"]) {
+            if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: "id" });
+          }
+          tx.objectStore("frames").createIndex(AFTERMATH_INDEX, ["stage", "seconds"]);
+          const meta = db.createObjectStore(META, { keyPath: ["collection", "id"] });
+          for (const name of ["frames", "vehicles"]) {
+            const scan = tx.objectStore(name).openCursor();
+            scan.onsuccess = () => {
+              const cursor = scan.result;
+              if (!cursor) return;
+              meta.put(recordMetadata(name, cursor.value));
+              cursor.continue();
+            };
+          }
+        };
+        request.onblocked = () => {
+          blocked = true;
+          reject(new Error("Installation storage is blocked by an older tab"));
+        };
+        request.onsuccess = () => {
+          const db = request.result;
+          blocked = false;
+          connection = Promise.resolve(db);
+          const release = () => {
+            db.close();
+            connection = void 0;
+          };
+          db.onversionchange = release;
+          db.onclose = () => {
+            connection = void 0;
+          };
+          resolve(db);
+        };
+        request.onerror = () => {
+          blocked = false;
+          connection = void 0;
+          reject(request.error);
+        };
+      });
+      return connection;
+    }
+    function complete(tx, result) {
+      return new Promise((resolve, reject) => {
+        tx.oncomplete = () => resolve(result());
+        tx.onabort = () => reject(tx.error || new Error("Storage transaction aborted"));
+      });
+    }
+    function comparePlaceProgress(a, b) {
+      const clock = (value) => (Number.isFinite(value) ? value : -1);
+      return (
+        clock(a?.basin?.state?.time) - clock(b?.basin?.state?.time) ||
+        clock(a?.installation?.elapsed) - clock(b?.installation?.elapsed)
+      );
+    }
+    function worldRecord(state) {
+      return {
+        id: "basin",
+        version: 1,
+        basin: state.basin,
+        ...(state.installation ? { installation: { ...state.installation } } : {}),
+        seed: state.seed,
+        evidence: state.evidence,
+        updatedAt: /* @__PURE__ */ new Date().toISOString(),
+      };
+    }
+    function trimAftermath(frames, meta) {
+      const range = IDBKeyRange.bound(["aftermath", 0], ["aftermath", Infinity]);
+      const request = frames.index(AFTERMATH_INDEX).openKeyCursor(range, "prev");
+      let count = 0;
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        if (++count > 32) {
+          frames.delete(cursor.primaryKey);
+          meta.delete(["frames", cursor.primaryKey]);
+        }
+        cursor.continue();
+      };
+    }
+    function writeCapture(record, kind, checkpoint, surface) {
+      if (!record || typeof record.id !== "string" || !record.id || !isRecordImage(record.image))
+        throw new Error("Invalid recorded photograph");
+      if (kind === "frames" && (!Number.isFinite(record.seconds) || record.seconds < 0))
+        throw new Error("Invalid exposure time");
+      if (
+        checkpoint &&
+        (!checkpoint.basin?.equipment || !Number.isFinite(checkpoint.basin.state?.time))
+      )
+        throw new Error("Invalid capture checkpoint");
+      return openExhibition().then((db) => {
+        const withWorld = checkpoint || (kind === "frames" && record.id === "before");
+        const tx = db.transaction(withWorld ? [kind, META, "world"] : [kind, META], "readwrite");
+        const collection = tx.objectStore(kind),
+          meta = tx.objectStore(META);
+        const existing = collection.getKey(record.id);
+        const wet = surface ? meta.get(["frames", "surface-wet"]) : null;
+        const dry = surface ? meta.getKey(["frames", "surface-dry"]) : null;
+        const world = withWorld ? tx.objectStore("world").get("basin") : null;
+        const lastRequest = world || dry || existing;
+        let result = true;
+        lastRequest.onsuccess = () => {
+          if (surface) result = { wet: wet.result?.data, dry: dry.result !== void 0 };
+          if (kind === "frames" && existing.result !== void 0) return;
+          if (record.id === "before" && world?.result) {
+            result = false;
+            return;
+          }
+          if (surface) {
+            const wetStage = record.id === "surface-wet";
+            const pair = matchingSurfaceObservation(wetStage ? [record] : [result.wet, record]);
+            if (result.dry || pair.length !== (wetStage ? 1 : 2)) return;
+          }
+          if (kind === "frames") collection.add(record);
+          else collection.put(record);
+          const row = recordMetadata(kind, record);
+          meta.put(row);
+          if (checkpoint && comparePlaceProgress(checkpoint, world.result) >= 0)
+            tx.objectStore("world").put(worldRecord(checkpoint));
+          if (kind === "frames" && record.stage === "aftermath") trimAftermath(collection, meta);
+          if (surface) {
+            if (record.id === "surface-wet") result.wet = row.data;
+            else result.dry = true;
+          }
+        };
+        return complete(tx, () => result);
+      });
+    }
+    async function writeExhibitionRecord(record, kind = "frames", checkpoint) {
+      if (kind !== "frames" && kind !== "vehicles") throw new Error("Unknown record store");
+      if (kind === "frames" && (record?.id === "surface-wet" || record?.id === "surface-dry"))
+        throw new Error("Use the linked surface exposure writer");
+      return writeCapture(record, kind, checkpoint, false);
+    }
+    return __toCommonJS(stdin_exports);
+  })();
+
+  var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
+
   var VEHICLE_ARCHIVE_KEY = "terra-incognita:vehicle-archive:v1",
     kinds = new Set(["rover", "surveyor", "fleet"]),
     contexts = new Set(["terra", "desert", "granite", "candidate", "migration", "arrival"]);
@@ -52516,6 +52706,7 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
             mix2(mix2(a.z, b.z, fx), mix2(c.z, d.z, fx), fz),
           );
         })),
+        (this.passShelter = AEOLIAN.shelterPass(this)),
         (this.mesh = new Mesh(buildGrid(N2, SPAN), this.buildMaterial(shade, albedo, wake))),
         (this.mesh.frustumCulled = !1),
         (this.stats = { vertices: COUNT, triangles: (N2 - 1) * (N2 - 1) * 2, cell: CELL }));
@@ -52530,6 +52721,7 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
         return vec32(positionLocal2.x, t.w, positionLocal2.z);
       })();
       let vT = varying2(this.bufN.element(vertexIndex2)),
+        vAeo = this.bufS ? varying2(this.bufS.element(vertexIndex2)) : vec22(0, 0),
         vEdge = varying2(max2(abs2(positionLocal2.x), abs2(positionLocal2.z)).div(SPAN * 0.5)),
         vWake =
           wake && cfg().wake.relief > 0
@@ -52570,7 +52762,9 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
             lit = shade(ctx).mul(traceTone).mul(imprint.w).mul(imprint.z),
             alb = (albedoFn ? albedoFn(ctx) : vec32(...C.color.dust)).mul(traceTone).mul(imprint.w),
             shifted = redshift(lit, nuRatio(length2(positionWorld2.xz), uObserverR))
-              .add(this.surfaceTraces ? this.surfaceTraces.scourGlow(positionWorld2) : vec32(0, 0, 0))
+              .add(
+                this.surfaceTraces ? this.surfaceTraces.scourGlow(positionWorld2) : vec32(0, 0, 0),
+              )
               .add(headlight(positionWorld2, n).mul(alb.mul(3.2).add(0.015)))
               .add(alb.mul(landingContactLight(positionWorld2, n)).mul(vec32(0.92, 0.91, 0.83))),
             fog3 = float2(1).sub(exp3(positionView2.length().mul(-C.atmosphere.fogDensity))),
@@ -52578,7 +52772,17 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
             grounded = this.contactOcclusion
               ? shifted.mul(this.contactOcclusion.factor(positionWorld2))
               : shifted;
-          return vec42(mix2(grounded, vec32(...C.color.horizon), dissolve), 1);
+          return vec42(
+            AEOLIAN.veil(
+              mix2(
+                AEOLIAN.drift(grounded, positionWorld2, vAeo),
+                vec32(...C.color.horizon),
+                dissolve,
+              ),
+              positionWorld2,
+            ),
+            1,
+          );
         })()),
         mat
       );
@@ -52596,7 +52800,9 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
           !0);
     }
     async recompute(renderer) {
-      (await renderer.computeAsync(this.passHeight), await renderer.computeAsync(this.passNormal));
+      (await renderer.computeAsync(this.passHeight),
+        await renderer.computeAsync(this.passNormal),
+        this.passShelter && (await renderer.computeAsync(this.passShelter)));
     }
     nearestVertex(x, z) {
       let { N: N2, span: S } = this,
@@ -52657,7 +52863,9 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
       ((this.cell = SPAN / (G2 - 1)),
         (this.buf = attributeArray2(COUNT, "vec4")),
         (this.uOrigin = clipmap.uOrigin));
-      let patchOf = patch ?? ((p) => fbm(p.mul(0.0075).add(63.4), 2));
+      // P1 fibre grows in colonies over about a quarter of the ground (2026-12-11); the shift puts the pad in one
+      this.uPatchShift = uniform2(new Vector2(63.4, 63.4));
+      let patchOf = patch ?? ((p) => fbm(p.mul(0.0075).add(this.uPatchShift), 2));
       ((this.pass = Fn2(() => {
         let i = instanceIndex2,
           col = float2(i.mod(uint2(G2))),
@@ -52715,6 +52923,52 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
         })),
         (this.stats = { cells: COUNT, grid: G2, cell: this.cell }));
     }
+    centreOn(x, z) {
+      // Among lattice shifts (R2 sequence) whose colony holds the pad and the ground 12 m around it, take the one
+      // whose cover within the 136 m the strands are drawn matches the planet-wide mean (0.147): the landing
+      // colony stays, and the rest of the view shows the same quarter as the planet does.
+      let at = (sx, sz, px, pz) => fbm2(px * 0.0075 + sx, pz * 0.0075 + sz, 2),
+        sm = (v) => {
+          let t = Math.min(1, Math.max(0, (v - 0.629) / 0.1));
+          return t * t * (3 - 2 * t);
+        },
+        cover = (sx, sz) => {
+          let s = 0,
+            n = 0;
+          for (let dz = -136; dz <= 136; dz += 8)
+            for (let dx = -136; dx <= 136; dx += 8)
+              dx * dx + dz * dz <= 18496 && ((s += sm(at(sx, sz, x + dx, z + dz))), n++);
+          return s / n;
+        },
+        best = null,
+        fallback = [63.4, 63.4, -1];
+      for (let k = 0; k < 1024; k++) {
+        let sx = 63.4 + ((k * 0.7548776662) % 1) * 48,
+          sz = 63.4 + ((k * 0.569840291) % 1) * 48,
+          c = at(sx, sz, x, z);
+        if (c < 0.6) continue;
+        let ring = c;
+        for (let j = 0; j < 8 && ring >= 0.6; j++)
+          ring = Math.min(
+            ring,
+            at(sx, sz, x + Math.cos(j * 0.785) * 12, z + Math.sin(j * 0.785) * 12),
+          );
+        let score = Math.min(c - 0.03, ring);
+        if (score > fallback[2]) fallback = [sx, sz, score];
+        if (c < 0.74 || ring < 0.7) continue;
+        let m = cover(sx, sz),
+          e = Math.abs(m - 0.147);
+        if (!best || e < best[2]) best = [sx, sz, e, m];
+        if (e < 0.02) break;
+      }
+      let [sx, sz] = best ?? fallback;
+      this.uPatchShift.value.set(sx, sz);
+      this.colony = {
+        shift: [Math.round(sx * 1000) / 1000, Math.round(sz * 1000) / 1000],
+        cover: best ? Math.round(best[3] * 1000) / 1000 : null,
+      };
+      return this.colony;
+    }
     async recompute(renderer) {
       await renderer.computeAsync(this.pass);
     }
@@ -52725,10 +52979,7 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
     const margin = ring.cell * Math.SQRT1_2;
     for (let row = 0; row < ring.side; row++)
       for (let col = 0; col < ring.side; col++) {
-        const radius = Math.hypot(
-          (col - half) * ring.cell,
-          (row - half) * ring.cell,
-        );
+        const radius = Math.hypot((col - half) * ring.cell, (row - half) * ring.cell);
         if (radius - margin >= ring.r1 || radius + margin <= ring.r0) continue;
         const index = row * ring.side + col;
         if (ring.distantDensity < 1) {
@@ -52798,7 +53049,7 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
             let ts = clipmap.sample(lx, lz).toVar(),
               fs = field.sample(lx, lz).toVar(),
               slopeFall = float2(1).sub(smoothstep3(S.slopeGate[0], S.slopeGate[1], ts.y)),
-              patch = smoothstep3(0.3, 0.62, fs.w),
+              patch = smoothstep3(0.629, 0.729, fs.w),
               alive = step2(hash2(i.add(uint2(31337))), gate.mul(slopeFall).mul(patch)),
               cp = vec22(lx.add(uOrigin.x), lz.add(uOrigin.y)).div(S.clumpCell).toVar(),
               cc = floor2(cp).toVar(),
@@ -52854,7 +53105,10 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
             .mul(dist)
             .div(screenSize2.y),
           w = max2(float2(S.width), minW).mul(float2(1).sub(pow5(t, 1.6))),
-          laid = min2(max2(saturate2(padPress.z).mul(0.7), saturate2(padPress.w).mul(0.92)), float2(0.92)),
+          laid = min2(
+            max2(saturate2(padPress.z).mul(0.7), saturate2(padPress.w).mul(0.92)),
+            float2(0.92),
+          ),
           lean = mix2(float2(1).sub(ct).div(theta), t, laid),
           rise = st.div(theta).mul(float2(1).sub(laid)),
           live = vec32(
@@ -52866,7 +53120,11 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
         mat.positionNode = mix2(live, A.xyz, step2(A.w, 1e-4));
         let vN = varying2(
             cross2(
-              vec32(dir.x.mul(mix2(st, float2(1), laid)), ct.mul(float2(1).sub(laid)), dir.y.mul(mix2(st, float2(1), laid))),
+              vec32(
+                dir.x.mul(mix2(st, float2(1), laid)),
+                ct.mul(float2(1).sub(laid)),
+                dir.y.mul(mix2(st, float2(1), laid)),
+              ),
               vec32(perp.x, 0, perp.y),
             ),
           ),
@@ -53040,7 +53298,7 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
       (this.uTrackA.value.set(ax, az),
         this.uTrackB.value.set(bx, bz),
         this.uContact.value.set(contact?.left ?? 1, contact?.right ?? 1),
-        (this.uDecay.value = Math.exp(-dt / (contact?.tau ?? W.tau))),
+        (this.uDecay.value = Math.exp(-dt * (1 / (contact?.tau ?? W.tau) + AEOLIAN.erode))),
         (this.uGain.value = dt * W.gain),
         await renderer.computeAsync(this.passStep));
     }
@@ -53214,31 +53472,38 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
       for (let i = 0; i < this.max; i++) this.pos[i * 3 + 1] = -1e6;
       ((this.carry = 0), (this.points.geometry.attributes.position.needsUpdate = !0));
     }
-  landingBurst(source, intensity = 1) {
-    const D = cfg().dust;
-    const count = Math.min(this.max, Math.round(Math.min(126, this.max / 4) * intensity));
-    const jitter = value => value - Math.floor(value);
-    for (let n = 0; n < count; n++) {
-      const i = this.cursor++ % this.max, p = i * 3;
-      const seed = this.cursor * .61803398875;
-      // Sample roughly in proportion to exit area: the central engine displaces
-      // most of the grains; the four peripheral streams retain separate sources.
-      const selector = jitter(seed);
-      const index = selector < .70 ? 0 : 1 + Math.min(3, Math.floor((selector - .70) / .075));
-      const port = source.outlets?.[index] ?? source;
-      const angle = jitter(this.cursor * .754877666) * Math.PI * 2;
-      const rx = Math.cos(angle), rz = Math.sin(angle);
-      const radius = (port.radius ?? .7) * (.48 + 1.3 * jitter(seed * 7.31));
-      const x = port.x + rx * radius, z = port.z + rz * radius;
-      const outwardX = rx + (port.x - source.x) * .48, outwardZ = rz + (port.z - source.z) * .48;
-      const strength = (3.1 + 4.9 * jitter(seed * 4.17)) / Math.hypot(outwardX, outwardZ);
-      this.pos[p] = x; this.pos[p + 1] = this.heightAt(x, z) + .045; this.pos[p + 2] = z;
-      this.vel[p] = outwardX * strength; this.vel[p + 2] = outwardZ * strength;
-      this.vel[p + 1] = .19 + jitter(seed * 8.31) * .85;
-      this.life[i] = Math.min(D.life, .22 + .46 * jitter(seed * 3.73));
+    landingBurst(source, intensity = 1) {
+      const D = cfg().dust;
+      const count = Math.min(this.max, Math.round(Math.min(126, this.max / 4) * intensity));
+      const jitter = (value) => value - Math.floor(value);
+      for (let n = 0; n < count; n++) {
+        const i = this.cursor++ % this.max,
+          p = i * 3;
+        const seed = this.cursor * 0.61803398875;
+        // Sample roughly in proportion to exit area: the central engine displaces
+        // most of the grains; the four peripheral streams retain separate sources.
+        const selector = jitter(seed);
+        const index = selector < 0.7 ? 0 : 1 + Math.min(3, Math.floor((selector - 0.7) / 0.075));
+        const port = source.outlets?.[index] ?? source;
+        const angle = jitter(this.cursor * 0.754877666) * Math.PI * 2;
+        const rx = Math.cos(angle),
+          rz = Math.sin(angle);
+        const radius = (port.radius ?? 0.7) * (0.48 + 1.3 * jitter(seed * 7.31));
+        const x = port.x + rx * radius,
+          z = port.z + rz * radius;
+        const outwardX = rx + (port.x - source.x) * 0.48,
+          outwardZ = rz + (port.z - source.z) * 0.48;
+        const strength = (3.1 + 4.9 * jitter(seed * 4.17)) / Math.hypot(outwardX, outwardZ);
+        this.pos[p] = x;
+        this.pos[p + 1] = this.heightAt(x, z) + 0.045;
+        this.pos[p + 2] = z;
+        this.vel[p] = outwardX * strength;
+        this.vel[p + 2] = outwardZ * strength;
+        this.vel[p + 1] = 0.19 + jitter(seed * 8.31) * 0.85;
+        this.life[i] = Math.min(D.life, 0.22 + 0.46 * jitter(seed * 3.73));
+      }
+      if (count) this.points.geometry.attributes.position.needsUpdate = true;
     }
-    if (count) this.points.geometry.attributes.position.needsUpdate = true;
-  }
     update(dt, probe) {
       let D3 = cfg().dust,
         rate =
@@ -53250,7 +53515,12 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
       if (((this.carry -= count), count && probe.wheelContacts?.length))
         for (let n = 0; n < count; n++) {
           let source = probe.wheelContacts[this.cursor % probe.wheelContacts.length];
-          this.emit(source, probe.heading + (probe.signedSpeed < 0 ? Math.PI : 0), probe.speed, probe.slam);
+          this.emit(
+            source,
+            probe.heading + (probe.signedSpeed < 0 ? Math.PI : 0),
+            probe.speed,
+            probe.slam,
+          );
         }
       let changed = !1;
       for (let i = 0; i < this.max; i++) {
@@ -53273,75 +53543,68 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
   };
   var fract3 = (x) => x - Math.floor(x),
     hash22 = (x, z, salt) => fract3(Math.sin(x * 127.1 + z * 311.7 + salt * 74.73) * 43758.5453),
+    // PLANET 03 surface blocks (2026-12-11): corestones weathered out of jointed granite (NATURAL). They lie where the
+    // terrain's own fracture field and tors expose joints, in short lines along the joint strike, with power-law sizes,
+    // partly buried, seated on the slope and casting the long shadows of the 6.6° sun.
     GraniteField = class {
       constructor(heightAt) {
         this.heightAt = heightAt;
-        let grid = cfg().clipmap.grid;
-        ((this.radius = grid >= 600 ? 21 : grid >= 450 ? 18 : 15),
-          (this.cell = grid >= 600 ? 15.5 : 18),
-          (this.capacity = (this.radius * 2 + 1) ** 2),
+        let grid = cfg().clipmap.grid,
+          tier = cfg().tier ?? "mid";
+        ((this.cell = 6),
+          (this.radius = { high: 32, mid: 28, low: 24 }[tier] ?? 28),
+          (this.capacity = { high: 1800, mid: 1200, low: 650 }[tier] ?? 1200),
           (this.anchorX = 1 / 0),
-          (this.anchorZ = 1 / 0));
-        let geometry = new IcosahedronGeometry(1, 1),
-          material = new MeshBasicNodeMaterial(),
-          sun = cfg().sun,
-          sl = Math.hypot(...sun) || 1,
-          ndl = saturate2(
-            dot2(normalize3(normalWorld2), vec32(sun[0] / sl, sun[1] / sl, sun[2] / sl)),
-          ),
-          detail = float2(1).sub(smoothstep3(12, 80, positionView2.length())),
-          fleck = sin2(positionWorld2.x.mul(2.17).add(positionWorld2.z.mul(2.83)))
-            .mul(0.5)
-            .add(0.5),
-          quartz = pow5(abs2(sin2(positionWorld2.x.mul(5.41).sub(positionWorld2.z.mul(3.73)))), 14),
-          mica = pow5(abs2(sin2(positionWorld2.x.mul(9.17).add(positionWorld2.y.mul(11.3)))), 24),
-          stone = mix2(
-            vec32(0.052, 0.058, 0.064),
-            vec32(0.225, 0.204, 0.218),
-            mix2(float2(0.5), fleck, detail).mul(0.34),
-          )
-            .add(vec32(0.2, 0.23, 0.25).mul(quartz.mul(0.25).mul(detail)))
-            .add(vec32(0.34, 0.32, 0.38).mul(mica.mul(0.18).mul(detail)));
-        ((material.colorNode = stone.mul(ndl.mul(0.92).add(float2(0.16)))),
-          (this.mesh = new Group()),
-          (this.batches = Array.from({ length: 6 }, (_, variant) => {
-            let g = geometry.clone(),
-              points = g.attributes.position;
-            for (let i = 0; i < points.count; i++) {
-              let x = points.getX(i),
-                y = points.getY(i),
-                z = points.getZ(i),
-                relief =
-                  0.74 +
-                  hash22(Math.round(x * 100), Math.round(z * 100 + y * 71), variant + 13) * 0.38;
-              points.setXYZ(
-                i,
-                x * relief + y * (variant - 2.5) * 0.09,
-                Math.min(y * relief, 0.54 + variant * 0.055),
-                z * relief + x * 0.14,
+          (this.anchorZ = 1 / 0),
+          (this.avoidKey = ""),
+          (this.avoid = null));
+        // cells nearest the observer first, so a full buffer drops the farthest blocks, never one side of the view
+        this.order = [];
+        for (let dz = -this.radius; dz <= this.radius; dz++)
+          for (let dx = -this.radius; dx <= this.radius; dx++)
+            dx * dx + dz * dz <= (this.radius + 0.5) ** 2 &&
+              this.order.push([dx, dz, Math.hypot(dx, dz)]);
+        this.order.sort((a, b) => a[2] - b[2]);
+        let material = NATURAL.rockMaterial(),
+          details = tier === "low" ? [1] : [1, 2];
+        ((this.mesh = new Group()),
+          (this.mesh.name = "granite-corestones"),
+          (this.variants = 8),
+          (this.batches = details.flatMap((detail) =>
+            Array.from({ length: this.variants }, (_, variant) => {
+              let batch3 = new InstancedMesh(
+                NATURAL.corestone(variant, detail),
+                material,
+                this.capacity,
               );
-            }
-            g.computeVertexNormals();
-            let batch3 = new InstancedMesh(g, material, this.capacity);
-            return (
-              batch3.instanceMatrix.setUsage(DynamicDrawUsage),
-              (batch3.frustumCulled = !1),
-              (batch3.count = 0),
-              this.mesh.add(batch3),
-              batch3
-            );
-          })),
-          geometry.dispose(),
+              return (
+                batch3.instanceMatrix.setUsage(DynamicDrawUsage),
+                (batch3.frustumCulled = !1),
+                (batch3.count = 0),
+                this.mesh.add(batch3),
+                batch3
+              );
+            }),
+          )),
+          (this.shadows = NATURAL.shadowStrips(this.capacity)),
+          this.mesh.add(this.shadows.mesh),
           (this.mesh.visible = !1),
           (this.mesh.count = 0),
           (this.matrix = new Matrix4()),
           (this.position = new Vector3()),
           (this.rotation = new Quaternion()),
-          (this.euler = new Euler()),
+          (this.tilt = new Quaternion()),
+          (this.yaw = new Quaternion()),
+          (this.up = new Vector3(0, 1, 0)),
+          (this.normal = new Vector3()),
           (this.scale = new Vector3()),
           (this.active = !1));
-        let triangleCount = (geometry.index?.count ?? geometry.attributes.position.count) / 3;
-        this.stats = { instances: 0, triangles: triangleCount };
+        this.stats = {
+          instances: 0,
+          triangles: this.batches.map((b) => b.geometry.attributes.position.count / 3),
+          syncMs: 0,
+          largest: 0,
+        };
       }
       setActive(active, probe) {
         ((this.active = active),
@@ -53351,120 +53614,1711 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
       syncTo(x, z, force = !1) {
         if (!this.active) return !1;
         let stride = 6,
-          ax = Math.floor(x / (this.cell * stride)) * stride,
-          az = Math.floor(z / (this.cell * stride)) * stride;
-        if (!force && ax === this.anchorX && az === this.anchorZ) return !1;
-        ((this.anchorX = ax), (this.anchorZ = az));
-        let n = 0,
-          counts = [0, 0, 0, 0, 0, 0];
-        for (let dz = -this.radius; dz <= this.radius; dz++)
-          for (let dx = -this.radius; dx <= this.radius; dx++) {
-            let ix = ax + dx,
-              iz = az + dz,
-              patch = hash22(Math.floor(ix / 4), Math.floor(iz / 4), 31);
-            if (hash22(ix, iz, 1) < 0.69 + patch * 0.1) continue;
-            let px2 = (ix + 0.16 + hash22(ix, iz, 2) * 0.68) * this.cell,
-              pz2 = (iz + 0.16 + hash22(ix, iz, 3) * 0.68) * this.cell,
-              sx =
-                hash22(ix, iz, 4) > 0.945
-                  ? 0.78 + hash22(ix, iz, 5) * 0.82
-                  : 0.09 + Math.pow(hash22(ix, iz, 5), 1.8) * 0.62,
-              sz = sx * (0.42 + hash22(ix, iz, 6) * 1.02),
-              sy = sx * (0.28 + hash22(ix, iz, 7) * 0.72);
-            (this.position.set(px2, this.heightAt(px2, pz2) + sy * 0.44, pz2),
-              this.euler.set(
-                (hash22(ix, iz, 8) - 0.5) * 0.7,
-                hash22(ix, iz, 9) * Math.PI * 2,
-                (hash22(ix, iz, 10) - 0.5) * 0.8,
+          ax = Math.floor(x / (this.cell * stride)) * stride + stride / 2,
+          az = Math.floor(z / (this.cell * stride)) * stride + stride / 2,
+          avoid = this.avoid?.() ?? [],
+          avoidKey = avoid.map((a) => `${Math.round(a[0] / 3)},${Math.round(a[1] / 3)}`).join("|");
+        if (!force && ax === this.anchorX && az === this.anchorZ && avoidKey === this.avoidKey)
+          return !1;
+        ((this.anchorX = ax), (this.anchorZ = az), (this.avoidKey = avoidKey));
+        let t0 = performance.now(),
+          CPU = geologyCPU,
+          sm = (a, b, v) => {
+            let t = Math.max(0, Math.min(1, (v - a) / (b - a)));
+            return t * t * (3 - 2 * t);
+          },
+          V = this.variants,
+          fine = this.batches.length > V,
+          counts = new Array(this.batches.length).fill(0),
+          ox = (ax + 0.5) * this.cell,
+          oz = (az + 0.5) * this.cell,
+          n = 0,
+          largest = 0;
+        this.shadows.begin();
+        fill: for (let [dx, dz] of this.order) {
+          let ix = ax + dx,
+            iz = az + dz,
+            cx = (ix + 0.5) * this.cell,
+            cz = (iz + 0.5) * this.cell,
+            // the same joint field and tors that shape the terrain decide where blocks lie
+            f = CPU.fbm(cx * 0.026 + 311.8, cz * 0.026 + 311.8, 3),
+            exposure = sm(0.44, 0.64, CPU.fbm(cx * 0.011 + 73.2, cz * 0.011 + 73.2, 2)),
+            joint = (1 - sm(0.008, 0.06, Math.abs(f - 0.49))) * (0.3 + 0.7 * exposure),
+            tor = sm(
+              G.torLo - 0.12,
+              G.torHi,
+              CPU.fbm(cx * G.torFreq + 404.2, cz * G.torFreq + 404.2, G.torOct),
+            ),
+            h0 = hash22(ix, iz, 2),
+            // where the grus mantle is thin (exposure) blocks and cobbles lie loose; along open joints and on tors they crowd
+            count = Math.min(
+              7,
+              Math.floor((joint * 3.2 + tor * 5 + exposure * 1.7) * (0.35 + h0 * 0.9)) +
+                (hash22(ix, iz, 1) < 0.08 ? 1 : 0),
+            );
+          if (count <= 0) continue;
+          // strike: along the contours of the fracture field
+          let gx = CPU.fbm((cx + 2) * 0.026 + 311.8, cz * 0.026 + 311.8, 3) - f,
+            gz = CPU.fbm(cx * 0.026 + 311.8, (cz + 2) * 0.026 + 311.8, 3) - f,
+            strike = Math.atan2(-gx, -gz),
+            ux = Math.cos(strike),
+            uz = -Math.sin(strike),
+            bx = (ix + 0.15 + hash22(ix, iz, 3) * 0.7) * this.cell,
+            bz = (iz + 0.15 + hash22(ix, iz, 4) * 0.7) * this.cell,
+            spacing = 0.6 + tor * 0.9;
+          for (let j = 0; j < count; j++) {
+            if (n >= this.capacity) break fill;
+            let s1 = hash22(ix * 7 + j, iz * 3 - j, 5),
+              s2 = hash22(ix - j * 5, iz + j * 11, 6),
+              along = (j - (count - 1) / 2) * spacing * (0.7 + s1 * 0.6),
+              across = (s2 - 0.5) * (0.6 + tor * 2),
+              px2 = bx + ux * along - uz * across,
+              pz2 = bz + uz * along + ux * across;
+            if (avoid.some((a) => (px2 - a[0]) ** 2 + (pz2 - a[1]) ** 2 < a[2] * a[2])) continue;
+            // power-law sizes: many cobbles, few blocks; the tors keep the large corestones
+            let middle = 1 - (Math.abs(j - (count - 1) / 2) / Math.max(1, count / 2)) * 0.45,
+              r = Math.min(
+                1.6,
+                0.09 *
+                  Math.pow(1 - hash22(ix + j * 13, iz - j * 7, 7) * 0.985, -1 / 1.8) *
+                  (1 + tor * 0.9) *
+                  middle,
               ),
-              this.rotation.setFromEuler(this.euler),
+              dist = Math.hypot(px2 - ox, pz2 - oz);
+            // a cobble far away is below a pixel; leave it out rather than draw it
+            if (dist > 55 && r < 0.05 + dist * 0.0028) continue;
+            let sx = r,
+              sz = r * (0.62 + hash22(ix * 3 + j, iz * 5 + j, 8) * 0.5),
+              sy = r * (0.42 + hash22(ix + j, iz - j, 9) * 0.38),
+              bury = 0.16 + hash22(ix - j, iz + j, 10) * 0.24,
+              h = this.heightAt(px2, pz2),
+              e = Math.max(0.6, r),
+              hx = (this.heightAt(px2 + e, pz2) - h) / e,
+              hz = (this.heightAt(px2, pz2 + e) - h) / e;
+            (this.normal.set(-hx, 1, -hz).normalize(),
+              this.tilt.setFromUnitVectors(this.up, this.normal),
+              this.yaw.setFromAxisAngle(
+                this.up,
+                strike +
+                  (hash22(ix + j, iz, 11) < 0.5 ? 0 : Math.PI / 2) +
+                  (hash22(ix, iz + j, 12) - 0.5) * 0.3,
+              ),
+              this.rotation.copy(this.tilt).multiply(this.yaw),
+              this.position.set(px2, h + sy * (0.55 - bury * 1.55), pz2),
               this.scale.set(sx, sy, sz),
               this.matrix.compose(this.position, this.rotation, this.scale));
-            let variant = Math.floor(hash22(ix, iz, 19) * this.batches.length);
-            (this.batches[variant].setMatrixAt(counts[variant]++, this.matrix), n++);
+            let variant =
+              (Math.floor(hash22(ix + j * 3, iz - j * 2, 19) * V) % V) + (fine && r > 0.28 ? V : 0);
+            (this.batches[variant].setMatrixAt(counts[variant]++, this.matrix),
+              this.shadows.add(px2, pz2, (sx + sz) * 0.5, sy * 1.55 * (1 - bury)),
+              (largest = Math.max(largest, r)),
+              n++);
           }
+        }
         return (
           this.batches.forEach((batch3, i) => {
             ((batch3.count = counts[i]), (batch3.instanceMatrix.needsUpdate = !0));
           }),
+          this.shadows.end(),
           (this.stats.instances = n),
+          (this.stats.largest = Math.round(largest * 100) / 100),
+          (this.stats.syncMs = Math.round((performance.now() - t0) * 10) / 10),
           !0
         );
       }
     };
+
+  // NATURAL GROUND MATTER (2026-12-11): the granite blocks and outcrop minerals of PLANET 03 and the damp wind-shadow
+  // fines of PLANET 02. It replaces faceted icosahedra, octahedral "mineral" shards, floating rings and points.
+  //  (A) Granite breaks along joint sets into blocks; weathering attacks corners fastest, then edges, so buried blocks
+  //      round into corestones (spheroidal weathering). Block size follows joint spacing and blocks keep the strike of
+  //      their joints. Under the 6.6° sun a block casts a shadow tan⁻¹ ≈ 8.6 times its height; inside a pit the rim
+  //      shades the sunward wall. Mica cleavage reflects specularly (glints move with the eye). Water in the pores
+  //      darkens fines; evaporation leaves salts at the margin; drying fines split into polygons.
+  //  (B) Superellipsoids (exponent 2.35–4.2) with low-frequency noise and one or two joint planes; strike from the
+  //      gradient of the terrain's own fracture field; power-law block sizes; each shadow is an ellipse draped on the GPU
+  //      height field; crack polygons are Voronoi cells; the damp patch uses the Gaussian of the simulated spectrum.
+  //  (C) Colours, crystal size (~2.4 cm), cluster lengths, vein widths, enclave/megacryst/pit sizes and counts.
+  var NATURAL = (() => {
+    const {
+      Fn,
+      If,
+      float,
+      vec2,
+      vec3,
+      vec4,
+      attribute,
+      varying,
+      mix,
+      smoothstep,
+      clamp,
+      max,
+      min,
+      exp,
+      sin,
+      cos,
+      fract,
+      floor,
+      abs,
+      dot,
+      normalize,
+      length,
+      select,
+      cameraPosition,
+      positionWorld,
+      positionGeometry,
+      normalWorld,
+      pow,
+      sqrt,
+      step,
+      saturate,
+      reflect,
+      materialOpacity,
+    } = TSL;
+    const API = { granite: false };
+    // ---------- hashes and noise (sine-free, stable at world-scale coordinates) ----------
+    const h3 = (p) => {
+      const a = fract(p.mul(vec3(0.1031, 0.103, 0.0973)));
+      const b = a.add(dot(a, a.yzx.add(33.33)));
+      return fract(b.x.add(b.y).mul(b.z));
+    };
+    const h2 = (p) => h3(vec3(p.x, p.y, p.x.add(p.y).mul(0.37)));
+    const h22 = (p) => {
+      const a = fract(vec3(p.x, p.y, p.x).mul(vec3(0.1031, 0.103, 0.0973)));
+      const b = a.add(dot(a, a.yzx.add(33.33)));
+      return fract(vec2(b.x.add(b.y).mul(b.z), b.x.add(b.z).mul(b.y)));
+    };
+    const vn2 = (p) => {
+      const i = floor(p),
+        f = fract(p),
+        u = f.mul(f).mul(float(3).sub(f.mul(2)));
+      return mix(
+        mix(h2(i), h2(i.add(vec2(1, 0))), u.x),
+        mix(h2(i.add(vec2(0, 1))), h2(i.add(vec2(1, 1))), u.x),
+        u.y,
+      );
+    };
+    const vn3 = (p) => {
+      const i = floor(p),
+        f = fract(p),
+        u = f.mul(f).mul(float(3).sub(f.mul(2)));
+      const c = (x, y, z) => h3(i.add(vec3(x, y, z)));
+      return mix(
+        mix(mix(c(0, 0, 0), c(1, 0, 0), u.x), mix(c(0, 1, 0), c(1, 1, 0), u.x), u.y),
+        mix(mix(c(0, 0, 1), c(1, 0, 1), u.x), mix(c(0, 1, 1), c(1, 1, 1), u.x), u.y),
+        u.z,
+      );
+    };
+    // distance to the nearest Voronoi edge, in cell units (F2 − F1)/2
+    const voronoiEdge = (x) => {
+      const i = floor(x),
+        f = fract(x);
+      let d1 = float(8),
+        d2 = float(8);
+      for (let jy = -1; jy <= 1; jy++)
+        for (let jx = -1; jx <= 1; jx++) {
+          const o = vec2(jx, jy),
+            pt = o.add(h22(i.add(o)).mul(0.8).add(0.1)).sub(f),
+            d = dot(pt, pt);
+          d2 = min(max(d1, d), d2);
+          d1 = min(d1, d);
+        }
+      return sqrt(d2).sub(sqrt(d1)).mul(0.5);
+    };
+    const sunDir = () => {
+      const s = cfg().sun,
+        l = Math.hypot(...s) || 1;
+      return [s[0] / l, s[1] / l, s[2] / l];
+    };
+    const SUN = () => vec3(...sunDir());
+    // the ground's own light law (shadeGround, granite): direct 1.24·n·l, sky 0.108·(n.y/2 + 1/2)
+    const light = (n, sun) =>
+      saturate(dot(n, sun))
+        .mul(1.24)
+        .add(float(0.108).mul(n.y.mul(0.5).add(0.5)));
+    // ---------- corestone geometry ----------
+    const rnd = (n) => {
+      const x = Math.sin(n * 91.345 + 47.13) * 43758.5453;
+      return x - Math.floor(x);
+    };
+    const lat = (i, j, k, s) => rnd(i * 157.31 + j * 113.97 + k * 271.13 + s * 19.19);
+    const vnoise3 = (x, y, z, s) => {
+      const i = Math.floor(x),
+        j = Math.floor(y),
+        k = Math.floor(z);
+      const f = (t) => t * t * (3 - 2 * t),
+        u = f(x - i),
+        v = f(y - j),
+        w = f(z - k);
+      const m = (a, b, t) => a + (b - a) * t;
+      return m(
+        m(
+          m(lat(i, j, k, s), lat(i + 1, j, k, s), u),
+          m(lat(i, j + 1, k, s), lat(i + 1, j + 1, k, s), u),
+          v,
+        ),
+        m(
+          m(lat(i, j, k + 1, s), lat(i + 1, j, k + 1, s), u),
+          m(lat(i, j + 1, k + 1, s), lat(i + 1, j + 1, k + 1, s), u),
+          v,
+        ),
+        w,
+      );
+    };
+    const EXPONENT = [2.35, 2.7, 3.1, 3.6, 4.2, 2.9, 3.4, 2.55];
+    function smoothNormals(g) {
+      const P = g.attributes.position,
+        N = new Float32Array(P.count * 3),
+        acc = new Map(),
+        keys = new Array(P.count);
+      const a = new Vector3(),
+        b = new Vector3(),
+        c = new Vector3(),
+        e1 = new Vector3(),
+        e2 = new Vector3();
+      for (let i = 0; i < P.count; i++)
+        keys[i] = `${P.getX(i).toFixed(4)},${P.getY(i).toFixed(4)},${P.getZ(i).toFixed(4)}`;
+      for (let i = 0; i + 2 < P.count; i += 3) {
+        a.fromBufferAttribute(P, i);
+        b.fromBufferAttribute(P, i + 1);
+        c.fromBufferAttribute(P, i + 2);
+        e1.subVectors(b, a);
+        e2.subVectors(c, a);
+        e1.cross(e2);
+        for (let k = 0; k < 3; k++) {
+          const s = acc.get(keys[i + k]) ?? [0, 0, 0];
+          s[0] += e1.x;
+          s[1] += e1.y;
+          s[2] += e1.z;
+          acc.set(keys[i + k], s);
+        }
+      }
+      for (let i = 0; i < P.count; i++) {
+        const s = acc.get(keys[i]),
+          l = Math.hypot(s[0], s[1], s[2]) || 1;
+        N[i * 3] = s[0] / l;
+        N[i * 3 + 1] = s[1] / l;
+        N[i * 3 + 2] = s[2] / l;
+      }
+      g.setAttribute("normal", new BufferAttribute(N, 3));
+    }
+    function corestone(variant, detail) {
+      const g = new IcosahedronGeometry(1, detail),
+        P = g.attributes.position,
+        n = EXPONENT[variant % EXPONENT.length];
+      const cuts = [];
+      for (let k = 0; k < (variant % 3 === 0 ? 2 : 1); k++) {
+        const az = rnd(variant * 13 + k * 7) * Math.PI * 2,
+          steep = rnd(variant * 17 + k * 5) < 0.62;
+        // joint faces: steep (cross joints) or gently dipping (sheet joints)
+        const m = steep
+          ? [Math.cos(az), (rnd(variant * 29 + k) - 0.5) * 0.3, Math.sin(az)]
+          : [(rnd(variant * 31 + k) - 0.5) * 0.3, 1, (rnd(variant * 37 + k) - 0.5) * 0.3];
+        const l = Math.hypot(...m);
+        cuts.push([m[0] / l, m[1] / l, m[2] / l, 0.58 + rnd(variant * 41 + k) * 0.22]);
+      }
+      for (let i = 0; i < P.count; i++) {
+        let x = P.getX(i),
+          y = P.getY(i),
+          z = P.getZ(i);
+        const r0 = Math.hypot(x, y, z) || 1;
+        ((x /= r0), (y /= r0), (z /= r0));
+        let r = Math.pow(Math.abs(x) ** n + Math.abs(y) ** n + Math.abs(z) ** n, -1 / n);
+        r *=
+          1 +
+          0.17 * (vnoise3(x * 1.6 + 5, y * 1.6, z * 1.6, variant) - 0.5) +
+          0.06 * (vnoise3(x * 4.2, y * 4.2 + 3, z * 4.2, variant + 9) - 0.5);
+        let px = x * r,
+          py = y * r,
+          pz = z * r;
+        for (const [mx, my, mz, c] of cuts) {
+          const s = px * mx + py * my + pz * mz;
+          if (s > c) {
+            const d = (s - c) * 0.9;
+            ((px -= mx * d), (py -= my * d), (pz -= mz * d));
+          }
+        }
+        P.setXYZ(i, px, Math.max(py, -0.55), pz);
+      }
+      smoothNormals(g);
+      return g;
+    }
+    // ---------- granite surface ----------
+    const FINES = vec3(0.09, 0.086, 0.078);
+    function graniteAlbedo(pw, n, detail) {
+      // ~2.4 cm interlocking grains: lattice cells cut by the surface give polygonal crystals; modal granite
+      // (biotite 8 %, quartz 30 %, K-feldspar 28 %, plagioclase 34 %)
+      const q = pw
+        .mul(42)
+        .add(vec3(sin(pw.z.mul(5.3)), sin(pw.x.mul(4.7)), sin(pw.y.mul(6.1))).mul(0.45));
+      const c = floor(q),
+        h = h3(c),
+        hb = h3(c.add(vec3(17.3, 5.1, 9.7)));
+      const grain = select(
+        h.lessThan(0.08),
+        vec3(0.03, 0.029, 0.028),
+        select(
+          h.lessThan(0.38),
+          vec3(0.16, 0.17, 0.18),
+          select(h.lessThan(0.66), vec3(0.23, 0.17, 0.145), vec3(0.24, 0.235, 0.225)),
+        ),
+      ).mul(hb.mul(0.3).add(0.85));
+      const mottle = vn3(pw.mul(2.3)).sub(0.5).mul(0.18).add(1);
+      return mix(vec3(0.17, 0.158, 0.148), grain, detail.mul(0.85)).mul(mottle);
+    }
+    function rockMaterial() {
+      const m = new MeshBasicNodeMaterial();
+      const local = varying(positionGeometry);
+      m.colorNode = Fn(() => {
+        const n = normalize(normalWorld),
+          pw = positionWorld,
+          sun = SUN();
+        const detail = float(1).sub(smoothstep(2.5, 9, length(pw.sub(cameraPosition))));
+        let albedo = graniteAlbedo(pw, n, detail);
+        // exposed tops carry an oxidised weathering rind; grus settles in the hollows of the top
+        albedo = albedo.mul(
+          mix(vec3(1), vec3(0.8, 0.75, 0.68), smoothstep(0.3, 0.95, n.y).mul(0.55)),
+        );
+        albedo = mix(
+          albedo,
+          FINES,
+          smoothstep(0.6, 0.97, n.y)
+            .mul(smoothstep(0.38, 0.72, vn3(pw.mul(1.6).add(4.2))))
+            .mul(0.75),
+        );
+        // grus banked against the buried base
+        const skirt = float(1).sub(smoothstep(-0.55, -0.12, local.y));
+        albedo = mix(albedo, FINES, skirt.mul(0.7));
+        const lit = saturate(dot(n, sun))
+          .mul(1.24)
+          .add(
+            float(0.108)
+              .mul(n.y.mul(0.5).add(0.5))
+              .mul(float(1).sub(skirt.mul(0.4))),
+          );
+        return vec4(albedo.mul(lit), 1);
+      })();
+      return m;
+    }
+    // ---------- block shadows: one ellipse per block, draped on the GPU height field ----------
+    function shadowStrips(capacity) {
+      const NA = 4,
+        NL = 7,
+        per = NA * NL,
+        tri = (NA - 1) * (NL - 1) * 2;
+      const corner = new Float32Array(capacity * per * 2),
+        data = new Float32Array(capacity * per * 4);
+      const index = new Uint32Array(capacity * tri * 3);
+      for (let k = 0, w = 0; k < capacity; k++) {
+        for (let j = 0; j < NL; j++)
+          for (let i = 0; i < NA; i++) {
+            const v = k * per + j * NA + i;
+            ((corner[v * 2] = (i / (NA - 1)) * 2 - 1),
+              (corner[v * 2 + 1] = -0.32 + 1.32 * (j / (NL - 1))));
+          }
+        for (let j = 0; j < NL - 1; j++)
+          for (let i = 0; i < NA - 1; i++) {
+            const a = k * per + j * NA + i,
+              b = a + 1,
+              c = a + NA,
+              d = c + 1;
+            index.set([a, c, b, b, c, d], w);
+            w += 6;
+          }
+      }
+      const geometry = new BufferGeometry();
+      geometry.setAttribute(
+        "position",
+        new BufferAttribute(new Float32Array(capacity * per * 3), 3),
+      );
+      geometry.setAttribute("shCorner", new BufferAttribute(corner, 2));
+      const rock = new BufferAttribute(data, 4);
+      rock.setUsage(DynamicDrawUsage);
+      geometry.setAttribute("shRock", rock);
+      geometry.setIndex(new BufferAttribute(index, 1));
+      geometry.setDrawRange(0, 0);
+      const s = sunDir(),
+        sl = Math.hypot(s[0], s[2]) || 1,
+        tanE = s[1] / sl;
+      const dir = vec2(-s[0] / sl, -s[2] / sl),
+        side = vec2(s[2] / sl, -s[0] / sl),
+        sunN = vec3(...s);
+      const material = new MeshBasicNodeMaterial({
+        transparent: !0,
+        depthWrite: !1,
+        polygonOffset: !0,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      const C = attribute("shCorner", "vec2"),
+        R = attribute("shRock", "vec4");
+      // R = (x, z, half width, visible height); length along the shadow = height / tan(elevation)
+      const L = R.w.div(tanE);
+      const along = C.y.mul(select(C.y.greaterThan(0), L, R.z));
+      const xz = R.xy.add(dir.mul(along)).add(side.mul(C.x.mul(R.z.mul(1.15))));
+      const hc = graniteGPU(xz),
+        e = 0.35;
+      const nrm = normalize(
+        vec3(
+          hc.sub(graniteGPU(xz.add(vec2(e, 0)))),
+          float(e),
+          hc.sub(graniteGPU(xz.add(vec2(0, e)))),
+        ),
+      );
+      const direct = saturate(dot(nrm, sunN)).mul(1.24),
+        sky = float(0.108).mul(nrm.y.mul(0.5).add(0.5));
+      material.positionNode = vec3(xz.x, hc.add(0.03), xz.y);
+      const vC = varying(C),
+        vShade = varying(direct.div(direct.add(sky).add(1e-4))),
+        vDim = varying(vec2(R.z, L));
+      material.colorNode = Fn(() => {
+        const t = max(vC.y, 0);
+        // ellipse from the base (u = ±1 at t = 0) to the tip (t = 1); the penumbra widens with distance from the block
+        const d = length(vec2(vC.x, select(vC.y.greaterThan(0), vC.y, vC.y.div(0.32))));
+        const soft = float(0.16).add(t.mul(0.3));
+        const shade = float(1)
+          .sub(smoothstep(float(1).sub(soft), float(1), d))
+          .mul(vShade)
+          .mul(0.9);
+        // sky blocked close to the base
+        const m = vec2(
+          vC.x.mul(vDim.x),
+          select(vC.y.greaterThan(0), vC.y.mul(vDim.y), vC.y.mul(vDim.x)),
+        );
+        const ao = exp(dot(m, m).div(vDim.x.mul(vDim.x)).mul(-1.6)).mul(0.28);
+        const fade = float(1).sub(smoothstep(70, 115, length(positionWorld.sub(cameraPosition))));
+        return vec4(0, 0, 0, max(shade, ao).mul(fade));
+      })();
+      const mesh = new Mesh(geometry, material);
+      ((mesh.name = "granite-block-shadows"), (mesh.frustumCulled = !1), (mesh.renderOrder = 1));
+      let n = 0;
+      return {
+        mesh,
+        begin() {
+          n = 0;
+        },
+        add(x, z, half, height) {
+          if (n >= capacity) return;
+          for (let v = n * per; v < (n + 1) * per; v++) data.set([x, z, half, height], v * 4);
+          n++;
+        },
+        end() {
+          rock.needsUpdate = !0;
+          geometry.setDrawRange(0, n * tri * 3);
+        },
+      };
+    }
+    // ---------- PLANET 03 outcrops: each signature shown by the rock that carries it ----------
+    const KIND = { Si: 0, Fe: 1, Ti: 1, Mg: 2, K: 3, Al: 3, Na: 4, Ca: 4 };
+    function decalMaterial(kind, o) {
+      const material = new MeshBasicNodeMaterial({
+        transparent: !0,
+        depthWrite: !1,
+        polygonOffset: !0,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      const [cx, cz] = o.centre,
+        ca = Math.cos(o.angle),
+        sa = Math.sin(o.angle),
+        S = o.seed;
+      material.colorNode = Fn(() => {
+        const pw = positionWorld,
+          sun = SUN(),
+          n = normalize(normalWorld);
+        const lp = pw.xz.sub(vec2(cx, cz));
+        const qa = lp.x.mul(ca).add(lp.y.mul(sa)),
+          qc = lp.y.mul(ca).sub(lp.x.mul(sa));
+        const r = length(lp);
+        const extent = float(1).sub(
+          smoothstep(2.4, 4.8, r.add(vn2(lp.mul(0.7).add(S)).sub(0.5).mul(1.8))),
+        );
+        const dist = length(pw.sub(cameraPosition));
+        const detail = float(1).sub(smoothstep(4, 15, dist));
+        let albedo = vec3(0),
+          alpha = float(0),
+          nn = n,
+          glow = vec3(0),
+          shadowed = float(0);
+        if (kind === 0) {
+          // Si: a milky quartz vein crossing the joint set at ~35°. Pinch-and-swell (boudinage) breaks it into pods
+          // 4–17 cm wide; grus drifts over it; a thin dark selvage; a few rounded quartz pebbles lie just downslope
+          const va = qa.mul(0.819).add(qc.mul(0.574)),
+            vc = qc.mul(0.819).sub(qa.mul(0.574));
+          const wob = sin(va.mul(0.47).add(S))
+            .mul(0.3)
+            .add(sin(va.mul(1.31).add(S * 2)).mul(0.09))
+            .add(
+              vn2(vec2(va.mul(2.7), S))
+                .sub(0.5)
+                .mul(0.05),
+            );
+          const pod = smoothstep(0.3, 0.62, vn2(vec2(va.mul(0.85).add(S), 1.7)));
+          const w = float(0.02)
+            .add(vn2(vec2(va.mul(1.6), S + 4)).mul(0.065))
+            .mul(pod.mul(0.8).add(0.2));
+          const dv = abs(vc.sub(wob).sub(0.35)).add(vn2(lp.mul(23)).sub(0.5).mul(0.012));
+          const cover = smoothstep(0.36, 0.62, vn2(lp.mul(2.1).add(S * 3)));
+          const vein = float(1)
+            .sub(smoothstep(w.mul(0.7), w, dv))
+            .mul(float(1).sub(cover.mul(0.9)));
+          const selv = smoothstep(w, w.add(0.01), dv)
+            .mul(float(1).sub(smoothstep(w.add(0.014), w.add(0.04), dv)))
+            .mul(pod);
+          const qcol = vec3(0.25, 0.245, 0.235).mul(
+            vn2(vec2(va.mul(3.1), vc.mul(11)))
+              .mul(0.22)
+              .add(0.84),
+          );
+          const across = vc.sub(wob).sub(0.35);
+          const cs = 0.21,
+            cell = floor(lp.div(cs)),
+            hv = h22(cell.add(S));
+          const centre = cell.add(hv.mul(0.6).add(0.2)).mul(cs),
+            rad = float(0.008).add(pow(h2(cell.add(3.1)), 2).mul(0.026));
+          const nvd =
+            (-0.819 * sa - 0.574 * ca) * o.down[0] + (0.819 * ca - 0.574 * sa) * o.down[1];
+          const shed = exp(abs(across).div(-0.55)).mul(
+            select(across.mul(nvd).greaterThan(0), float(1), float(0.2)),
+          );
+          const present = step(h2(cell.add(7.7)), shed.mul(0.32));
+          const d = lp.sub(centre),
+            dd = length(d);
+          const peb = float(1)
+            .sub(smoothstep(rad.mul(0.7), rad, dd))
+            .mul(present)
+            .mul(detail);
+          const pn = normalize(vec3(d.x, sqrt(max(rad.mul(rad).sub(dd.mul(dd)), 1e-6)), d.y));
+          albedo = mix(
+            mix(vec3(0.04, 0.038, 0.036), qcol, vein),
+            vec3(0.27, 0.265, 0.25).mul(h2(cell.add(8.8)).mul(0.3).add(0.8)),
+            peb,
+          );
+          alpha = max(max(vein.mul(0.85), selv.mul(0.4)), peb.mul(0.9));
+          nn = normalize(mix(n, pn, peb));
+        } else if (kind === 1) {
+          // Fe, Ti: iron-oxide stain bleeding downslope from two seeping joints, and a lens of dark Fe-Ti oxide sand
+          // (magnetite, ilmenite) concentrated in the nearest low spot
+          const dn = vec2(...o.down),
+            ds = vec2(-o.down[1], o.down[0]);
+          const ld = dot(lp, dn),
+            ls = dot(lp, ds);
+          const streak = vn2(vec2(ls.mul(7.5), ld.mul(0.9).add(S)));
+          const up = lp.sub(dn.mul(streak.mul(0.55).add(0.1)));
+          const uqc = up.y.mul(ca).sub(up.x.mul(sa)),
+            uqa = up.x.mul(ca).add(up.y.mul(sa));
+          // the stain starts at the seeping joint and only runs downhill of it, broken into rills
+          const nd = -sa * o.down[0] + ca * o.down[1] >= 0 ? 1 : -1;
+          const s1 = uqc
+              .add(0.9)
+              .sub(sin(uqa.mul(0.8).add(S)).mul(0.2))
+              .mul(nd),
+            s2 = uqc
+              .sub(1.15)
+              .sub(sin(uqa.mul(0.6).add(S * 3)).mul(0.25))
+              .mul(nd);
+          const run = (sd, len) => exp(max(sd, 0).div(-len)).mul(smoothstep(-0.05, 0.0, sd));
+          const seepA = smoothstep(0.25, 0.6, vn2(vec2(uqa.mul(0.9), S))),
+            seepB = smoothstep(0.3, 0.65, vn2(vec2(uqa.mul(0.8), S + 9)));
+          const rills = smoothstep(0.3, 0.75, streak);
+          const stain = clamp(run(s1, 0.75).mul(seepA).add(run(s2, 0.6).mul(seepB)), 0, 1).mul(
+            rills.mul(0.75).add(0.25),
+          );
+          const rust = mix(
+            vec3(0.24, 0.125, 0.058),
+            vec3(0.15, 0.078, 0.038),
+            vn2(lp.mul(3.3).add(S)),
+          );
+          const lowP = lp.sub(vec2(...o.low)),
+            lr = vec2(dot(lowP, ds).div(0.75), dot(lowP, dn).div(0.42));
+          const lens = float(1).sub(
+            smoothstep(0.55, 1.0, length(lr).add(vn2(lp.mul(2.2)).sub(0.5).mul(0.5))),
+          );
+          const g = h2(floor(lp.div(0.012)));
+          const sand = mix(
+            vec3(0.05, 0.048, 0.05),
+            mix(vec3(0.026, 0.026, 0.03), vec3(0.12, 0.11, 0.095), step(0.62, g)),
+            detail,
+          );
+          albedo = mix(rust, sand, lens);
+          alpha = max(stain.mul(0.75), lens.mul(0.8));
+        } else if (kind === 2) {
+          // Mg: biotite-rich mafic enclaves, elongated along one flow direction; mica flakes glint toward the eye
+          const cs = 1.3,
+            cell = floor(lp.div(cs)),
+            h = h2(cell.add(S));
+          const centre = cell.add(h22(cell.add(1.7)).mul(0.44).add(0.28)).mul(cs);
+          const a = float(0.13).add(h2(cell.add(2.3)).mul(0.3)),
+            b = a.mul(h2(cell.add(3.9)).mul(0.25).add(0.38));
+          const ang = float(o.flow).add(h2(cell.add(4.1)).sub(0.5).mul(0.5)),
+            c = cos(ang),
+            s = sin(ang);
+          const d = lp.sub(centre),
+            ex = d.x.mul(c).add(d.y.mul(s)).div(a),
+            ey = d.y.mul(c).sub(d.x.mul(s)).div(b);
+          const e = length(vec2(ex, ey))
+            .add(vn2(lp.mul(5.5).add(S)).sub(0.5).mul(0.42))
+            .add(vn2(lp.mul(17)).sub(0.5).mul(0.12));
+          const enc = float(1)
+            .sub(smoothstep(0.85, 1.0, e))
+            .mul(step(h, 0.62));
+          const gc = floor(lp.div(0.007)),
+            gh = h22(gc);
+          const fn = normalize(n.add(vec3(gh.x.sub(0.5), 0, gh.y.sub(0.5)).mul(1.3)));
+          const view = normalize(cameraPosition.sub(pw));
+          const spark = pow(saturate(dot(reflect(sun.negate(), fn), view)), 220)
+            .mul(step(0.9, h2(gc.add(9.1))))
+            .mul(float(1).sub(smoothstep(2, 7, dist)))
+            .mul(enc);
+          // stray feldspar crystals caught in the enclave; its darkness varies from one enclave to the next
+          const xc = step(0.93, h2(floor(lp.div(0.018)).add(S))).mul(
+            float(1).sub(smoothstep(2, 6, dist)),
+          );
+          albedo = mix(
+            vec3(0.038, 0.036, 0.034)
+              .mul(vn2(lp.mul(30)).mul(0.3).add(0.85))
+              .mul(h2(cell.add(6.6)).mul(0.6).add(0.75)),
+            vec3(0.2, 0.19, 0.18),
+            xc,
+          );
+          alpha = max(enc.mul(h2(cell.add(8.2)).mul(0.3).add(0.6)), spark);
+          glow = vec3(0.62, 0.6, 0.54).mul(spark);
+        } else if (kind === 3) {
+          // K, Al: aligned pink K-feldspar megacrysts (2–8 cm, Carlsbad twins) and chalky kaolinite where feldspar
+          // has weathered along a joint
+          const cs = 0.12,
+            cell = floor(lp.div(cs)),
+            patch = smoothstep(0.28, 0.58, vn2(lp.mul(0.5).add(S)));
+          const present = step(h2(cell.add(S)), patch.mul(0.42));
+          const centre = cell.add(h22(cell.add(1.1)).mul(0.4).add(0.3)).mul(cs);
+          const L = float(0.012).add(h2(cell.add(2.2)).mul(0.016)),
+            W = L.mul(h2(cell.add(3.3)).mul(0.2).add(0.38));
+          const ang = float(o.flow).add(h2(cell.add(4.4)).sub(0.5).mul(0.55)),
+            c = cos(ang),
+            s = sin(ang);
+          const d = lp.sub(centre),
+            rx = d.x.mul(c).add(d.y.mul(s)),
+            ry = d.y.mul(c).sub(d.x.mul(s));
+          const qx = abs(rx).sub(L),
+            qy = abs(ry).sub(W);
+          const sd = length(vec2(max(qx, 0), max(qy, 0))).add(min(max(qx, qy), 0));
+          const xtal = float(1)
+            .sub(smoothstep(-0.002, 0.003, sd))
+            .mul(present);
+          const twin = select(ry.greaterThan(0), float(1), float(0.86));
+          const pink = vec3(0.3, 0.195, 0.15)
+            .mul(h2(cell.add(5.5)).mul(0.2).add(0.9))
+            .mul(twin);
+          const kao = smoothstep(0.66, 0.84, vn2(lp.mul(3.2).add(S * 1.7)))
+            .mul(exp(abs(qc.sub(0.6)).div(-0.35)))
+            .mul(smoothstep(0.3, 0.6, vn2(lp.mul(11).add(2.2))));
+          albedo = mix(
+            mix(vec3(0.24, 0.18, 0.15), pink, xtal.mul(detail)),
+            vec3(0.3, 0.29, 0.27),
+            kao,
+          );
+          const close = float(1).sub(smoothstep(4, 12, dist));
+          alpha = max(max(patch.mul(0.24), xtal.mul(0.85).mul(close)), kao.mul(0.35));
+        } else {
+          // Na, Ca: weathering pits (gnammas) on the plagioclase-rich surface. Flat floors of fine sediment, the
+          // sunward wall in the rim's shadow, pale evaporite rings where water stood; chalky plagioclase grains
+          const tanE = sunDir()[1] / (Math.hypot(sunDir()[0], sunDir()[2]) || 1);
+          const su = normalize(vec2(sunDir()[0], sunDir()[2]));
+          let inside = float(0),
+            floorM = float(0),
+            rim = float(0),
+            tide = float(0),
+            grad = vec2(0),
+            shade = float(0);
+          for (const [px, pz, a, b, D] of o.pits) {
+            const d = lp.sub(vec2(px, pz)),
+              rn = length(vec2(d.x.div(a), d.y.div(b)))
+                .add(vn2(lp.mul(4.5).add(px)).sub(0.5).mul(0.3))
+                .add(vn2(lp.mul(13).add(pz)).sub(0.5).mul(0.08));
+            const ins = float(1).sub(smoothstep(0.96, 1.0, rn));
+            const sl = smoothstep(0.5, 1.0, rn),
+              t = clamp(rn.sub(0.5).mul(2), 0, 1);
+            const dh = float((D * 12) / ((a + b) * 0.5)).mul(t.mul(float(1).sub(t)));
+            const depth = float(D).mul(float(1).sub(sl));
+            const ar = (a + b) * 0.5,
+              du = dot(d, su);
+            const toRim = du.negate().add(
+              sqrt(
+                max(
+                  du
+                    .mul(du)
+                    .sub(dot(d, d))
+                    .add(ar * ar),
+                  0,
+                ),
+              ),
+            );
+            inside = max(inside, ins);
+            floorM = max(floorM, float(1).sub(smoothstep(0.45, 0.62, rn)));
+            rim = max(rim, smoothstep(0.94, 1.0, rn).mul(float(1).sub(smoothstep(1.04, 1.2, rn))));
+            tide = max(
+              tide,
+              smoothstep(0.7, 0.73, rn)
+                .mul(float(1).sub(smoothstep(0.75, 0.79, rn)))
+                .mul(0.3),
+            );
+            grad = grad.add(
+              normalize(d.add(vec2(1e-4)))
+                .mul(dh)
+                .mul(ins),
+            );
+            shade = max(shade, smoothstep(0.0, 0.01, depth.sub(toRim.mul(tanE))).mul(ins));
+          }
+          const plag = step(0.72, h2(floor(lp.div(0.02)).add(S))).mul(
+            float(1).sub(smoothstep(2, 6, dist)),
+          );
+          const wall = vec3(0.12, 0.115, 0.108).mul(vn2(lp.mul(25)).mul(0.6).add(0.7));
+          const salt = vec3(0.26, 0.255, 0.24).mul(vn2(lp.mul(14)).mul(0.25).add(0.82));
+          const broken = smoothstep(0.42, 0.6, vn2(lp.mul(4.3).add(S)));
+          albedo = mix(
+            mix(mix(vec3(0.24, 0.235, 0.225), wall, inside), vec3(0.075, 0.07, 0.064), floorM),
+            salt,
+            max(rim.mul(broken), tide.mul(inside).mul(broken)),
+          );
+          alpha = max(max(inside.mul(0.92), rim.mul(broken).mul(0.3)), plag.mul(0.22));
+          const rough = vec2(vn2(lp.mul(18)).sub(0.5), vn2(lp.mul(18).add(5.3)).sub(0.5)).mul(
+            inside.mul(0.5),
+          );
+          nn = normalize(
+            n.add(vec3(grad.x.negate().add(rough.x), 0, grad.y.negate().add(rough.y))),
+          );
+          shadowed = shade;
+        }
+        const lit = mix(light(nn, sun), float(0.108).mul(nn.y.mul(0.5).add(0.5)), shadowed);
+        return vec4(albedo.mul(lit).add(glow), alpha.mul(extent));
+      })();
+      return material;
+    }
+    function outcropDecal(data, heightAt, trace, index) {
+      const kind = KIND[(data.elements ?? [])[0]] ?? 0;
+      const tier = cfg().tier ?? "mid",
+        N = { high: 46, mid: 38, low: 28 }[tier] ?? 38,
+        R = 5.2;
+      const ground = heightAt(data.x, data.z),
+        pos = [],
+        idx = [];
+      for (let j = 0; j <= N; j++)
+        for (let i = 0; i <= N; i++) {
+          const lx = ((i / N) * 2 - 1) * R,
+            lz = ((j / N) * 2 - 1) * R;
+          pos.push(lx, heightAt(data.x + lx, data.z + lz) - ground + 0.016, lz);
+        }
+      for (let j = 0; j < N; j++)
+        for (let i = 0; i < N; i++) {
+          const a = j * (N + 1) + i,
+            b = a + 1,
+            c = a + N + 1,
+            d = c + 1;
+          idx.push(a, c, b, b, c, d);
+        }
+      const g = new BufferGeometry();
+      g.setAttribute("position", new Float32BufferAttribute(pos, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      // frame along the fracture trace at this outcrop
+      let angle = 0.6 + (data.phaseDelta ?? 0) * 0.4;
+      if (trace) {
+        const t = trace.getUtoTmapping(
+            Math.min(1, (trace.getLengths()[(index + 1) * 64] ?? 0) / (trace.getLength() || 1)),
+          ),
+          tg = trace.getTangent(t);
+        angle = Math.atan2(tg.z, tg.x);
+      }
+      const e = 1.5,
+        gx = (heightAt(data.x + e, data.z) - heightAt(data.x - e, data.z)) / (2 * e),
+        gz = (heightAt(data.x, data.z + e) - heightAt(data.x, data.z - e)) / (2 * e);
+      const gl = Math.hypot(gx, gz),
+        down = gl > 1e-4 ? [-gx / gl, -gz / gl] : [Math.cos(angle + 1.2), Math.sin(angle + 1.2)];
+      let low = [0, 0],
+        lowH = Infinity;
+      for (let k = 0; k < 24; k++) {
+        const a = k * 2.399,
+          rr = 1.2 + (k % 6) * 0.45,
+          x = Math.cos(a) * rr,
+          z = Math.sin(a) * rr,
+          h = heightAt(data.x + x, data.z + z);
+        if (h < lowH) ((lowH = h), (low = [x, z]));
+      }
+      const seed = 3.1 + index * 7.3,
+        pits = [];
+      for (let k = 0; pits.length < 3 && k < 40; k++) {
+        const a = rnd(index * 53 + k) * Math.PI * 2,
+          rr = 0.8 + rnd(index * 59 + k) * 2.4,
+          x = Math.cos(a) * rr,
+          z = Math.sin(a) * rr;
+        const ra = 0.22 + rnd(index * 61 + k) * 0.36;
+        if (pits.some((p) => Math.hypot(p[0] - x, p[1] - z) < (p[2] + ra) * 1.5)) continue;
+        pits.push([
+          x,
+          z,
+          ra,
+          ra * (0.7 + rnd(index * 67 + k) * 0.3),
+          0.035 + rnd(index * 71 + k) * 0.05,
+        ]);
+      }
+      const mesh = new Mesh(
+        g,
+        decalMaterial(kind, {
+          centre: [data.x, data.z],
+          angle,
+          seed,
+          down,
+          low,
+          pits,
+          flow: angle + 0.7 + rnd(index * 7) * 0.6,
+        }),
+      );
+      ((mesh.name = `BODY03_OUTCROP_${"ABCDE"[kind]}`), (mesh.renderOrder = 1));
+      return mesh;
+    }
+    // ---------- PLANET 02: damp fines in the wind shadow (same Gaussian as the simulated spectrum) ----------
+    const wetFn = Fn(([colour, p, detail, slope]) => {
+      const out = vec3(colour).toVar();
+      const site = vec2(BODY02_WATER_SITE.x, BODY02_WATER_SITE.z),
+        q = p.sub(site),
+        r = length(q);
+      const sigma = BODY02_WATER_SITE.visual.coreRadius;
+      If(r.lessThan(sigma * 3.4), () => {
+        // the patch edge follows micro-relief: its radius wanders by about ±20 %
+        const wob = vn2(q.mul(0.21).add(3.7))
+          .sub(0.5)
+          .mul(0.38)
+          .add(vn2(q.mul(0.63).add(11.2)).sub(0.5).mul(0.14));
+        const rr = r.mul(float(1).add(wob));
+        const env = exp(rr.mul(rr).mul(-0.5 / (sigma * sigma)));
+        const flat = float(1).sub(smoothstep(0.06, 0.22, slope));
+        // water films in the pores roughly halve the albedo of fine sand
+        const damp = smoothstep(0.5, 0.85, env).mul(flat.mul(0.5).add(0.5));
+        // where it dries, salts concentrate at the evaporating margin as a pale crust that splits into polygons
+        const crust = smoothstep(0.16, 0.42, env)
+          .mul(float(1).sub(smoothstep(0.55, 0.8, env)))
+          .mul(flat.mul(0.6).add(0.4));
+        const crustBreak = smoothstep(0.3, 0.62, vn2(q.mul(1.7).add(5.1)));
+        // desiccation polygons open only where the crust has dried; a coarse and a fine generation
+        const ve = voronoiEdge(q.div(0.55)),
+          vf = voronoiEdge(q.div(0.16).add(7.3));
+        const wv = float(0.012).add(vn2(q.mul(3.1)).mul(0.03));
+        const crack = float(1)
+          .sub(smoothstep(wv, wv.add(0.03), ve))
+          .max(
+            float(1)
+              .sub(smoothstep(0.01, 0.035, vf))
+              .mul(0.45),
+          )
+          .mul(detail);
+        const curl = smoothstep(0.05, 0.1, ve)
+          .mul(float(1).sub(smoothstep(0.1, 0.2, ve)))
+          .mul(detail);
+        // efflorescence: round salt rosettes 1.5–3 cm on the dry side of the margin
+        const sc = floor(q.div(0.07)),
+          sh = h22(sc.add(2.1)),
+          sp = q.div(0.07).sub(sc).sub(sh.mul(0.6).add(0.2));
+        const sr = float(0.21).add(h2(sc.add(5.3)).mul(0.22));
+        const spots = float(1)
+          .sub(smoothstep(sr.mul(0.7), sr, length(sp)))
+          .mul(step(0.8, h2(sc)))
+          .mul(smoothstep(0.06, 0.2, env))
+          .mul(float(1).sub(smoothstep(0.3, 0.6, env)))
+          .mul(detail);
+        const dampCol = out.mul(vec3(0.56, 0.58, 0.63));
+        const crustCol = mix(out, vec3(0.34, 0.31, 0.26), 0.62);
+        out.assign(mix(out, dampCol, damp));
+        out.assign(mix(out, crustCol, crust.mul(crustBreak.mul(0.6).add(0.4))));
+        out.assign(mix(out, out.mul(0.62), crack.mul(crust.add(damp.mul(0.12)).min(1))));
+        out.assign(mix(out, out.mul(1.12), curl.mul(crust)));
+        out.assign(mix(out, vec3(0.33, 0.3, 0.26), spots.mul(0.6)));
+      });
+      return out;
+    });
+    API.wetFines = (colour, p, detail, slope) =>
+      AEOLIAN.enabled ? wetFn(colour, p, detail, slope) : colour;
+    API.corestone = corestone;
+    API.rockMaterial = rockMaterial;
+    API.shadowStrips = shadowStrips;
+    API.outcropDecal = outcropDecal;
+    API.jointMaterial = (colour, opacity, softness) => {
+      const material = new MeshBasicNodeMaterial({
+        color: colour,
+        opacity,
+        transparent: !0,
+        depthWrite: !1,
+        side: DoubleSide,
+        polygonOffset: !0,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      const edge = abs(varying(attribute("stEdge", "float")));
+      // a joint is a fissure partly choked with grus: its open width wanders and it vanishes under fines in places
+      const p = positionWorld.xz;
+      const width = float(1 - softness)
+        .add(vn2(p.mul(0.9).add(3.3)).mul(softness * 0.9))
+        .min(0.98);
+      const open = smoothstep(0.42, 0.68, vn2(p.mul(0.42).add(7.1))).mul(
+        smoothstep(0.2, 0.55, vn2(p.mul(1.7).add(1.9))),
+      );
+      const far = float(1).sub(smoothstep(18, 55, length(positionWorld.sub(cameraPosition))));
+      material.opacityNode = materialOpacity
+        .mul(float(1).sub(smoothstep(width.mul(0.6), width, edge)))
+        .mul(open)
+        .mul(far);
+      return material;
+    };
+    return API;
+  })();
+  // PLANET 02 (YARDANG FIELD) aeolian weather. One wind state drives four things: the drift
+  // of sand over exposed relief (and its absence in the lee), saltating grains near the rover,
+  // track erasure and, once per visit, a dust wall. It replaces the old drifting-point Sandstorm.
+  //  (A) Saltation starts above the fluid threshold and stops below the lower impact threshold
+  //      (hysteresis, ~0.8); flux q ∝ u*³(1 − u*t²/u*²); hop heights are exponentially
+  //      distributed and scale as u*²/g, ballistic period 2√(2H/g) at 0.3 g; light through dust
+  //      follows Beer–Lambert, so with the low sun (6.6°) upwind the wall's shadow crosses the
+  //      field long before the wall arrives.
+  //  (B) Shelter from the upwind horizon angle (Sx, Winstral) and a signed crest speed-up / trough
+  //      slow-down (Jackson–Hunt in spirit), per terrain vertex; streamers as advected, meandering bands; one wall of
+  //      uniform density whose top thins linearly to nothing (exact path integral); single scattering at one point per
+  //      ray (Henyey–Greenstein g 0.62), taken at the camera when the camera is inside; diffuse light through (1 − g)τ;
+  //      settling as a thinning, sinking wall.
+  //  (C) Wall speed, height and density, gust schedule tied to the transect, streak size, exposure and colour.
+  var AEOLIAN = (() => {
+    const {
+      Fn,
+      If,
+      float,
+      int,
+      uint,
+      vec2,
+      vec3,
+      vec4,
+      uniform,
+      attribute,
+      varying,
+      mix,
+      smoothstep,
+      clamp,
+      max,
+      min,
+      exp,
+      sin,
+      fract,
+      floor,
+      abs,
+      dot,
+      normalize,
+      length,
+      select,
+      positionGeometry: corner,
+      cameraPosition,
+      sqrt,
+      log,
+      pow,
+      mod,
+      cross,
+      instanceIndex,
+      attributeArray,
+    } = TSL;
+    const U = {
+      on: uniform(0), // a wall exists (light paths are evaluated)
+      blow: uniform(0), // sand is moving somewhere
+      wind: uniform(new Vector2(1, 0)), // unit; the wind blows toward +wind
+      sun: uniform(new Vector3(0, 1, 0)),
+      front: uniform(-1e7), // wall face, world coordinate along the wind; dust where q·wind < front
+      sigma: uniform(0), // extinction inside the wall, 1/m
+      top: uniform(190), // mean wall height, m
+      soft: uniform(0.4), // upper fraction of the wall over which the dust thins to nothing
+      camIn: uniform(0), // the camera is inside the dust: in-scattering uses the light at the camera (CPU twins)
+      camTs: uniform(1),
+      camTa: uniform(1),
+      billow: uniform(0),
+      dust: uniform(new Vector3(0.62, 0.43, 0.27)),
+      sunE: uniform(0.16),
+      ambE: uniform(0.2),
+      centre: uniform(new Vector2()),
+      radius: uniform(40),
+      s: uniform(0), // u*/u*t (fluid threshold = 1)
+      st: uniform(1), // threshold in force: 1 at rest, 0.8 while saltating
+      hop: uniform(0.2), // mean hop height, m
+      g: uniform(2.94),
+      travel: uniform(0), // ∫ grain speed dt, m
+      hopClock: uniform(0), // ∫ dt / mean hop period
+      speed: uniform(0), // mean grain speed, m/s
+      light: uniform(new Vector3(0.3, 0.25, 0.2)),
+      opacity: uniform(0.6),
+      pixel: uniform(0.0015),
+      debug: uniform(0),
+      origin: null,
+    };
+    const hash1 = (x) => fract(sin(x.mul(127.1).add(11.7)).mul(43758.5453));
+    const noise1 = (x) => {
+      const i = floor(x),
+        f = fract(x);
+      return mix(hash1(i), hash1(i.add(1)), f.mul(f).mul(float(3).sub(f.mul(2))));
+    };
+    const noise2 = (x, y) => {
+      const p = vec2(x, y),
+        i = floor(p),
+        fr = fract(p),
+        w = fr.mul(fr).mul(float(3).sub(fr.mul(2)));
+      const h = (o) => fract(sin(i.add(o).dot(vec2(127.1, 311.7))).mul(43758.5453));
+      return mix(
+        mix(h(vec2(0, 0)), h(vec2(1, 0)), w.x),
+        mix(h(vec2(0, 1)), h(vec2(1, 1)), w.x),
+        w.y,
+      );
+    };
+    // Rounded cells along the outline of the front; they keep their place across the wind and only their heights evolve.
+    const cusp = (v, L, k) => {
+      const u = fract(v.div(L)).mul(2).sub(1);
+      const w = max(float(1).sub(u.mul(u)), float(0));
+      return w.mul(w).mul(
+        noise1(
+          v
+            .div(L * 1.7)
+            .add(U.billow.mul(k))
+            .add(L),
+        ),
+      ); // smooth where cells meet (no creases)
+    };
+    // fine: the cells are part of the outline the eye sees; light paths (sun, sky) use the smooth top, so the caps of the cells
+    // stand above it in sunlight (the wall is an extrusion across the wind, and cells in the light paths would print as stripes).
+    const top = (v, fine) => {
+      const base = float(0.62)
+        .add(noise1(v.div(520).add(U.billow)).mul(0.42))
+        .add(noise1(v.div(170).add(U.billow.mul(1.7)).add(9.3)).mul(0.16));
+      return U.top.mul(
+        fine ? base.add(cusp(v.add(noise1(v.div(380)).mul(110)), 150, 3.1).mul(0.08)) : base,
+      );
+    };
+    // Density-weighted length of the ray o + t d, t ∈ [0, far], inside the wall; returns vec2(length, entry t). The density is 1
+    // up to (1 − soft)·H and falls linearly to 0 at H, so the top is a thinning layer, not a lid (exact integral of the ramp).
+    const makePath = (fine) =>
+      Fn(([o, d, far, shift, hk]) => {
+        const W = U.wind;
+        const dw = d.x.mul(W.x).add(d.z.mul(W.y));
+        const gap = o.x.mul(W.x).add(o.z.mul(W.y)).sub(U.front.sub(shift));
+        const lo = select(
+          dw.lessThan(-1e-4),
+          max(gap, float(0)).div(dw.negate()),
+          select(gap.lessThan(0), float(0), float(1e9)),
+        );
+        const hi = select(dw.greaterThan(1e-4), max(gap.negate(), float(0)).div(dw), float(1e9));
+        const te = min(lo, far);
+        const qx = o.x.add(d.x.mul(te)),
+          qz = o.z.add(d.z.mul(te));
+        const H = top(qz.mul(W.x).sub(qx.mul(W.y)), fine).mul(hk);
+        const dnT = select(
+          o.y.greaterThan(H).and(d.y.lessThan(-1e-4)),
+          o.y.sub(H).div(d.y.negate()),
+          float(0),
+        );
+        const a = lo,
+          b = min(hi, far),
+          wH = max(H.mul(U.soft), float(1));
+        const ua = H.sub(o.y.add(d.y.mul(a))).div(wH),
+          ub = H.sub(o.y.add(d.y.mul(b))).div(wH);
+        const G = (u) =>
+          select(u.lessThan(0), float(0), select(u.lessThan(1), u.mul(u).mul(0.5), u.sub(0.5)));
+        const ady = abs(d.y);
+        const L = select(
+          ady.lessThan(1e-4),
+          clamp(ua, 0, 1).mul(b.sub(a)),
+          abs(G(ub).sub(G(ua)))
+            .mul(wH)
+            .div(max(ady, float(1e-4))),
+        );
+        return vec2(select(b.greaterThan(a), L, float(0)), max(a, dnT));
+      });
+    const path = makePath(false),
+      pathFine = makePath(true);
+    // enabled: set by the engine from the entry page (planet 02 only); when false every hook returns its input unchanged, so
+    // the other planets build the same shaders as before. DBG: debug views exist only on ?test pages.
+    const API = { U, erode: 0, lite: false, enabled: true };
+    const DBG = typeof location !== "undefined" && location.search.includes("test");
+    // One wall on every tier (the look approved in the mockups); the thinning top gives the softness.
+    const opticalDepth = (o, d, far, fine = false) => {
+      const p1 = (fine ? pathFine : path)(o, d, far, float(0), float(1));
+      return vec2(U.sigma.mul(p1.x), p1.y);
+    };
+    const UP = vec3(0, 1, 0);
+    // Direct sunlight reaching a point (1 outside the event). Light paths use the single wall: its thinning top already
+    // softens the shadow, and the second layer only matters for the face the eye sees.
+    const sunTFn = Fn(([p]) => {
+      const t = float(1).toVar();
+      If(U.on.greaterThan(0.5), () => {
+        t.assign(
+          exp(
+            path(p.add(vec3(0, 0.3, 0)), U.sun, float(6000), float(0), float(1))
+              .x.mul(U.sigma)
+              .negate(),
+          ),
+        );
+      });
+      return t;
+    });
+    const sunT = (p) => (API.enabled ? sunTFn(p) : float(1));
+    // Diffuse skylight through the dust above a point: τ' = (1 − g)τ ≈ 0.3τ.
+    const skyTFn = Fn(([p]) => {
+      const t = float(1).toVar();
+      If(U.on.greaterThan(0.5), () => {
+        t.assign(exp(path(p, UP, float(3000), float(0), float(1)).x.mul(U.sigma).mul(-0.3)));
+      });
+      return t;
+    });
+    const skyT = (p) => (API.enabled ? skyTFn(p) : float(1));
+    const phase = (d) => {
+      const g = 0.62,
+        cosT = dot(d, U.sun);
+      return float(1 - g * g).div(pow(float(1 + g * g).sub(cosT.mul(2 * g)), float(1.5)));
+    };
+    const scatter = (d, Ts, Ta) => U.dust.mul(U.sunE.mul(Ts).mul(phase(d)).add(U.ambE.mul(Ta)));
+    const radiance = (e, d) => {
+      const Ts = exp(
+        path(e.add(vec3(0, 0.5, 0)), U.sun, float(6000), float(0), float(1))
+          .x.mul(U.sigma)
+          .negate(),
+      );
+      const Ta = exp(path(e, UP, float(3000), float(0), float(1)).x.mul(U.sigma).mul(-0.3));
+      return scatter(d, Ts, Ta);
+    };
+    // The wall seen from the camera along a direction, out to far (ground, vehicles, sky).
+    const veilDirFn = Fn(([colour, dir, far]) => {
+      const out = vec3(colour).toVar();
+      If(U.on.greaterThan(0.5), () => {
+        const od = opticalDepth(cameraPosition, dir, far, true).toVar();
+        // Rays that never meet dust (the field in front of a distant wall) skip the in-scattering entirely.
+        If(od.x.greaterThan(1e-4), () => {
+          const keep = exp(od.x.negate()).toVar(),
+            L = vec3(0).toVar();
+          // Inside the dust the scattering point is within 20 m of the camera: one CPU evaluation serves every pixel (B).
+          If(U.camIn.greaterThan(0.5).and(od.y.lessThan(1)), () => {
+            L.assign(scatter(dir, U.camTs, U.camTa));
+          }).Else(() => {
+            L.assign(radiance(cameraPosition.add(dir.mul(min(od.y.add(20), far))), dir));
+          });
+          out.assign(out.mul(keep).add(L.mul(float(1).sub(keep))));
+          if (DBG)
+            If(U.debug.greaterThan(0.5), () => {
+              out.assign(
+                select(
+                  U.debug.lessThan(1.5),
+                  vec3(keep),
+                  select(U.debug.lessThan(2.5), vec3(min(od.y, far).div(3000)), L.mul(4)),
+                ),
+              );
+            });
+        });
+      });
+      return out;
+    });
+    const veilDir = (colour, dir, far) => (API.enabled ? veilDirFn(colour, dir, far) : colour);
+    const veil = (colour, p) => {
+      if (!API.enabled) return colour;
+      const d = p.sub(cameraPosition),
+        dist = max(length(d), float(1e-3));
+      return veilDirFn(colour, d.div(dist), dist);
+    };
+    // Sand moving over the ground: flux from the local friction velocity, in streamers.
+    const flux = (sv) => {
+      const sLoc = U.s.mul(float(1).add(sv.y.mul(0.45))).mul(float(1).sub(sv.x.mul(0.75)));
+      return max(sLoc.mul(sLoc.mul(sLoc).sub(U.st.mul(U.st))), float(0)).div(3.07);
+    };
+    // Streamers: bands that meander across the wind (domain warp) and re-form, because the eddies that carry them move
+    // faster than the sand (warp field advected at 1.6× the grain travel, i.e. 0.75 × travel relative to the sand frame).
+    const streamers = (a, b) => {
+      const bw = b.add(
+        noise2(a.div(12).sub(U.travel.mul(0.0625)), b.div(4))
+          .sub(0.5)
+          .mul(1.5),
+      );
+      return smoothstep(
+        0.4,
+        0.84,
+        noise2(a.div(4.5), bw.div(0.5))
+          .mul(0.6)
+          .add(noise2(a.div(30), bw.div(4).add(17)).mul(0.4)),
+      );
+    };
+    const driftFn = Fn(([colour, p, sv]) => {
+      const out = vec3(colour).toVar();
+      If(U.blow.greaterThan(0.5), () => {
+        const W = U.wind,
+          a = p.x.mul(W.x).add(p.z.mul(W.y)).sub(U.travel.mul(0.85)),
+          b = p.z.mul(W.x).sub(p.x.mul(W.y));
+        const r = length(p.sub(cameraPosition));
+        const pat = mix(streamers(a, b), float(0.4), smoothstep(40, 160, r)).mul(
+          smoothstep(3, 14, r),
+        );
+        const d = clamp(flux(sv), 0, 1.3).mul(pat);
+        out.assign(mix(out, U.light, d.mul(0.17)));
+        if (DBG)
+          If(U.debug.greaterThan(4.5), () => {
+            const fl = clamp(flux(sv), 0, 1.3).div(1.3);
+            out.assign(
+              select(
+                U.debug.lessThan(5.5),
+                vec3(sv.x, max(sv.y.mul(3), 0), max(sv.y.mul(-3), 0)).add(0.06),
+                vec3(fl, fl.mul(fl), float(0.15)),
+              ),
+            );
+          });
+      });
+      return out;
+    });
+    const drift = (colour, p, sv) => (API.enabled ? driftFn(colour, p, sv) : colour);
+    // Per terrain vertex: (shelter, crest) from the clipmap heights, once per recentre.
+    const shelterPass = (clip) => {
+      clip.bufS = null;
+      if (!API.enabled) return null;
+      const N = clip.N,
+        SPAN = clip.span,
+        W = U.wind.value;
+      // Same storage rule as the engine's clipmap buffers: on the WebGL fallback a randomly indexed buffer must be a PBO.
+      clip.bufS =
+        globalThis.TI_GL_FALLBACK === true
+          ? TSL.instancedArray(clip.count, "vec2").setPBO(true)
+          : attributeArray(clip.count, "vec2");
+      const H = (lx, lz) => {
+        const gx = clamp(
+            lx
+              .div(SPAN)
+              .add(0.5)
+              .mul(N - 1),
+            0,
+            N - 1.002,
+          ).toVar(),
+          gz = clamp(
+            lz
+              .div(SPAN)
+              .add(0.5)
+              .mul(N - 1),
+            0,
+            N - 1.002,
+          ).toVar();
+        const c0 = int(floor(gx)),
+          r0 = int(floor(gz)),
+          fx = gx.sub(floor(gx)),
+          fz = gz.sub(floor(gz));
+        const i00 = uint(r0.mul(int(N)).add(c0));
+        const e = (k) => clip.bufH.element(k);
+        return mix(
+          mix(e(i00), e(i00.add(uint(1))), fx),
+          mix(e(i00.add(uint(N))), e(i00.add(uint(N + 1))), fx),
+          fz,
+        );
+      };
+      return Fn(() => {
+        const i = instanceIndex,
+          col = float(i.mod(uint(N))),
+          row = float(i.div(uint(N)));
+        const lx = col
+            .div(N - 1)
+            .sub(0.5)
+            .mul(SPAN),
+          lz = row
+            .div(N - 1)
+            .sub(0.5)
+            .mul(SPAN),
+          h0 = clip.bufH.element(i);
+        let slope = float(-1),
+          mean = float(0);
+        for (const d of [2, 4, 8, 14, 22, 32]) {
+          const hu = H(lx.sub(W.x * d), lz.sub(W.y * d));
+          slope = max(slope, hu.sub(h0).div(d));
+          if (d <= 14) mean = mean.add(hu.div(4));
+        }
+        clip.bufS
+          .element(i)
+          .assign(vec2(smoothstep(0.045, 0.14, slope), clamp(h0.sub(mean).div(1.8), -1, 1)));
+      })().compute(clip.count);
+    };
+    const rand = (n) => {
+      let x = Math.sin(n * 91.345 + 47.13) * 43758.5453;
+      return x - Math.floor(x);
+    };
+    const bump = (x) => (x <= 0 || x >= 1 ? 0 : Math.pow(Math.sin(Math.PI * x), 2));
+    const qOf = (s, st) => (s > st ? s * (s * s - st * st) : 0);
+    class Storm {
+      constructor(heightAt) {
+        this.heightAt = heightAt;
+        const tier = cfg().tier ?? "mid";
+        this.tier = tier;
+        API.lite = tier === "low";
+        this.count = { high: 6000, mid: 3000, low: 1000 }[tier] ?? 3000;
+        U.radius.value = { high: 44, mid: 36, low: 26 }[tier] ?? 36;
+        U.wind.value.set(D2.windCos, D2.windSin).normalize();
+        U.sun.value.set(...cfg().sun).normalize();
+        U.g.value = PAD_SOILS.desert.gravity * 9.81;
+        this.points = new Group();
+        this.points.name = "aeolian";
+        this.points.visible = false;
+        this.active = false;
+        this.state = {
+          t: 0,
+          s: 0.42,
+          salt: false,
+          q: 0,
+          erode: 0,
+          seed: 1,
+          plan: this.plan(1),
+          readings: 0,
+          stopTimes: [],
+        };
+        this.frozen = null;
+        this.mesh = null;
+        this.U = U;
+      }
+      attachGround(ground) {
+        this.ground = ground;
+        if (!API.enabled || !ground.bufS) return;
+        U.origin = ground.uOrigin;
+        const geometry = new InstancedBufferGeometry(),
+          plane = new PlaneGeometry(1, 1);
+        (geometry.copy(plane), plane.dispose());
+        const seeds = new Float32Array(this.count * 4);
+        for (let i = 0; i < this.count; i++)
+          seeds.set([rand(i + 1), rand(i + 7.3), rand(i + 13.9), rand(i + 29.1)], i * 4);
+        geometry.setAttribute("aeoSeed", new InstancedBufferAttribute(seeds, 4));
+        geometry.instanceCount = this.count;
+        const A = attribute("aeoSeed", "vec4"),
+          W = U.wind,
+          P = vec2(W.y.negate(), W.x),
+          R = U.radius;
+        const N = ground.N,
+          SPAN = ground.span;
+        const local = (x, z) => {
+          const gx = clamp(
+              x
+                .sub(U.origin.x)
+                .div(SPAN)
+                .add(0.5)
+                .mul(N - 1),
+              0,
+              N - 1,
+            ),
+            gz = clamp(
+              z
+                .sub(U.origin.y)
+                .div(SPAN)
+                .add(0.5)
+                .mul(N - 1),
+              0,
+              N - 1,
+            );
+          return uint(
+            int(floor(gz.add(0.5)))
+              .mul(int(N))
+              .add(int(floor(gx.add(0.5)))),
+          );
+        };
+        const k = log(float(1).sub(A.w.mul(0.97)))
+          .negate()
+          .add(0.08); // exponential hop heights
+        const H = U.hop.mul(k),
+          f = float(0.55).add(sqrt(k).mul(0.45));
+        const ca = U.centre.dot(W),
+          cb = U.centre.dot(P);
+        const aw = A.x.mul(R.mul(2)).add(U.travel.mul(f)),
+          bw = A.y.mul(R.mul(2));
+        const ar = mod(aw.sub(ca).add(R), R.mul(2)).sub(R),
+          br = mod(bw.sub(cb).add(R), R.mul(2)).sub(R);
+        const xz = W.mul(ca.add(ar)).add(P.mul(cb.add(br)));
+        const phase = fract(U.hopClock.div(sqrt(k)).add(A.z));
+        const h0 = ground.sample(xz.x.sub(U.origin.x), xz.y.sub(U.origin.y)).x;
+        const q = flux(ground.bufS.element(local(xz.x, xz.y)));
+        const sa = ca.add(ar).sub(U.travel.mul(0.85)),
+          sb = cb.add(br);
+        const density = clamp(q, 0, 1.3).mul(float(0.2).add(streamers(sa, sb).mul(0.8)));
+        const pick = fract(A.x.mul(17.31).add(A.y.mul(41.7)).add(A.w.mul(5.3)));
+        const edge = float(1).sub(smoothstep(0.8, 1, max(abs(ar), abs(br)).div(R)));
+        const presence = smoothstep(pick.sub(0.06), pick, density).mul(edge);
+        const lift = H.mul(phase.mul(4).mul(float(1).sub(phase)));
+        const centre3 = vec3(xz.x, h0.add(lift).add(0.03), xz.y);
+        const uh = U.speed.mul(f),
+          vy = H.mul(4)
+            .mul(float(1).sub(phase.mul(2)))
+            .div(sqrt(H.mul(8).div(U.g)));
+        const dir = normalize(vec3(W.x.mul(uh), vy, W.y.mul(uh)).add(vec3(W.x, 0, W.y).mul(1e-3)));
+        const len = max(sqrt(uh.mul(uh).add(vy.mul(vy))).mul(1 / 28), float(0.05)).mul(
+          (DBG
+            ? presence.greaterThan(0.002).or(U.debug.greaterThan(3.5).and(U.debug.lessThan(4.5)))
+            : presence.greaterThan(0.002)
+          ).select(1, 0),
+        );
+        const toCam = normalize(cameraPosition.sub(centre3)),
+          side = normalize(cross(dir, toCam));
+        const minW = length(cameraPosition.sub(centre3)).mul(U.pixel),
+          trueW = float(0.028),
+          wdt = max(trueW, minW);
+        const material = new MeshBasicNodeMaterial({
+          transparent: true,
+          depthWrite: false,
+          depthTest: true,
+          side: DoubleSide,
+        });
+        material.positionNode = centre3
+          .add(dir.mul(corner.y.mul(len)))
+          .add(side.mul(corner.x.mul(wdt)));
+        const vUv = varying(corner.xy),
+          vA = varying(presence.mul(clamp(trueW.div(minW), 0.25, 1))),
+          vW = varying(centre3);
+        material.colorNode = Fn(() => {
+          const along = float(1).sub(abs(vUv.y.mul(2))),
+            across = float(1).sub(smoothstep(0.2, 0.5, abs(vUv.x)));
+          // Grains much larger than the wavelength scatter mostly forward (diffraction peak): against the sun they glow.
+          const cosS = dot(normalize(vW.sub(cameraPosition)), U.sun),
+            fwd = float(0.7).add(pow(max(cosS, float(0)), float(6)).mul(1.6));
+          const rgb = veil(U.light.mul(fwd), vW),
+            alpha = vA.mul(along).mul(across).mul(U.opacity);
+          if (!DBG) return vec4(rgb, alpha);
+          const dbg = U.debug.greaterThan(3.5).and(U.debug.lessThan(4.5));
+          return vec4(select(dbg, vec3(1, 0, 0), rgb), select(dbg, float(1), alpha));
+        })();
+        this.mesh = new Mesh(geometry, material);
+        this.mesh.name = "aeolian-saltation";
+        this.mesh.frustumCulled = false;
+        this.mesh.renderOrder = 2;
+        this.points.add(this.mesh);
+      }
+      // One visit: calm first, 2–4 gusts, one wall; times in seconds after the mission starts.
+      plan(seed) {
+        const r = (k) => rand(seed * 7.77 + k);
+        const gusts = [];
+        // The transect takes about two minutes: the first gust comes after ~25–40 s of calm, then one or two more.
+        let t = 25 + 15 * r(1);
+        const n = 2 + Math.floor(r(2) * 2);
+        for (let i = 0; i < n; i++) {
+          const d = 6 + 10 * r(10 + i);
+          gusts.push({ t, d, a: 0.7 + 0.45 * r(20 + i) });
+          t += d + 15 + 25 * r(30 + i);
+        }
+        return {
+          gusts,
+          wallAt: Infinity,
+          wallLatest: 420 + 60 * r(3),
+          wallFrom: 3000,
+          wallSpeed: 15,
+          wallTop: 170 + 40 * r(4),
+          sigma: 0.012,
+        };
+      }
+      setActive(active) {
+        const was = this.active;
+        this.active = !!active && API.enabled && !!this.mesh;
+        this.points.visible = this.active;
+        if (this.active && !was) {
+          const st = this.state;
+          st.seed = (st.seed % 97) + 1;
+          Object.assign(st, {
+            t: 0,
+            s: 0.42,
+            salt: false,
+            q: 0,
+            erode: 0,
+            plan: this.plan(st.seed),
+            wallStart: null,
+            readings: 0,
+            stopTimes: [],
+          });
+          U.travel.value = 0;
+          U.hopClock.value = 0;
+        }
+        if (!this.active) {
+          U.on.value = U.blow.value = U.sigma.value = U.s.value = 0;
+          U.front.value = -1e7;
+          this.state.erode = API.erode = 0;
+        }
+      }
+      // Test hook: freeze the weather at a pose { s, wall: distance upwind (m) or null, sigma, top, t }.
+      pose(p) {
+        this.frozen = p;
+      }
+      update(dt, probe, now2, camera, mission = null) {
+        if (!this.active || !this.mesh) return;
+        dt = Math.min(0.1, Math.max(0, dt));
+        const st = this.state,
+          plan = st.plan,
+          W = U.wind.value;
+        const site = probe ? probe.x * W.x + probe.z * W.y : 0;
+        let s,
+          front = -1e7,
+          sigma = 0,
+          topH = plan.wallTop;
+        if (this.frozen) {
+          const p = this.frozen;
+          s = p.s ?? 0.42;
+          if (p.wall != null)
+            ((front = site - p.wall), (sigma = p.sigma ?? plan.sigma), (topH = p.top ?? topH));
+          st.salt = s > (st.salt ? 0.8 : 1);
+          U.billow.value = p.billow ?? 0;
+          if (p.t != null)
+            ((U.travel.value = p.t * 5.5 * Math.max(s, 0.6)), (U.hopClock.value = p.t * 1.3));
+        } else {
+          st.t += dt;
+          const t = st.t;
+          // The transect runs from the ridge into the wind shadow, one reading per stop. The wall is born after the second
+          // reading and timed from the pace so far to reach the site at the last stop (its shadow ~60 s earlier); a clock
+          // fallback covers a visit without readings.
+          const n = mission?.readings?.length ?? 0,
+            total = mission?.sites?.length ?? 0;
+          if (n > st.readings) ((st.readings = n), st.stopTimes.push(t));
+          if (
+            plan.wallAt === Infinity &&
+            ((total && n >= Math.min(2, total)) || t > plan.wallLatest)
+          ) {
+            const T = st.stopTimes,
+              pace = T.length > 1 ? (T[T.length - 1] - T[0]) / (T.length - 1) : 30;
+            const lead =
+              total && n >= Math.min(2, total)
+                ? Math.min(220, Math.max(80, (total - n) * pace + 8))
+                : 200;
+            ((plan.wallAt = t), (plan.wallFrom = plan.wallSpeed * lead));
+          }
+          let mu = 0.42;
+          for (const g of plan.gusts) if (g.t < plan.wallAt) mu += g.a * bump((t - g.t) / g.d);
+          // The wall: born far upwind, moves with the wind; its outflow front carries the strongest gust.
+          if (t >= plan.wallAt) {
+            st.wallStart ??= site - plan.wallFrom;
+            const tw = t - plan.wallAt;
+            front = st.wallStart + plan.wallSpeed * tw;
+            const gap = site - front; // > 0 while the face is still upwind
+            const pass = Math.max(0, -gap) / plan.wallSpeed; // seconds since the face passed
+            sigma = plan.sigma * Math.min(1, tw / 20) * Math.exp(-Math.max(0, pass - 45) / 32);
+            topH = plan.wallTop * Math.exp(-Math.max(0, pass - 45) / 70);
+            mu +=
+              1.15 * Math.exp(-((gap / 160) ** 2)) + (gap < 0 ? 0.55 * Math.exp(-pass / 60) : 0);
+            if (sigma < 2e-5 && pass > 60) ((sigma = 0), (front = -1e7));
+          }
+          // Mean-reverting friction velocity (Ornstein–Uhlenbeck, θ 0.35/s).
+          const noise = (Math.random() + Math.random() + Math.random() - 1.5) * 2;
+          st.s = Math.max(0, st.s + 0.35 * (mu - st.s) * dt + 0.07 * Math.sqrt(dt) * noise);
+          s = st.s;
+          st.salt = s > (st.salt ? 0.8 : 1);
+          U.billow.value += dt * 0.004;
+        }
+        const thr = st.salt ? 0.8 : 1;
+        st.q = qOf(s, thr) / 3.07;
+        st.erode = API.erode = 0.25 * st.q; // 1/s added to the track decay rate
+        U.s.value = s;
+        U.st.value = thr;
+        U.blow.value = s > 0.7 ? 1 : 0;
+        U.hop.value = 0.05 + 0.16 * s * s * (2.94 / U.g.value); // ∝ u*²/g
+        U.speed.value = 5.5 * s;
+        if (!this.frozen) {
+          U.travel.value += U.speed.value * dt;
+          U.hopClock.value += dt / Math.sqrt((8 * U.hop.value) / U.g.value);
+        }
+        U.front.value = front;
+        U.sigma.value = sigma;
+        U.on.value = sigma > 0 ? 1 : 0;
+        U.top.value = topH;
+        if (camera) {
+          const e = camera.matrixWorld.elements,
+            fx = -e[8],
+            fz = -e[10],
+            n = Math.hypot(fx, fz) || 1;
+          U.centre.value.set(
+            e[12] + (fx / n) * U.radius.value * 0.62,
+            e[14] + (fz / n) * U.radius.value * 0.62,
+          );
+          U.pixel.value =
+            (2 * Math.tan((camera.fov * Math.PI) / 360) * 1.4) / Math.max(1, innerHeight);
+        } else if (probe) U.centre.value.set(probe.x, probe.z);
+        // The camera inside the dust: light at the camera for the in-scattering of every pixel.
+        if (camera && sigma > 0) {
+          const c = camera.position,
+            inside = this.pathCPU([c.x, c.y, c.z], [0, 1, 0], 1, 0, 1) > 0;
+          U.camIn.value = inside ? 1 : 0;
+          if (inside)
+            ((U.camTs.value = this.sunAt(c.x, c.y - 0.5, c.z)),
+              (U.camTa.value = this.skyAt(c.x, c.y, c.z)));
+        } else U.camIn.value = 0;
+        // Grain colour: sand under the sun that reaches the site, plus diffuse sky.
+        const px = probe?.x ?? 0,
+          pz = probe?.z ?? 0,
+          py = this.heightAt(px, pz);
+        U.light.value
+          .set(0.36, 0.25, 0.16)
+          .multiplyScalar(0.95 * this.sunAt(px, py, pz) + 0.28 * this.skyAt(px, py, pz));
+        this.mesh.visible = st.q > 0.001;
+      }
+      // CPU twins of the shader's light paths, at one point (for the grain colour).
+      pathCPU(o, d, far, shift, hk) {
+        const W = U.wind.value,
+          dw = d[0] * W.x + d[2] * W.y,
+          gap = o[0] * W.x + o[2] * W.y - (U.front.value - shift);
+        const lo = dw < -1e-4 ? Math.max(gap, 0) / -dw : gap < 0 ? 0 : 1e9,
+          hi = dw > 1e-4 ? Math.max(-gap, 0) / dw : 1e9;
+        const te = Math.min(lo, far),
+          qx = o[0] + d[0] * te,
+          qz = o[2] + d[2] * te,
+          v = qz * W.x - qx * W.y;
+        const h1 = (x) => {
+          const r = Math.sin(x * 127.1 + 11.7) * 43758.5453;
+          return r - Math.floor(r);
+        };
+        const n1 = (x) => {
+          const i = Math.floor(x),
+            f = x - i;
+          return h1(i) + (h1(i + 1) - h1(i)) * f * f * (3 - 2 * f);
+        };
+        const b = U.billow.value;
+        const H =
+          U.top.value * (0.62 + 0.42 * n1(v / 520 + b) + 0.16 * n1(v / 170 + b * 1.7 + 9.3)) * hk; // smooth top (light paths)
+        const t1 = Math.min(hi, far),
+          wH = Math.max(H * U.soft.value, 1);
+        if (!(t1 > lo)) return 0;
+        const u = (t) => (H - (o[1] + d[1] * t)) / wH,
+          G = (x) => (x < 0 ? 0 : x < 1 ? 0.5 * x * x : x - 0.5);
+        if (Math.abs(d[1]) < 1e-4) return Math.min(1, Math.max(0, u(lo))) * (t1 - lo);
+        return (Math.abs(G(u(t1)) - G(u(lo))) * wH) / Math.abs(d[1]);
+      }
+      sunAt(x, y, z) {
+        if (U.sigma.value <= 0) return 1;
+        const s = U.sun.value,
+          d = [s.x, s.y, s.z],
+          o = [x, y + 0.5, z];
+        return Math.exp(-U.sigma.value * this.pathCPU(o, d, 6000, 0, 1));
+      }
+      skyAt(x, y, z) {
+        if (U.sigma.value <= 0) return 1;
+        return Math.exp(-0.3 * U.sigma.value * this.pathCPU([x, y, z], [0, 1, 0], 3000, 0, 1));
+      }
+    }
+    Object.assign(API, { Storm, veil, veilDir, sunT, skyT, drift, shelterPass });
+    return API;
+  })();
   var hash3 = (n) => {
       let x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
       return x - Math.floor(x);
     },
-    Sandstorm = class {
-      constructor(heightAt) {
-        this.heightAt = heightAt;
-        let grid = cfg().clipmap.grid,
-          tier = grid >= 600 ? "high" : grid >= 450 ? "mid" : "low";
-        ((this.count = tier === "high" ? 920 : tier === "mid" ? 620 : 180),
-          (this.pos = new Float32Array(this.count * 3)),
-          (this.phase = new Float32Array(this.count)));
-        let geo = new BufferGeometry(),
-          attr = new BufferAttribute(this.pos, 3);
-        (attr.setUsage(DynamicDrawUsage), geo.setAttribute("position", attr));
-        let mat = new PointsMaterial({
-          color: 11635323,
-          size: tier === "low" ? 1 : 0.78,
-          transparent: !0,
-          opacity: 0.075,
-          depthWrite: !1,
-          blending: NormalBlending,
-          sizeAttenuation: !0,
-        });
-        ((this.points = new Points(geo, mat)),
-          (this.points.frustumCulled = !1),
-          (this.points.visible = !1),
-          (this.active = !1),
-          (this.ready = !1));
-      }
-      setActive(active, probe) {
-        ((this.active = active),
-          (this.points.visible = active),
-          active && probe && this.seed(probe));
-      }
-      seed(probe) {
-        for (let i = 0; i < this.count; i++) this.place(i, probe, !0);
-        ((this.points.geometry.attributes.position.needsUpdate = !0), (this.ready = !0));
-      }
-      place(i, probe, initial = !1) {
-        let p = i * 3,
-          a = hash3(i + 1) * Math.PI * 2,
-          r = (12 + hash3(i + 31) * 72) * Math.sqrt(hash3(i + 73));
-        ((this.pos[p] = probe.x + Math.cos(a) * r - (initial ? 0 : 48)),
-          (this.pos[p + 2] = probe.z + Math.sin(a) * r),
-          (this.pos[p + 1] =
-            this.heightAt(this.pos[p], this.pos[p + 2]) + 0.15 + hash3(i + 113) * 4.2),
-          (this.phase[i] = hash3(i + 197) * Math.PI * 2));
-      }
-      update(dt, probe, now2) {
-        if (!this.active) return;
-        this.ready || this.seed(probe);
-        let drift = 5.2 * dt,
-          cross3 = 0.72 * dt;
-        this.points.material.opacity = 0.062 + (0.5 + 0.5 * Math.sin(now2 * 23e-5)) * 0.026;
-        for (let i = 0; i < this.count; i++) {
-          let p = i * 3;
-          ((this.pos[p] += drift),
-            (this.pos[p + 2] += cross3 + Math.sin(now2 * 7e-4 + this.phase[i]) * 0.003),
-            (this.pos[p + 1] += Math.sin(now2 * 0.0013 + this.phase[i]) * 0.16 * dt),
-            (this.pos[p] - probe.x > 52 || Math.abs(this.pos[p + 2] - probe.z) > 78) &&
-              this.place(i, probe));
-        }
-        this.points.geometry.attributes.position.needsUpdate = !0;
-      }
-    };
+    Sandstorm = AEOLIAN.Storm;
   // Material raised where the engine jets reach the ground, on descent and liftoff.
   //   desert  fine sand: a brownout cloud that grows by entrainment, then drifts downwind
   //   terra   fibre torn from the mat: light, high-drag flecks that tumble and settle
   //   granite nothing new; its sparse grit stays with the dust points
   // The wall jet keeps pushing material outward while it lies in the near-ground layer.
   var JetDebris = (() => {
-    const { Fn, float, vec4, uniform, attribute, varying, mix, smoothstep, length, sin, cos, max, clamp, cameraPosition, positionGeometry: corner } = TSL;
+    const {
+      Fn,
+      float,
+      vec4,
+      uniform,
+      attribute,
+      varying,
+      mix,
+      smoothstep,
+      length,
+      sin,
+      cos,
+      max,
+      clamp,
+      cameraPosition,
+      positionGeometry: corner,
+    } = TSL;
     const rand = (n) => {
       let x = Math.sin(n * 91.345 + 17.13) * 43758.5453;
       return x - Math.floor(x);
@@ -53473,7 +55327,8 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
       constructor(heightAt) {
         this.max = { high: 900, mid: 600, low: 360 }[cfg().tier] ?? 600;
         this.heightAt = heightAt;
-        const geometry = new InstancedBufferGeometry(), plane = new PlaneGeometry(1, 1);
+        const geometry = new InstancedBufferGeometry(),
+          plane = new PlaneGeometry(1, 1);
         (geometry.copy(plane), plane.dispose());
         this.a = new Float32Array(this.max * 4); // x, y, z, size
         this.b = new Float32Array(this.max * 4); // alpha, aspect, angle, kind (1 fibre)
@@ -53494,7 +55349,8 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
         this.pixel = uniform(0.0015);
         this.sand = uniform(new Color(0xb99a82));
         this.fibre = uniform(new Color(0xc4c8ce));
-        const A = attribute("jetA", "vec4"), B = attribute("jetB", "vec4");
+        const A = attribute("jetA", "vec4"),
+          B = attribute("jetB", "vec4");
         // Fibre stays at least ~1.4 px wide; its alpha then carries the true width.
         const minW = length(A.xyz.sub(cameraPosition)).mul(this.pixel),
           trueW = A.w.mul(B.y),
@@ -53503,11 +55359,18 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
           qy = corner.y.mul(A.w),
           c = cos(B.z),
           s = sin(B.z);
-        const material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: true, side: DoubleSide });
+        const material = new MeshBasicNodeMaterial({
+          transparent: true,
+          depthWrite: false,
+          depthTest: true,
+          side: DoubleSide,
+        });
         material.positionNode = A.xyz
           .add(this.right.mul(qx.mul(c).sub(qy.mul(s))))
           .add(this.up.mul(qx.mul(s).add(qy.mul(c))));
-        const uv = varying(corner.xy), tone = varying(B), cover = varying(clamp(trueW.div(minW), 0.3, 1));
+        const uv = varying(corner.xy),
+          tone = varying(B),
+          cover = varying(clamp(trueW.div(minW), 0.3, 1));
         material.colorNode = Fn(() => {
           const puff = uv.dot(uv).mul(-12).exp(),
             blade = float(1).sub(smoothstep(0.3, 0.5, uv.y.abs())),
@@ -53530,10 +55393,17 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
         ((jet.x = x), (jet.z = z), (jet.power = Math.max(0, Math.min(1, power))), (jet.age = 0));
       }
       spawn(fibre) {
-        const k = this.cursor++ % this.max, seed = this.cursor * 1.618034, jet = this.jet, p = jet.power;
-        const ang = rand(seed) * Math.PI * 2, cs = Math.cos(ang), sn = Math.sin(ang);
+        const k = this.cursor++ % this.max,
+          seed = this.cursor * 1.618034,
+          jet = this.jet,
+          p = jet.power;
+        const ang = rand(seed) * Math.PI * 2,
+          cs = Math.cos(ang),
+          sn = Math.sin(ang);
         const r = fibre ? 1.4 + 5.6 * Math.sqrt(rand(seed + 1)) : 1.1 + 2.6 * rand(seed + 1);
-        const x = jet.x + cs * r, z = jet.z + sn * r, floor = this.heightAt(x, z);
+        const x = jet.x + cs * r,
+          z = jet.z + sn * r,
+          floor = this.heightAt(x, z);
         const vr = (fibre ? 2 + 4.5 * rand(seed + 2) : 6 + 8 * rand(seed + 2)) * (0.45 + 0.55 * p);
         ((this.v[k * 3] = cs * vr),
           (this.v[k * 3 + 1] = fibre ? 1.8 + 3.2 * rand(seed + 3) : 0.4 + 1.6 * rand(seed + 3)),
@@ -53545,7 +55415,9 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
           (this.life[k] = fibre ? 2.6 + 2.2 * rand(seed + 6) : 2.4 + 2.2 * rand(seed + 6)),
           (this.age[k] = 0),
           (this.floor[k] = floor),
-          (this.spin[k] = fibre ? (rand(seed + 7) < 0.5 ? -1 : 1) * (3 + 7 * rand(seed + 8)) : (rand(seed + 7) - 0.5) * 0.6),
+          (this.spin[k] = fibre
+            ? (rand(seed + 7) < 0.5 ? -1 : 1) * (3 + 7 * rand(seed + 8))
+            : (rand(seed + 7) - 0.5) * 0.6),
           // Torn fibre thinned with the standing strands (12-09, aspect was 0.05).
           this.b.set([0, fibre ? 0.032 : 1, rand(seed + 9) * 6.2832, fibre ? 1 : 0], k * 4));
       }
@@ -53566,7 +55438,8 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
         const e = camera.matrixWorld.elements;
         (this.right.value.set(e[0], e[1], e[2]),
           this.up.value.set(e[4], e[5], e[6]),
-          (this.pixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360) * 1.4) / Math.max(1, innerHeight)));
+          (this.pixel.value =
+            (2 * Math.tan((camera.fov * Math.PI) / 360) * 1.4) / Math.max(1, innerHeight)));
         const g = (PAD_SOILS[world] ?? PAD_SOILS.terra).gravity * 9.81,
           windX = mode === 1 ? D2.windCos * 1.8 : 0,
           windZ = mode === 1 ? D2.windSin * 1.8 : 0,
@@ -53576,21 +55449,38 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
           fibreFall = Math.exp(-dt / 0.22);
         let alive = 0;
         for (let i = 0; i < this.max; i++) {
-          const p = i * 4, q = i * 3;
+          const p = i * 4,
+            q = i * 3;
           if (this.age[i] >= this.life[i]) {
             this.a[p + 3] !== 0 && ((this.a[p + 3] = 0), (this.b[p] = 0));
             continue;
           }
           alive++;
-          const t = (this.age[i] += dt), life = this.life[i], fibre = this.b[p + 3] > 0.5;
-          let x = this.a[p], y = this.a[p + 1], z = this.a[p + 2], vx = this.v[q], vy = this.v[q + 1], vz = this.v[q + 2];
-          const dx = x - jet.x, dz = z - jet.z, r = Math.hypot(dx, dz) + 1e-3,
-            push = firing * Math.max(0, 1 - r / 10) * (y - this.floor[i] < 2.5 ? 1 : 0.3) * (fibre ? 10 : 16) * dt;
+          const t = (this.age[i] += dt),
+            life = this.life[i],
+            fibre = this.b[p + 3] > 0.5;
+          let x = this.a[p],
+            y = this.a[p + 1],
+            z = this.a[p + 2],
+            vx = this.v[q],
+            vy = this.v[q + 1],
+            vz = this.v[q + 2];
+          const dx = x - jet.x,
+            dz = z - jet.z,
+            r = Math.hypot(dx, dz) + 1e-3,
+            push =
+              firing *
+              Math.max(0, 1 - r / 10) *
+              (y - this.floor[i] < 2.5 ? 1 : 0.3) *
+              (fibre ? 10 : 16) *
+              dt;
           ((vx += (dx / r) * push), (vz += (dz / r) * push));
           let size, alpha;
           if (fibre) {
             ((vx *= fibreDrag), (vz *= fibreDrag), (vy = (vy - g * dt) * fibreFall));
-            ((x += vx * dt + Math.sin(t * 6.1 + i) * 0.3 * dt), (y += vy * dt), (z += vz * dt + Math.cos(t * 5.3 + i * 1.7) * 0.3 * dt));
+            ((x += vx * dt + Math.sin(t * 6.1 + i) * 0.3 * dt),
+              (y += vy * dt),
+              (z += vz * dt + Math.cos(t * 5.3 + i * 1.7) * 0.3 * dt));
             if (y <= this.floor[i] + 0.02) {
               ((y = this.floor[i] + 0.02), (vx = vy = vz = 0), (this.spin[i] = 0));
               life - t > 0.9 && (this.life[i] = t + 0.9);
@@ -53598,7 +55488,8 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
             size = this.size0[i];
             alpha = this.alpha0[i];
           } else {
-            ((vx = vx * sandDrag + windX * (1 - sandDrag)), (vz = vz * sandDrag + windZ * (1 - sandDrag)));
+            ((vx = vx * sandDrag + windX * (1 - sandDrag)),
+              (vz = vz * sandDrag + windZ * (1 - sandDrag)));
             vy = vy * sandRise - 0.015 * g * dt;
             ((x += vx * dt), (y += vy * dt), (z += vz * dt));
             y < this.floor[i] + 0.1 && ((y = this.floor[i] + 0.1), (vy = Math.abs(vy) * 0.2));
@@ -53761,7 +55652,7 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
       }
       partOf(mesh) {
         let node = mesh;
-        for (; node && node !== this.rover; ) {
+        for (; node && node !== this.rover;) {
           if (node.userData?.transferPart) return node.userData.transferPart;
           node = node.parent;
         }
@@ -53769,7 +55660,7 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
       }
       colourOf(mesh, part) {
         let node = mesh;
-        for (; node && node !== this.rover; ) {
+        for (; node && node !== this.rover;) {
           if (node.userData?.transferColor != null) return node.userData.transferColor;
           node = node.parent;
         }
@@ -53893,7 +55784,7 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
             let target = hash4(globalIndex + 1703) * total,
               lo = 0,
               hi = triangles.length - 1;
-            for (; lo < hi; ) {
+            for (; lo < hi;) {
               let mid = (lo + hi) >> 1;
               target <= triangles[mid].end ? (hi = mid) : (lo = mid + 1);
             }
@@ -54136,6 +56027,8 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
           (this.mode = "idle"));
       }
     };
+
+  // ────── [외부 라이브러리] anime.js ────── 원본 그대로 둔 구역 (정리·수정하지 않음)
   var isBrowser = typeof window < "u",
     win = isBrowser ? window : null,
     doc = isBrowser ? document : null,
@@ -56705,6 +58598,8 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
     let roundMethod = fromStart ? ceil3 : floor3;
     return (t) => roundMethod(clamp6(t, 0, 1) * steps2) * (1 / steps2);
   };
+
+  // ────── [전시 코드] ────── 이 작품을 위해 쓴 코드
   var TAU2 = Math.PI * 2,
     SHARE = Object.freeze({ rover: 0.34, lander: 0.66 }),
     COUNTS2 = Object.freeze({ high: 4600, mid: 3e3, low: 1700 }),
@@ -56720,7 +58615,7 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
   }
   function transferColour(mesh, fallback) {
     let node = mesh;
-    for (; node; ) {
+    for (; node;) {
       if (node.userData?.transferColor != null) return node.userData.transferColor;
       node = node.parent;
     }
@@ -56764,7 +58659,7 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
   function triangleAt(surface, target) {
     let lo = 0,
       hi = surface.triangles.length - 1;
-    for (; lo < hi; ) {
+    for (; lo < hi;) {
       let mid = (lo + hi) >> 1;
       target <= surface.triangles[mid].end ? (hi = mid) : (lo = mid + 1);
     }
@@ -57070,7 +58965,10 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
     mat.colorNode = Fn2(() => {
       let dir = normalize3(vDir),
         sky2 = paint2({ dir, elev: dir.y, sunDot: saturate2(dot2(dir, L)), sun: L });
-      return vec42(redshift(sky2, nuRatio(float2(1e7), uObserverR)), 1);
+      return vec42(
+        AEOLIAN.veilDir(redshift(sky2, nuRatio(float2(1e7), uObserverR)), dir, float2(6000)),
+        1,
+      );
     })();
     let sky = new Mesh(new SphereGeometry(C.atmosphere.skyRadius, 48, 32), mat);
     return ((sky.frustumCulled = !1), sky);
@@ -57153,7 +59051,8 @@ var { openExhibition, writeExhibitionRecord } = bundledPlaceRecords;
     window.TI_READY = !0;
     let reasons = {
         adapter: "WebGPU adapter unavailable; WebGL2 fallback could not start.",
-        compatibility: "Only WebGPU compatibility mode is available; WebGL2 fallback could not start.",
+        compatibility:
+          "Only WebGPU compatibility mode is available; WebGL2 fallback could not start.",
         limits: "WebGPU limits below profile; WebGL2 fallback could not start.",
         webgl: "Neither a core WebGPU adapter nor a WebGL2 context is available.",
         api: `${title || "This work"}: neither WebGPU nor WebGL2 is available.`,
@@ -58507,8 +60406,8 @@ body.tx-active #fh-keys {
       <div class="eyebrow">BEYOND THE KNOWN - A Terraforming Project</div>
       <div class="rule"></div>
       ${
-        diagnostic
-          ? `<div class="g">
+          diagnostic
+            ? `<div class="g">
         <div class="gt">Frame</div>
         <canvas id="fh-spark" width="544" height="64"></canvas>
         <div class="kv"><span class="k">fps</span><span class="v m" data-v="fps">—</span></div>
@@ -58516,17 +60415,17 @@ body.tx-active #fh-keys {
         <div class="kv"><span class="k">gpu compute</span><span class="v" data-v="gc">—</span></div>
         <div class="kv"><span class="k">gpu render</span><span class="v" data-v="gr">—</span></div>
       </div>`
-          : ""
-      }
+            : ""
+        }
       ${rows
-        .map(
-          ([title, rows2]) => `
+          .map(
+            ([title, rows2]) => `
         <div class="g">
           <div class="gt">${title}</div>
           ${rows2.map(([id, label3]) => `<div class="kv"><span class="k">${label3}</span><span class="v" data-v="${id}">—</span></div>`).join("")}
         </div>`,
-        )
-        .join("")}
+          )
+          .join("")}
     `),
           document.body.appendChild(el));
         let mission = document.createElement("div");
@@ -58923,7 +60822,7 @@ body.tx-active #fh-keys {
       for (let i = 0; i < len; i++) {
         counter++;
         let n = 0;
-        for (; n < 16 && (counter & (1 << n)) === 0; ) n++;
+        for (; n < 16 && (counter & (1 << n)) === 0;) n++;
         (n < 16 && ((running -= rows[n]), (rows[n] = Math.random() * 2 - 1), (running += rows[n])),
           (d[i] = (running + (Math.random() * 2 - 1)) / 17));
       }
@@ -59682,7 +61581,13 @@ body.tx-active #fh-keys {
           let dx = this._target.x - this.rover.pos.x,
             dz = this._target.z - this.rover.pos.z,
             distance3 = Math.hypot(dx, dz),
-            detour = landerDetour(this.lander, this.rover.pos.x, this.rover.pos.z, this._target.x, this._target.z),
+            detour = landerDetour(
+              this.lander,
+              this.rover.pos.x,
+              this.rover.pos.z,
+              this._target.x,
+              this._target.z,
+            ),
             error2 = wrap(
               (detour
                 ? Math.atan2(-(detour.x - this.rover.pos.x), -(detour.z - this.rover.pos.z))
@@ -60236,7 +62141,7 @@ body.ti-voyage #ti-transfer-trigger {
           (this.egressPlaced = !1),
           (this.liftReleased = !1),
           (this.foldCued = !1),
-        (this.hatchCued = !1),
+          (this.hatchCued = !1),
           (this.nextExhaustDustAt = 0),
           this.lander.setFlightThrust?.(0),
           this.lander.group.scale.setScalar(1),
@@ -60419,7 +62324,8 @@ body.ti-voyage #ti-transfer-trigger {
           compression = elapsed < 160 ? attack : release,
           drop = this.lander.setLandingContact?.(0, elapsed) ?? compression * padStroke(PAD_WORLD);
         ((this.lander.group.position.y = this.baseY - drop),
-          this.lander.setLandingContact || this.lander.setLegCompression(compression, padStroke(PAD_WORLD)),
+          this.lander.setLandingContact ||
+            this.lander.setLegCompression(compression, padStroke(PAD_WORLD)),
           elapsed >= 1100 &&
             ((this.lander.group.position.y = this.baseY),
             this.lander.setLegCompression(0),
@@ -60527,27 +62433,31 @@ body.ti-voyage #ti-transfer-trigger {
           ? (this.phase === "deploy" || this.phase === "egress") && (this.rover.group.visible = !0)
           : (this.rover.group.visible = !1));
     }
-  _engineThrust(intensity, altitude, now) {
-    this.lander.setFlightThrust?.(intensity, altitude, this.baseY);
-    this.onExhaust?.(
-      this.lander.group.position.x,
-      this.lander.group.position.z,
-      intensity * (1 - smooth4(Math.max(0, altitude) / 7)),
-      this.lander.group.rotation.y,
-      Math.max(0, altitude),
-    );
-    if (intensity < .05 || altitude > 8 || now < this.nextExhaustDustAt) return;
-    const outlets = this.lander.exhaust?.outlets;
-    const position = this.lander.group.position;
-    const gap = Math.max(0, position.y - (outlets?.[0].y ?? this.baseY));
-    const load = 1 - smooth4(gap / 7);
-    if (load <= 0) return;
-    const surface = this.phase === "lift" ? this.departureProfile.key : this.arrivalProfile.key;
-    const looseFraction = surface === "desert" ? 1 : surface === "granite" ? .41 : .72;
-    this.nextExhaustDustAt = now + 120;
-    this.onLandingDust?.({ x: position.x, y: this.baseY, z: position.z, outlets },
-      now, this.destination, load * intensity * looseFraction * .25);
-  }
+    _engineThrust(intensity, altitude, now) {
+      this.lander.setFlightThrust?.(intensity, altitude, this.baseY);
+      this.onExhaust?.(
+        this.lander.group.position.x,
+        this.lander.group.position.z,
+        intensity * (1 - smooth4(Math.max(0, altitude) / 7)),
+        this.lander.group.rotation.y,
+        Math.max(0, altitude),
+      );
+      if (intensity < 0.05 || altitude > 8 || now < this.nextExhaustDustAt) return;
+      const outlets = this.lander.exhaust?.outlets;
+      const position = this.lander.group.position;
+      const gap = Math.max(0, position.y - (outlets?.[0].y ?? this.baseY));
+      const load = 1 - smooth4(gap / 7);
+      if (load <= 0) return;
+      const surface = this.phase === "lift" ? this.departureProfile.key : this.arrivalProfile.key;
+      const looseFraction = surface === "desert" ? 1 : surface === "granite" ? 0.41 : 0.72;
+      this.nextExhaustDustAt = now + 120;
+      this.onLandingDust?.(
+        { x: position.x, y: this.baseY, z: position.z, outlets },
+        now,
+        this.destination,
+        load * intensity * looseFraction * 0.25,
+      );
+    }
     reset() {
       (this.ambient?.setFlightEdit?.(1),
         this.passage?.finish(),
@@ -60594,22 +62504,30 @@ body.ti-voyage #ti-transfer-trigger {
   function sampleYardangSpectrum(site, probe, heightAt, deposit) {
     const { x, z } = probe;
     const height = heightAt(x, z);
-    const slope = Math.hypot(heightAt(x + 1, z) - heightAt(x - 1, z),
-      heightAt(x, z + 1) - heightAt(x, z - 1)) / 2;
+    const slope =
+      Math.hypot(heightAt(x + 1, z) - heightAt(x - 1, z), heightAt(x, z + 1) - heightAt(x, z - 1)) /
+      2;
     const distance = Math.hypot(x - deposit.x, z - deposit.z);
     const radius = deposit.visual?.coreRadius || 7.5;
     const strength = 0.035 + 0.27 * Math.exp(-0.5 * (distance / radius) ** 2);
     const continuum = 0.48 + 0.08 * Math.tanh(height / 4) - 0.03 * Math.min(slope, 1);
-    const reflectance = spectralWavelengths.map(wave => {
-      const absorption = Math.exp(-0.5 * ((wave - 1.9) / 0.085) ** 2)
-        + 0.54 * Math.exp(-0.5 * ((wave - 1.4) / 0.07) ** 2)
-        + 0.86 * Math.exp(-0.5 * ((wave - 2.9) / 0.11) ** 2);
+    const reflectance = spectralWavelengths.map((wave) => {
+      const absorption =
+        Math.exp(-0.5 * ((wave - 1.9) / 0.085) ** 2) +
+        0.54 * Math.exp(-0.5 * ((wave - 1.4) / 0.07) ** 2) +
+        0.86 * Math.exp(-0.5 * ((wave - 2.9) / 0.11) ** 2);
       return Number(((continuum + (wave - 2) * 0.018) * (1 - strength * absorption)).toFixed(4));
     });
     const baseline = (reflectance[7] + reflectance[11]) / 2;
-    return { id: site.stationId, label: site.label, x: Number(x.toFixed(2)), z: Number(z.toFixed(2)),
-      elevation: Number(height.toFixed(3)), bandDepth: Number((1 - reflectance[9] / baseline).toFixed(4)),
-      reflectance };
+    return {
+      id: site.stationId,
+      label: site.label,
+      x: Number(x.toFixed(2)),
+      z: Number(z.toFixed(2)),
+      elevation: Number(height.toFixed(3)),
+      bandDepth: Number((1 - reflectance[9] / baseline).toFixed(4)),
+      reflectance,
+    };
   }
   class WaterMission {
     constructor(heightAt, site, onConfirmed = null, stations = []) {
@@ -60618,7 +62536,12 @@ body.ti-voyage #ti-transfer-trigger {
       // One straight transect from the ridge reference into the wind shadow.
       // The two ends integrate for the full hold; the four stops between are shorter.
       this.sites = stations.map((station, index, all) => ({
-        ...site, x: station.x, z: station.z, stationId: station.id, label: station.label, title: station.title,
+        ...site,
+        x: station.x,
+        z: station.z,
+        stationId: station.id,
+        label: station.label,
+        title: station.title,
         scanHoldMs: index === 0 || index === all.length - 1 ? site.scanHoldMs : 2400,
       }));
       this.readings = [];
@@ -60634,69 +62557,11 @@ body.ti-voyage #ti-transfer-trigger {
       this.group.visible = false;
       this.group.position.set(site.x, heightAt(site.x, site.z) + 0.025, site.z);
       this.group.rotation.y = site.bearing ?? 0;
-      const fragmentGeometry = new IcosahedronGeometry(0.21, 1);
-      const fragmentMaterial = new MeshBasicMaterial({ color: 660762 });
-      for (let i = 0; i < 17; i++) {
-        const a = waterHash(i * 17 + 2) * Math.PI * 2;
-        const r = 0.18 + waterHash(i * 23 + 5) * 1.62;
-        const fragment = new Mesh(fragmentGeometry, fragmentMaterial);
-        fragment.position.set(
-          Math.cos(a) * r,
-          0.025 + waterHash(i * 31) * 0.08,
-          Math.sin(a) * r * 0.62
-        );
-        fragment.scale.set(
-          0.35 + waterHash(i * 41) * 1.15,
-          0.12 + waterHash(i * 43) * 0.26,
-          0.3 + waterHash(i * 47) * 0.94
-        );
-        fragment.rotation.set(waterHash(i * 53), a, waterHash(i * 59));
-        this.group.add(fragment);
-      }
+      // Marker fragments, rings and points removed (2026-12-11): the damp fines of the wind shadow are part of the
+      // ground (NATURAL.wetFines).
       this.rings = [];
-      for (let i = 0; i < 3; i++) {
-        const ring = new Mesh(
-          new RingGeometry(0.8 + i * 0.39, 0.815 + i * 0.39, 96),
-          new MeshBasicMaterial({
-            color: [7315379, 11129301, 12588330][i],
-            transparent: true,
-            opacity: 0.025,
-            depthWrite: false,
-            blending: AdditiveBlending
-          })
-        );
-        ring.rotation.x = -Math.PI / 2;
-        ring.position.y = 0.012 + i * 5e-3;
-        ring.scale.y = 0.68;
-        this.group.add(ring);
-        this.rings.push(ring);
-      }
-      this.particleCount = 72;
-      this.positions = new Float32Array(this.particleCount * 3);
-      this.origins = new Float32Array(this.particleCount * 3);
-      for (let i = 0; i < this.particleCount; i++) {
-        const p = i * 3, a = waterHash(i * 71 + 11) * Math.PI * 2;
-        const r = 0.22 + waterHash(i * 73 + 19) * 2.05;
-        this.origins[p] = Math.cos(a) * r;
-        this.origins[p + 1] = 0.04 + waterHash(i * 79 + 23) * 0.34;
-        this.origins[p + 2] = Math.sin(a) * r * 0.68;
-        this.positions[p] = this.origins[p];
-        this.positions[p + 1] = this.origins[p + 1];
-        this.positions[p + 2] = this.origins[p + 2];
-      }
-      const particleGeometry = new BufferGeometry();
-      const position = new BufferAttribute(this.positions, 3);
-      position.setUsage(DynamicDrawUsage);
-      particleGeometry.setAttribute("position", position);
-      this.particles = new Points(particleGeometry, new PointsMaterial({
-        color: 9354696,
-        size: 0.028,
-        sizeAttenuation: true,
-        transparent: true,
-        opacity: 0.16,
-        depthWrite: false
-      }));
-      this.group.add(this.particles);
+      this.particleCount = 0;
+      this.particles = null;
     }
     get active() {
       return this.state !== "inactive" && !this.complete;
@@ -60711,13 +62576,24 @@ body.ti-voyage #ti-transfer-trigger {
       return this.event ? this.site : null;
     }
     snapshot() {
-      return { state: this.state, complete: this.complete, distance: this.lastDistance,
-        observations: this.observations, requiredObservations: OBSERVATION_COUNT,
-        siteId: this.site.stationId, readings: this.readings.slice(), sitesRequired: this.sites.length };
+      return {
+        state: this.state,
+        complete: this.complete,
+        distance: this.lastDistance,
+        observations: this.observations,
+        requiredObservations: OBSERVATION_COUNT,
+        siteId: this.site.stationId,
+        readings: this.readings.slice(),
+        sitesRequired: this.sites.length,
+      };
     }
     aimAt(index) {
       this.site = this.sites[index];
-      this.group.position.set(this.site.x, this.heightAt(this.site.x, this.site.z) + 0.025, this.site.z);
+      this.group.position.set(
+        this.site.x,
+        this.heightAt(this.site.x, this.site.z) + 0.025,
+        this.site.z,
+      );
       this.lastDistance = Infinity;
       this.event = null;
       this.integration = 0;
@@ -60725,15 +62601,26 @@ body.ti-voyage #ti-transfer-trigger {
     }
     restoreReadings(saved) {
       // An unfinished transect resumes after its last valid stop, in station order.
-      if (!this.active || !Array.isArray(saved) || !saved.length || saved.length >= this.sites.length) return false;
+      if (
+        !this.active ||
+        !Array.isArray(saved) ||
+        !saved.length ||
+        saved.length >= this.sites.length
+      )
+        return false;
       const readings = [];
       for (const [index, reading] of saved.entries()) {
         const site = this.sites[index];
-        if (!reading || reading.id !== site.stationId ||
-            ![reading.x, reading.z, reading.elevation, reading.bandDepth].every(Number.isFinite) ||
-            Math.hypot(reading.x - site.x, reading.z - site.z) > site.scanRadius ||
-            !Array.isArray(reading.reflectance) || reading.reflectance.length !== spectralWavelengths.length ||
-            !reading.reflectance.every(n => Number.isFinite(n) && n >= 0 && n <= 1)) return false;
+        if (
+          !reading ||
+          reading.id !== site.stationId ||
+          ![reading.x, reading.z, reading.elevation, reading.bandDepth].every(Number.isFinite) ||
+          Math.hypot(reading.x - site.x, reading.z - site.z) > site.scanRadius ||
+          !Array.isArray(reading.reflectance) ||
+          reading.reflectance.length !== spectralWavelengths.length ||
+          !reading.reflectance.every((n) => Number.isFinite(n) && n >= 0 && n <= 1)
+        )
+          return false;
         readings.push({ ...reading, label: site.label, reflectance: reading.reflectance.slice() });
       }
       this.readings = readings;
@@ -60753,7 +62640,7 @@ body.ti-voyage #ti-transfer-trigger {
       this.rings.forEach((ring) => {
         ring.material.opacity = 0.025;
       });
-      this.particles.material.opacity = 0.16;
+      this.particles && (this.particles.material.opacity = 0.16);
       this.startedAt = now;
     }
     reset() {
@@ -60798,18 +62685,24 @@ body.ti-voyage #ti-transfer-trigger {
       this.rings.forEach((ring, i) => {
         ring.material.opacity = 0.12 - i * 0.018;
       });
-      this.particles.material.opacity = 0.08;
+      this.particles && (this.particles.material.opacity = 0.08);
       this.onConfirmed?.(reading, now);
     }
     update(probe, now, worldActive = true) {
       this.group.visible = worldActive && this.state !== "inactive" && this.state !== "skipped";
       if (!this.group.visible) return;
-      const dx = probe.x - this.site.x, dz = probe.z - this.site.z;
+      const dx = probe.x - this.site.x,
+        dz = probe.z - this.site.z;
       this.lastDistance = Math.hypot(dx, dz);
       const passMs = this.site.scanHoldMs / OBSERVATION_COUNT;
       const elapsed = this.event ? Math.max(0, now - this.event.t0) : 0;
-      const pass = Math.min(OBSERVATION_COUNT - 1, Math.floor(elapsed / (passMs + OBSERVATION_GAP_MS)));
-      const passProgress = this.event ? waterClamp01((elapsed - pass * (passMs + OBSERVATION_GAP_MS)) / passMs) : 0;
+      const pass = Math.min(
+        OBSERVATION_COUNT - 1,
+        Math.floor(elapsed / (passMs + OBSERVATION_GAP_MS)),
+      );
+      const passProgress = this.event
+        ? waterClamp01((elapsed - pass * (passMs + OBSERVATION_GAP_MS)) / passMs)
+        : 0;
       if (this.complete) this.observations = OBSERVATION_COUNT;
       else if (this.event) this.observations = pass + (passProgress >= 1 ? 1 : 0);
       else this.observations = 0;
@@ -60838,16 +62731,20 @@ body.ti-voyage #ti-transfer-trigger {
 
     _updateVisuals(t, integration, pass, passProgress) {
       for (let i = 0; i < this.particleCount; i++) {
-        const p = i * 3, phase = t * (0.28 + i % 7 * 0.017) + i * 1.73;
+        const p = i * 3,
+          phase = t * (0.28 + (i % 7) * 0.017) + i * 1.73;
         const density = 1 - integration * 0.27;
         this.positions[p] = this.origins[p] * density;
-        this.positions[p + 1] = this.origins[p + 1] + Math.sin(phase) * (0.012 + integration * 0.035);
+        this.positions[p + 1] =
+          this.origins[p + 1] + Math.sin(phase) * (0.012 + integration * 0.035);
         this.positions[p + 2] = this.origins[p + 2] * density;
       }
-      this.particles.geometry.attributes.position.needsUpdate = true;
+      this.particles && (this.particles.geometry.attributes.position.needsUpdate = true);
       this.rings.forEach((ring, i) => {
         const stable = i < this.observations;
-        ring.material.opacity = stable ? 0.09 - i * 0.012 : 0.015 + (this.event && i === pass ? passProgress * 0.07 : 0);
+        ring.material.opacity = stable
+          ? 0.09 - i * 0.012
+          : 0.015 + (this.event && i === pass ? passProgress * 0.07 : 0);
         ring.scale.set(stable ? 1 : 1 + Math.sin(t * 0.36 + i) * 0.012, 0.68, 1);
       });
     }
@@ -61014,11 +62911,16 @@ body.ti-voyage #ti-transfer-trigger {
       )
         break;
     // Nearest-neighbour route from the lander: the fracture trace and the A-E labels follow it.
-    let route = [], here = start;
+    let route = [],
+      here = start;
     while (selected.length) {
       let k = 0;
       for (let i = 1; i < selected.length; i++)
-        if (Math.hypot(selected[i].x - here.x, selected[i].z - here.z) < Math.hypot(selected[k].x - here.x, selected[k].z - here.z)) k = i;
+        if (
+          Math.hypot(selected[i].x - here.x, selected[i].z - here.z) <
+          Math.hypot(selected[k].x - here.x, selected[k].z - here.z)
+        )
+          k = i;
       here = selected.splice(k, 1)[0];
       route.push(here);
     }
@@ -61044,47 +62946,67 @@ body.ti-voyage #ti-transfer-trigger {
       scanHoldMs: 4200,
     }));
   }
-function bedrockSurveyModel(surveys, start, heightAt, journey) {
-  const surface = surveys.terra?.kind === "surface-transect" ? surveys.terra : null;
-  const spectra = surveys.desert?.kind === "spectral-comparison" ? surveys.desert.observations ?? [] : [];
-  const selected = surface?.observations?.find(site => site.id === surface.selectedId);
-  const depths = spectra.map(site => site.bandDepth).filter(Number.isFinite);
-  const contrast = depths.length >= 2 ? Math.max(...depths) - Math.min(...depths) : null;
-  // Local generative coefficients. These are neither prior observations nor a water detection.
-  const model = {
-    id: "BODY03-BEDROCK-SURVEY",
-    start, journey: { ...journey },
-    source: { surfaceId: selected?.id ?? null, spectralSites: spectra.length, bandContrast: contrast },
-    materialField: Array.from({ length: 6 }, (_, i) => ({
-      angle: 0.21 + i * 0.19, wavelength: 18 + i * 2.15,
-      phase: i * 1.37, weight: 0.74 + 0.04 * i,
-    })),
-    water: { spectrumRingMicron: 1.9, thermalDeltaK: -12, particleDensity: 0.28 },
-  };
-  model.sites = chooseSites(model, start);
-  // Prior observations determine the transect order; the local field itself stays fixed.
-  for (const site of model.sites) {
-    const dx = (heightAt(site.x + 1, site.z) - heightAt(site.x - 1, site.z)) / 2;
-    const dz = (heightAt(site.x, site.z + 1) - heightAt(site.x, site.z - 1)) / 2;
-    site.slopeDeg = Math.atan(Math.hypot(dx, dz)) * 180 / Math.PI;
-    site.priority = (Number.isFinite(selected?.slopeDeg) ? Math.abs(site.slopeDeg - selected.slopeDeg) : 0)
-      + (contrast !== null ? (1 - Math.abs(site.reflectance - 0.5) * 2) * contrast * 12 : 0);
+  function bedrockSurveyModel(surveys, start, heightAt, journey) {
+    const surface = surveys.terra?.kind === "surface-transect" ? surveys.terra : null;
+    const spectra =
+      surveys.desert?.kind === "spectral-comparison" ? (surveys.desert.observations ?? []) : [];
+    const selected = surface?.observations?.find((site) => site.id === surface.selectedId);
+    const depths = spectra.map((site) => site.bandDepth).filter(Number.isFinite);
+    const contrast = depths.length >= 2 ? Math.max(...depths) - Math.min(...depths) : null;
+    // Local generative coefficients. These are neither prior observations nor a water detection.
+    const model = {
+      id: "BODY03-BEDROCK-SURVEY",
+      start,
+      journey: { ...journey },
+      source: {
+        surfaceId: selected?.id ?? null,
+        spectralSites: spectra.length,
+        bandContrast: contrast,
+      },
+      materialField: Array.from({ length: 6 }, (_, i) => ({
+        angle: 0.21 + i * 0.19,
+        wavelength: 18 + i * 2.15,
+        phase: i * 1.37,
+        weight: 0.74 + 0.04 * i,
+      })),
+      water: { spectrumRingMicron: 1.9, thermalDeltaK: -12, particleDensity: 0.28 },
+    };
+    model.sites = chooseSites(model, start);
+    // Prior observations determine the transect order; the local field itself stays fixed.
+    for (const site of model.sites) {
+      const dx = (heightAt(site.x + 1, site.z) - heightAt(site.x - 1, site.z)) / 2;
+      const dz = (heightAt(site.x, site.z + 1) - heightAt(site.x, site.z - 1)) / 2;
+      site.slopeDeg = (Math.atan(Math.hypot(dx, dz)) * 180) / Math.PI;
+      site.priority =
+        (Number.isFinite(selected?.slopeDeg) ? Math.abs(site.slopeDeg - selected.slopeDeg) : 0) +
+        (contrast !== null ? (1 - Math.abs(site.reflectance - 0.5) * 2) * contrast * 12 : 0);
+    }
+    // Prior observations pick the first outcrop; the rest follow the nearest-neighbour loop,
+    // and the A-E slots (label, signature, archive id) follow the visit order.
+    const ranked = [...model.sites].sort((a, b) => a.priority - b.priority);
+    const route = [ranked.shift()];
+    while (ranked.length) {
+      const last = route[route.length - 1];
+      let k = 0;
+      for (let i = 1; i < ranked.length; i++)
+        if (
+          Math.hypot(ranked[i].x - last.x, ranked[i].z - last.z) <
+          Math.hypot(ranked[k].x - last.x, ranked[k].z - last.z)
+        )
+          k = i;
+      route.push(ranked.splice(k, 1)[0]);
+    }
+    const slots = model.sites.map(({ id, order, objective, instruction, elements, archiveId }) => ({
+      id,
+      order,
+      objective,
+      instruction,
+      elements,
+      archiveId,
+    }));
+    model.sites = route.map((site, index) => ({ ...site, ...slots[index] }));
+    return model;
   }
-  // Prior observations pick the first outcrop; the rest follow the nearest-neighbour loop,
-  // and the A-E slots (label, signature, archive id) follow the visit order.
-  const ranked = [...model.sites].sort((a, b) => a.priority - b.priority);
-  const route = [ranked.shift()];
-  while (ranked.length) {
-    const last = route[route.length - 1];
-    let k = 0;
-    for (let i = 1; i < ranked.length; i++)
-      if (Math.hypot(ranked[i].x - last.x, ranked[i].z - last.z) < Math.hypot(ranked[k].x - last.x, ranked[k].z - last.z)) k = i;
-    route.push(ranked.splice(k, 1)[0]);
-  }
-  const slots = model.sites.map(({ id, order, objective, instruction, elements, archiveId }) => ({ id, order, objective, instruction, elements, archiveId }));
-  model.sites = route.map((site, index) => ({ ...site, ...slots[index] }));
-  return model;
-}
 
   var MissionMemory = class {
     constructor(options = {}) {
@@ -61188,7 +63110,12 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
     }
     composeBody03(options = {}) {
       if (options.surveys) {
-        return bedrockSurveyModel(options.surveys, copyPoint(options.start ?? [120, 460]), options.heightAt, this.journey);
+        return bedrockSurveyModel(
+          options.surveys,
+          copyPoint(options.start ?? [120, 460]),
+          options.heightAt,
+          this.journey,
+        );
       }
       if (!this.ready) return null;
       let start = copyPoint(options.start ?? { x: 120, z: 460 }),
@@ -61823,9 +63750,12 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
       waterPositions = [],
       alignedPositions = [],
       coherence = [],
+      materialEdge = [],
+      waterEdge = [],
       crossSections = 64;
-    let longestTraceM = 0, traceGaps = 0;
-  for (let row = 0; row < model.materialField.length; row++) {
+    let longestTraceM = 0,
+      traceGaps = 0;
+    for (let row = 0; row < model.materialField.length; row++) {
       let harmonic = model.materialField[row],
         across =
           (row - (model.materialField.length - 1) * 0.5) * 0.92 + Math.sin(harmonic.phase) * 0.36,
@@ -61833,7 +63763,7 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
         carriesWater = row === 1 || row === model.materialField.length - 2,
         previous = null;
       let runLength = 0;
-    for (let sample3 = 0; sample3 <= crossSections; sample3++) {
+      for (let sample3 = 0; sample3 <= crossSections; sample3++) {
         let fraction = sample3 / crossSections,
           along = (fraction * 2 - 1) * halfLength;
         if (trace) {
@@ -61850,7 +63780,7 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
           bend = fields.material * 0.42 + Math.sin(fields.materialPhase - harmonic.phase) * 0.18,
           taper = Math.sin(fraction * Math.PI) ** 0.45,
           materialWidth = (0.045 + 0.045 * (0.5 + 0.5 * fields.material)) * taper,
-          waterWidth = (0.022 + fields.coherence * 0.025) * taper,
+          waterWidth = (0.26 + fields.coherence * 0.3) * taper,
           matching = clamp017((fields.coherence - 0.68) / 0.3),
           localAlignment = matching * matching * (3 - 2 * matching),
           section = {
@@ -61866,7 +63796,7 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
             x = localX - v * sine,
             z = localZ + v * cosine;
           if (
-            (section.material.push([x, heightAt(data.x + x, data.z + z) - ground + 0.065, z]),
+            (section.material.push([x, heightAt(data.x + x, data.z + z) - ground + 0.018, z]),
             !carriesWater)
           )
             continue;
@@ -61875,8 +63805,8 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
             alignedZ = localZ + waterV * cosine,
             initialX = alignedX * crossCosine - alignedZ * crossSine,
             initialZ = alignedX * crossSine + alignedZ * crossCosine,
-            initialY = heightAt(data.x + initialX, data.z + initialZ) - ground + 0.095,
-            alignedY = heightAt(data.x + alignedX, data.z + alignedZ) - ground + 0.095,
+            initialY = heightAt(data.x + initialX, data.z + initialZ) - ground + 0.022,
+            alignedY = heightAt(data.x + alignedX, data.z + alignedZ) - ground + 0.022,
             clearance = 0;
           for (let step3 = 1; step3 < 32; step3++) {
             let t = step3 / 32,
@@ -61889,7 +63819,7 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
             );
           }
           ((initialY += clearance),
-            (alignedY += clearance),
+            (alignedY += 0),
             section.water.push([initialX, initialY, initialZ]),
             section.aligned.push([alignedX, alignedY, alignedZ]));
         }
@@ -61899,14 +63829,15 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
           section.waterCut = Math.cos(observed.waterPhase - model.water.spectrumRingMicron) < -0.96;
         }
         if (previous) {
-        if (!section.materialCut && !previous.materialCut) {
-          const p = previous.material[0], q = section.material[0];
-          runLength += Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
-          longestTraceM = Math.max(longestTraceM, runLength);
-        } else {
-          if (!previous.materialCut && section.materialCut) traceGaps++;
-          runLength = 0;
-        }
+          if (!section.materialCut && !previous.materialCut) {
+            const p = previous.material[0],
+              q = section.material[0];
+            runLength += Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+            longestTraceM = Math.max(longestTraceM, runLength);
+          } else {
+            if (!previous.materialCut && section.materialCut) traceGaps++;
+            runLength = 0;
+          }
           if (!previous.materialCut && !section.materialCut)
             for (let [node, edge] of [
               [previous, 0],
@@ -61916,7 +63847,7 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
               [section, 1],
               [previous, 1],
             ])
-              materialPositions.push(...node.material[edge]);
+              (materialPositions.push(...node.material[edge]), materialEdge.push(edge * 2 - 1));
           if (carriesWater && !previous.waterCut && !section.waterCut)
             for (let [node, edge] of [
               [previous, 0],
@@ -61928,22 +63859,25 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
             ])
               (waterPositions.push(...node.water[edge]),
                 alignedPositions.push(...node.aligned[edge]),
-                coherence.push(node.alignment));
+                coherence.push(node.alignment),
+                waterEdge.push(edge * 2 - 1));
         }
         previous = section;
       }
     }
-  data.longestTraceM = Math.round(longestTraceM * 100) / 100;
-  data.traceGaps = traceGaps;
+    data.longestTraceM = Math.round(longestTraceM * 100) / 100;
+    data.traceGaps = traceGaps;
     let materialGeometry = new BufferGeometry();
     materialGeometry.setAttribute("position", new Float32BufferAttribute(materialPositions, 3));
+    materialGeometry.setAttribute("stEdge", new Float32BufferAttribute(materialEdge, 1));
     let waterGeometry = new BufferGeometry();
     (waterGeometry.setAttribute("position", new Float32BufferAttribute(waterPositions, 3)),
       waterGeometry.setAttribute(
         "alignedPosition",
         new Float32BufferAttribute(alignedPositions, 3),
       ),
-      waterGeometry.setAttribute("memoryCoherence", new Float32BufferAttribute(coherence, 1)));
+      waterGeometry.setAttribute("memoryCoherence", new Float32BufferAttribute(coherence, 1)),
+      waterGeometry.setAttribute("stEdge", new Float32BufferAttribute(waterEdge, 1)));
     let createMaterial = (color3, opacity) =>
         new MeshBasicNodeMaterial({
           color: color3,
@@ -61955,10 +63889,10 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
           polygonOffsetFactor: -1,
           polygonOffsetUnits: -1,
         }),
-      material = new Mesh(materialGeometry, createMaterial(11182477, 0.18));
+      material = new Mesh(materialGeometry, NATURAL.jointMaterial(789258, 0.7, 0.75));
     material.name = "BODY03_MATERIAL_STRATA";
     let alignment = uniform2(0),
-      waterMaterial = createMaterial(9284529, 0.14);
+      waterMaterial = NATURAL.jointMaterial(2827290, 0.3, 1);
     waterMaterial.positionNode = mix2(
       attribute2("position", "vec3"),
       attribute2("alignedPosition", "vec3"),
@@ -62020,160 +63954,53 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
       let strata = memoryStrata(data, this.model, this.heightAt, trace, index);
       root.add(strata.material, strata.water);
       let mineralRoot = new Group();
-      ((mineralRoot.position.y = 0.035), (mineralRoot.rotation.y = data.phaseDelta * 0.18));
-      let quartz = mineralMaterial(3422529, 14282482),
-        mica = mineralMaterial(2894129, index === 2 ? 15119435 : 13154520),
-        shardGeometry = new OctahedronGeometry(0.16, 0);
-      for (let i = 0; i < 15; i++) {
-        let a = hash9(index * 101 + i * 17) * Math.PI * 2,
-          r = 0.42 + hash9(index * 131 + i * 23) * 3.8,
-          shard = new Mesh(shardGeometry, i % 4 === 0 ? mica : quartz);
-        (shard.position.set(
-          Math.cos(a) * r,
-          0.035 + hash9(i * 31 + index) * 0.12,
-          Math.sin(a) * r * (0.68 + data.coherence * 0.18),
-        ),
-          shard.scale.set(
-            0.42 + hash9(i * 37) * 1.55,
-            0.08 + hash9(i * 41) * 0.22,
-            0.36 + hash9(i * 43) * 1.18,
-          ),
-          shard.rotation.set(hash9(i * 47) * 1.8, a + data.phaseDelta, hash9(i * 53) * 1.3),
-          (shard.userData.initialAngle = shard.rotation.y),
-          mineralRoot.add(shard));
-      }
-      return (root.add(mineralRoot), this.group.add(root), { root, strata, mineralRoot, data });
+      // The outcrop carries its signature in the rock (NATURAL): quartz vein, oxide stain, enclaves, megacrysts or pits.
+      let decal = NATURAL.outcropDecal(data, this.heightAt, trace, index);
+      root.add(decal);
+      return (
+        root.add(mineralRoot),
+        this.group.add(root),
+        { root, strata, mineralRoot, decal, data }
+      );
     }
     _buildParticleCompute() {
-      let counts = this.model.sites.map((site) => 96 + Math.round(site.density * 80));
-      ((this.particleCount = counts.reduce((total, count) => total + count, 0)),
-        (this.origin = attributeArray2(this.particleCount, "vec4")),
-        (this.centre = attributeArray2(this.particleCount, "vec4")),
-        (this.fieldData = attributeArray2(this.particleCount, "vec4")),
-        (this.meta = attributeArray2(this.particleCount, "vec4")),
-        (this.live = attributeArray2(this.particleCount, "vec4")));
-      let origin = this.origin.value.array,
-        centre = this.centre.value.array,
-        fieldData = this.fieldData.value.array,
-        meta = this.meta.value.array,
-        cursor = 0;
-      for (let siteIndex = 0; siteIndex < this.model.sites.length; siteIndex++) {
-        let site = this.model.sites[siteIndex],
-          cy = this.heightAt(site.x, site.z) + 0.035;
-        for (let local2 = 0; local2 < counts[siteIndex]; local2++, cursor++) {
-          let p = cursor * 4,
-            a = hash9(siteIndex * 211 + local2 * 29) * TAU3,
-            radius = 0.35 + hash9(siteIndex * 223 + local2 * 31) * 4.8,
-            x = site.x + Math.cos(a) * radius,
-            y = cy + 0.04 + hash9(siteIndex * 227 + local2 * 37) * 0.46,
-            z = site.z + Math.sin(a) * radius * 0.76,
-            fields = evaluateMemoryFields(this.model, x, z);
-          (origin.set([x, y, z, siteIndex], p),
-            centre.set([site.x, cy, site.z, siteIndex], p),
-            fieldData.set(
-              [fields.materialPhase, fields.waterPhase, fields.coherence, site.density],
-              p,
-            ),
-            meta.set(
-              [
-                hash9(cursor * 41 + 7),
-                hash9(cursor * 43 + 13),
-                hash9(cursor * 47 + 29),
-                hash9(cursor * 53 + 31),
-              ],
-              p,
-            ));
-        }
-      }
-      for (let buffer3 of [this.origin, this.centre, this.fieldData, this.meta])
-        buffer3.value.needsUpdate = !0;
-      ((this.uTime = uniform2(0)),
+      // The floating point field is gone (2026-12-11): the outcrops show their minerals themselves.
+      ((this.particleCount = 0),
+        (this.compute = null),
+        (this.uTime = uniform2(0)),
         (this.uCurrent = uniform2(0)),
         (this.uIntegration = uniform2(0)),
-        (this.uMissionVisible = uniform2(1)),
-        (this.compute = Fn2(() => {
-          let i = instanceIndex2,
-            base = this.origin.element(i),
-            centreAt = this.centre.element(i),
-            field2 = this.fieldData.element(i),
-            seed = this.meta.element(i),
-            current = float2(1).sub(step2(float2(0.5), abs2(base.w.sub(this.uCurrent)))),
-            completed = step2(base.w.add(0.5), this.uCurrent),
-            materialScalar = sin2(field2.x.add(this.uTime.mul(0.13)).add(seed.x.mul(TAU3))),
-            waterScalar = sin2(field2.y.sub(this.uTime.mul(0.081)).add(seed.y.mul(TAU3))),
-            moire = materialScalar.mul(waterScalar).mul(0.5).add(0.5),
-            scan = this.uIntegration.mul(current),
-            contraction = float2(1).sub(scan.mul(float2(0.16).add(moire.mul(field2.z).mul(0.15)))),
-            radial = base.xyz.sub(centreAt.xyz),
-            phase = this.uTime
-              .mul(float2(0.2).add(seed.z.mul(0.08)))
-              .add(moire.mul(TAU3))
-              .add(seed.w.mul(TAU3)),
-            position = centreAt.xyz
-              .add(radial.mul(contraction))
-              .add(
-                vec32(
-                  cos2(phase).mul(scan.mul(0.028)),
-                  sin2(phase).mul(float2(0.01).add(scan.mul(0.042))),
-                  sin2(phase.add(1.7)).mul(scan.mul(0.028)),
-                ),
-              ),
-            activeOpacity = float2(0.035)
-              .add(field2.w.mul(0.08))
-              .add(
-                current
-                  .mul(float2(0.09).add(scan.mul(0.25)))
-                  .add(moire.mul(field2.z).mul(current).mul(0.08)),
-              ),
-            opacity = mix2(activeOpacity, float2(0.022), completed).mul(this.uMissionVisible);
-          this.live.element(i).assign(vec42(position, opacity));
-        })().compute(this.particleCount)));
-      let geometry = new BufferGeometry();
-      geometry.setAttribute(
-        "position",
-        new BufferAttribute(new Float32Array(this.particleCount * 3), 3),
-      );
-      let material = new PointsNodeMaterial({
-          transparent: !0,
-          depthWrite: !1,
-          blending: NormalBlending,
-          sizeAttenuation: !0,
-        }),
-        live = this.live.element(vertexIndex2),
-        field = this.fieldData.element(vertexIndex2),
-        warm = vec32(0.73, 0.58, 0.29),
-        cool = vec32(0.42, 0.67, 0.72);
-      ((material.positionNode = live.xyz),
-        (material.sizeNode = float2(0.02).add(field.z.mul(0.014))),
-        (material.colorNode = vec42(mix2(cool, warm, field.z.mul(0.72)), live.w)),
-        (this.points = new Points(geometry, material)),
-        (this.points.name = "BODY03_MEMORY_GPU_FIELD"),
-        (this.points.frustumCulled = !1),
-        this.group.add(this.points));
+        (this.uMissionVisible = uniform2(1)));
     }
     activate(model, now2 = performance.now()) {
       if (!model?.sites?.length) return !1;
       (this._clearVisuals(), (this.model = model));
       const geometryOrder = [...model.sites];
-    const trace = fractureTrace(geometryOrder);
-    // Prior observations choose the first outcrop; the rest follow the nearest-neighbour route.
-    const ranked = [...model.sites].sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));
-    const route = [ranked.shift()];
-    while (ranked.length) {
-      const last = route[route.length - 1];
-      let k = 0;
-      for (let i = 1; i < ranked.length; i++)
-        if (Math.hypot(ranked[i].x - last.x, ranked[i].z - last.z) < Math.hypot(ranked[k].x - last.x, ranked[k].z - last.z)) k = i;
-      route.push(ranked.splice(k, 1)[0]);
-    }
-    model.sites.splice(0, model.sites.length, ...route);
-    this.followUpId = null;
-    this.surveyStatus = "partial";
-    this.visitorDrove = false;
-    this.bedrockObservations = [];
-    this.siteFrame = null;
+      const trace = fractureTrace(geometryOrder);
+      // Prior observations choose the first outcrop; the rest follow the nearest-neighbour route.
+      const ranked = [...model.sites].sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));
+      const route = [ranked.shift()];
+      while (ranked.length) {
+        const last = route[route.length - 1];
+        let k = 0;
+        for (let i = 1; i < ranked.length; i++)
+          if (
+            Math.hypot(ranked[i].x - last.x, ranked[i].z - last.z) <
+            Math.hypot(ranked[k].x - last.x, ranked[k].z - last.z)
+          )
+            k = i;
+        route.push(ranked.splice(k, 1)[0]);
+      }
+      model.sites.splice(0, model.sites.length, ...route);
+      this.followUpId = null;
+      this.surveyStatus = "partial";
+      this.visitorDrove = false;
+      this.bedrockObservations = [];
+      this.siteFrame = null;
       return (
-        (this.sites = model.sites.map((site, index) => this._buildSite(site, geometryOrder.indexOf(site), trace))),
+        (this.sites = model.sites.map((site, index) =>
+          this._buildSite(site, geometryOrder.indexOf(site), trace),
+        )),
         this._buildParticleCompute(),
         (this.current = 0),
         (this.event = null),
@@ -62190,7 +64017,7 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
     restoreProgress(count, now2 = performance.now()) {
       if (!this.model || !Number.isInteger(count) || count < 0 || count > this.model.sites.length)
         return !1;
-      for (; this.current < count; ) this._commit(now2);
+      for (; this.current < count;) this._commit(now2);
       return !0;
     }
     reset() {
@@ -62238,11 +64065,11 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
           integration =
             active && this.event ? clamp017((now2 - this.event.t0) / site.data.scanHoldMs) : 0,
           visible = 1 - this.finale;
-        ((site.strata.material.material.opacity =
-          (completed ? 0.16 : active ? 0.24 + integration * 0.14 : 0.13) * visible),
-          (site.strata.water.material.opacity =
-            (completed ? 0.12 : active ? 0.2 + integration * 0.12 : 0.08) * visible),
-          (site.strata.alignment.value = completed ? 1 : integration),
+        // Joints, alteration halos and minerals belong to the ground: they do not react to the scan (2026-12-11).
+        ((site.strata.material.material.opacity = 0.62 * visible),
+          (site.strata.water.material.opacity = 0.26 * visible),
+          (site.strata.alignment.value = 1),
+          site.decal && (site.decal.material.opacity = visible),
           (site.mineralRoot.visible = !0));
         let alignment = completed ? 1 : integration;
         for (let shard of site.mineralRoot.children)
@@ -62298,18 +64125,18 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
             (this.model?.sites ?? []).slice(0, this.current).flatMap((site) => site.elements ?? []),
           ),
         ],
-        observations: (this.model?.sites ?? [])
-          .slice(0, this.current)
-          .map((site) => ({
-            id: site.archiveId,
-            x: site.x, z: site.z, label: site.objective,
-            elements: site.elements ?? [],
-            longestTraceM: site.longestTraceM,
+        observations: (this.model?.sites ?? []).slice(0, this.current).map((site) => ({
+          id: site.archiveId,
+          x: site.x,
+          z: site.z,
+          label: site.objective,
+          elements: site.elements ?? [],
+          longestTraceM: site.longestTraceM,
           traceGaps: site.traceGaps,
-            coherence: site.coherence,
-            density: site.density,
-            reflectance: site.reflectance,
-          })),
+          coherence: site.coherence,
+          density: site.density,
+          reflectance: site.reflectance,
+        })),
         target: this.target
           ? {
               id: this.target.id,
@@ -62857,26 +64684,44 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
               ? 1
               : -1));
         let s = this._edsSide;
-        (this._camera.set(p.x + fx * 2.7 - fz * 2.3 * s, r.deckY + 1.1, p.z + fz * 2.7 + fx * 2.3 * s),
-          (this._camera.y = Math.max(this._camera.y, this.heightAt(this._camera.x, this._camera.z) + 0.45)),
+        (this._camera.set(
+          p.x + fx * 2.7 - fz * 2.3 * s,
+          r.deckY + 1.1,
+          p.z + fz * 2.7 + fx * 2.3 * s,
+        ),
+          (this._camera.y = Math.max(
+            this._camera.y,
+            this.heightAt(this._camera.x, this._camera.z) + 0.45,
+          )),
           this._aim.set(p.x + fx * 0.35, r.deckY + 0.28, p.z + fz * 0.35),
           (this.camera.fov = 38));
       }
       lowSide(now2) {
-    if (this.lander.site?.ramp) {
-      // Frame the actual P01 carry-in from the first wheel at the toe to the
-      // rear of the bay. Narrow screens need more lateral stand-off.
-      const toe = this.lander.dock.entryZ - 2.4;
-      const bay = 3;
-      const middle = (toe + bay) * .5;
-      const halfWidth = (bay - toe) * .5 + 1;
-      const side = Math.max(12, halfWidth / (Math.tan(21 * Math.PI / 180) * Math.max(1, this.camera.aspect)));
-      this.lander.dockingPoint(middle - side * .44, side, Math.max(2.2, side * .14), this._camera);
-      this._camera.y = Math.max(this._camera.y, this.heightAt(this._camera.x, this._camera.z) + .42);
-      this.lander.dockingPoint(middle, 0, 2.0, this._aim);
-      this.camera.fov = 42;
-      return;
-    }
+        if (this.lander.site?.ramp) {
+          // Frame the actual P01 carry-in from the first wheel at the toe to the
+          // rear of the bay. Narrow screens need more lateral stand-off.
+          const toe = this.lander.dock.entryZ - 2.4;
+          const bay = 3;
+          const middle = (toe + bay) * 0.5;
+          const halfWidth = (bay - toe) * 0.5 + 1;
+          const side = Math.max(
+            12,
+            halfWidth / (Math.tan((21 * Math.PI) / 180) * Math.max(1, this.camera.aspect)),
+          );
+          this.lander.dockingPoint(
+            middle - side * 0.44,
+            side,
+            Math.max(2.2, side * 0.14),
+            this._camera,
+          );
+          this._camera.y = Math.max(
+            this._camera.y,
+            this.heightAt(this._camera.x, this._camera.z) + 0.42,
+          );
+          this.lander.dockingPoint(middle, 0, 2.0, this._aim);
+          this.camera.fov = 42;
+          return;
+        }
         (this._camera.copy(this.lander.dockingPoint(-11.5, 9, 2, this._camera)),
           (this._camera.y = Math.max(
             this._camera.y,
@@ -63477,84 +65322,158 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
     );
   }
   function markingBatch(parent, tier = "mid") {
-  // Pre-filter for the parallel stencil rays below (output unchanged, see project()).
-  // In the parent's frame every ray is origin + a*u + b*v + s*n, |a| <= w/2, |b| <= h/2,
-  // s <= reach. A triangle can be hit only if its (u, v) footprint meets that rectangle
-  // and part of it lies at s <= reach; the test is exact under affine maps and padded.
-  const frames = new WeakMap();
-  function parentFrame(mesh, pos, toParent) {
-    const key = mesh.matrixWorld.elements.join() + "|" + parent.matrixWorld.elements.join() + "|" + pos.version + "|" + pos.count;
-    let f = frames.get(mesh);
-    if (f && f.key === key) return f;
-    const m = toParent.clone().multiply(mesh.matrixWorld), count = pos.count, xyz = new Float64Array(count * 3);
-    const e = m.elements, a = pos.array;
-    if (e[3] !== 0 || e[7] !== 0 || e[11] !== 0 || e[15] !== 1) return null;
-    for (let i = 0; i < count; i++) {
-      const x = a[i * 3], y = a[i * 3 + 1], z = a[i * 3 + 2];
-      xyz[i * 3] = e[0] * x + e[4] * y + e[8] * z + e[12];
-      xyz[i * 3 + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
-      xyz[i * 3 + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
-    }
-    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-    for (let i = 0; i < count * 3; i++) { const k = i % 3; if (xyz[i] < lo[k]) lo[k] = xyz[i]; if (xyz[i] > hi[k]) hi[k] = xyz[i]; }
-    f = { key, xyz, lo, hi };
-    frames.set(mesh, f);
-    return f;
-  }
-  function markCandidates(targets, origin, u, v, n, width, height, reach) {
-    if (Math.abs(u.lengthSq() - 1) > 1e-9 || Math.abs(v.lengthSq() - 1) > 1e-9 || Math.abs(u.dot(v)) > 1e-9) return targets;
-    const hu = width / 2, hv = height / 2, pad = 0.01 * Math.max(width, height) + 1e-3;
-    const toParent = parent.matrixWorld.clone().invert(), out = [];
-    const ox = origin.x, oy = origin.y, oz = origin.z;
-    const span = (lo, hi, d) => {
-      const c = (lo[0] + hi[0]) / 2 - ox, cy = (lo[1] + hi[1]) / 2 - oy, cz = (lo[2] + hi[2]) / 2 - oz;
-      const mid = c * d.x + cy * d.y + cz * d.z;
-      const r = Math.abs(d.x) * (hi[0] - lo[0]) / 2 + Math.abs(d.y) * (hi[1] - lo[1]) / 2 + Math.abs(d.z) * (hi[2] - lo[2]) / 2;
-      return [mid - r, mid + r];
-    };
-    for (const mesh of targets) {
-      const g = mesh.geometry, pos = g && g.attributes && g.attributes.position;
-      if (!mesh.isMesh || mesh.isInstancedMesh || mesh.isSkinnedMesh || mesh.isBatchedMesh || Array.isArray(mesh.material) || !pos ||
-          pos.isInterleavedBufferAttribute || pos.normalized || !(pos.array instanceof Float32Array) || pos.itemSize !== 3 ||
-          (g.morphAttributes && g.morphAttributes.position && mesh.morphTargetInfluences)) { out.push(mesh); continue; }
-      const f = parentFrame(mesh, pos, toParent);
-      if (!f) { out.push(mesh); continue; }
-      const P = f.xyz;
-      const su = span(f.lo, f.hi, u), sv = span(f.lo, f.hi, v), sn = span(f.lo, f.hi, n);
-      if (su[1] < -hu - pad || su[0] > hu + pad || sv[1] < -hv - pad || sv[0] > hv + pad || sn[0] > reach + pad) continue;
-      const count = pos.count, cu = new Float64Array(count), cv = new Float64Array(count), cn = new Float64Array(count);
+    // Pre-filter for the parallel stencil rays below (output unchanged, see project()).
+    // In the parent's frame every ray is origin + a*u + b*v + s*n, |a| <= w/2, |b| <= h/2,
+    // s <= reach. A triangle can be hit only if its (u, v) footprint meets that rectangle
+    // and part of it lies at s <= reach; the test is exact under affine maps and padded.
+    const frames = new WeakMap();
+    function parentFrame(mesh, pos, toParent) {
+      const key =
+        mesh.matrixWorld.elements.join() +
+        "|" +
+        parent.matrixWorld.elements.join() +
+        "|" +
+        pos.version +
+        "|" +
+        pos.count;
+      let f = frames.get(mesh);
+      if (f && f.key === key) return f;
+      const m = toParent.clone().multiply(mesh.matrixWorld),
+        count = pos.count,
+        xyz = new Float64Array(count * 3);
+      const e = m.elements,
+        a = pos.array;
+      if (e[3] !== 0 || e[7] !== 0 || e[11] !== 0 || e[15] !== 1) return null;
       for (let i = 0; i < count; i++) {
-        const x = P[i * 3] - ox, y = P[i * 3 + 1] - oy, z = P[i * 3 + 2] - oz;
-        cu[i] = x * u.x + y * u.y + z * u.z; cv[i] = x * v.x + y * v.y + z * v.z; cn[i] = x * n.x + y * n.y + z * n.z;
+        const x = a[i * 3],
+          y = a[i * 3 + 1],
+          z = a[i * 3 + 2];
+        xyz[i * 3] = e[0] * x + e[4] * y + e[8] * z + e[12];
+        xyz[i * 3 + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+        xyz[i * 3 + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
       }
-      const index = g.index, range = g.drawRange;
-      const start = Math.max(0, range.start), end = Math.min(index ? index.count : count, range.start + range.count);
-      const keep = [];
-      for (let i = start; i < end; i += 3) {
-        const a = index ? index.getX(i) : i, b = index ? index.getX(i + 1) : i + 1, c = index ? index.getX(i + 2) : i + 2;
-        if (Math.max(cu[a], cu[b], cu[c]) < -hu - pad || Math.min(cu[a], cu[b], cu[c]) > hu + pad) continue;
-        if (Math.max(cv[a], cv[b], cv[c]) < -hv - pad || Math.min(cv[a], cv[b], cv[c]) > hv + pad) continue;
-        if (Math.min(cn[a], cn[b], cn[c]) > reach + pad) continue;
-        keep.push(a, b, c);
+      const lo = [Infinity, Infinity, Infinity],
+        hi = [-Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < count * 3; i++) {
+        const k = i % 3;
+        if (xyz[i] < lo[k]) lo[k] = xyz[i];
+        if (xyz[i] > hi[k]) hi[k] = xyz[i];
       }
-      if (!keep.length) continue;
-      const src = pos.array, flat = new Float32Array(keep.length * 3);
-      for (let k = 0; k < keep.length; k++) {
-        const o = keep[k] * 3;
-        flat[k * 3] = src[o]; flat[k * 3 + 1] = src[o + 1]; flat[k * 3 + 2] = src[o + 2];
-      }
-      if (g.boundingSphere === null) g.computeBoundingSphere();
-      const pg = new BufferGeometry();
-      pg.setAttribute("position", new Float32BufferAttribute(flat, 3));
-      pg.boundingSphere = g.boundingSphere;
-      pg.boundingBox = g.boundingBox;
-      const proxy = new Mesh(pg, mesh.material);
-      proxy.matrixWorld.copy(mesh.matrixWorld);
-      proxy.layers.mask = mesh.layers.mask;
-      out.push(proxy);
+      f = { key, xyz, lo, hi };
+      frames.set(mesh, f);
+      return f;
     }
-    return out;
-  }
+    function markCandidates(targets, origin, u, v, n, width, height, reach) {
+      if (
+        Math.abs(u.lengthSq() - 1) > 1e-9 ||
+        Math.abs(v.lengthSq() - 1) > 1e-9 ||
+        Math.abs(u.dot(v)) > 1e-9
+      )
+        return targets;
+      const hu = width / 2,
+        hv = height / 2,
+        pad = 0.01 * Math.max(width, height) + 1e-3;
+      const toParent = parent.matrixWorld.clone().invert(),
+        out = [];
+      const ox = origin.x,
+        oy = origin.y,
+        oz = origin.z;
+      const span = (lo, hi, d) => {
+        const c = (lo[0] + hi[0]) / 2 - ox,
+          cy = (lo[1] + hi[1]) / 2 - oy,
+          cz = (lo[2] + hi[2]) / 2 - oz;
+        const mid = c * d.x + cy * d.y + cz * d.z;
+        const r =
+          (Math.abs(d.x) * (hi[0] - lo[0])) / 2 +
+          (Math.abs(d.y) * (hi[1] - lo[1])) / 2 +
+          (Math.abs(d.z) * (hi[2] - lo[2])) / 2;
+        return [mid - r, mid + r];
+      };
+      for (const mesh of targets) {
+        const g = mesh.geometry,
+          pos = g && g.attributes && g.attributes.position;
+        if (
+          !mesh.isMesh ||
+          mesh.isInstancedMesh ||
+          mesh.isSkinnedMesh ||
+          mesh.isBatchedMesh ||
+          Array.isArray(mesh.material) ||
+          !pos ||
+          pos.isInterleavedBufferAttribute ||
+          pos.normalized ||
+          !(pos.array instanceof Float32Array) ||
+          pos.itemSize !== 3 ||
+          (g.morphAttributes && g.morphAttributes.position && mesh.morphTargetInfluences)
+        ) {
+          out.push(mesh);
+          continue;
+        }
+        const f = parentFrame(mesh, pos, toParent);
+        if (!f) {
+          out.push(mesh);
+          continue;
+        }
+        const P = f.xyz;
+        const su = span(f.lo, f.hi, u),
+          sv = span(f.lo, f.hi, v),
+          sn = span(f.lo, f.hi, n);
+        if (
+          su[1] < -hu - pad ||
+          su[0] > hu + pad ||
+          sv[1] < -hv - pad ||
+          sv[0] > hv + pad ||
+          sn[0] > reach + pad
+        )
+          continue;
+        const count = pos.count,
+          cu = new Float64Array(count),
+          cv = new Float64Array(count),
+          cn = new Float64Array(count);
+        for (let i = 0; i < count; i++) {
+          const x = P[i * 3] - ox,
+            y = P[i * 3 + 1] - oy,
+            z = P[i * 3 + 2] - oz;
+          cu[i] = x * u.x + y * u.y + z * u.z;
+          cv[i] = x * v.x + y * v.y + z * v.z;
+          cn[i] = x * n.x + y * n.y + z * n.z;
+        }
+        const index = g.index,
+          range = g.drawRange;
+        const start = Math.max(0, range.start),
+          end = Math.min(index ? index.count : count, range.start + range.count);
+        const keep = [];
+        for (let i = start; i < end; i += 3) {
+          const a = index ? index.getX(i) : i,
+            b = index ? index.getX(i + 1) : i + 1,
+            c = index ? index.getX(i + 2) : i + 2;
+          if (Math.max(cu[a], cu[b], cu[c]) < -hu - pad || Math.min(cu[a], cu[b], cu[c]) > hu + pad)
+            continue;
+          if (Math.max(cv[a], cv[b], cv[c]) < -hv - pad || Math.min(cv[a], cv[b], cv[c]) > hv + pad)
+            continue;
+          if (Math.min(cn[a], cn[b], cn[c]) > reach + pad) continue;
+          keep.push(a, b, c);
+        }
+        if (!keep.length) continue;
+        const src = pos.array,
+          flat = new Float32Array(keep.length * 3);
+        for (let k = 0; k < keep.length; k++) {
+          const o = keep[k] * 3;
+          flat[k * 3] = src[o];
+          flat[k * 3 + 1] = src[o + 1];
+          flat[k * 3 + 2] = src[o + 2];
+        }
+        if (g.boundingSphere === null) g.computeBoundingSphere();
+        const pg = new BufferGeometry();
+        pg.setAttribute("position", new Float32BufferAttribute(flat, 3));
+        pg.boundingSphere = g.boundingSphere;
+        pg.boundingBox = g.boundingBox;
+        const proxy = new Mesh(pg, mesh.material);
+        proxy.matrixWorld.copy(mesh.matrixWorld);
+        proxy.layers.mask = mesh.layers.mask;
+        out.push(proxy);
+      }
+      return out;
+    }
 
     let positions = [],
       normals = [],
@@ -63575,7 +65494,16 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
           points = [],
           row = words.indexOf(text) + (dark ? words.length : 0);
         if (words.indexOf(text) < 0) throw Error("Unknown vehicle marking: " + text);
-      const candidates = markCandidates(targets, origin, u, v, n, width, height, Math.max(width, height) * 4 + 10);
+        const candidates = markCandidates(
+          targets,
+          origin,
+          u,
+          v,
+          n,
+          width,
+          height,
+          Math.max(width, height) * 4 + 10,
+        );
         for (let y = 0; y <= rows; y++)
           for (let x = 0; x <= steps2; x++) {
             let start = origin
@@ -63766,7 +65694,10 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
       foil: { color: 11967064, roughness: 0.48, metalness: 0.86, bump: 0.009 },
       thermal: { color: 2435888, roughness: 0.92, metalness: 0.03, bump: 0.003 },
       rubber: { color: 2106151, roughness: 0.96, metalness: 0, bump: 0.0018 },
-      radiator: { color: 12897482, roughness: 0.68, metalness: 0.18, bump: 0.001 }, cmc: { color: 2895406, roughness: 0.82, metalness: 0.06, bump: 0.0032 }, aerogel: { color: 13225425, roughness: 0.95, metalness: 0, bump: 0.0038 }, mesh: { color: 10986654, roughness: 0.55, metalness: 0.72, bump: 0.0012 },
+      radiator: { color: 12897482, roughness: 0.68, metalness: 0.18, bump: 0.001 },
+      cmc: { color: 2895406, roughness: 0.82, metalness: 0.06, bump: 0.0032 },
+      aerogel: { color: 13225425, roughness: 0.95, metalness: 0, bump: 0.0038 },
+      mesh: { color: 10986654, roughness: 0.55, metalness: 0.72, bump: 0.0012 },
     }),
     fract5 = (x) => x - Math.floor(x),
     hash10 = (x, y) => fract5(Math.sin(x * 127.1 + y * 311.7) * 43758.5453),
@@ -63783,12 +65714,17 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
     return finishLattice;
   }
   function surfaceFinishNoise(field, u, v, cells) {
-    const x = u * cells, y = v * cells;
-    const ix = Math.floor(x), iy = Math.floor(y);
-    const fx = x - ix, fy = y - iy;
-    const a = fx * fx * (3 - 2 * fx), b = fy * fy * (3 - 2 * fy);
+    const x = u * cells,
+      y = v * cells;
+    const ix = Math.floor(x),
+      iy = Math.floor(y);
+    const fx = x - ix,
+      fy = y - iy;
+    const a = fx * fx * (3 - 2 * fx),
+      b = fy * fy * (3 - 2 * fy);
     const nextX = ix + 1 === cells ? 0 : ix + 1;
-    const row = iy * 128, nextRow = iy + 1 === cells ? 0 : row + 128;
+    const row = iy * 128,
+      nextRow = iy + 1 === cells ? 0 : row + 128;
     const top = field[row + ix] * (1 - a) + field[row + nextX] * a;
     const bottom = field[nextRow + ix] * (1 - a) + field[nextRow + nextX] * a;
     return (top + (bottom - top) * b) / 65535;
@@ -63830,7 +65766,11 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
           );
           tone = 0.956 + (broad - 0.5) * 0.03;
           rough = clamp9(
-            0.72 + (broad - 0.5) * 0.23 + crease * 0.19 + crinkle * 0.11 + (finishField - 0.5) * 0.09,
+            0.72 +
+              (broad - 0.5) * 0.23 +
+              crease * 0.19 +
+              crinkle * 0.11 +
+              (finishField - 0.5) * 0.09,
           );
           tint = (broad - 0.5) * 0.025;
         } else if (
@@ -63848,12 +65788,7 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
             Math.pow(Math.max(0, Math.sin(2 * Math.PI * (v * 23 + u))), 42) *
             Math.max(0, broad - 0.57);
           tone = 0.962 + (broad - 0.5) * 0.04 - scratch * 0.06;
-          height =
-            0.5 +
-            brush * 0.033 +
-            machining * 0.02 +
-            (fine - 0.5) * 0.01 -
-            scratch * 0.08;
+          height = 0.5 + brush * 0.033 + machining * 0.02 + (fine - 0.5) * 0.01 - scratch * 0.08;
           rough = clamp9(
             (kind.endsWith("steel") ? 0.82 : 0.9) +
               brush * 0.32 +
@@ -63862,36 +65797,52 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
           );
           tint = (broad - 0.5) * (kind.includes("titanium") ? 0.042 : 0.014);
         } else if (kind === "titanium" || kind === "mesh") {
-        // H1 material system: bead-blasted Ti-6Al-4V (and drawn NiTi wire) scatter
-        // isotropically. Micro-craters replace machining passes; no brushing direction.
-        const pit = Math.max(0, (n - 0.64) / 0.36);
-        tone = (kind === "mesh" ? 0.975 : 0.958) + (broad - 0.5) * 0.03 + (fine - 0.5) * 0.024 - pit * 0.035;
-        height = 0.5 + (fine - 0.5) * 0.05 + (n - 0.5) * 0.024 - pit * 0.05;
-        rough = clamp9(0.86 + (finishField - 0.5) * 0.1 + (n - 0.5) * 0.05 + pit * 0.04);
-        tint = (broad - 0.5) * 0.01;
-      } else if (kind === "cmc") {
-        // SiC/SiC ceramic-matrix composite, 2x2 twill: each tow passes over two and
-        // under two crossing tows, one place further per row, so the ribs run diagonally.
-        const tows = 32, cu = u * tows, cv = v * tows;
-        const iu = Math.floor(cu), iv = Math.floor(cv), fu = cu - iu, fv = cv - iv;
-        const warp = ((iu + iv) & 3) < 2;
-        const across = warp ? fu : fv, along = warp ? fv : fu;
-        const crown = Math.sin(Math.PI * across);
-        const gap = Math.exp(-Math.min(across, 1 - across) * 22);
-        tone = 0.9 + crown * 0.07 + (warp ? 0.018 : -0.018) + (broad - 0.5) * 0.05 - gap * 0.1;
-        height = 0.5 + crown * 0.14 + (warp ? 0.05 : -0.05) - gap * 0.08 + Math.sin(Math.PI * along) * 0.02;
-        rough = clamp9(0.84 - crown * 0.08 + (finishField - 0.5) * 0.12 + gap * 0.06);
-      } else if (kind === "aerogel") {
-        // Fibre-reinforced silica aerogel blanket stitched in quilted cells. The faint
-        // cool cast is Rayleigh scattering in the silica network.
-        const qu = Math.abs(fract5(u * 6) - 0.5), qv = Math.abs(fract5(v * 6) - 0.5);
-        const seam = Math.exp(-(0.5 - Math.max(qu, qv)) * 45);
-        const pillow = Math.cos(Math.PI * qu) * Math.cos(Math.PI * qv);
-        tone = 0.95 + (broad - 0.5) * 0.03 + (fine - 0.5) * 0.03 - seam * 0.09;
-        height = 0.4 + pillow * 0.18 - seam * 0.12 + (fine - 0.5) * 0.04;
-        rough = clamp9(0.95 + (n - 0.5) * 0.05);
-        tint = -0.014;
-      } else if (kind === "thermal") {
+          // H1 material system: bead-blasted Ti-6Al-4V (and drawn NiTi wire) scatter
+          // isotropically. Micro-craters replace machining passes; no brushing direction.
+          const pit = Math.max(0, (n - 0.64) / 0.36);
+          tone =
+            (kind === "mesh" ? 0.975 : 0.958) +
+            (broad - 0.5) * 0.03 +
+            (fine - 0.5) * 0.024 -
+            pit * 0.035;
+          height = 0.5 + (fine - 0.5) * 0.05 + (n - 0.5) * 0.024 - pit * 0.05;
+          rough = clamp9(0.86 + (finishField - 0.5) * 0.1 + (n - 0.5) * 0.05 + pit * 0.04);
+          tint = (broad - 0.5) * 0.01;
+        } else if (kind === "cmc") {
+          // SiC/SiC ceramic-matrix composite, 2x2 twill: each tow passes over two and
+          // under two crossing tows, one place further per row, so the ribs run diagonally.
+          const tows = 32,
+            cu = u * tows,
+            cv = v * tows;
+          const iu = Math.floor(cu),
+            iv = Math.floor(cv),
+            fu = cu - iu,
+            fv = cv - iv;
+          const warp = ((iu + iv) & 3) < 2;
+          const across = warp ? fu : fv,
+            along = warp ? fv : fu;
+          const crown = Math.sin(Math.PI * across);
+          const gap = Math.exp(-Math.min(across, 1 - across) * 22);
+          tone = 0.9 + crown * 0.07 + (warp ? 0.018 : -0.018) + (broad - 0.5) * 0.05 - gap * 0.1;
+          height =
+            0.5 +
+            crown * 0.14 +
+            (warp ? 0.05 : -0.05) -
+            gap * 0.08 +
+            Math.sin(Math.PI * along) * 0.02;
+          rough = clamp9(0.84 - crown * 0.08 + (finishField - 0.5) * 0.12 + gap * 0.06);
+        } else if (kind === "aerogel") {
+          // Fibre-reinforced silica aerogel blanket stitched in quilted cells. The faint
+          // cool cast is Rayleigh scattering in the silica network.
+          const qu = Math.abs(fract5(u * 6) - 0.5),
+            qv = Math.abs(fract5(v * 6) - 0.5);
+          const seam = Math.exp(-(0.5 - Math.max(qu, qv)) * 45);
+          const pillow = Math.cos(Math.PI * qu) * Math.cos(Math.PI * qv);
+          tone = 0.95 + (broad - 0.5) * 0.03 + (fine - 0.5) * 0.03 - seam * 0.09;
+          height = 0.4 + pillow * 0.18 - seam * 0.12 + (fine - 0.5) * 0.04;
+          rough = clamp9(0.95 + (n - 0.5) * 0.05);
+          tint = -0.014;
+        } else if (kind === "thermal") {
           // Thermal hardware is not all tiled: actual shield seams belong to geometry.
           // A fine porous coating avoids false hexagons crossing hinges and housings.
           const pore = Math.max(0, (fine - 0.71) / 0.29);
@@ -63945,114 +65896,173 @@ function bedrockSurveyModel(surveys, start, heightAt, journey) {
     return (cache3.set(key3, result), result);
   }
 
-// Packed survey geometry keeps the two end faces of each folded cassette
-// together. Identify them by their opposite winding and the formed edge,
-// so the coating stops at the actual joint, including on older model files.
-function coatSurveyPanels(geometry) {
-  const p = geometry.attributes.position, n = geometry.attributes.normal;
-  if (geometry.index || !p || !n) return false;
-  const xyz = p.array, nx = n.array;
-  const same = (a, b) => xyz[a] === xyz[b] && xyz[a + 1] === xyz[b + 1] && xyz[a + 2] === xyz[b + 2];
-  let values, tiles = 0;
-  for (let i = 0; i + 179 < xyz.length; i += 9) {
-    if (xyz[i + 1] < 4.1 || !same(i, i + 9) || !same(i + 3, i + 15) ||
-        !same(i + 18, i + 27) || !same(i + 24, i + 30)) continue;
-    const depth = Math.hypot(xyz[i] - xyz[i + 18], xyz[i + 1] - xyz[i + 19], xyz[i + 2] - xyz[i + 20]);
-    const opposed = nx[i] * nx[i + 18] + nx[i + 1] * nx[i + 19] + nx[i + 2] * nx[i + 20];
-    if (depth < .003 || depth > .11 || opposed > -.93) continue;
-    if (!values) values = new Uint8Array(xyz.length).fill(255);
-    const x = (xyz[i + 18] + xyz[i + 24]) * .5, y = (xyz[i + 19] + xyz[i + 25]) * .5;
-    const z = (xyz[i + 20] + xyz[i + 26]) * .5;
-    const lot = Math.abs(Math.round(x * 7) * 17 + Math.round(y * 6) * 11 + Math.round(z * 9) * 13) % 17;
-    // H1: neutral matte white coat. A few replacement covers come from a greyer
-    // coating lot. The recessed return collects more fines than the face.
-    const face = lot < 3 ? [.88, .885, .89] : [.975 - lot * .006, .975 - lot * .006, .975 - lot * .006];
-    for (let j = 0; j < 60; j++) {
-      const edge = j < 6 || (j >= 12 && j < 36) ? .73 : j >= 36 ? .92 : 1;
-      for (let c = 0; c < 3; c++) values[i + j * 3 + c] = Math.round(255 * face[c] * edge);
+  // Packed survey geometry keeps the two end faces of each folded cassette
+  // together. Identify them by their opposite winding and the formed edge,
+  // so the coating stops at the actual joint, including on older model files.
+  function coatSurveyPanels(geometry) {
+    const p = geometry.attributes.position,
+      n = geometry.attributes.normal;
+    if (geometry.index || !p || !n) return false;
+    const xyz = p.array,
+      nx = n.array;
+    const same = (a, b) =>
+      xyz[a] === xyz[b] && xyz[a + 1] === xyz[b + 1] && xyz[a + 2] === xyz[b + 2];
+    let values,
+      tiles = 0;
+    for (let i = 0; i + 179 < xyz.length; i += 9) {
+      if (
+        xyz[i + 1] < 4.1 ||
+        !same(i, i + 9) ||
+        !same(i + 3, i + 15) ||
+        !same(i + 18, i + 27) ||
+        !same(i + 24, i + 30)
+      )
+        continue;
+      const depth = Math.hypot(
+        xyz[i] - xyz[i + 18],
+        xyz[i + 1] - xyz[i + 19],
+        xyz[i + 2] - xyz[i + 20],
+      );
+      const opposed = nx[i] * nx[i + 18] + nx[i + 1] * nx[i + 19] + nx[i + 2] * nx[i + 20];
+      if (depth < 0.003 || depth > 0.11 || opposed > -0.93) continue;
+      if (!values) values = new Uint8Array(xyz.length).fill(255);
+      const x = (xyz[i + 18] + xyz[i + 24]) * 0.5,
+        y = (xyz[i + 19] + xyz[i + 25]) * 0.5;
+      const z = (xyz[i + 20] + xyz[i + 26]) * 0.5;
+      const lot =
+        Math.abs(Math.round(x * 7) * 17 + Math.round(y * 6) * 11 + Math.round(z * 9) * 13) % 17;
+      // H1: neutral matte white coat. A few replacement covers come from a greyer
+      // coating lot. The recessed return collects more fines than the face.
+      const face =
+        lot < 3
+          ? [0.88, 0.885, 0.89]
+          : [0.975 - lot * 0.006, 0.975 - lot * 0.006, 0.975 - lot * 0.006];
+      for (let j = 0; j < 60; j++) {
+        const edge = j < 6 || (j >= 12 && j < 36) ? 0.73 : j >= 36 ? 0.92 : 1;
+        for (let c = 0; c < 3; c++) values[i + j * 3 + c] = Math.round(255 * face[c] * edge);
+      }
+      tiles++;
+      i += 171;
     }
-    tiles++;
-    i += 171;
+    if (!tiles) return false;
+    geometry.setAttribute("color", new BufferAttribute(values, 3, true));
+    geometry.userData.coatedCassettes = tiles;
+    return true;
   }
-  if (!tiles) return false;
-  geometry.setAttribute("color", new BufferAttribute(values, 3, true));
-  geometry.userData.coatedCassettes = tiles;
-  return true;
-}
 
-// The removable battery lids and side covers use an anodized return flange.
-// Work is concentrated near the release tab and the folded perimeter.
-function coatRoverCovers(geometry) {
-  const p = geometry.attributes.position;
-  let pigment;
-  for (let i=0; i<p.count; i++) {
-    const x=p.getX(i), y=p.getY(i), z=p.getZ(i), ax=Math.abs(x);
-    const lid = Math.abs(y-.215)<.018 && Math.abs(ax-.273)<.191 && Math.abs(z-.059)<.241;
-    const side = Math.abs(ax-.637)<.047 && Math.abs(y-.025)<.115 && Math.min(Math.abs(z+.255),Math.abs(z-.608))<.176;
-    if (!lid && !side) continue;
-    if (!pigment) pigment = new Uint8Array(p.count * 3).fill(255);
-    const rim = lid ? Math.max(Math.abs(ax-.273)/.186,Math.abs(z-.059)/.235) :
-      Math.max(Math.min(Math.abs(z+.255),Math.abs(z-.608))/.170,Math.abs(y-.025)/.108);
-    const burnish = Math.min(1,Math.max(0,(rim-.74)/.24));
-    const cool = lid ? x<0 : z>0;
-    const face = cool ? [.86,.865,.87] : [.97,.97,.965];
-    for (let c=0;c<3;c++) pigment[3*i+c]=255*(face[c]*(1-burnish)+[.62,.62,.62][c]*burnish);
+  // The removable battery lids and side covers use an anodized return flange.
+  // Work is concentrated near the release tab and the folded perimeter.
+  function coatRoverCovers(geometry) {
+    const p = geometry.attributes.position;
+    let pigment;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i),
+        y = p.getY(i),
+        z = p.getZ(i),
+        ax = Math.abs(x);
+      const lid =
+        Math.abs(y - 0.215) < 0.018 && Math.abs(ax - 0.273) < 0.191 && Math.abs(z - 0.059) < 0.241;
+      const side =
+        Math.abs(ax - 0.637) < 0.047 &&
+        Math.abs(y - 0.025) < 0.115 &&
+        Math.min(Math.abs(z + 0.255), Math.abs(z - 0.608)) < 0.176;
+      if (!lid && !side) continue;
+      if (!pigment) pigment = new Uint8Array(p.count * 3).fill(255);
+      const rim = lid
+        ? Math.max(Math.abs(ax - 0.273) / 0.186, Math.abs(z - 0.059) / 0.235)
+        : Math.max(
+            Math.min(Math.abs(z + 0.255), Math.abs(z - 0.608)) / 0.17,
+            Math.abs(y - 0.025) / 0.108,
+          );
+      const burnish = Math.min(1, Math.max(0, (rim - 0.74) / 0.24));
+      const cool = lid ? x < 0 : z > 0;
+      const face = cool ? [0.86, 0.865, 0.87] : [0.97, 0.97, 0.965];
+      for (let c = 0; c < 3; c++)
+        pigment[3 * i + c] = 255 * (face[c] * (1 - burnish) + [0.62, 0.62, 0.62][c] * burnish);
+    }
+    if (!pigment) return false;
+    geometry.setAttribute("color", new BufferAttribute(pigment, 3, true));
+    return true;
   }
-  if (!pigment) return false;
-  geometry.setAttribute("color", new BufferAttribute(pigment,3,true));
-  return true;
-}
 
-const rampFinishes = new Map();
-function surveyRampFinish(tier = "mid") {
-  if (rampFinishes.has(tier)) return rampFinishes.get(tier);
-  const size = tier === "low" ? 64 : tier === "high" ? 256 : 128;
-  const color = new Uint8Array(size * size * 4), surface = new Uint8Array(color.length);
-  const ease = (a,b,v) => { const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t); };
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const u = (x + .5) / size, v = (y + .5) / size;
-    const across = (u - .5) * 3.14, along = v * 2.74;
-    // The 0.285 m wheels follow two 0.69 m half-track paths. Exposed
-    // anti-slip teeth polish across the direction of travel; the valleys stay dark.
-    const lane = 1 - ease(.092, .165, Math.abs(Math.abs(across) - .69));
-    const roll = Math.sin(2*Math.PI*(along/0.124 + .24*Math.abs(across)));
-    const tooth = ease(.10,.78,roll);
-    const grain = .5 + .5 * Math.sin(291*across + 3*Math.sin(11*along));
-    const pass = .74 + .26*Math.sin(7*along + 2*Math.sin(14*across));
-    const wear = lane * pass * (.35 + .65*tooth);
-    const zone = ease(.018,.13,along) * (1-ease(2.60,2.735,along));
-    const grip = (1-ease(1.21,1.43,Math.abs(across))) * zone;
-    const tone = .44 + grip * (.05*tooth + wear*(.29 + .13*grain));
-    const i = (y*size+x)*4;
-    color[i]=255*tone; color[i+1]=255*(tone+.017*wear*zone);color[i+2]=255*(tone+.023*wear*zone);color[i+3]=255;
-    surface[i]=255*(.42 + grip*(.20*tooth-.06*wear));surface[i+1]=255*(.96-grip*wear*.48);surface[i+2]=0;surface[i+3]=255;
+  const rampFinishes = new Map();
+  function surveyRampFinish(tier = "mid") {
+    if (rampFinishes.has(tier)) return rampFinishes.get(tier);
+    const size = tier === "low" ? 64 : tier === "high" ? 256 : 128;
+    const color = new Uint8Array(size * size * 4),
+      surface = new Uint8Array(color.length);
+    const ease = (a, b, v) => {
+      const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    };
+    for (let y = 0; y < size; y++)
+      for (let x = 0; x < size; x++) {
+        const u = (x + 0.5) / size,
+          v = (y + 0.5) / size;
+        const across = (u - 0.5) * 3.14,
+          along = v * 2.74;
+        // The 0.285 m wheels follow two 0.69 m half-track paths. Exposed
+        // anti-slip teeth polish across the direction of travel; the valleys stay dark.
+        const lane = 1 - ease(0.092, 0.165, Math.abs(Math.abs(across) - 0.69));
+        const roll = Math.sin(2 * Math.PI * (along / 0.124 + 0.24 * Math.abs(across)));
+        const tooth = ease(0.1, 0.78, roll);
+        const grain = 0.5 + 0.5 * Math.sin(291 * across + 3 * Math.sin(11 * along));
+        const pass = 0.74 + 0.26 * Math.sin(7 * along + 2 * Math.sin(14 * across));
+        const wear = lane * pass * (0.35 + 0.65 * tooth);
+        const zone = ease(0.018, 0.13, along) * (1 - ease(2.6, 2.735, along));
+        const grip = (1 - ease(1.21, 1.43, Math.abs(across))) * zone;
+        const tone = 0.44 + grip * (0.05 * tooth + wear * (0.29 + 0.13 * grain));
+        const i = (y * size + x) * 4;
+        color[i] = 255 * tone;
+        color[i + 1] = 255 * (tone + 0.017 * wear * zone);
+        color[i + 2] = 255 * (tone + 0.023 * wear * zone);
+        color[i + 3] = 255;
+        surface[i] = 255 * (0.42 + grip * (0.2 * tooth - 0.06 * wear));
+        surface[i + 1] = 255 * (0.96 - grip * wear * 0.48);
+        surface[i + 2] = 0;
+        surface[i + 3] = 255;
+      }
+    const tex = (bytes) => {
+      const map = new DataTexture(bytes, size, size);
+      map.magFilter = LinearFilter;
+      map.minFilter = LinearMipmapLinearFilter;
+      map.generateMipmaps = true;
+      map.needsUpdate = true;
+      map.anisotropy = tier === "high" ? 4 : 2;
+      return map;
+    };
+    const maps = { color: tex(color), surface: tex(surface) };
+    rampFinishes.set(tier, maps);
+    return maps;
   }
-  const tex = (bytes) => {
-    const map = new DataTexture(bytes,size,size);map.magFilter=LinearFilter;
-    map.minFilter=LinearMipmapLinearFilter;map.generateMipmaps=true;map.needsUpdate=true;
-    map.anisotropy=tier==="high"?4:2;return map;
-  };
-  const maps={color:tex(color),surface:tex(surface)};rampFinishes.set(tier,maps);return maps;
-}
 
-// Only the upward rolling surface is worked. The underside and the curb
-// sample a quiet corner even when the complete ramp rotates into its hatch.
-function surveyRampUV(geometry) {
-  const p=geometry.attributes.position,n=geometry.attributes.normal,uv=new Float32Array(p.count*2);
-  for(let i=0;i<p.count;i++) if(n.getY(i)>.80){
-    uv[2*i]=.5+p.getX(i)/3.14;uv[2*i+1]=-p.getZ(i)/2.74;
+  // Only the upward rolling surface is worked. The underside and the curb
+  // sample a quiet corner even when the complete ramp rotates into its hatch.
+  function surveyRampUV(geometry) {
+    const p = geometry.attributes.position,
+      n = geometry.attributes.normal,
+      uv = new Float32Array(p.count * 2);
+    for (let i = 0; i < p.count; i++)
+      if (n.getY(i) > 0.8) {
+        uv[2 * i] = 0.5 + p.getX(i) / 3.14;
+        uv[2 * i + 1] = -p.getZ(i) / 2.74;
+      }
+    geometry.setAttribute("uv", new BufferAttribute(uv, 2));
+    return geometry;
   }
-  geometry.setAttribute("uv",new BufferAttribute(uv,2));
-  return geometry;
-}
 
-function finishPackedRamp(mesh, tier) {
-  const m=mesh.material, maps=surveyRampFinish(tier);
-  surveyRampUV(mesh.geometry);
-  m.map=maps.color; m.color.multiplyScalar(1/.44);m.roughness=.84;m.roughnessMap=maps.surface;
-  m.bumpMap=tier==="low"?null:maps.surface;m.bumpScale=.0022;
-  m.userData.rollingSurface=true;
-}
+  function finishPackedRamp(mesh, tier) {
+    const m = mesh.material,
+      maps = surveyRampFinish(tier);
+    surveyRampUV(mesh.geometry);
+    m.map = maps.color;
+    m.color.multiplyScalar(1 / 0.44);
+    m.roughness = 0.84;
+    m.roughnessMap = maps.surface;
+    m.bumpMap = tier === "low" ? null : maps.surface;
+    m.bumpScale = 0.0022;
+    m.userData.rollingSurface = true;
+  }
 
   function aerospaceNode(kind, tier, scale2 = 1) {
     let maps = aerospaceTextures(kind, tier),
@@ -64062,14 +66072,13 @@ function finishPackedRamp(mesh, tier) {
         positionLocal2.zy,
         select2(n.y.greaterThan(n.z), positionLocal2.xz, positionLocal2.xy),
       ).mul(scale2),
-      finish = AEROSPACE_FINISH[kind], packedCoating = texture2(maps.data, coords);
+      finish = AEROSPACE_FINISH[kind],
+      packedCoating = texture2(maps.data, coords);
     return {
       normal:
         tier === "low"
           ? normalWorld2
-          : bumpMap2(packedCoating.r, float2(finish.bump)).transformDirection(
-              cameraWorldMatrix2,
-            ),
+          : bumpMap2(packedCoating.r, float2(finish.bump)).transformDirection(cameraWorldMatrix2),
       color: texture2(maps.color, coords).rgb,
       roughness: packedCoating.g.mul(finish.roughness),
       film: packedCoating.b,
@@ -64883,17 +66892,17 @@ function finishPackedRamp(mesh, tier) {
       new Vector3(...s),
     );
   function mirrorTyre(tyre) {
-  const mirrored = tyre.clone().scale(-1, 1, 1);
-  // Reflection reverses winding. Keep the outer face and its normal together.
-  const triangles = mirrored.index.array;
-  for (let i = 0; i < triangles.length; i += 3) {
-    const b = triangles[i + 1];
-    triangles[i + 1] = triangles[i + 2];
-    triangles[i + 2] = b;
+    const mirrored = tyre.clone().scale(-1, 1, 1);
+    // Reflection reverses winding. Keep the outer face and its normal together.
+    const triangles = mirrored.index.array;
+    for (let i = 0; i < triangles.length; i += 3) {
+      const b = triangles[i + 1];
+      triangles[i + 1] = triangles[i + 2];
+      triangles[i + 2] = b;
+    }
+    return mirrored;
   }
-  return mirrored;
-}
-function buildWheel() {
+  function buildWheel() {
     let R = D.wheelR,
       W = D.wheelW,
       tier = cfg().tier,
@@ -65081,9 +67090,10 @@ function buildWheel() {
               grainHash = fract2(
                 sin2(dot2(positionLocal2, vec32(91.17, 47.31, 113.53))).mul(43758.5453),
               ),
-              surface = vec32(...rgb).mul(
-                finish ? finish.color : grainHash.mul(grain2 * 2).add(1 - grain2),
-              ).mul(weave ? weave.shade : float2(1)).mul(eds ? edsTrace() : float2(1)),
+              surface = vec32(...rgb)
+                .mul(finish ? finish.color : grainHash.mul(grain2 * 2).add(1 - grain2))
+                .mul(weave ? weave.shade : float2(1))
+                .mul(eds ? edsTrace() : float2(1)),
               dustMask =
                 profile === "aluminum"
                   ? float2(1)
@@ -65095,9 +67105,18 @@ function buildWheel() {
               crown2 = frontWheel
                 ? smoothstep3(D.wheelR * 0.92, D.wheelR * 0.995, positionLocal2.yz.length())
                 : null,
-              coverage = frontWheel === "tread" || frontWheel === "following-tread"
-                ? float2(1).sub(crown2).mul(roverExposure.mul(.65).add(.22)).mul(frontWheel === "tread" ? 1 : .78).clamp(0,.68)
-                : frontWheel ? dustMask.mul(.24) : eds ? edsDust(n, eds) : dustMask,
+              coverage =
+                frontWheel === "tread" || frontWheel === "following-tread"
+                  ? float2(1)
+                      .sub(crown2)
+                      .mul(roverExposure.mul(0.65).add(0.22))
+                      .mul(frontWheel === "tread" ? 1 : 0.78)
+                      .clamp(0, 0.68)
+                  : frontWheel
+                    ? dustMask.mul(0.24)
+                    : eds
+                      ? edsDust(n, eds)
+                      : dustMask,
               soil = frontWheel && wheelSoil ? wheelSoil : vec32(...C.color.dust),
               coated = mix2(surface, soil, coverage),
               wheelFinish = frontWheel
@@ -65125,7 +67144,6 @@ function buildWheel() {
           mat
         );
       },
-
       // H2: woven NiTi carcass. Two helical wire families cross; open cells are cut
       // (mid/high) so the hub shows through; unresolved cells shade to their average.
       niTiWeave = (() => {
@@ -65141,12 +67159,22 @@ function buildWheel() {
           wa = float2(1).sub(TSL.smoothstep(float2(0.2).sub(fw.x), float2(0.2).add(fw.x), d.x)),
           wb = float2(1).sub(TSL.smoothstep(float2(0.2).sub(fw.y), float2(0.2).add(fw.y), d.y)),
           over = TSL.step(0.25, TSL.fract(TSL.floor(g.x).add(TSL.floor(g.y)).mul(0.5))),
-          sa = TSL.sqrt(TSL.max(float2(1).sub(d.x.div(0.2)), float2(0))).mul(0.45).add(0.55),
-          sb = TSL.sqrt(TSL.max(float2(1).sub(d.y.div(0.2)), float2(0))).mul(0.45).add(0.55),
-          shade = TSL.max(wa.mul(TSL.mix(float2(0.78), float2(1), over)).mul(sa), wb.mul(TSL.mix(float2(1), float2(0.78), over)).mul(sb));
+          sa = TSL.sqrt(TSL.max(float2(1).sub(d.x.div(0.2)), float2(0)))
+            .mul(0.45)
+            .add(0.55),
+          sb = TSL.sqrt(TSL.max(float2(1).sub(d.y.div(0.2)), float2(0)))
+            .mul(0.45)
+            .add(0.55),
+          shade = TSL.max(
+            wa.mul(TSL.mix(float2(0.78), float2(1), over)).mul(sa),
+            wb.mul(TSL.mix(float2(1), float2(0.78), over)).mul(sb),
+          );
         return {
           shade: TSL.mix(float2(0.35), float2(1), TSL.mix(shade, float2(0.56), unresolved)),
-          mask: C.tier === "low" ? null : TSL.max(wa, wb).greaterThan(0.5).or(unresolved.greaterThan(0.5)),
+          mask:
+            C.tier === "low"
+              ? null
+              : TSL.max(wa, wb).greaterThan(0.5).or(unresolved.greaterThan(0.5)),
         };
       })(),
       // H1: neutral matte white coat, bead-blasted titanium, black hard coat in
@@ -65155,11 +67183,39 @@ function buildWheel() {
       dark = paint2([0.022, 0.023, 0.027], 0, 0.035, 18, 0.012, 0.075, "thermal"),
       metal = paint2([0.42, 0.4, 0.38], 0, 0.4, 68, 0.012, 0.022, "titanium"),
       armour = paint2([0.738, 0.738, 0.738], 0, 0.12, 36, 0.008, 0.025, "white"),
-      wheelTread = paint2([0.52, 0.51, 0.49], 0, 0.3, 56, 0.02, 0.075, "mesh", "following-tread", niTiWeave),
-      wheelMetal = paint2([0.34, 0.35, 0.345], 0, 0.35, 62, 0.012, 0.045, "aluminum", "following-rim"),
+      wheelTread = paint2(
+        [0.52, 0.51, 0.49],
+        0,
+        0.3,
+        56,
+        0.02,
+        0.075,
+        "mesh",
+        "following-tread",
+        niTiWeave,
+      ),
+      wheelMetal = paint2(
+        [0.34, 0.35, 0.345],
+        0,
+        0.35,
+        62,
+        0.012,
+        0.045,
+        "aluminum",
+        "following-rim",
+      ),
       frontTread = paint2([0.52, 0.51, 0.49], 0, 0.3, 56, 0.02, 0.075, "mesh", "tread", niTiWeave),
       frontRim = paint2([0.34, 0.35, 0.345], 0, 0.35, 62, 0.012, 0.045, "aluminum", "rim"),
-      wheelCleat = paint2([0.42, 0.4, 0.38], 0, 0.3, 60, 0.02, 0.075, "titanium", "following-tread"),
+      wheelCleat = paint2(
+        [0.42, 0.4, 0.38],
+        0,
+        0.3,
+        60,
+        0.02,
+        0.075,
+        "titanium",
+        "following-tread",
+      ),
       frontCleat = paint2([0.42, 0.4, 0.38], 0, 0.3, 60, 0.02, 0.075, "titanium", "tread"),
       foil = paint2([0.71, 0.725, 0.74], 0, 0.06, 20, 0.01, 0.012, "aerogel"),
       mark = paint2(C.color.crimson, 0.85, 0.12, 34, 0.025, 0.015),
@@ -65192,8 +67248,20 @@ function buildWheel() {
           fog3 = float2(1).sub(exp3(positionView2.length().mul(-C.atmosphere.fogDensity)));
         return vec42(mix2(lit, vec32(...C.color.horizon), smoothstep3(0, 1, fog3)), 1);
       })()));
-    for (let m of [wheelTread, frontTread, wheelCleat, frontCleat]) m.positionNode = tyreSagNode(D.wheelR);
-    let edsLouvre = paint2([0.738, 0.738, 0.738], 0, 0.12, 36, 0.008, 0.025, "white", null, null, W0 * 0.17),
+    for (let m of [wheelTread, frontTread, wheelCleat, frontCleat])
+      m.positionNode = tyreSagNode(D.wheelR);
+    let edsLouvre = paint2(
+        [0.738, 0.738, 0.738],
+        0,
+        0.12,
+        36,
+        0.008,
+        0.025,
+        "white",
+        null,
+        null,
+        W0 * 0.17,
+      ),
       edsGlass = new MeshBasicNodeMaterial();
     ((edsGlass.userData.flightSurface = cell.userData.flightSurface),
       (edsGlass.name = "eds-sensor-glass"),
@@ -65287,9 +67355,13 @@ function buildWheel() {
           new BoxGeometry(0.09, 0.028, 0.035),
           xf([x, deck + 0.242, -LEN * 0.035]),
         ));
-    const coverGeometry = panelPlate.build(), coverFinish = armour.clone();
+    const coverGeometry = panelPlate.build(),
+      coverFinish = armour.clone();
     if (coatRoverCovers(coverGeometry))
-      coverFinish.colorNode = vec42(armour.colorNode.rgb.mul(attribute2("color", "vec3")), armour.colorNode.a);
+      coverFinish.colorNode = vec42(
+        armour.colorNode.rgb.mul(attribute2("color", "vec3")),
+        armour.colorNode.a,
+      );
     (servicePanels.add(new Mesh(coverGeometry, coverFinish)),
       servicePanels.add(new Mesh(panelRecess.build(), dark)),
       servicePanels.add(new Mesh(panelFastener.build(), metal)),
@@ -65368,7 +67440,10 @@ function buildWheel() {
     let noseCover = Merged(),
       sensorPorts = Merged();
     noseCover.add(formedBox(W * 0.52, 0.213, 0.03, 0.012), xf([0, deck - 0.006, -LEN * 0.606]));
-    sensorPorts.add(new BoxGeometry(W * 0.34, 0.034, 0.008), xf([0, deck + 0.03, -LEN * 0.606 - 0.019]));
+    sensorPorts.add(
+      new BoxGeometry(W * 0.34, 0.034, 0.008),
+      xf([0, deck + 0.03, -LEN * 0.606 - 0.019]),
+    );
     for (let x of [-W * 0.2, W * 0.2])
       sensorPorts.add(
         new CylinderGeometry(0.018, 0.018, 0.01, 16),
@@ -65408,7 +67483,10 @@ function buildWheel() {
         let lz = -dz,
           w = transferTag(new Group(), "wheel", null, !0),
           tyre = transferTag(
-            new Mesh(dx < 0 ? leftTyre : wheelGeo.tyre, dz === D.axles[0] ? frontTread : wheelTread),
+            new Mesh(
+              dx < 0 ? leftTyre : wheelGeo.tyre,
+              dz === D.axles[0] ? frontTread : wheelTread,
+            ),
             "wheel",
             2368809,
           ),
@@ -65421,7 +67499,10 @@ function buildWheel() {
           tyre,
           rim,
           transferTag(
-            new Mesh(dx < 0 ? leftCleats : wheelGeo.cleats, dz === D.axles[0] ? frontCleat : wheelCleat),
+            new Mesh(
+              dx < 0 ? leftCleats : wheelGeo.cleats,
+              dz === D.axles[0] ? frontCleat : wheelCleat,
+            ),
             "wheel",
             9410206,
           ),
@@ -65940,117 +68021,191 @@ function buildWheel() {
       let t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
       return t * t * (3 - 2 * t);
     };
-  var LANDER_NOZZLES = Object.freeze([[0, 0, 2], [-1.45, -1.25, .65], [1.45, -1.25, .65], [-1.45, 1.25, .65], [1.45, 1.25, .65]]);
-var LANDER_EXIT_Y = .45;
+  var LANDER_NOZZLES = Object.freeze([
+    [0, 0, 2],
+    [-1.45, -1.25, 0.65],
+    [1.45, -1.25, 0.65],
+    [-1.45, 1.25, 0.65],
+    [1.45, 1.25, 0.65],
+  ]);
+  var LANDER_EXIT_Y = 0.45;
 
-var LanderExhaust = (() => {
-const { Fn, float, vec3, vec4, uniform, attribute, varying, mix, smoothstep, exp, positionGeometry, modelWorldMatrixInverse, cameraPosition } = TSL;
-return class LanderExhaust {
-  constructor() {
-    const steps = { low: 4, mid: 6, high: 8 }[cfg().tier];
-    const geometry = new InstancedBufferGeometry();
-    const box = new BoxGeometry(1, 1, 1);
-    geometry.copy(box);
-    box.dispose();
-    const mouths = LANDER_NOZZLES.flatMap(([x, z, width]) => [x, LANDER_EXIT_Y, z, .44 * width]);
-    geometry.setAttribute("surveyMouth", new InstancedBufferAttribute(new Float32Array(mouths), 4));
-    this.ground = new InstancedBufferAttribute(new Float32Array(LANDER_NOZZLES.length * 3), 3);
-    this.ground.setUsage(DynamicDrawUsage);
-    geometry.setAttribute("surveyGround", this.ground);
-    geometry.instanceCount = LANDER_NOZZLES.length;
-    this.outlets = LANDER_NOZZLES.map(([, , width]) => ({ x: 0, z: 0, y: 0, radius: .44 * width }));
-    this.terrainKey = null;
-    this.clock = uniform(0);
-    this.power = uniform(0);
-    this.bodyY = uniform(0);
+  var LanderExhaust = (() => {
+    const {
+      Fn,
+      float,
+      vec3,
+      vec4,
+      uniform,
+      attribute,
+      varying,
+      mix,
+      smoothstep,
+      exp,
+      positionGeometry,
+      modelWorldMatrixInverse,
+      cameraPosition,
+    } = TSL;
+    return class LanderExhaust {
+      constructor() {
+        const steps = { low: 4, mid: 6, high: 8 }[cfg().tier];
+        const geometry = new InstancedBufferGeometry();
+        const box = new BoxGeometry(1, 1, 1);
+        geometry.copy(box);
+        box.dispose();
+        const mouths = LANDER_NOZZLES.flatMap(([x, z, width]) => [
+          x,
+          LANDER_EXIT_Y,
+          z,
+          0.44 * width,
+        ]);
+        geometry.setAttribute(
+          "surveyMouth",
+          new InstancedBufferAttribute(new Float32Array(mouths), 4),
+        );
+        this.ground = new InstancedBufferAttribute(new Float32Array(LANDER_NOZZLES.length * 3), 3);
+        this.ground.setUsage(DynamicDrawUsage);
+        geometry.setAttribute("surveyGround", this.ground);
+        geometry.instanceCount = LANDER_NOZZLES.length;
+        this.outlets = LANDER_NOZZLES.map(([, , width]) => ({
+          x: 0,
+          z: 0,
+          y: 0,
+          radius: 0.44 * width,
+        }));
+        this.terrainKey = null;
+        this.clock = uniform(0);
+        this.power = uniform(0);
+        this.bodyY = uniform(0);
 
-    // One bounded gas volume per opening. Integrate along the viewing ray,
-    // stopping at the exit plane and the local ground under that particular bell.
-    const mouth = attribute("surveyMouth", "vec4");
-    const floor = attribute("surveyGround", "vec3");
-    const radius = mouth.w, freeLength = radius.mul(this.power.mul(6.8).add(3.7));
-    const groundClearance = this.bodyY.add(mouth.y).sub(floor.x);
-    const length = freeLength.min(groundClearance.add(1.3).max(.04));
-    const halfWidth = radius.add(length.mul(.26));
-    const entry = vec3(positionGeometry.x.mul(halfWidth).mul(2),
-      positionGeometry.y.sub(.5).mul(length), positionGeometry.z.mul(halfWidth).mul(2));
-    const material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: true });
-    material.positionNode = mouth.xyz.add(entry);
-    const p0 = varying(entry), lip = varying(mouth), plane = varying(floor);
-    const limits = varying(vec3(halfWidth, length, freeLength));
-    material.colorNode = Fn(() => {
-      const eye = modelWorldMatrixInverse.mul(vec4(cameraPosition, 1)).xyz.sub(lip.xyz);
-      const ray = p0.sub(eye).normalize().toVar();
-      const farFace = mix(vec3(limits.x.negate(), limits.y.negate(), limits.x.negate()),
-        vec3(limits.x, 0, limits.x), ray.step(0));
-      // Avoid undefined face intersections for an exactly axial camera ray.
-      const sign = ray.step(0).mul(2).sub(1);
-      const t = farFace.sub(p0).div(ray.abs().max(.00001).mul(sign));
-      const stepSize = t.x.min(t.y).min(t.z).max(0).div(steps).toVar();
-      const column = float(0).toVar(), hotColumn = float(0).toVar();
-      for (let i = 0; i < steps; i++) {
-        const p = p0.add(ray.mul(stepSize.mul(i + .5))).toVar();
-        const travel = p.y.negate().max(0);
-        const axial = travel.div(lip.w);
-        const aperture = lip.w.add(travel.mul(.26));
-        const radial2 = p.xz.dot(p.xz).div(aperture.mul(aperture));
-        // A narrow hot interior, cool shear layer and dilution with area.
-        // Small convected variations are confined to the fading outer shear layer.
-        const shear = smoothstep(.26, .84, radial2).mul(smoothstep(.3, 2.5, axial));
-        const fluctuation = axial.mul(2.3).sub(this.clock.mul(8)).add(p.x.div(aperture).mul(2)).sin();
-        const edge = float(1).sub(smoothstep(.53, 1, radial2.add(fluctuation.mul(shear).mul(.08))));
-        const atGround = this.bodyY.add(lip.y).add(p.y).sub(plane.x.add(plane.y.mul(p.x)).add(plane.z.mul(p.z)));
-        const visible = smoothstep(.004, .095, atGround);
-        const taper = float(1).sub(smoothstep(.35, 1, travel.div(limits.z)));
-        const mass = exp(radial2.mul(-1.7)).mul(edge).mul(lip.w.div(aperture).pow(2))
-          .mul(taper).mul(visible).mul(stepSize).div(lip.w);
-        column.addAssign(mass);
-        hotColumn.addAssign(mass.mul(exp(axial.mul(-.70).sub(radial2.mul(1.8)))));
+        // One bounded gas volume per opening. Integrate along the viewing ray,
+        // stopping at the exit plane and the local ground under that particular bell.
+        const mouth = attribute("surveyMouth", "vec4");
+        const floor = attribute("surveyGround", "vec3");
+        const radius = mouth.w,
+          freeLength = radius.mul(this.power.mul(6.8).add(3.7));
+        const groundClearance = this.bodyY.add(mouth.y).sub(floor.x);
+        const length = freeLength.min(groundClearance.add(1.3).max(0.04));
+        const halfWidth = radius.add(length.mul(0.26));
+        const entry = vec3(
+          positionGeometry.x.mul(halfWidth).mul(2),
+          positionGeometry.y.sub(0.5).mul(length),
+          positionGeometry.z.mul(halfWidth).mul(2),
+        );
+        const material = new MeshBasicNodeMaterial({
+          transparent: true,
+          depthWrite: false,
+          depthTest: true,
+        });
+        material.positionNode = mouth.xyz.add(entry);
+        const p0 = varying(entry),
+          lip = varying(mouth),
+          plane = varying(floor);
+        const limits = varying(vec3(halfWidth, length, freeLength));
+        material.colorNode = Fn(() => {
+          const eye = modelWorldMatrixInverse.mul(vec4(cameraPosition, 1)).xyz.sub(lip.xyz);
+          const ray = p0.sub(eye).normalize().toVar();
+          const farFace = mix(
+            vec3(limits.x.negate(), limits.y.negate(), limits.x.negate()),
+            vec3(limits.x, 0, limits.x),
+            ray.step(0),
+          );
+          // Avoid undefined face intersections for an exactly axial camera ray.
+          const sign = ray.step(0).mul(2).sub(1);
+          const t = farFace.sub(p0).div(ray.abs().max(0.00001).mul(sign));
+          const stepSize = t.x.min(t.y).min(t.z).max(0).div(steps).toVar();
+          const column = float(0).toVar(),
+            hotColumn = float(0).toVar();
+          for (let i = 0; i < steps; i++) {
+            const p = p0.add(ray.mul(stepSize.mul(i + 0.5))).toVar();
+            const travel = p.y.negate().max(0);
+            const axial = travel.div(lip.w);
+            const aperture = lip.w.add(travel.mul(0.26));
+            const radial2 = p.xz.dot(p.xz).div(aperture.mul(aperture));
+            // A narrow hot interior, cool shear layer and dilution with area.
+            // Small convected variations are confined to the fading outer shear layer.
+            const shear = smoothstep(0.26, 0.84, radial2).mul(smoothstep(0.3, 2.5, axial));
+            const fluctuation = axial
+              .mul(2.3)
+              .sub(this.clock.mul(8))
+              .add(p.x.div(aperture).mul(2))
+              .sin();
+            const edge = float(1).sub(
+              smoothstep(0.53, 1, radial2.add(fluctuation.mul(shear).mul(0.08))),
+            );
+            const atGround = this.bodyY
+              .add(lip.y)
+              .add(p.y)
+              .sub(plane.x.add(plane.y.mul(p.x)).add(plane.z.mul(p.z)));
+            const visible = smoothstep(0.004, 0.095, atGround);
+            const taper = float(1).sub(smoothstep(0.35, 1, travel.div(limits.z)));
+            const mass = exp(radial2.mul(-1.7))
+              .mul(edge)
+              .mul(lip.w.div(aperture).pow(2))
+              .mul(taper)
+              .mul(visible)
+              .mul(stepSize)
+              .div(lip.w);
+            column.addAssign(mass);
+            hotColumn.addAssign(mass.mul(exp(axial.mul(-0.7).sub(radial2.mul(1.8)))));
+          }
+          const heat = hotColumn.div(column.max(0.0001));
+          const alpha = float(1).sub(exp(column.mul(this.power).mul(-0.82)));
+          return vec4(mix(vec3(0.24, 0.31, 0.36), vec3(1.55, 1.27, 0.94), heat), alpha);
+        })();
+        this.mesh = new Mesh(geometry, material);
+        this.mesh.name = "lander-engine-exhaust";
+        this.mesh.userData.matterPassage = false;
+        this.mesh.frustumCulled = false;
+        this.mesh.visible = false;
       }
-      const heat = hotColumn.div(column.max(.0001));
-      const alpha = float(1).sub(exp(column.mul(this.power).mul(-.82)));
-      return vec4(mix(vec3(.24, .31, .36), vec3(1.55, 1.27, .94), heat), alpha);
-    })();
-    this.mesh = new Mesh(geometry, material);
-    this.mesh.name = "lander-engine-exhaust";
-    this.mesh.userData.matterPassage = false;
-    this.mesh.frustumCulled = false;
-    this.mesh.visible = false;
-  }
-  setPower(intensity, altitude = 0, groundY = 0, body = null, heightAt = null) {
-    this.power.value = Math.max(0, Math.min(1, intensity));
-    this.mesh.visible = this.power.value > .001;
-    if (!this.mesh.visible) return;
-    this.bodyY.value = body ? body.position.y : groundY + altitude;
-    // Near the surface, five CPU height queries serve all fragments and dust
-    // release points. Vertical motion reuses the previous footprint.
-    const x = body?.position.x ?? 0, z = body?.position.z ?? 0, yaw = body?.rotation.y ?? 0;
-    const near = !!heightAt && altitude < 12;
-    const prior = this.terrainKey;
-    if (prior && x === prior.x && z === prior.z && yaw === prior.yaw && near === prior.near && groundY === prior.groundY) return;
-    this.terrainKey = { x, z, yaw, near, groundY };
-    const c = Math.cos(yaw), s = Math.sin(yaw);
-    for (let i = 0; i < this.outlets.length; i++) {
-      const [dx, dz] = LANDER_NOZZLES[i], port = this.outlets[i];
-      port.x = x + dx*c + dz*s;
-      port.z = z - dx*s + dz*c;
-      port.y = near ? heightAt(port.x, port.z) : groundY;
-    }
-    const [, a, b, c1, d] = this.outlets;
-    const dx = ((b.y - a.y) + (d.y - c1.y)) / (2 * 2.9);
-    const dz = ((c1.y - a.y) + (d.y - b.y)) / (2 * 2.5);
-    for (let i = 0; i < this.outlets.length; i++) this.ground.setXYZ(i, this.outlets[i].y, dx, dz);
-    this.ground.needsUpdate = true;
-  }
-  update(now) {
-    if (this.mesh.visible) this.clock.value = now * .001;
-  }
-  dispose() {
-    this.mesh.geometry.dispose();
-    this.mesh.material.dispose();
-  }
-}
-;})();
+      setPower(intensity, altitude = 0, groundY = 0, body = null, heightAt = null) {
+        this.power.value = Math.max(0, Math.min(1, intensity));
+        this.mesh.visible = this.power.value > 0.001;
+        if (!this.mesh.visible) return;
+        this.bodyY.value = body ? body.position.y : groundY + altitude;
+        // Near the surface, five CPU height queries serve all fragments and dust
+        // release points. Vertical motion reuses the previous footprint.
+        const x = body?.position.x ?? 0,
+          z = body?.position.z ?? 0,
+          yaw = body?.rotation.y ?? 0;
+        const near = !!heightAt && altitude < 12;
+        const prior = this.terrainKey;
+        if (
+          prior &&
+          x === prior.x &&
+          z === prior.z &&
+          yaw === prior.yaw &&
+          near === prior.near &&
+          groundY === prior.groundY
+        )
+          return;
+        this.terrainKey = { x, z, yaw, near, groundY };
+        const c = Math.cos(yaw),
+          s = Math.sin(yaw);
+        for (let i = 0; i < this.outlets.length; i++) {
+          const [dx, dz] = LANDER_NOZZLES[i],
+            port = this.outlets[i];
+          port.x = x + dx * c + dz * s;
+          port.z = z - dx * s + dz * c;
+          port.y = near ? heightAt(port.x, port.z) : groundY;
+        }
+        const [, a, b, c1, d] = this.outlets;
+        const dx = (b.y - a.y + (d.y - c1.y)) / (2 * 2.9);
+        const dz = (c1.y - a.y + (d.y - b.y)) / (2 * 2.5);
+        for (let i = 0; i < this.outlets.length; i++)
+          this.ground.setXYZ(i, this.outlets[i].y, dx, dz);
+        this.ground.needsUpdate = true;
+      }
+      update(now) {
+        if (this.mesh.visible) this.clock.value = now * 0.001;
+      }
+      dispose() {
+        this.mesh.geometry.dispose();
+        this.mesh.material.dispose();
+      }
+    };
+  })();
   function createFlightHardware(tier, materials = {}) {
     let group = new Group(),
       radiators = [],
@@ -66186,18 +68341,33 @@ return class LanderExhaust {
           ndl = max2(dot2(n, L), float2(0)),
           halfVector = normalize3(L.add(v)),
           rollingCoat = receivesHeadlights ? texture2(surveyRampFinish(C.tier).color).rgb : null,
-          polish = rollingCoat ? rollingCoat.r.sub(.49).mul(2).clamp(0,1) : null,
-          spec = pow5(max2(dot2(n, halfVector),float2(0)), finish ? finish.roughness.mul(-gloss*.5).add(gloss) :
-            polish ? polish.mul(50).add(gloss) : float2(gloss)).mul(polish ? polish.mul(.24).add(sheen3) : sheen3),
-          rim = pow5(float2(1).sub(abs2(dot2(n, v))), float2(3)).mul(sheen3 * .14),
-          rawSurface = vec32(...rgb).mul(rollingCoat ? rollingCoat.mul(1/.44) : finish ? finish.color : float2(1)),
+          polish = rollingCoat ? rollingCoat.r.sub(0.49).mul(2).clamp(0, 1) : null,
+          spec = pow5(
+            max2(dot2(n, halfVector), float2(0)),
+            finish
+              ? finish.roughness.mul(-gloss * 0.5).add(gloss)
+              : polish
+                ? polish.mul(50).add(gloss)
+                : float2(gloss),
+          ).mul(polish ? polish.mul(0.24).add(sheen3) : sheen3),
+          rim = pow5(float2(1).sub(abs2(dot2(n, v))), float2(3)).mul(sheen3 * 0.14),
+          rawSurface = vec32(...rgb).mul(
+            rollingCoat ? rollingCoat.mul(1 / 0.44) : finish ? finish.color : float2(1),
+          ),
           deposit = profile
             ? float2(1)
                 .sub(smoothstep3(0.4, 3.7, positionLocal2.y))
                 .mul(landerExposure)
             : float2(0),
-          travelFilm = finish ? finish.film.mul(float2(1).sub(smoothstep3(0.4, 4.8, positionLocal2.y)).mul(.028).add(.02)) : float2(0),
-          flightSurface = rawSurface.mul(vec32(1).sub(vec32(.36, .43, .5).mul(travelFilm))),
+          travelFilm = finish
+            ? finish.film.mul(
+                float2(1)
+                  .sub(smoothstep3(0.4, 4.8, positionLocal2.y))
+                  .mul(0.028)
+                  .add(0.02),
+              )
+            : float2(0),
+          flightSurface = rawSurface.mul(vec32(1).sub(vec32(0.36, 0.43, 0.5).mul(travelFilm))),
           surface = mix2(flightSurface, vec32(...C.color.dust), deposit),
           optical = !profile && gloss >= 70 && rgb[2] > rgb[0] * 2,
           fresnel = pow5(float2(1).sub(abs2(dot2(n, v))), float2(5))
@@ -66222,7 +68392,14 @@ return class LanderExhaust {
             ? lit.add(headlight(positionWorld2.add(n.mul(0.004)), n).mul(surface))
             : lit;
         return vec42(
-          mix2(lighting.add(landingFill), vec32(...C.color.horizon), smoothstep3(0, 1, fog3)),
+          AEOLIAN.veil(
+            mix2(
+              lighting.mul(AEOLIAN.sunT(positionWorld2).mul(0.85).add(0.15)).add(landingFill),
+              vec32(...C.color.horizon),
+              smoothstep3(0, 1, fog3),
+            ),
+            positionWorld2,
+          ),
           1,
         );
       })()),
@@ -66513,320 +68690,295 @@ return class LanderExhaust {
       range: range3,
     };
   }
-// The survey lander needs one continuous area for its feet, the two ramp
-// tracks and the rover's 28 m final alignment. Evaluate terrain in the seed's
-// world coordinates; the search does not change the terrain or survey stations.
-function findTerraLandingSite(
-  heightAt,
-  ox,
-  oz,
-  heading,
-  dock,
-  sampleSite,
-) {
-  const degrees = 180 / Math.PI,
-    maxRadius = 144,
-    padding = 46;
-  const half = maxRadius + padding,
-    stride = 2 * half + 1;
-  const heights = new Float64Array(stride * stride).fill(NaN);
-  const slopes = new Float32Array(heights.length).fill(NaN);
-  const indexAt = (x, z) =>
-    (Math.round(z) + half) * stride + Math.round(x) + half;
-  function cellHeight(index) {
-    if (Number.isNaN(heights[index]))
-      heights[index] = heightAt(
-        ox + (index % stride) - half,
-        oz + Math.floor(index / stride) - half,
-      );
-    return heights[index];
-  }
-  function cellSlope(index) {
-    if (Number.isNaN(slopes[index]))
-      slopes[index] =
-        Math.atan(
-          0.5 *
-            Math.hypot(
-              cellHeight(index + 1) - cellHeight(index - 1),
-              cellHeight(index + stride) - cellHeight(index - stride),
-            ),
-        ) * degrees;
-    return slopes[index];
-  }
-  const span = (a) => Math.max(...a) - Math.min(...a);
-  const toeLanes = [-dock.halfWidth, -0.69, 0, 0.69, dock.halfWidth];
-
-  // Screen many clearings cheaply before evaluating the actual mesh-height
-  // function at the selected feet, rail tips and wheel contact bands.
-  function coreAt(dx, dz) {
-    let xx = 0,
-      xh = 0,
-      zh = 0,
-      lo = Infinity,
-      hi = -Infinity;
-    for (const radius of [2.8, 6, 6.4])
-      for (let angle = 0; angle < Math.PI * 2 - 0.01; angle += Math.PI / 6) {
-        const x = radius * Math.cos(angle),
-          z = radius * Math.sin(angle),
-          v = cellHeight(indexAt(dx + x, dz + z));
-        lo = Math.min(lo, v);
-        hi = Math.max(hi, v);
-        xx += x * x;
-        xh += x * v;
-        zh += z * v;
-      }
-    const grade = Math.atan(Math.hypot(xh, zh) / xx) * degrees;
-    return { grade, lo, hi };
-  }
-  function rank(dx, dz, yaw, core) {
-    const si = Math.sin(yaw),
-      co = Math.cos(yaw);
-    const cell = (x, z) => indexAt(dx + x * co + z * si, dz - x * si + z * co);
-    const diagonal = 6 / Math.SQRT2;
-    const feet = [-diagonal, diagonal].flatMap((x) =>
-      [-diagonal, diagonal].map((z) => cellHeight(cell(x, z))),
-    );
-    let lo = Infinity,
-      hi = -Infinity,
-      pitch = 0;
-    for (let d = 0; d <= 27; d += 2)
-      for (const x of [-1.7, 0, 1.7]) {
-        const i = cell(x, -12 - d),
-          h = cellHeight(i);
-        if (d <= 12) {
-          lo = Math.min(lo, h);
-          hi = Math.max(hi, h);
-        }
-        pitch = Math.max(pitch, cellSlope(i) / (d <= 12 ? 13 : 16));
-      }
-    return Math.max(
-      core.grade / 2.5,
-      (core.hi - core.lo) / 1.3,
-      span(feet) / 0.55,
-      pitch,
-      (hi - lo) / 1.35,
-    );
-  }
-
-  function inspect(dx, dz, yaw, enforceLimits = true) {
-    const px = ox + dx,
-      pz = oz + dz,
-      si = Math.sin(yaw),
-      co = Math.cos(yaw);
-    const at = (x, z) => heightAt(px + x * co + z * si, pz - x * si + z * co);
-    const site = sampleSite(heightAt, px, pz, px - si, pz - co, true);
-    if (
-      enforceLimits &&
-      (site.slope > 2.5 || site.footRange > 0.55 || site.range > 1.3)
-    )
-      return null;
-    const stowedRun = dock.hatchZ - dock.toeZ;
-    // Select a real plate endpoint instead of accepting a high spot under just
-    // one curb. This is the same ramp solution subsequently used by place().
-    let ramp = null;
-    for (let run = stowedRun; run <= 14; run += 0.25) {
-      const toe = dock.hatchZ - run,
-        levels = toeLanes.map((x) => at(x, toe));
-      const cross = span(levels);
-      if (enforceLimits && cross > 0.105) continue;
-      // Lower nesting plates step down by 18 mm each. Solve their final
-      // running surface to the highest rail tip, without sinking the toe.
-      const toeY = Math.max(...levels) - site.y + 0.032;
-      let angle = Math.atan2(toeY - dock.floorY, run),
-        leaves = 1;
-      for (let correction = 0; correction < 2; correction++) {
-        leaves = Math.max(1, Math.ceil((run / Math.cos(angle) - 2.74) / 2.4));
-        angle = Math.atan2(
-          toeY - dock.floorY + (0.018 * leaves) / Math.cos(angle),
-          run,
+  // The survey lander needs one continuous area for its feet, the two ramp
+  // tracks and the rover's 28 m final alignment. Evaluate terrain in the seed's
+  // world coordinates; the search does not change the terrain or survey stations.
+  function findTerraLandingSite(heightAt, ox, oz, heading, dock, sampleSite) {
+    const degrees = 180 / Math.PI,
+      maxRadius = 144,
+      padding = 46;
+    const half = maxRadius + padding,
+      stride = 2 * half + 1;
+    const heights = new Float64Array(stride * stride).fill(NaN);
+    const slopes = new Float32Array(heights.length).fill(NaN);
+    const indexAt = (x, z) => (Math.round(z) + half) * stride + Math.round(x) + half;
+    function cellHeight(index) {
+      if (Number.isNaN(heights[index]))
+        heights[index] = heightAt(
+          ox + (index % stride) - half,
+          oz + Math.floor(index / stride) - half,
         );
-      }
-      if (enforceLimits && Math.abs(angle) > Math.PI / 12) continue;
-      let clearance = Infinity;
-      for (let d = 0.5; d < run; d += 0.5)
-        for (const lane of [-1.15, 0, 1.15]) {
-          const y =
-            site.y +
-            dock.floorY +
-            d * Math.tan(angle) -
-            (0.018 * leaves) / Math.cos(angle);
-          clearance = Math.min(clearance, y - at(lane, dock.hatchZ - d));
+      return heights[index];
+    }
+    function cellSlope(index) {
+      if (Number.isNaN(slopes[index]))
+        slopes[index] =
+          Math.atan(
+            0.5 *
+              Math.hypot(
+                cellHeight(index + 1) - cellHeight(index - 1),
+                cellHeight(index + stride) - cellHeight(index - stride),
+              ),
+          ) * degrees;
+      return slopes[index];
+    }
+    const span = (a) => Math.max(...a) - Math.min(...a);
+    const toeLanes = [-dock.halfWidth, -0.69, 0, 0.69, dock.halfWidth];
+
+    // Screen many clearings cheaply before evaluating the actual mesh-height
+    // function at the selected feet, rail tips and wheel contact bands.
+    function coreAt(dx, dz) {
+      let xx = 0,
+        xh = 0,
+        zh = 0,
+        lo = Infinity,
+        hi = -Infinity;
+      for (const radius of [2.8, 6, 6.4])
+        for (let angle = 0; angle < Math.PI * 2 - 0.01; angle += Math.PI / 6) {
+          const x = radius * Math.cos(angle),
+            z = radius * Math.sin(angle),
+            v = cellHeight(indexAt(dx + x, dz + z));
+          lo = Math.min(lo, v);
+          hi = Math.max(hi, v);
+          xx += x * x;
+          xh += x * v;
+          zh += z * v;
         }
-      if (enforceLimits && clearance < 0.006) continue;
-      // If a future terrain has no qualifying clearing, preserve the best
-      // fully supported physical ramp in the normal rover operating area.
-      const deckRisk = Math.max(
-        cross / 0.105,
-        Math.abs(angle) / (Math.PI / 12),
-        1 + Math.max(0, 0.006 - clearance) * 10,
+      const grade = Math.atan(Math.hypot(xh, zh) / xx) * degrees;
+      return { grade, lo, hi };
+    }
+    function rank(dx, dz, yaw, core) {
+      const si = Math.sin(yaw),
+        co = Math.cos(yaw);
+      const cell = (x, z) => indexAt(dx + x * co + z * si, dz - x * si + z * co);
+      const diagonal = 6 / Math.SQRT2;
+      const feet = [-diagonal, diagonal].flatMap((x) =>
+        [-diagonal, diagonal].map((z) => cellHeight(cell(x, z))),
       );
-      if (ramp && ramp.deckRisk <= deckRisk) continue;
-      ramp = {
-        entryZ: toe,
-        toeY,
-        openAngle: angle,
-        extension: run / Math.cos(angle) / stowedRun,
-        cross,
-        deckRisk,
+      let lo = Infinity,
+        hi = -Infinity,
+        pitch = 0;
+      for (let d = 0; d <= 27; d += 2)
+        for (const x of [-1.7, 0, 1.7]) {
+          const i = cell(x, -12 - d),
+            h = cellHeight(i);
+          if (d <= 12) {
+            lo = Math.min(lo, h);
+            hi = Math.max(hi, h);
+          }
+          pitch = Math.max(pitch, cellSlope(i) / (d <= 12 ? 13 : 16));
+        }
+      return Math.max(
+        core.grade / 2.5,
+        (core.hi - core.lo) / 1.3,
+        span(feet) / 0.55,
+        pitch,
+        (hi - lo) / 1.35,
+      );
+    }
+
+    function inspect(dx, dz, yaw, enforceLimits = true) {
+      const px = ox + dx,
+        pz = oz + dz,
+        si = Math.sin(yaw),
+        co = Math.cos(yaw);
+      const at = (x, z) => heightAt(px + x * co + z * si, pz - x * si + z * co);
+      const site = sampleSite(heightAt, px, pz, px - si, pz - co, true);
+      if (enforceLimits && (site.slope > 2.5 || site.footRange > 0.55 || site.range > 1.3))
+        return null;
+      const stowedRun = dock.hatchZ - dock.toeZ;
+      // Select a real plate endpoint instead of accepting a high spot under just
+      // one curb. This is the same ramp solution subsequently used by place().
+      let ramp = null;
+      for (let run = stowedRun; run <= 14; run += 0.25) {
+        const toe = dock.hatchZ - run,
+          levels = toeLanes.map((x) => at(x, toe));
+        const cross = span(levels);
+        if (enforceLimits && cross > 0.105) continue;
+        // Lower nesting plates step down by 18 mm each. Solve their final
+        // running surface to the highest rail tip, without sinking the toe.
+        const toeY = Math.max(...levels) - site.y + 0.032;
+        let angle = Math.atan2(toeY - dock.floorY, run),
+          leaves = 1;
+        for (let correction = 0; correction < 2; correction++) {
+          leaves = Math.max(1, Math.ceil((run / Math.cos(angle) - 2.74) / 2.4));
+          angle = Math.atan2(toeY - dock.floorY + (0.018 * leaves) / Math.cos(angle), run);
+        }
+        if (enforceLimits && Math.abs(angle) > Math.PI / 12) continue;
+        let clearance = Infinity;
+        for (let d = 0.5; d < run; d += 0.5)
+          for (const lane of [-1.15, 0, 1.15]) {
+            const y =
+              site.y + dock.floorY + d * Math.tan(angle) - (0.018 * leaves) / Math.cos(angle);
+            clearance = Math.min(clearance, y - at(lane, dock.hatchZ - d));
+          }
+        if (enforceLimits && clearance < 0.006) continue;
+        // If a future terrain has no qualifying clearing, preserve the best
+        // fully supported physical ramp in the normal rover operating area.
+        const deckRisk = Math.max(
+          cross / 0.105,
+          Math.abs(angle) / (Math.PI / 12),
+          1 + Math.max(0, 0.006 - clearance) * 10,
+        );
+        if (ramp && ramp.deckRisk <= deckRisk) continue;
+        ramp = {
+          entryZ: toe,
+          toeY,
+          openAngle: angle,
+          extension: run / Math.cos(angle) / stowedRun,
+          cross,
+          deckRisk,
+        };
+        if (enforceLimits) break;
+      }
+      if (!ramp) return null;
+      let apronMin = Infinity,
+        apronMax = -Infinity,
+        apronPeak = 0,
+        returnPeak = 0;
+      for (let d = 0; d <= 28; d++)
+        for (const lane of [-1.8, -0.69, 0, 0.69, 1.8]) {
+          const z = ramp.entryZ - d,
+            y = at(lane, z);
+          const slope =
+            Math.atan(
+              Math.hypot(
+                at(lane + 0.5, z) - at(lane - 0.5, z),
+                at(lane, z + 0.5) - at(lane, z - 0.5),
+              ),
+            ) * degrees;
+          if (enforceLimits && slope > (d <= 12 ? 12.6 : 15.6)) return null;
+          returnPeak = Math.max(returnPeak, slope);
+          if (d <= 12) {
+            apronMin = Math.min(apronMin, y);
+            apronMax = Math.max(apronMax, y);
+            apronPeak = Math.max(apronPeak, slope);
+            if (enforceLimits && apronMax - apronMin > 1.35) return null;
+          }
+        }
+      // Confirm the best preliminary candidate between whole-metre samples.
+      for (let d = 0; d <= 28; d += 0.5)
+        for (let lane = -1.8; lane < 1.81; lane += 0.45) {
+          const z = ramp.entryZ - d;
+          const slope =
+            Math.atan(
+              Math.hypot(
+                at(lane + 0.5, z) - at(lane - 0.5, z),
+                at(lane, z + 0.5) - at(lane, z - 0.5),
+              ),
+            ) * degrees;
+          if (enforceLimits && slope > (d <= 12 ? 13 : 16)) return null;
+        }
+      site.yaw = yaw;
+      site.ramp = {
+        entryZ: ramp.entryZ,
+        toeY: ramp.toeY,
+        openAngle: ramp.openAngle,
+        extension: ramp.extension,
       };
-      if (enforceLimits) break;
+      const risk = Math.max(
+        ramp.deckRisk,
+        site.slope / 2.5,
+        site.footRange / 0.55,
+        site.range / 1.3,
+        ramp.cross / 0.105,
+        apronPeak / 13,
+        returnPeak / 16,
+        (apronMax - apronMin) / 1.35,
+      );
+      return { site, risk, distance: Math.hypot(dx, dz) };
     }
-    if (!ramp) return null;
-    let apronMin = Infinity,
-      apronMax = -Infinity,
-      apronPeak = 0,
-      returnPeak = 0;
-    for (let d = 0; d <= 28; d++)
-      for (const lane of [-1.8, -0.69, 0, 0.69, 1.8]) {
-        const z = ramp.entryZ - d,
-          y = at(lane, z);
-        const slope =
-          Math.atan(
-            Math.hypot(
-              at(lane + 0.5, z) - at(lane - 0.5, z),
-              at(lane, z + 0.5) - at(lane, z - 0.5),
-            ),
-          ) * degrees;
-        if (enforceLimits && slope > (d <= 12 ? 12.6 : 15.6)) return null;
-        returnPeak = Math.max(returnPeak, slope);
-        if (d <= 12) {
-          apronMin = Math.min(apronMin, y);
-          apronMax = Math.max(apronMax, y);
-          apronPeak = Math.max(apronPeak, slope);
-          if (enforceLimits && apronMax - apronMin > 1.35) return null;
-        }
-      }
-    // Confirm the best preliminary candidate between whole-metre samples.
-    for (let d = 0; d <= 28; d += 0.5)
-      for (let lane = -1.8; lane < 1.81; lane += 0.45) {
-        const z = ramp.entryZ - d;
-        const slope =
-          Math.atan(
-            Math.hypot(
-              at(lane + 0.5, z) - at(lane - 0.5, z),
-              at(lane, z + 0.5) - at(lane, z - 0.5),
-            ),
-          ) * degrees;
-        if (enforceLimits && slope > (d <= 12 ? 13 : 16)) return null;
-      }
-    site.yaw = yaw;
-    site.ramp = {
-      entryZ: ramp.entryZ,
-      toeY: ramp.toeY,
-      openAngle: ramp.openAngle,
-      extension: ramp.extension,
-    };
-    const risk = Math.max(
-      ramp.deckRisk,
-      site.slope / 2.5,
-      site.footRange / 0.55,
-      site.range / 1.3,
-      ramp.cross / 0.105,
-      apronPeak / 13,
-      returnPeak / 16,
-      (apronMax - apronMin) / 1.35,
-    );
-    return { site, risk, distance: Math.hypot(dx, dz) };
-  }
 
-  const reserve = [];
-  let inner = 16;
-  for (const radius of [34, 68, 112, maxRadius]) {
-    const candidates = [];
-    for (let dx = -radius + (radius % 3); dx <= radius; dx += 3)
-      for (let dz = -radius + (radius % 3); dz <= radius; dz += 3) {
-        const distance = Math.hypot(dx, dz);
-        if (distance < inner || distance > radius) continue;
-        const core = coreAt(dx, dz);
-        if (core.grade > 3.4 || core.hi - core.lo > 1.55) continue;
-        const homeYaw = Math.atan2(dx, dz);
-        for (const turn of [
-          -1.45,
-          -0.9,
-          -0.45,
-          0,
-          0.45,
-          0.9,
-          1.45,
-          -2.05,
-          2.05,
-          -2.55,
-          2.55,
-          Math.PI,
-        ]) {
-          const yaw = homeYaw + turn;
-          const score =
-            rank(dx, dz, yaw, core) +
-            0.0008 * distance +
-            0.025 * (1 - Math.cos(homeYaw - heading));
-          candidates.push({ dx, dz, yaw, score });
+    const reserve = [];
+    let inner = 16;
+    for (const radius of [34, 68, 112, maxRadius]) {
+      const candidates = [];
+      for (let dx = -radius + (radius % 3); dx <= radius; dx += 3)
+        for (let dz = -radius + (radius % 3); dz <= radius; dz += 3) {
+          const distance = Math.hypot(dx, dz);
+          if (distance < inner || distance > radius) continue;
+          const core = coreAt(dx, dz);
+          if (core.grade > 3.4 || core.hi - core.lo > 1.55) continue;
+          const homeYaw = Math.atan2(dx, dz);
+          for (const turn of [
+            -1.45,
+            -0.9,
+            -0.45,
+            0,
+            0.45,
+            0.9,
+            1.45,
+            -2.05,
+            2.05,
+            -2.55,
+            2.55,
+            Math.PI,
+          ]) {
+            const yaw = homeYaw + turn;
+            const score =
+              rank(dx, dz, yaw, core) +
+              0.0008 * distance +
+              0.025 * (1 - Math.cos(homeYaw - heading));
+            candidates.push({ dx, dz, yaw, score });
+          }
         }
-      }
-    candidates.sort((a, b) => a.score - b.score);
+      candidates.sort((a, b) => a.score - b.score);
 
-    const firstPass = radius === 34 ? 90 : 50;
-    for (const candidate of candidates.slice(0, firstPass)) {
-      const result = inspect(candidate.dx, candidate.dz, candidate.yaw);
-      if (result) return result.site;
-    }
-    reserve.push(...candidates.slice(firstPass, firstPass + 350));
-    // Exhaust likely level strips inside the normal field before considering
-    // the final 144 m band. Refinement samples a new yaw and cell centre.
-    if (radius === 112) {
-      reserve.sort((a, b) => a.score - b.score);
-      for (const candidate of reserve.slice(0, 180)) {
+      const firstPass = radius === 34 ? 90 : 50;
+      for (const candidate of candidates.slice(0, firstPass)) {
         const result = inspect(candidate.dx, candidate.dz, candidate.yaw);
         if (result) return result.site;
       }
-      for (const candidate of reserve.slice(0, 12)) {
-        for (const dx of [-1, 0, 1])
-          for (const dz of [-1, 0, 1])
-            for (const tilt of [-0.14, 0.14]) {
-              const result = inspect(
-                candidate.dx + dx,
-                candidate.dz + dz,
-                candidate.yaw + tilt,
-              );
-              if (result) return result.site;
-            }
-      }
-    }
-    inner = radius;
-  }
-  // A coarse ranking can reject a level strip that lies between cache
-  // samples. Revisit the runners-up before widening the rover's home area.
-  reserve.sort((a, b) => a.score - b.score);
-  for (const candidate of reserve) {
-    const result = inspect(candidate.dx, candidate.dz, candidate.yaw);
-    if (result) return result.site;
-  }
-  for (const candidate of reserve.slice(0, 130)) {
-    for (const dz of [-1, 0, 1])
-      for (const dx of [-1, 0, 1])
-        for (const tilt of [-0.15, 0, 0.15]) {
-          const result = inspect(
-            candidate.dx + dx,
-            candidate.dz + dz,
-            candidate.yaw + tilt,
-          );
+      reserve.push(...candidates.slice(firstPass, firstPass + 350));
+      // Exhaust likely level strips inside the normal field before considering
+      // the final 144 m band. Refinement samples a new yaw and cell centre.
+      if (radius === 112) {
+        reserve.sort((a, b) => a.score - b.score);
+        for (const candidate of reserve.slice(0, 180)) {
+          const result = inspect(candidate.dx, candidate.dz, candidate.yaw);
           if (result) return result.site;
         }
+        for (const candidate of reserve.slice(0, 12)) {
+          for (const dx of [-1, 0, 1])
+            for (const dz of [-1, 0, 1])
+              for (const tilt of [-0.14, 0.14]) {
+                const result = inspect(candidate.dx + dx, candidate.dz + dz, candidate.yaw + tilt);
+                if (result) return result.site;
+              }
+        }
+      }
+      inner = radius;
+    }
+    // A coarse ranking can reject a level strip that lies between cache
+    // samples. Revisit the runners-up before widening the rover's home area.
+    reserve.sort((a, b) => a.score - b.score);
+    for (const candidate of reserve) {
+      const result = inspect(candidate.dx, candidate.dz, candidate.yaw);
+      if (result) return result.site;
+    }
+    for (const candidate of reserve.slice(0, 130)) {
+      for (const dz of [-1, 0, 1])
+        for (const dx of [-1, 0, 1])
+          for (const tilt of [-0.15, 0, 0.15]) {
+            const result = inspect(candidate.dx + dx, candidate.dz + dz, candidate.yaw + tilt);
+            if (result) return result.site;
+          }
+    }
+    // Preserve a finite physical solution on future terrain variants that
+    // contain no qualifying natural clearing. Pick the least severe fully
+    // measured alternative; old observations and the rover origin stay put.
+    let best = null;
+    const nearest = {
+      dx: 18 * Math.sin(heading),
+      dz: 18 * Math.cos(heading),
+      yaw: heading,
+    };
+    for (const candidate of [nearest, ...reserve.slice(0, 12)]) {
+      const result = inspect(candidate.dx, candidate.dz, candidate.yaw, false);
+      if (!best || result.risk < best.risk) best = result;
+    }
+    return best.site;
   }
-  // Preserve a finite physical solution on future terrain variants that
-  // contain no qualifying natural clearing. Pick the least severe fully
-  // measured alternative; old observations and the rover origin stay put.
-  let best = null;
-  const nearest = {
-    dx: 18 * Math.sin(heading),
-    dz: 18 * Math.cos(heading),
-    yaw: heading,
-  };
-  for (const candidate of [nearest, ...reserve.slice(0, 12)]) {
-    const result = inspect(candidate.dx, candidate.dz, candidate.yaw, false);
-    if (!best || result.risk < best.risk) best = result;
-  }
-  return best.site;
-}
 
   function findLandingSite(heightAt, x, z, heading) {
     let forwardX = -Math.sin(heading),
@@ -66909,23 +69061,43 @@ function findTerraLandingSite(
       bellMetal = shaded([0.36, 0.355, 0.35], 0.4, 60, "titanium"),
       throat = shaded([0.045, 0.045, 0.047], 0.06, 24, "cmc"),
       sweep = (profile, segments, toPoint, outward) => {
-        let positions = [], indices = [];
+        let positions = [],
+          indices = [];
         for (let row of profile)
-          for (let i = 0; i < segments; i++) positions.push(...toPoint(row, (i * 2 * Math.PI) / segments));
+          for (let i = 0; i < segments; i++)
+            positions.push(...toPoint(row, (i * 2 * Math.PI) / segments));
         for (let row = 1; row < profile.length; row++)
           for (let i = 0; i < segments; i++) {
             let a = (row - 1) * segments + i,
               b = (row - 1) * segments + ((i + 1) % segments);
-            outward ? indices.push(a, b, a + segments, b, b + segments, a + segments) : indices.push(a, a + segments, b, b, a + segments, b + segments);
+            outward
+              ? indices.push(a, b, a + segments, b, b + segments, a + segments)
+              : indices.push(a, a + segments, b, b, a + segments, b + segments);
           }
         let g = new BufferGeometry();
-        return (g.setAttribute("position", new Float32BufferAttribute(positions, 3)), g.setIndex(indices), g.computeVertexNormals(), g.toNonIndexed());
+        return (
+          g.setAttribute("position", new Float32BufferAttribute(positions, 3)),
+          g.setIndex(indices),
+          g.computeVertexNormals(),
+          g.toNonIndexed()
+        );
       },
       collar = new Mesh(
         sweep(
           [
-            [0, 3.45], [0.98, 3.45], [0.98, 3.45], [0.98, 4.1], [0.98, 4.1], [0.92, 4.14], [0.92, 4.25],
-            [0.92, 4.25], [0.62, 4.25], [0.62, 4.25], [0.62, 4.06], [0.62, 4.06], [0, 4.06],
+            [0, 3.45],
+            [0.98, 3.45],
+            [0.98, 3.45],
+            [0.98, 4.1],
+            [0.98, 4.1],
+            [0.92, 4.14],
+            [0.92, 4.25],
+            [0.92, 4.25],
+            [0.62, 4.25],
+            [0.62, 4.25],
+            [0.62, 4.06],
+            [0.62, 4.06],
+            [0, 4.06],
           ],
           ring,
           ([r, z], a) => [r * Math.cos(a), r * Math.sin(a), z],
@@ -66936,12 +69108,25 @@ function findTerraLandingSite(
     ((collar.name = "q1-passive-docking-ring"), (collar.position.y = 3.6), fittings.add(collar));
     let bell = (radius, depth, seat) => {
         let rows = [
-            [0.7, -seat], [0.92, -depth * 1.05], [0.72, -depth * 0.9], [0.59, -depth * 0.69],
-            [0.74, -depth * 0.38], [0.99, -depth * 0.08], [1, -0.006], [0.94, 0],
-            [0.86, -0.006], [0.68, -depth * 0.36], [0.44, -depth * 0.74], [0.24, -depth], [0.02, -depth * 1.01],
+            [0.7, -seat],
+            [0.92, -depth * 1.05],
+            [0.72, -depth * 0.9],
+            [0.59, -depth * 0.69],
+            [0.74, -depth * 0.38],
+            [0.99, -depth * 0.08],
+            [1, -0.006],
+            [0.94, 0],
+            [0.86, -0.006],
+            [0.68, -depth * 0.36],
+            [0.44, -depth * 0.74],
+            [0.24, -depth],
+            [0.02, -depth * 1.01],
           ],
           point = ([r, y], a) => [radius * r * Math.cos(a), y, radius * r * Math.sin(a)];
-        return [sweep(rows.slice(0, 8), around, point, !1), sweep(rows.slice(7), around, point, !1)];
+        return [
+          sweep(rows.slice(0, 8), around, point, !1),
+          sweep(rows.slice(7), around, point, !1),
+        ];
       },
       [attitudeShell, attitudeThroat] = bell(0.123, 0.19, 0.72),
       [transferShell, transferThroat] = bell(0.23, 0.25, 0.88),
@@ -66959,9 +69144,14 @@ function findTerraLandingSite(
           transfer.position.set(side * 2.3, 3.68, end * (end === 1 ? 3.93 : 3.6)),
           transfer.quaternion.setFromUnitVectors(
             up,
-            end === 1 ? aim.set(0, Math.sin(0.2199), Math.cos(0.2199)) : aim.set(0, Math.sin(0.2391), -Math.cos(0.2391)),
+            end === 1
+              ? aim.set(0, Math.sin(0.2199), Math.cos(0.2199))
+              : aim.set(0, Math.sin(0.2391), -Math.cos(0.2391)),
           ));
-        for (let [group, shell, inner] of [[attitude, attitudeShell, attitudeThroat], [transfer, transferShell, transferThroat]]) {
+        for (let [group, shell, inner] of [
+          [attitude, attitudeShell, attitudeThroat],
+          [transfer, transferShell, transferThroat],
+        ]) {
           let a = new Mesh(shell, bellMetal),
             b = new Mesh(inner, throat);
           (group.add(a, b), fittings.add(group), bells.push(a, b));
@@ -67321,7 +69511,11 @@ function findTerraLandingSite(
         const target = new Mesh(sightStrip, ceramic);
         target.name = side < 0 ? "bay-port-sight-mark" : "bay-starboard-sight-mark";
         target.scale.y = side < 0 ? 0.5 : 1;
-        target.position.set(side * C.vehicle.chassis.track, this.dock.floorY + 1.36, this.dock.backZ + 0.03);
+        target.position.set(
+          side * C.vehicle.chassis.track,
+          this.dock.floorY + 1.36,
+          this.dock.backZ + 0.03,
+        );
         this.core.add(target);
         bayFrames.push(target);
       }
@@ -67343,9 +69537,15 @@ function findTerraLandingSite(
         this.core.add(turntable),
         (this.turntable = turntable));
       let deck = new Mesh(new CylinderGeometry(turnR, turnR, 0.03, 48), graphite);
-      ((deck.name = "bay-turntable-deck"), (deck.position.y = -0.011), turntable.add(deck), bayFrames.push(deck));
+      ((deck.name = "bay-turntable-deck"),
+        (deck.position.y = -0.011),
+        turntable.add(deck),
+        bayFrames.push(deck));
       let seam = new Mesh(new CylinderGeometry(turnR + 0.035, turnR + 0.035, 0.012, 48), bayVoid);
-      ((seam.name = "bay-turntable-seam"), seam.position.set(0, this.dock.floorY - 0.005, turnZ), this.core.add(seam), bayFrames.push(seam));
+      ((seam.name = "bay-turntable-seam"),
+        seam.position.set(0, this.dock.floorY - 0.005, turnZ),
+        this.core.add(seam),
+        bayFrames.push(seam));
       // Fixed floor strips stop at the turntable seam; the disc carries its own pair.
       const fixed = [
         [this.dock.hatchZ + 0.06, turnZ - turnR - 0.05],
@@ -67353,8 +69553,15 @@ function findTerraLandingSite(
       ];
       for (let side of [-1, 1]) {
         for (let [z0, z1] of fixed) {
-          let lane = new Mesh(new BoxGeometry(C.vehicle.chassis.wheelW * 1.55, 0.006, z1 - z0), metal);
-          (lane.position.set(side * C.vehicle.chassis.track, this.dock.floorY + 0.003, (z0 + z1) * 0.5),
+          let lane = new Mesh(
+            new BoxGeometry(C.vehicle.chassis.wheelW * 1.55, 0.006, z1 - z0),
+            metal,
+          );
+          (lane.position.set(
+            side * C.vehicle.chassis.track,
+            this.dock.floorY + 0.003,
+            (z0 + z1) * 0.5,
+          ),
             this.core.add(lane),
             bayFrames.push(lane));
           let sill = new Mesh(new BoxGeometry(0.12, 0.12, z1 - z0), graphite);
@@ -67362,8 +69569,13 @@ function findTerraLandingSite(
             this.core.add(sill),
             bayFrames.push(sill));
         }
-        let discLane = new Mesh(new BoxGeometry(C.vehicle.chassis.wheelW * 1.55, 0.006, turnR * 2 - 0.16), metal);
-        (discLane.position.set(side * C.vehicle.chassis.track, 0.007, 0), turntable.add(discLane), bayFrames.push(discLane));
+        let discLane = new Mesh(
+          new BoxGeometry(C.vehicle.chassis.wheelW * 1.55, 0.006, turnR * 2 - 0.16),
+          metal,
+        );
+        (discLane.position.set(side * C.vehicle.chassis.track, 0.007, 0),
+          turntable.add(discLane),
+          bayFrames.push(discLane));
         for (let axle of [-C.vehicle.chassis.wheelBase, C.vehicle.chassis.wheelBase]) {
           let clamp12 = new Mesh(new BoxGeometry(0.08, 0.18, 0.25), metal);
           ((clamp12.position.y = C.vehicle.chassis.wheelR),
@@ -67573,45 +69785,50 @@ function findTerraLandingSite(
           (box(5, dark, [0.11, 0.15, 0.035], [side * 1.73, y, -3.96]),
             box(5, metal, [0.055, 0.09, 0.045], [side * 1.73, y, -3.985]));
       }
-    for (const [x, z, width] of LANDER_NOZZLES) {
-      const bell = new LatheGeometry(
-        [
-          new Vector2(0.19, 0.53),
-          new Vector2(0.22, 0.32),
-          new Vector2(0.32, 0.09),
-          new Vector2(0.47, -0.13),
-          new Vector2(0.44, -0.16),
-        ].reverse(),
-        tier === "high" ? 20 : tier === "mid" ? 14 : 10,
-      );
-      bell.scale(width, 1, width);
-      add3(0, metal, bell, [x, LANDER_EXIT_Y + .16, z]);
-      const liner = new LatheGeometry([
-        new Vector2(.44, -.16), new Vector2(.31, .02),
-        new Vector2(.22, .16), new Vector2(.17, .30),
-      ].reverse(), tier === "low" ? 10 : tier === "mid" ? 14 : 20);
-      liner.scale(width, 1, width);
-      add3(0, graphite, liner, [x, LANDER_EXIT_Y + .16, z]);
-      for (const [radius, y] of [
-        [0.225, 0.94],
-        [0.34, 0.69],
-      ]) {
-        const collar = new TorusGeometry(
-          radius * width,
-          0.018 * width,
-          5,
-          tier === "low" ? 12 : 20,
+      for (const [x, z, width] of LANDER_NOZZLES) {
+        const bell = new LatheGeometry(
+          [
+            new Vector2(0.19, 0.53),
+            new Vector2(0.22, 0.32),
+            new Vector2(0.32, 0.09),
+            new Vector2(0.47, -0.13),
+            new Vector2(0.44, -0.16),
+          ].reverse(),
+          tier === "high" ? 20 : tier === "mid" ? 14 : 10,
         );
-        collar.rotateX(Math.PI / 2);
-        add3(0, metal, collar, [x, y, z]);
+        bell.scale(width, 1, width);
+        add3(0, metal, bell, [x, LANDER_EXIT_Y + 0.16, z]);
+        const liner = new LatheGeometry(
+          [
+            new Vector2(0.44, -0.16),
+            new Vector2(0.31, 0.02),
+            new Vector2(0.22, 0.16),
+            new Vector2(0.17, 0.3),
+          ].reverse(),
+          tier === "low" ? 10 : tier === "mid" ? 14 : 20,
+        );
+        liner.scale(width, 1, width);
+        add3(0, graphite, liner, [x, LANDER_EXIT_Y + 0.16, z]);
+        for (const [radius, y] of [
+          [0.225, 0.94],
+          [0.34, 0.69],
+        ]) {
+          const collar = new TorusGeometry(
+            radius * width,
+            0.018 * width,
+            5,
+            tier === "low" ? 12 : 20,
+          );
+          collar.rotateX(Math.PI / 2);
+          add3(0, metal, collar, [x, y, z]);
+        }
+        add3(
+          0,
+          dark,
+          new CylinderGeometry(0.263 * width, 0.263 * width, 0.018, tier === "low" ? 10 : 16),
+          [x, 0.688, z],
+        );
       }
-      add3(
-        0,
-        dark,
-        new CylinderGeometry(0.263 * width, 0.263 * width, 0.018, tier === "low" ? 10 : 16),
-        [x, 0.688, z],
-      );
-    }
       for (let { part, material, geometries } of batches.values()) {
         let merged = new BufferGeometry();
         for (let name of ["position", "normal"]) {
@@ -67626,7 +69843,11 @@ function findTerraLandingSite(
         merged.computeBoundingSphere();
         const coated = part === 3 && material === ceramic && coatSurveyPanels(merged);
         const finish = coated ? material.clone() : material;
-        if (coated) finish.colorNode = vec42(material.colorNode.rgb.mul(attribute2("color", "vec3")), material.colorNode.a);
+        if (coated)
+          finish.colorNode = vec42(
+            material.colorNode.rgb.mul(attribute2("color", "vec3")),
+            material.colorNode.a,
+          );
         let mesh = new Mesh(merged, finish);
         (this.core.add(mesh), this._track(part, mesh));
         for (let g of geometries) g.dispose();
@@ -67801,10 +70022,13 @@ function findTerraLandingSite(
       );
     }
     place(x, z, heading, visible = !0, selectSite = null) {
-      const key3 = `${x.toFixed(3)}:${z.toFixed(3)}:${heading.toFixed(5)}` + (selectSite ? ":survey" : "");
+      const key3 =
+        `${x.toFixed(3)}:${z.toFixed(3)}:${heading.toFixed(5)}` + (selectSite ? ":survey" : "");
       if (!this.site || this.site.key !== key3) {
-        const position = selectSite ? selectSite(this.h,x,z,heading,this.dock,sampleSite) : findLandingSite(this.h,x,z,heading);
-        this.site = {...position,key:key3};
+        const position = selectSite
+          ? selectSite(this.h, x, z, heading, this.dock, sampleSite)
+          : findLandingSite(this.h, x, z, heading);
+        this.site = { ...position, key: key3 };
       }
       let { x: px2, z: pz2, y: baseY, yaw } = this.site;
       (this.group.position.set(px2, baseY, pz2), (this.group.rotation.y = yaw));
@@ -67812,30 +70036,30 @@ function findTerraLandingSite(
         cos4 = Math.cos(yaw),
         rampLength = this.dock.hatchZ - this.dock.toeZ,
         span = rampLength;
-      if (this.site.ramp) Object.assign(this.dock,this.site.ramp);
-      else for (let i = 0; i < 80; i++, span += 0.25) {
-        let z2 = this.dock.hatchZ - span,
-          toeY = -1 / 0;
-        for (let x2 of [-this.dock.halfWidth, 0, this.dock.halfWidth])
-          toeY = Math.max(
-            toeY,
-            this.h(px2 + x2 * cos4 + z2 * sin4, pz2 - x2 * sin4 + z2 * cos4) - baseY + 0.04,
-          );
-        if (
-          ((this.dock.entryZ = z2),
-          (this.dock.toeY = toeY),
-          (this.dock.openAngle = Math.atan2(toeY - this.dock.floorY, span)),
-          (this.dock.extension = Math.hypot(span, toeY - this.dock.floorY) / rampLength),
-          Math.abs(this.dock.openAngle) <= 0.48)
-        )
-          break;
-      }
+      if (this.site.ramp) Object.assign(this.dock, this.site.ramp);
+      else
+        for (let i = 0; i < 80; i++, span += 0.25) {
+          let z2 = this.dock.hatchZ - span,
+            toeY = -1 / 0;
+          for (let x2 of [-this.dock.halfWidth, 0, this.dock.halfWidth])
+            toeY = Math.max(
+              toeY,
+              this.h(px2 + x2 * cos4 + z2 * sin4, pz2 - x2 * sin4 + z2 * cos4) - baseY + 0.04,
+            );
+          if (
+            ((this.dock.entryZ = z2),
+            (this.dock.toeY = toeY),
+            (this.dock.openAngle = Math.atan2(toeY - this.dock.floorY, span)),
+            (this.dock.extension = Math.hypot(span, toeY - this.dock.floorY) / rampLength),
+            Math.abs(this.dock.openAngle) <= 0.48)
+          )
+            break;
+        }
       this._fitCompactRamp(px2, pz2, baseY, sin4, cos4);
       let deployedLength = rampLength * this.dock.extension;
       for (
         this.rampLeafCount = Math.max(1, Math.ceil((deployedLength - 2.74) / 2.4));
         this.rampLeaves.length < this.rampLeafCount;
-
       ) {
         let leaf = new Group();
         for (let template of this.rampTemplates) {
@@ -67900,7 +70124,10 @@ function findTerraLandingSite(
         let clearance = 1 / 0;
         for (let d = 0.25; d < run; d += 0.25)
           for (const lane of [-1.15, 0, 1.15])
-            clearance = Math.min(clearance, this.dock.floorY + d * Math.tan(angle) - at(lane, this.dock.hatchZ - d));
+            clearance = Math.min(
+              clearance,
+              this.dock.floorY + d * Math.tan(angle) - at(lane, this.dock.hatchZ - d),
+            );
         if (clearance < 0.006) continue;
         Object.assign(this.dock, {
           entryZ: toe,
@@ -68072,7 +70299,6 @@ function findTerraLandingSite(
       for (
         ;
         leaf < count && distance3 > (2.74 + slide * leaf) * cos4 + 0.018 * leaf * Math.sin(angle);
-
       )
         leaf++;
       return this.dock.floorY + distance3 * Math.tan(angle) - (0.018 * leaf) / cos4;
@@ -68384,172 +70610,284 @@ function findTerraLandingSite(
       tor = CPU.smoothstep(G.torLo, G.torHi, torSource) * (0.38 + dome * 0.62);
     return macro + shelf + dome * G.domeAmp + weather + tor * G.torAmp - joints * G.jointDepth;
   }
-// Four contact patches sample the height field around a two-metre footprint.
-// Roughness is the RMS residual from the local tangent plane.
-function measureTransect(heightAt, x, z) {
-  const h = heightAt(x, z);
-  const dx = (heightAt(x + 1, z) - heightAt(x - 1, z)) / 2;
-  const dz = (heightAt(x, z + 1) - heightAt(x, z - 1)) / 2;
-  let sum = 0;
-  for (const i of [-1, 1]) for (const j of [-1, 1]) {
-    const residual = heightAt(x + i, z + j) - (h + dx * i + dz * j);
-    sum += residual * residual;
+  // Four contact patches sample the height field around a two-metre footprint.
+  // Roughness is the RMS residual from the local tangent plane.
+  function measureTransect(heightAt, x, z) {
+    const h = heightAt(x, z);
+    const dx = (heightAt(x + 1, z) - heightAt(x - 1, z)) / 2;
+    const dz = (heightAt(x, z + 1) - heightAt(x, z - 1)) / 2;
+    let sum = 0;
+    for (const i of [-1, 1])
+      for (const j of [-1, 1]) {
+        const residual = heightAt(x + i, z + j) - (h + dx * i + dz * j);
+        sum += residual * residual;
+      }
+    return {
+      slopeDeg: Number(((Math.atan(Math.hypot(dx, dz)) * 180) / Math.PI).toFixed(2)),
+      roughnessM: Number(Math.sqrt(sum / 4).toFixed(3)),
+    };
   }
-  return { slopeDeg: Number((Math.atan(Math.hypot(dx, dz)) * 180 / Math.PI).toFixed(2)),
-    roughnessM: Number(Math.sqrt(sum / 4).toFixed(3)) };
-}
-// The sun test repeats Power.lit: same azimuth, deck height and sample distances.
-function sunHorizon(heightAt, x, z) {
-  const power = cfg().power, sun = cfg().sun, flat = Math.hypot(sun[0], sun[2]) || 1e-6;
-  const ax = sun[0] / flat, az = sun[2] / flat, eye = heightAt(x, z) + power.deckHeight;
-  let horizon = -Math.PI / 2;
-  for (const d of power.horizon) horizon = Math.max(horizon, Math.atan2(heightAt(x + ax * d, z + az * d) - eye, d));
-  const horizonDeg = horizon * 180 / Math.PI, sunDeg = Math.atan2(sun[1], flat) * 180 / Math.PI;
-  return { horizonDeg, sunDeg, sunlit: horizonDeg <= sunDeg };
-}
-// Height range inside a 20 m footprint: the centre and three rings of 24 bearings.
-function footprintRelief(heightAt, x, z, radius = 10) {
-  let low = heightAt(x, z), high = low;
-  for (let ring = 1; ring <= 3; ring++) for (let i = 0; i < 24; i++) {
-    const a = i / 24 * Math.PI * 2, r = radius * ring / 3;
-    const h = heightAt(x + Math.cos(a) * r, z + Math.sin(a) * r);
-    if (h < low) low = h;
-    if (h > high) high = h;
+  // The sun test repeats Power.lit: same azimuth, deck height and sample distances.
+  function sunHorizon(heightAt, x, z) {
+    const power = cfg().power,
+      sun = cfg().sun,
+      flat = Math.hypot(sun[0], sun[2]) || 1e-6;
+    const ax = sun[0] / flat,
+      az = sun[2] / flat,
+      eye = heightAt(x, z) + power.deckHeight;
+    let horizon = -Math.PI / 2;
+    for (const d of power.horizon)
+      horizon = Math.max(horizon, Math.atan2(heightAt(x + ax * d, z + az * d) - eye, d));
+    const horizonDeg = (horizon * 180) / Math.PI,
+      sunDeg = (Math.atan2(sun[1], flat) * 180) / Math.PI;
+    return { horizonDeg, sunDeg, sunlit: horizonDeg <= sunDeg };
   }
-  return high - low;
-}
-function measureSurfaceSite(site, heightAt, laminaAt, x, z) {
-  const row = measureTransect(heightAt, x, z);
-  if (site.measure === "shear") row.laminaM = Number(laminaAt(x, z).toFixed(3));
-  if (site.measure === "sun") {
-    const sky = sunHorizon(heightAt, x, z);
-    // Fraction of normal-incidence sunlight reaching a level array: sin(elevation) when lit.
-    const insolation = sky.sunlit ? Math.sin(sky.sunDeg * Math.PI / 180) : 0;
-    Object.assign(row, { horizonDeg: Number(sky.horizonDeg.toFixed(2)), sunDeg: Number(sky.sunDeg.toFixed(2)), sunlit: sky.sunlit,
-      insolation: Number(insolation.toFixed(3)) });
+  // Height range inside a 20 m footprint: the centre and three rings of 24 bearings.
+  function footprintRelief(heightAt, x, z, radius = 10) {
+    let low = heightAt(x, z),
+      high = low;
+    for (let ring = 1; ring <= 3; ring++)
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2,
+          r = (radius * ring) / 3;
+        const h = heightAt(x + Math.cos(a) * r, z + Math.sin(a) * r);
+        if (h < low) low = h;
+        if (h > high) high = h;
+      }
+    return high - low;
   }
-  if (site.measure === "footprint") row.reliefM = Number(footprintRelief(heightAt, x, z).toFixed(2));
-  return row;
-}
-
-function transectStations(start, heightAt, laminaAt) {
-  const [sx, sz] = start;
-  const length = Math.hypot(sx, sz);
-  const ux = -sx / length, uz = -sz / length;
-  function findStation(near, far, score, avoid = []) {
-    let best = null, bestScore = -Infinity;
-    for (let d = near; d <= far; d += 2) for (let offset = -10; offset <= 10; offset += 2) {
-      const x = Math.round((sx + ux * d - uz * offset) * 10) / 10;
-      const z = Math.round((sz + uz * d + ux * offset) * 10) / 10;
-      if (avoid.some(p => Math.hypot(p.x - x, p.z - z) < 12)) continue;
-      const value = score(x, z);
-      if (value > bestScore) { best = { x, z }; bestScore = value; }
+  function measureSurfaceSite(site, heightAt, laminaAt, x, z) {
+    const row = measureTransect(heightAt, x, z);
+    if (site.measure === "shear") row.laminaM = Number(laminaAt(x, z).toFixed(3));
+    if (site.measure === "sun") {
+      const sky = sunHorizon(heightAt, x, z);
+      // Fraction of normal-incidence sunlight reaching a level array: sin(elevation) when lit.
+      const insolation = sky.sunlit ? Math.sin((sky.sunDeg * Math.PI) / 180) : 0;
+      Object.assign(row, {
+        horizonDeg: Number(sky.horizonDeg.toFixed(2)),
+        sunDeg: Number(sky.sunDeg.toFixed(2)),
+        sunlit: sky.sunlit,
+        insolation: Number(insolation.toFixed(3)),
+      });
     }
-    return best;
-  }
-  const flat = findStation(20, 38, (x, z) => -measureTransect(heightAt, x, z).slopeDeg);
-  const shear = findStation(55, 98, laminaAt);
-  // Deepest shadow on the corridor: how far the local horizon rises toward the low sun.
-  const shade = findStation(40, 110, (x, z) => {
-    const sky = sunHorizon(heightAt, x, z);
-    return sky.horizonDeg - sky.sunDeg - Math.max(0, measureTransect(heightAt, x, z).slopeDeg - 16) * 0.4;
-  }, [flat, shear]);
-  // The most level 20 m footprint anywhere on the corridor.
-  const pad = findStation(40, 116, (x, z) => -(footprintRelief(heightAt, x, z) + Math.max(0, measureTransect(heightAt, x, z).slopeDeg - 6) * 0.1),
-    [flat, shear, shade]);
-  // Visit in the order the corridor reaches them.
-  return [
-    { id: "P01-FLAT", label: "PLAIN TRANSECT", title: "완만한 지표", measure: "slope", ...flat },
-    { id: "P01-SHADE", label: "RIDGE SHADOW", title: "능선 그늘", measure: "sun", ...shade },
-    { id: "P01-SHEAR", label: "SHEAR LAMINAE", title: "전단층", measure: "shear", ...shear },
-    { id: "P01-PAD", label: "FACILITY FOOTPRINT", title: "설비 부지", measure: "footprint", ...pad },
-  ].sort((a, b) => Math.hypot(a.x - sx, a.z - sz) - Math.hypot(b.x - sx, b.z - sz))
-    .map((site, order) => ({ ...site, order, radius: 3.5, body: "terra", planet: "PLANET 01", world: "SHEAR WORLD" }));
-}
-const SURFACE_SITE_LABELS = Object.freeze({
-  "P01-FLAT": "PLAIN TRANSECT", "P01-SHADE": "RIDGE SHADOW",
-  "P01-SHEAR": "SHEAR LAMINAE", "P01-PAD": "FACILITY FOOTPRINT",
-});
-
-function readSurfaceSurvey(value) {
-  if (value?.kind !== "surface-transect" || !Array.isArray(value.observations)) return null;
-  const observations = [];
-  const ids = Object.keys(SURFACE_SITE_LABELS);
-  for (const id of ids) {
-    const source = value.observations.find(entry => entry?.id === id);
-    if (source && [source.x, source.z, source.slopeDeg, source.roughnessM].every(Number.isFinite)) {
-      const { x, z, slopeDeg, roughnessM } = source;
-      const row = { id, label: SURFACE_SITE_LABELS[id], x, z, slopeDeg, roughnessM };
-      for (const key of ["laminaM", "horizonDeg", "sunDeg", "insolation", "reliefM"]) if (Number.isFinite(source[key])) row[key] = source[key];
-      if (typeof source.sunlit === "boolean") row.sunlit = source.sunlit;
-      observations.push(row);
-    }
-  }
-  const selectedId = observations.length === ids.length && observations.some(s => s.id === value.selectedId) ? value.selectedId : null;
-  const status = selectedId ? "observed" : value.status === "skipped" && !observations.length ? "skipped" : "partial";
-  return { kind: "surface-transect", observations, selectedId, status };
-}
-
-class SurfaceTransect {
-  constructor(stations, heightAt, group, laminaAt = () => 0) {
-    this.stations = stations;
-    this.heightAt = heightAt;
-    this.laminaAt = laminaAt;
-    this.group = group;
-    this.reset();
-  }
-  reset(saved = null) {
-    const state = readSurfaceSurvey(saved);
-    this.observations = state?.observations ?? [];
-    this.selectedId = state?.selectedId ?? null;
-    this.closed = !!this.selectedId || state?.status === "skipped";
-    this.event = null;
-    this.reviewOpen = false;
-  }
-  get count() { return this.observations.length; }
-  get complete() { return this.closed; }
-  get target() { return this.closed || !this.group.visible ? null : this.stations.find(site => !this.observations.some(row => row.id === site.id)); }
-  get scanFocus() { return this.event?.site ?? null; }
-  get scanning() { return !!this.event; }
-  shouldHold(position) {
-    if (this.closed) return false;
-    if (this.count === this.stations.length) return true;
-    return this.stations.some(site => !this.observations.some(row => row.id === site.id) && Math.hypot(position.x - site.x, position.z - site.z) <= site.radius);
-  }
-  update(v, now) {
-    if (this.closed) return null;
-    const site = this.stations.find(s => !this.observations.some(row => row.id === s.id) && Math.hypot(v.x - s.x, v.z - s.z) <= s.radius);
-    if (!site || Math.abs(v.speed) > 0.25) { this.event = null; return null; }
-    if (this.event?.site !== site) this.event = { site, t0: now };
-    if (now - this.event.t0 < 1500) return null;
-    const row = { id: site.id, label: site.label, x: Number(v.x.toFixed(2)), z: Number(v.z.toFixed(2)),
-      ...measureSurfaceSite(site, this.heightAt, this.laminaAt, v.x, v.z) };
-    this.observations.push(row);
-    this.event = null;
+    if (site.measure === "footprint")
+      row.reliefM = Number(footprintRelief(heightAt, x, z).toFixed(2));
     return row;
   }
-  select(id) {
-    if (this.count !== this.stations.length || this.closed || !this.observations.some(row => row.id === id)) return false;
-    this.selectedId = id;
-    this.closed = true;
-    return true;
+
+  function transectStations(start, heightAt, laminaAt) {
+    const [sx, sz] = start;
+    const length = Math.hypot(sx, sz);
+    const ux = -sx / length,
+      uz = -sz / length;
+    function findStation(near, far, score, avoid = []) {
+      let best = null,
+        bestScore = -Infinity;
+      for (let d = near; d <= far; d += 2)
+        for (let offset = -10; offset <= 10; offset += 2) {
+          const x = Math.round((sx + ux * d - uz * offset) * 10) / 10;
+          const z = Math.round((sz + uz * d + ux * offset) * 10) / 10;
+          if (avoid.some((p) => Math.hypot(p.x - x, p.z - z) < 12)) continue;
+          const value = score(x, z);
+          if (value > bestScore) {
+            best = { x, z };
+            bestScore = value;
+          }
+        }
+      return best;
+    }
+    const flat = findStation(20, 38, (x, z) => -measureTransect(heightAt, x, z).slopeDeg);
+    const shear = findStation(55, 98, laminaAt);
+    // Deepest shadow on the corridor: how far the local horizon rises toward the low sun.
+    const shade = findStation(
+      40,
+      110,
+      (x, z) => {
+        const sky = sunHorizon(heightAt, x, z);
+        return (
+          sky.horizonDeg -
+          sky.sunDeg -
+          Math.max(0, measureTransect(heightAt, x, z).slopeDeg - 16) * 0.4
+        );
+      },
+      [flat, shear],
+    );
+    // The most level 20 m footprint anywhere on the corridor.
+    const pad = findStation(
+      40,
+      116,
+      (x, z) =>
+        -(
+          footprintRelief(heightAt, x, z) +
+          Math.max(0, measureTransect(heightAt, x, z).slopeDeg - 6) * 0.1
+        ),
+      [flat, shear, shade],
+    );
+    // Visit in the order the corridor reaches them.
+    return [
+      { id: "P01-FLAT", label: "PLAIN TRANSECT", title: "완만한 지표", measure: "slope", ...flat },
+      { id: "P01-SHADE", label: "RIDGE SHADOW", title: "능선 그늘", measure: "sun", ...shade },
+      { id: "P01-SHEAR", label: "SHEAR LAMINAE", title: "전단층", measure: "shear", ...shear },
+      {
+        id: "P01-PAD",
+        label: "FACILITY FOOTPRINT",
+        title: "설비 부지",
+        measure: "footprint",
+        ...pad,
+      },
+    ]
+      .sort((a, b) => Math.hypot(a.x - sx, a.z - sz) - Math.hypot(b.x - sx, b.z - sz))
+      .map((site, order) => ({
+        ...site,
+        order,
+        radius: 3.5,
+        body: "terra",
+        planet: "PLANET 01",
+        world: "SHEAR WORLD",
+      }));
   }
-  finishEarly() { this.closed = true; this.event = null; }
-  snapshot() {
-    return { kind: "surface-transect", observations: this.observations.map(row => ({ ...row })),
-      selectedId: this.selectedId, status: this.selectedId ? "observed" : this.closed && !this.count ? "skipped" : "partial" };
+  const SURFACE_SITE_LABELS = Object.freeze({
+    "P01-FLAT": "PLAIN TRANSECT",
+    "P01-SHADE": "RIDGE SHADOW",
+    "P01-SHEAR": "SHEAR LAMINAE",
+    "P01-PAD": "FACILITY FOOTPRINT",
+  });
+
+  function readSurfaceSurvey(value) {
+    if (value?.kind !== "surface-transect" || !Array.isArray(value.observations)) return null;
+    const observations = [];
+    const ids = Object.keys(SURFACE_SITE_LABELS);
+    for (const id of ids) {
+      const source = value.observations.find((entry) => entry?.id === id);
+      if (
+        source &&
+        [source.x, source.z, source.slopeDeg, source.roughnessM].every(Number.isFinite)
+      ) {
+        const { x, z, slopeDeg, roughnessM } = source;
+        const row = { id, label: SURFACE_SITE_LABELS[id], x, z, slopeDeg, roughnessM };
+        for (const key of ["laminaM", "horizonDeg", "sunDeg", "insolation", "reliefM"])
+          if (Number.isFinite(source[key])) row[key] = source[key];
+        if (typeof source.sunlit === "boolean") row.sunlit = source.sunlit;
+        observations.push(row);
+      }
+    }
+    const selectedId =
+      observations.length === ids.length && observations.some((s) => s.id === value.selectedId)
+        ? value.selectedId
+        : null;
+    const status = selectedId
+      ? "observed"
+      : value.status === "skipped" && !observations.length
+        ? "skipped"
+        : "partial";
+    return { kind: "surface-transect", observations, selectedId, status };
   }
-}
+
+  class SurfaceTransect {
+    constructor(stations, heightAt, group, laminaAt = () => 0) {
+      this.stations = stations;
+      this.heightAt = heightAt;
+      this.laminaAt = laminaAt;
+      this.group = group;
+      this.reset();
+    }
+    reset(saved = null) {
+      const state = readSurfaceSurvey(saved);
+      this.observations = state?.observations ?? [];
+      this.selectedId = state?.selectedId ?? null;
+      this.closed = !!this.selectedId || state?.status === "skipped";
+      this.event = null;
+      this.reviewOpen = false;
+    }
+    get count() {
+      return this.observations.length;
+    }
+    get complete() {
+      return this.closed;
+    }
+    get target() {
+      return this.closed || !this.group.visible
+        ? null
+        : this.stations.find((site) => !this.observations.some((row) => row.id === site.id));
+    }
+    get scanFocus() {
+      return this.event?.site ?? null;
+    }
+    get scanning() {
+      return !!this.event;
+    }
+    shouldHold(position) {
+      if (this.closed) return false;
+      if (this.count === this.stations.length) return true;
+      return this.stations.some(
+        (site) =>
+          !this.observations.some((row) => row.id === site.id) &&
+          Math.hypot(position.x - site.x, position.z - site.z) <= site.radius,
+      );
+    }
+    update(v, now) {
+      if (this.closed) return null;
+      const site = this.stations.find(
+        (s) =>
+          !this.observations.some((row) => row.id === s.id) &&
+          Math.hypot(v.x - s.x, v.z - s.z) <= s.radius,
+      );
+      if (!site || Math.abs(v.speed) > 0.25) {
+        this.event = null;
+        return null;
+      }
+      if (this.event?.site !== site) this.event = { site, t0: now };
+      if (now - this.event.t0 < 1500) return null;
+      const row = {
+        id: site.id,
+        label: site.label,
+        x: Number(v.x.toFixed(2)),
+        z: Number(v.z.toFixed(2)),
+        ...measureSurfaceSite(site, this.heightAt, this.laminaAt, v.x, v.z),
+      };
+      this.observations.push(row);
+      this.event = null;
+      return row;
+    }
+    select(id) {
+      if (
+        this.count !== this.stations.length ||
+        this.closed ||
+        !this.observations.some((row) => row.id === id)
+      )
+        return false;
+      this.selectedId = id;
+      this.closed = true;
+      return true;
+    }
+    finishEarly() {
+      this.closed = true;
+      this.event = null;
+    }
+    snapshot() {
+      return {
+        kind: "surface-transect",
+        observations: this.observations.map((row) => ({ ...row })),
+        selectedId: this.selectedId,
+        status: this.selectedId ? "observed" : this.closed && !this.count ? "skipped" : "partial",
+      };
+    }
+  }
 
   function veff(r) {
     let rc = Math.max(r, BH.rs);
     return -BH.M / rc + (BH.L2 * 0.5) / (rc * rc) - (BH.M * BH.L2) / (rc * rc * rc);
   }
-  function shearLaminaCPU(x, z,
+  function shearLaminaCPU(
+    x,
+    z,
     wa = fbm2(x * T2.warpFreq + T2.warpOffA, z * T2.warpFreq + T2.warpOffA, T2.warpOct) - 0.5,
     qx = x + wa * T2.warpAmp,
-    qz = z + (fbm2(x * T2.warpFreq + T2.warpOffB, z * T2.warpFreq + T2.warpOffB, T2.warpOct) - 0.5) * T2.warpAmp,
-    r = Math.hypot(x, z)) {
+    qz = z +
+      (fbm2(x * T2.warpFreq + T2.warpOffB, z * T2.warpFreq + T2.warpOffB, T2.warpOct) - 0.5) *
+        T2.warpAmp,
+    r = Math.hypot(x, z),
+  ) {
     const shearPhase = r * T2.shearRadial + qx * T2.shearX + qz * T2.shearZ + wa * T2.shearWarp;
     const window = smoothstep4(120, 220, r) * (1 - smoothstep4(680, 820, r));
     return Math.abs(Math.sin(shearPhase)) ** T2.shearExp * T2.shearAmp * window;
@@ -68792,11 +71130,13 @@ class SurfaceTransect {
       const height = float2(0).toVar();
       If2(uWorldGranite.greaterThan(0.5), () => {
         height.assign(graniteGPU(p));
-      }).ElseIf(uWorldMix.greaterThan(0.5), () => {
-        height.assign(desertGPU(p));
-      }).Else(() => {
-        height.assign(terraHeightGPU(p));
-      });
+      })
+        .ElseIf(uWorldMix.greaterThan(0.5), () => {
+          height.assign(desertGPU(p));
+        })
+        .Else(() => {
+          height.assign(terraHeightGPU(p));
+        });
       return height;
     });
   var potential = (p) => {
@@ -68896,16 +71236,9 @@ class SurfaceTransect {
               ),
             )
             .mul(float2(1).sub(waterCore)),
-          hydrated = mix2(
-            fused,
-            vec32(...BODY02_WATER_SITE.visual.thermalTint),
-            waterCore.mul(uHydrationReading.mul(0.64).add(0.14)),
-          ),
-          desert = mix2(
-            hydrated,
-            vec32(...BODY02_WATER_SITE.visual.saltTint),
-            waterHalo.mul(uHydrationReading.mul(0.37).add(0.11)),
-          )
+          // Wind-shadow site: damp fines, a salt crust splitting into polygons, efflorescence (NATURAL, 2026-12-11).
+          hydrated = NATURAL.wetFines(fused, p, detail, slope),
+          desert = hydrated
             .mul(float2(0.975).add(mix2(float2(0.5), windBand, detail).mul(0.025).mul(loose)))
             .mul(float2(0.94).add(mix2(float2(0.5), grain(p.mul(0.72)), detail).mul(0.06))),
           granitePattern = geologyNoise2(p.mul(0.033).add(122.6), 3),
@@ -68946,8 +71279,10 @@ class SurfaceTransect {
           float2(1.24),
           uWorldGranite,
         ),
-        direct = ndl.mul(directStrength.mul(float2(1).sub(shadow3.mul(0.94)))),
-        bounce = ambient.mul(float2(1).sub(shadow3.mul(0.72))),
+        direct = ndl
+          .mul(directStrength.mul(float2(1).sub(shadow3.mul(0.94))))
+          .mul(AEOLIAN.sunT(worldPos2)),
+        bounce = ambient.mul(float2(1).sub(shadow3.mul(0.72))).mul(AEOLIAN.skyT(worldPos2)),
         lit = albedo.mul(direct.add(bounce)),
         band = saturate2(float2(1).sub(abs2(ndl.sub(0.055)).mul(16)));
       return lit.add(
@@ -69148,12 +71483,11 @@ class SurfaceTransect {
         for (
           old && this.coarse.delete(key3), this.coarse.set(key3, sample3);
           this.coarse.size > this.coarseLimit;
-
         )
           this.coarse.delete(this.coarse.keys().next().value);
       }
       enforceBudget() {
-        for (; this.cells.size > this.detailLimit; ) {
+        for (; this.cells.size > this.detailLimit;) {
           let key3 = this.cells.keys().next().value,
             cell = this.cells.get(key3);
           (this.cells.delete(key3), this.compress(cell));
@@ -69658,9 +71992,9 @@ class SurfaceTransect {
           gz = ((v.z % grid) + grid) % grid,
           step3 = grid * k,
           gridX = cx - gx * k;
-        for (; gridX > mx; ) gridX -= step3;
+        for (; gridX > mx;) gridX -= step3;
         let gridY = cy - gz * k;
-        for (; gridY > my; ) gridY -= step3;
+        for (; gridY > my;) gridY -= step3;
         for (let x = gridX; x < mx + mw; x += step3)
           (c.beginPath(), c.moveTo(x, my), c.lineTo(x, my + mh), c.stroke());
         for (let y = gridY; y < my + mh; y += step3)
@@ -70642,36 +72976,66 @@ class SurfaceTransect {
         },
       },
     ]);
-// Preserve measured values across the interplanetary handoff without copying image data.
-function candidateEvidence(missions = {}) {
-  const survey = {};
-  const kinds = { terra: "surface-transect", desert: "spectral-comparison", granite: "bedrock-survey" };
-  for (const [body, kind] of Object.entries(kinds)) {
-    const entry = missions?.[body];
-    const rows = [];
-    if (entry?.kind === kind && Array.isArray(entry.observations)) {
-      for (const item of entry.observations) {
-        if (!item || typeof item.id !== "string" || !Number.isFinite(item.x) || !Number.isFinite(item.z) ||
-            rows.some((row) => row.id === item.id)) continue;
-        const row = { id: item.id, x: item.x, z: item.z };
-        if (typeof item.label === "string") row.label = item.label.slice(0, 140);
-        for (const key of ["slopeDeg", "roughnessM", "bandDepth", "horizonDeg", "sunDeg", "insolation", "reliefM", "laminaM", "longestTraceM", "traceGaps"]) {
-          if (Number.isFinite(item[key])) row[key] = item[key];
+  // Preserve measured values across the interplanetary handoff without copying image data.
+  function candidateEvidence(missions = {}) {
+    const survey = {};
+    const kinds = {
+      terra: "surface-transect",
+      desert: "spectral-comparison",
+      granite: "bedrock-survey",
+    };
+    for (const [body, kind] of Object.entries(kinds)) {
+      const entry = missions?.[body];
+      const rows = [];
+      if (entry?.kind === kind && Array.isArray(entry.observations)) {
+        for (const item of entry.observations) {
+          if (
+            !item ||
+            typeof item.id !== "string" ||
+            !Number.isFinite(item.x) ||
+            !Number.isFinite(item.z) ||
+            rows.some((row) => row.id === item.id)
+          )
+            continue;
+          const row = { id: item.id, x: item.x, z: item.z };
+          if (typeof item.label === "string") row.label = item.label.slice(0, 140);
+          for (const key of [
+            "slopeDeg",
+            "roughnessM",
+            "bandDepth",
+            "horizonDeg",
+            "sunDeg",
+            "insolation",
+            "reliefM",
+            "laminaM",
+            "longestTraceM",
+            "traceGaps",
+          ]) {
+            if (Number.isFinite(item[key])) row[key] = item[key];
+          }
+          rows.push(row);
+          if (rows.length === 6) break;
         }
-        rows.push(row);
-        if (rows.length === 6) break;
       }
+      const selectedId = rows.some((row) => row.id === entry?.selectedId) ? entry.selectedId : null;
+      const required = { terra: 4, desert: 6, granite: 5 }[body];
+      const finished =
+        body === "desert" ? rows.length >= required : selectedId && rows.length >= required;
+      const status =
+        finished && entry?.status === "observed"
+          ? "observed"
+          : rows.length
+            ? "partial"
+            : "unrecorded";
+      survey[body] = { kind, status, observations: rows, selectedId };
     }
-    const selectedId = rows.some((row) => row.id === entry?.selectedId) ? entry.selectedId : null;
-    const required = { terra: 4, desert: 6, granite: 5 }[body];
-    const finished = body === "desert" ? rows.length >= required : selectedId && rows.length >= required;
-    const status = finished && entry?.status === "observed" ? "observed" : rows.length ? "partial" : "unrecorded";
-    survey[body] = { kind, status, observations: rows, selectedId };
+    return { protocol: "surface-comparison", survey };
   }
-  return { protocol: "surface-comparison", survey };
-}
   function previousSurveyReady(e) {
-    if (e?.protocol === "surface-comparison") return ["terra", "desert", "granite"].every((body) => e.survey?.[body]?.status === "observed");
+    if (e?.protocol === "surface-comparison")
+      return ["terra", "desert", "granite"].every(
+        (body) => e.survey?.[body]?.status === "observed",
+      );
     return (
       !!e &&
       Array.isArray(e.samples) &&
@@ -70700,8 +73064,11 @@ function candidateEvidence(missions = {}) {
     } catch {}
   }
   function prepareCandidate(seed, ledger, environment, geology, missions) {
-    let evidence = missions ? candidateEvidence(missions) : { samples: ledger.samples, water: ledger.water, geology };
-    if (!missions && !previousSurveyReady(evidence)) throw Error("Three completed surveys are required");
+    let evidence = missions
+      ? candidateEvidence(missions)
+      : { samples: ledger.samples, water: ledger.water, geology };
+    if (!missions && !previousSurveyReady(evidence))
+      throw Error("Three completed surveys are required");
     let s = {
       version: 1,
       seed,
@@ -70756,6 +73123,7 @@ function candidateEvidence(missions = {}) {
       Object.entries(planetPages).find(([, path]) => location.pathname.endsWith("/" + path))?.[0] ??
       "terra",
     key2 = "terra-incognita:last-planet";
+  AEOLIAN.enabled = entryPlanet === "desert";
   const freshPlanetStart = new URLSearchParams(location.search).get("fresh") === "1";
   if (freshPlanetStart) {
     try {
@@ -70811,7 +73179,9 @@ function candidateEvidence(missions = {}) {
         } catch {
           fallback = !0;
         }
-      fallback && ((globalThis.TI_GL_FALLBACK = !0), document.documentElement.classList.add("ti-gl-fallback"));
+      fallback &&
+        ((globalThis.TI_GL_FALLBACK = !0),
+        document.documentElement.classList.add("ti-gl-fallback"));
     }
     let contactOcclusion = new ContactOcclusion(),
       surfaceTraces = new SurfaceTraces(),
@@ -70848,16 +73218,33 @@ function candidateEvidence(missions = {}) {
         metric: { rs: BH.rs },
         scatter: {
           // P1 fibre width 0.0060, density x1.5 (2026-12-09): cells / sqrt(1.5) = 1.5x strands per area.
-          rings: entryPlanet === "terra" ? [
-            { r0: 0, r1: 25.5, seg: 6, cell: pick({ high: 0.085, mid: 0.125, low: 0.21 }) / Math.sqrt(1.5) },
-            { r0: 22, r1: 67.5, seg: 3, cell: pick({ high: 0.29, mid: 0.42, low: 0.7 }) / Math.sqrt(1.5) },
-            {
-              r0: 64, r1: 136, seg: 1,
-              cell: pick({ high: 0.66, mid: 1, low: 1.75 }) / Math.sqrt(1.5),
-              distantDensity: tier === "high" && new URLSearchParams(location.search).has("full")
-                ? 1 : pick({ high: 0.68, mid: 0.55, low: 0.42 }),
-            },
-          ] : [],
+          rings:
+            entryPlanet === "terra"
+              ? [
+                  {
+                    r0: 0,
+                    r1: 25.5,
+                    seg: 6,
+                    cell: pick({ high: 0.085, mid: 0.125, low: 0.21 }) / Math.sqrt(1.5),
+                  },
+                  {
+                    r0: 22,
+                    r1: 67.5,
+                    seg: 3,
+                    cell: pick({ high: 0.29, mid: 0.42, low: 0.7 }) / Math.sqrt(1.5),
+                  },
+                  {
+                    r0: 64,
+                    r1: 136,
+                    seg: 1,
+                    cell: pick({ high: 0.66, mid: 1, low: 1.75 }) / Math.sqrt(1.5),
+                    distantDensity:
+                      tier === "high" && new URLSearchParams(location.search).has("full")
+                        ? 1
+                        : pick({ high: 0.68, mid: 0.55, low: 0.42 }),
+                  },
+                ]
+              : [],
           fadeBand: 3.5,
           clumpCell: 2.35,
           minPixels: 1.3,
@@ -71105,7 +73492,7 @@ function candidateEvidence(missions = {}) {
           start: DESERT_START,
           mode: "desert",
           metric: !1,
-          storm: !1,
+          storm: !0,
           initialCharge: 0.86,
           lines: DESERT_LINES,
           survey: DESERT_SURVEY,
@@ -71130,7 +73517,7 @@ function candidateEvidence(missions = {}) {
       }),
       FIELD_ARCHIVE_STATIONS = Object.freeze({
         terra: Object.freeze(transectStations(BH.start, heightCPU, shearLaminaCPU)),
-    desert: Object.freeze([
+        desert: Object.freeze([
           Object.freeze({
             id: "P02-002",
             body: "desert",
@@ -71388,8 +73775,7 @@ function candidateEvidence(missions = {}) {
     GL_FALLBACK ||
       (renderer.backend?.isWebGPUBackend === !0 && GPU_PROFILE.supported) ||
       (await fallBackToWebGL(null), unsupported("api"), await HALT());
-    (
-      (renderer.toneMapping = ACESFilmicToneMapping),
+    ((renderer.toneMapping = ACESFilmicToneMapping),
       (renderer.toneMappingExposure = 1.02),
       captureDeviceErrors(renderer, handleGpuFault),
       window.TI_BOOT?.beat("world"));
@@ -71523,7 +73909,10 @@ function candidateEvidence(missions = {}) {
                 : null,
             )),
         (graniteField = new GraniteField(heightCPU)),
+        (graniteField.avoid = () =>
+          lander?.group?.visible ? [[lander.group.position.x, lander.group.position.z, 9.5]] : []),
         (storm = new Sandstorm(heightCPU)),
+        TEST && (window.TI_AEOLIAN = storm),
         (jetDebris = new JetDebris(heightCPU)),
         (ground = new Clipmap({
           contactOcclusion,
@@ -71533,6 +73922,7 @@ function candidateEvidence(missions = {}) {
           albedo: albedoGround(CFG.color),
           wake,
         })),
+        storm.attachGround(ground),
         (field = CFG.scatter.rings.length ? new Field(ground, { potential }) : null),
         (scatter = new Scatter(ground, field, wake, { shade: shadeBlade(CFG.color) })),
         (beam = off("beam") ? { meshes: [] } : new Beam(ground)),
@@ -71554,7 +73944,12 @@ function candidateEvidence(missions = {}) {
         (lander = new Lander(heightCPU)),
         (rover.keepOut = (vehicle, fx, fz) => landerContact(lander, vehicle, fx, fz)),
         lander.setRestorationLevel(lander.structureCount),
-        (restoration = new SurfaceTransect(FIELD_ARCHIVE_STATIONS.terra, heightCPU, new Group(), shearLaminaCPU)),
+        (restoration = new SurfaceTransect(
+          FIELD_ARCHIVE_STATIONS.terra,
+          heightCPU,
+          new Group(),
+          shearLaminaCPU,
+        )),
         (missionMemory = new MissionMemory()),
         (fieldArchive = new FieldArchive()),
         fieldArchive.registerStations([
@@ -71566,7 +73961,12 @@ function candidateEvidence(missions = {}) {
           heightAt: heightCPU,
           onComplete: beginFinalTableau,
         })),
-        (waterMission = new WaterMission(heightCPU, BODY02_WATER_SITE, recordWaterConfirmation, FIELD_ARCHIVE_STATIONS.desert)),
+        (waterMission = new WaterMission(
+          heightCPU,
+          BODY02_WATER_SITE,
+          recordWaterConfirmation,
+          FIELD_ARCHIVE_STATIONS.desert,
+        )),
         (transferFx = new ResolutionTransferFX(rover.group)),
         (matterPassage = new MatterPassage({ renderer, rover: rover.group, lander: lander.group })),
         (docking = new DockingSequence({
@@ -71580,12 +73980,22 @@ function candidateEvidence(missions = {}) {
               world === "desert" && phase === "recall"
                 ? {
                     r: 0,
-                    ko: waterMission.state === "skipped" ? "관측 종료 · 로버 복귀" : `분광 기록 ${waterMission.readings.length}곳 전송 · 물 공급원 미확인 · 로버 복귀`,
-                en: waterMission.state === "skipped" ? "SURVEY ENDED · ROVER RETURNING" : "SPECTRAL TRANSECT TRANSMITTED · ROVER RETURNING",
+                    ko:
+                      waterMission.state === "skipped"
+                        ? "관측 종료 · 로버 복귀"
+                        : `분광 기록 ${waterMission.readings.length}곳 전송 · 물 공급원 미확인 · 로버 복귀`,
+                    en:
+                      waterMission.state === "skipped"
+                        ? "SURVEY ENDED · ROVER RETURNING"
+                        : "SPECTRAL TRANSECT TRANSMITTED · ROVER RETURNING",
                   }
                 : world === "granite" && phase === "recall"
-              ? { r: 0, ko: "암반 조사 기록 전송 · 로버 복귀", en: "BEDROCK SURVEY TRANSMITTED · ROVER RETURNING" }
-              : DOCKING_LINES[phase];
+                  ? {
+                      r: 0,
+                      ko: "암반 조사 기록 전송 · 로버 복귀",
+                      en: "BEDROCK SURVEY TRANSMITTED · ROVER RETURNING",
+                    }
+                  : DOCKING_LINES[phase];
             (line && captions.force(line, now2, phase === "docked" ? 12e3 : 4600),
               phase === "recall" && (kiosk.last = now2));
           },
@@ -71661,7 +74071,10 @@ function candidateEvidence(missions = {}) {
           },
           onLandingDust: (source, now2, destination, intensity = 1) =>
             dust?.landingBurst(source, intensity),
-          onExhaust: (x, z, power, yaw, altitude) => (surfaceTraces.setBlast(x, z, power, yaw, altitude), jetDebris.blast(x, z, power)),
+          onExhaust: (x, z, power, yaw, altitude) => (
+            surfaceTraces.setBlast(x, z, power, yaw, altitude),
+            jetDebris.blast(x, z, power)
+          ),
         })),
         (shotDirector = new ShotDirector({
           camera,
@@ -71678,7 +74091,7 @@ function candidateEvidence(missions = {}) {
         (mobileControl.onIntent = (kind, now2) =>
           kind === "drive-mode" ? toggleDriveMode(now2) : enterExplorer(now2, { rear: !0 })),
         (rover.onSpace = (now2) => {
-    if (released && world === "granite") geologicalMemory.visitorDrove = false;
+          if (released && world === "granite") geologicalMemory.visitorDrove = false;
           released &&
             (enterObserver(now2, { resumeRoute: observerMayDrive() }), (kiosk.last = now2));
         }),
@@ -71732,7 +74145,10 @@ function candidateEvidence(missions = {}) {
         }
         if (
           (!e.repeat &&
-            (e.code === "Equal" || e.code === "NumpadEqual" || e.key === "=" || (e.key === "Escape" && !document.fullscreenElement)) &&
+            (e.code === "Equal" ||
+              e.code === "NumpadEqual" ||
+              e.key === "=" ||
+              (e.key === "Escape" && !document.fullscreenElement)) &&
             (e.preventDefault(), requestMissionCompletion(now2)),
           TEST && e.code === "KeyG")
         ) {
@@ -71754,18 +74170,18 @@ function candidateEvidence(missions = {}) {
       if (!released || voyage.active || docking.started || pendingArrival || finalTableau)
         return !1;
       if (world === "terra" && !restoration.complete) {
-    window.BTKSurveyReview?.close();
-    restoration.finishEarly();
-    storeSurfaceSurvey();
-  }
-  if (world === "desert" && waterMission.active && !docking.started) {
+        window.BTKSurveyReview?.close();
+        restoration.finishEarly();
+        storeSurfaceSurvey();
+      }
+      if (world === "desert" && waterMission.active && !docking.started) {
         let now22 = now2;
         waterMission.forceAcquire(now22) && (rover.flashAcquisition(now22), (kiosk.last = now22));
       }
       if (world === "granite" && geologicalMemory.active && !docking.started) {
-      skipBedrockSurvey(now2);
-    }
-    return world === "terra"
+        skipBedrockSurvey(now2);
+      }
+      return world === "terra"
         ? restoration.complete
         : world === "desert"
           ? waterMission.complete
@@ -71827,31 +74243,88 @@ function candidateEvidence(missions = {}) {
         svg.append(node);
       };
       const svg = chart(66);
-      for (const [i, text] of [[0, "1.0"], [9, "1.9"], [20, "3.0 µm"]]) {
+      for (const [i, text] of [
+        [0, "1.0"],
+        [9, "1.9"],
+        [20, "3.0 µm"],
+      ]) {
         const x = 10 + i * 10.8;
-        add(svg, "line", { x1:x, x2:x, y1:3, y2:49, stroke:"#566367", "stroke-width":0.6, "stroke-dasharray":"2 3" });
-        add(svg, "text", { x, y:62, fill:"#afc3c8", "font-size":"8", "text-anchor":"middle" }, text);
+        add(svg, "line", {
+          x1: x,
+          x2: x,
+          y1: 3,
+          y2: 49,
+          stroke: "#566367",
+          "stroke-width": 0.6,
+          "stroke-dasharray": "2 3",
+        });
+        add(
+          svg,
+          "text",
+          { x, y: 62, fill: "#afc3c8", "font-size": "8", "text-anchor": "middle" },
+          text,
+        );
       }
-      const reference = readings[0], latest = readings[readings.length - 1];
+      const reference = readings[0],
+        latest = readings[readings.length - 1];
       for (const reading of latest === reference ? [reference] : [reference, latest]) {
-        const points = reading.reflectance.map((v,i) => `${10 + i * 10.8},${(48 - (v - 0.20) * 100).toFixed(2)}`).join(" ");
-        add(svg, "polyline", { points, fill:"none", stroke:reading === reference ? "#c8cdd1" : "#8de6ed", "stroke-width":1.6,
-          "stroke-dasharray":reading === reference ? "4 2" : "none" });
+        const points = reading.reflectance
+          .map((v, i) => `${10 + i * 10.8},${(48 - (v - 0.2) * 100).toFixed(2)}`)
+          .join(" ");
+        add(svg, "polyline", {
+          points,
+          fill: "none",
+          stroke: reading === reference ? "#c8cdd1" : "#8de6ed",
+          "stroke-width": 1.6,
+          "stroke-dasharray": reading === reference ? "4 2" : "none",
+        });
       }
       // Band depth at each stop, ridge on the left and wind shadow on the right.
       const profile = chart(34);
       profile.classList.add("profile");
       const step = 226 / Math.max(1, sites.length - 1);
-      add(profile, "line", { x1:10, x2:236, y1:24.5, y2:24.5, stroke:"#566367", "stroke-width":0.6 });
+      add(profile, "line", {
+        x1: 10,
+        x2: 236,
+        y1: 24.5,
+        y2: 24.5,
+        stroke: "#566367",
+        "stroke-width": 0.6,
+      });
       sites.forEach((site, index) => {
-        const x = 10 + index * step, reading = readings[index];
+        const x = 10 + index * step,
+          reading = readings[index];
         const h = reading ? Math.max(1, Math.min(20, reading.bandDepth * 64)) : 0;
         reading
-          ? add(profile, "rect", { x:x - 3, y:24 - h, width:6, height:h, fill:index === readings.length - 1 ? "#8de6ed" : "#7d9396" })
-          : add(profile, "rect", { x:x - 2.5, y:20.5, width:5, height:3.5, fill:"none", stroke:"#566367", "stroke-width":0.6 });
+          ? add(profile, "rect", {
+              x: x - 3,
+              y: 24 - h,
+              width: 6,
+              height: h,
+              fill: index === readings.length - 1 ? "#8de6ed" : "#7d9396",
+            })
+          : add(profile, "rect", {
+              x: x - 2.5,
+              y: 20.5,
+              width: 5,
+              height: 3.5,
+              fill: "none",
+              stroke: "#566367",
+              "stroke-width": 0.6,
+            });
       });
-      add(profile, "text", { x:10, y:33, fill:"#afc3c8", "font-size":"7.5" }, sites[0]?.title ?? "");
-      add(profile, "text", { x:236, y:33, fill:"#afc3c8", "font-size":"7.5", "text-anchor":"end" }, sites[sites.length - 1]?.title ?? "");
+      add(
+        profile,
+        "text",
+        { x: 10, y: 33, fill: "#afc3c8", "font-size": "7.5" },
+        sites[0]?.title ?? "",
+      );
+      add(
+        profile,
+        "text",
+        { x: 236, y: 33, fill: "#afc3c8", "font-size": "7.5", "text-anchor": "end" },
+        sites[sites.length - 1]?.title ?? "",
+      );
       const caption = document.createElement("figcaption");
       caption.textContent = `모의 반사 스펙트럼 · 1.9 µm 흡수대 · ${readings.length}/${sites.length}`;
       const legend = document.createElement("div");
@@ -71868,7 +74341,12 @@ function candidateEvidence(missions = {}) {
       panel.replaceChildren(caption, svg, profile, legend);
       panel.hidden = false;
       clearTimeout(panel.hideTimer);
-      panel.hideTimer = setTimeout(() => { panel.hidden = true; }, readings.length === sites.length ? 9200 : 6000);
+      panel.hideTimer = setTimeout(
+        () => {
+          panel.hidden = true;
+        },
+        readings.length === sites.length ? 9200 : 6000,
+      );
     }
 
     // How far the hydration signal reaches: the farthest stop, measured from the strongest
@@ -71876,10 +74354,11 @@ function candidateEvidence(missions = {}) {
     function waterExtent(readings) {
       if (readings.length < 2) return null;
       const reference = readings[0].bandDepth;
-      const peak = readings.reduce((best, row) => row.bandDepth > best.bandDepth ? row : best);
+      const peak = readings.reduce((best, row) => (row.bandDepth > best.bandDepth ? row : best));
       let extentM = 0;
       for (const row of readings)
-        if (row.bandDepth >= reference * 2) extentM = Math.max(extentM, Math.hypot(row.x - peak.x, row.z - peak.z));
+        if (row.bandDepth >= reference * 2)
+          extentM = Math.max(extentM, Math.hypot(row.x - peak.x, row.z - peak.z));
       return { reference, peak, extentM };
     }
 
@@ -71890,30 +74369,52 @@ function candidateEvidence(missions = {}) {
       const status = skipped ? "skipped" : completed ? "observed" : "partial";
       const extent = completed ? waterExtent(observations) : null;
       const mission = {
-        kind: "spectral-comparison", status, observations, strongerStationId: extent?.peak.id ?? null,
-        stationsRequired: waterMission.sites.length, signalExtentM: extent ? Number(extent.extentM.toFixed(1)) : null,
-        wavelengthStartMicron: 1, wavelengthStepMicron: 0.1,
-        instrument: "SIMULATED SURFACE REFLECTANCE", liquidWater: "UNCONFIRMED", waterSupply: completed ? "UNCONFIRMED" : null,
+        kind: "spectral-comparison",
+        status,
+        observations,
+        strongerStationId: extent?.peak.id ?? null,
+        stationsRequired: waterMission.sites.length,
+        signalExtentM: extent ? Number(extent.extentM.toFixed(1)) : null,
+        wavelengthStartMicron: 1,
+        wavelengthStepMicron: 0.1,
+        instrument: "SIMULATED SURFACE REFLECTANCE",
+        liquidWater: "UNCONFIRMED",
+        waterSupply: completed ? "UNCONFIRMED" : null,
       };
       if (reading) {
-        const station = FIELD_ARCHIVE_STATIONS.desert.find(item => item.id === reading.id);
-        fieldArchive.recordData(station, { ...reading, instrument: mission.instrument,
-          wavelengthStartMicron: 1, wavelengthStepMicron: 0.1, liquidWater: mission.liquidWater }, now);
+        const station = FIELD_ARCHIVE_STATIONS.desert.find((item) => item.id === reading.id);
+        fieldArchive.recordData(
+          station,
+          {
+            ...reading,
+            instrument: mission.instrument,
+            wavelengthStartMicron: 1,
+            wavelengthStepMicron: 0.1,
+            liquidWater: mission.liquidWater,
+          },
+          now,
+        );
         showYardangSpectra(observations);
       }
       fieldArchive.setMission("desert", mission);
       if (completed) missionMemory.recordWater({ complete: true, site: BODY02_WATER_SITE });
       if (skipped) missionMemory.recordWater(null);
       const total = waterMission.sites.length;
-      const site = reading ? waterMission.sites.find(item => item.stationId === reading.id) : null;
+      const site = reading
+        ? waterMission.sites.find((item) => item.stationId === reading.id)
+        : null;
       const next = waterMission.site;
       const reach = Math.max(1, Math.round(extent?.extentM ?? 0));
-      const ko = skipped ? "탐사 종료 · 관측한 지점의 기록만 전송합니다" : completed
-        ? `수화 신호는 ${extent?.peak.id === "P02-007" ? "바람그늘" : "한 지점"} 반경 약 ${reach} m 안에서만 강함 · 정착에 쓸 물은 미확인`
-        : `${site?.title ?? "분광"} 기록 · 흡수대 깊이 ${((reading?.bandDepth ?? 0) * 100).toFixed(1)}% · 다음 ${next.title}`;
-      const en = skipped ? "SURVEY ENDED · AVAILABLE RECORDS ONLY" : completed
-        ? `HYDRATION SIGNAL CONFINED TO ${reach} M · WATER SUPPLY UNCONFIRMED`
-        : `${site?.label ?? "SPECTRUM"} RECORDED · ${observations.length}/${total}`;
+      const ko = skipped
+        ? "탐사 종료 · 관측한 지점의 기록만 전송합니다"
+        : completed
+          ? `수화 신호는 ${extent?.peak.id === "P02-007" ? "바람그늘" : "한 지점"} 반경 약 ${reach} m 안에서만 강함 · 정착에 쓸 물은 미확인`
+          : `${site?.title ?? "분광"} 기록 · 흡수대 깊이 ${((reading?.bandDepth ?? 0) * 100).toFixed(1)}% · 다음 ${next.title}`;
+      const en = skipped
+        ? "SURVEY ENDED · AVAILABLE RECORDS ONLY"
+        : completed
+          ? `HYDRATION SIGNAL CONFINED TO ${reach} M · WATER SUPPLY UNCONFIRMED`
+          : `${site?.label ?? "SPECTRUM"} RECORDED · ${observations.length}/${total}`;
       captions.force({ r: 0, ko, en }, now, completed ? 6200 : 4200);
       kiosk.last = now;
     }
@@ -71924,14 +74425,20 @@ function candidateEvidence(missions = {}) {
       const stored = archive?.kind === "bedrock-survey" ? archive.observations : [];
       const valid = [];
       for (const site of survey.model.sites.slice(0, saved.geological)) {
-        const item = stored?.find(s => s.id === site.archiveId && s.x === site.x && s.z === site.z);
+        const item = stored?.find(
+          (s) => s.id === site.archiveId && s.x === site.x && s.z === site.z,
+        );
         if (!item) break;
         valid.push(item);
       }
       survey.bedrockObservations = valid;
       survey.visitorDrove = saved.bedrockVisitor === true || saved.mode === "explorer";
       survey.restoreProgress(valid.length, now);
-      if (valid.length === survey.model.sites.length && archive.status === "observed" && valid.some(o => o.id === archive.selectedId))
+      if (
+        valid.length === survey.model.sites.length &&
+        archive.status === "observed" &&
+        valid.some((o) => o.id === archive.selectedId)
+      )
         finishBedrockReview(archive.selectedId, now);
     }
     function bedrockReport() {
@@ -71948,33 +74455,63 @@ function candidateEvidence(missions = {}) {
       const survey = geologicalMemory;
       const site = survey.target;
       // Save the observer's actual field of view midway through the stationary scan.
-      if (site && survey.event && now - survey.event.t0 >= site.scanHoldMs * 0.55 && survey.siteFrame?.start !== survey.event.t0) {
-        const profile = fieldArchive.data.stations.find(s => s.id === site.archiveId)?.capture;
+      if (
+        site &&
+        survey.event &&
+        now - survey.event.t0 >= site.scanHoldMs * 0.55 &&
+        survey.siteFrame?.start !== survey.event.t0
+      ) {
+        const profile = fieldArchive.data.stations.find((s) => s.id === site.archiveId)?.capture;
         const photo = captureArchiveFrame(profile);
-        survey.siteFrame = { start: survey.event.t0, id: site.archiveId, photo, x: rover.pos.x, z: rover.pos.z, heading: rover.heading, shot: shotDirector.rendered };
+        survey.siteFrame = {
+          start: survey.event.t0,
+          id: site.archiveId,
+          photo,
+          x: rover.pos.x,
+          z: rover.pos.z,
+          heading: rover.heading,
+          shot: shotDirector.rendered,
+        };
       }
       const index = survey.bedrockObservations.length;
       if (index >= survey.current) return;
       const visited = survey.model.sites[index];
       // A replayed count or a key shortcut is never a field photograph.
-      const station = fieldArchive.data.stations.find(s => s.id === visited.archiveId);
-      if (!station || Math.hypot(rover.pos.x - visited.x, rover.pos.z - visited.z) > visited.scanRadius) return;
+      const station = fieldArchive.data.stations.find((s) => s.id === visited.archiveId);
+      if (
+        !station ||
+        Math.hypot(rover.pos.x - visited.x, rover.pos.z - visited.z) > visited.scanRadius
+      )
+        return;
       const frame = survey.siteFrame?.id === station.id ? survey.siteFrame : null;
       const observation = {
-        id: station.id, label: visited.objective, x: visited.x, z: visited.z,
-        longestTraceM: visited.longestTraceM, traceGaps: visited.traceGaps,
-        elements: [...visited.elements], reflectance: visited.reflectance,
-        slopeDeg: visited.slopeDeg, frameCaptured: false,
+        id: station.id,
+        label: visited.objective,
+        x: visited.x,
+        z: visited.z,
+        longestTraceM: visited.longestTraceM,
+        traceGaps: visited.traceGaps,
+        elements: [...visited.elements],
+        reflectance: visited.reflectance,
+        slopeDeg: visited.slopeDeg,
+        frameCaptured: false,
       };
       const photo = frame?.photo ?? captureArchiveFrame(station.capture);
       observation.frameCaptured = !!photo?.image;
       const record = fieldArchive.recordData(station, observation, now);
       if (record) {
         Object.assign(record, {
-          x: station.x, z: station.z, label: station.label,
-          image: photo?.image ?? null, imageWidth: photo?.width ?? 0, imageHeight: photo?.height ?? 0,
-          capture: station.capture, capturePosition: { x: frame?.x ?? rover.pos.x, z: frame?.z ?? rover.pos.z },
-          heading: frame?.heading ?? rover.heading, shot: frame?.shot ?? shotDirector.rendered, capturedAt: now,
+          x: station.x,
+          z: station.z,
+          label: station.label,
+          image: photo?.image ?? null,
+          imageWidth: photo?.width ?? 0,
+          imageHeight: photo?.height ?? 0,
+          capture: station.capture,
+          capturePosition: { x: frame?.x ?? rover.pos.x, z: frame?.z ?? rover.pos.z },
+          heading: frame?.heading ?? rover.heading,
+          shot: frame?.shot ?? shotDirector.rendered,
+          capturedAt: now,
         });
       }
       survey.bedrockObservations.push(observation);
@@ -71986,32 +74523,52 @@ function candidateEvidence(missions = {}) {
     function finishBedrockReview(selectedId, now) {
       const survey = geologicalMemory;
       survey.followUpId = selectedId;
-      survey.surveyStatus = selectedId ? "observed" : survey.bedrockObservations.length ? "partial" : "skipped";
+      survey.surveyStatus = selectedId
+        ? "observed"
+        : survey.bedrockObservations.length
+          ? "partial"
+          : "skipped";
       survey.state = "complete";
       survey.event = null;
       finalTableau.phase = "survey-hold";
       finalTableau.t0 = now;
       fieldArchive.setMission("granite", bedrockReport());
-      captions.force(selectedId
-        ? { r: 0, ko: "후속 지반 조사 좌표 전송 · 설비 하중 지지 미확인 · 로버 복귀", en: "FOLLOW-UP SITE SENT · LOAD-BEARING ROCK UNCONFIRMED · ROVER RETURNING" }
-        : { r: 0, ko: "현재까지의 관측 기록 전송 · 로버 복귀", en: "AVAILABLE FIELD RECORDS TRANSMITTED · ROVER RETURNING" },
-        now, 2600);
+      captions.force(
+        selectedId
+          ? {
+              r: 0,
+              ko: "후속 지반 조사 좌표 전송 · 설비 하중 지지 미확인 · 로버 복귀",
+              en: "FOLLOW-UP SITE SENT · LOAD-BEARING ROCK UNCONFIRMED · ROVER RETURNING",
+            }
+          : {
+              r: 0,
+              ko: "현재까지의 관측 기록 전송 · 로버 복귀",
+              en: "AVAILABLE FIELD RECORDS TRANSMITTED · ROVER RETURNING",
+            },
+        now,
+        2600,
+      );
     }
     function reviewBedrockSites() {
       const survey = geologicalMemory;
       const observations = survey.bedrockObservations;
       if (observations.length !== survey.model.sites.length || finalTableau.reviewShown) return;
-      const options = observations.map(site => ({
-        id: site.id, label: site.label,
+      const options = observations.map((site) => ({
+        id: site.id,
+        label: site.label,
         detail: `X ${site.x.toFixed(1)} / Z ${site.z.toFixed(1)} · 연속 구간 ${site.longestTraceM.toFixed(1)} m · 끊김 ${site.traceGaps}곳`,
-        image: site.frameCaptured ? fieldArchive.data.records.find(record => record.id === site.id)?.image : null,
+        image: site.frameCaptured
+          ? fieldArchive.data.records.find((record) => record.id === site.id)?.image
+          : null,
       }));
       const auto = !survey.visitorDrove && experienceMode === "observer";
       finalTableau.reviewShown = window.BTKSurveyReview.choose({
         title: "어느 암반을 더 조사할까요?",
-        detail: "다섯 노두의 사진에서 균열이 이어지거나 끊기는 모습을 비교하고 후속 조사 지점을 선택하세요.\n설비 하중을 받칠 균열 없는 암반은 아직 확인되지 않았습니다.",
-        options, autoId: auto ? options[0].id : undefined,
-        onSelect: id => finishBedrockReview(id, performance.now()),
+        detail:
+          "다섯 노두의 사진에서 균열이 이어지거나 끊기는 모습을 비교하고 후속 조사 지점을 선택하세요.\n설비 하중을 받칠 균열 없는 암반은 아직 확인되지 않았습니다.",
+        options,
+        autoId: auto ? options[0].id : undefined,
+        onSelect: (id) => finishBedrockReview(id, performance.now()),
       });
     }
     function beginFinalTableau(_memory, now) {
@@ -72047,7 +74604,10 @@ function candidateEvidence(missions = {}) {
       if (finalTableau.phase === "complete" && !finalTableau.requested) {
         finalTableau.requested = true;
         finalTableau.phase = "departure";
-        voyage.start({ key: "candidate", id: "PLANET 04", label: "CANDIDATE BASIN", start: [-1456, 3190] }, now);
+        voyage.start(
+          { key: "candidate", id: "PLANET 04", label: "CANDIDATE BASIN", start: [-1456, 3190] },
+          now,
+        );
       }
     }
     function transferDestination(transfer) {
@@ -72071,11 +74631,11 @@ function candidateEvidence(missions = {}) {
           fieldArchive.data.missions,
         ));
       let transit = beginTransfer(
-          window.UNIVERSE_SEED,
-          planetState.departure(world, power.charge),
-          "granite",
-          "candidate",
-        );
+        window.UNIVERSE_SEED,
+        planetState.departure(world, power.charge),
+        "granite",
+        "candidate",
+      );
       location.assign(transferDestination(transit).href);
     }
     function observerMayDrive() {
@@ -72095,7 +74655,7 @@ function candidateEvidence(missions = {}) {
         rover.scriptedDrive = null;
         rover.missionHold = !1;
       }
-    if (world === "granite") geologicalMemory.visitorDrove = true;
+      if (world === "granite") geologicalMemory.visitorDrove = true;
       let changed = experienceMode !== "explorer";
       return (
         (experienceMode = "explorer"),
@@ -72139,7 +74699,8 @@ function candidateEvidence(missions = {}) {
       );
     }
     function toggleDriveMode(now2 = performance.now()) {
-  if (world === "granite" && experienceMode === "explorer" && !authoredExperienceLock()) geologicalMemory.visitorDrove = false;
+      if (world === "granite" && experienceMode === "explorer" && !authoredExperienceLock())
+        geologicalMemory.visitorDrove = false;
       return !released || authoredExperienceLock()
         ? !1
         : experienceMode === "explorer"
@@ -72173,7 +74734,9 @@ function candidateEvidence(missions = {}) {
       if (driveModeControl.disabled !== locked) driveModeControl.disabled = locked;
       setControlAttribute(driveModeControl, "aria-disabled", String(locked));
       setControlAttribute(
-        driveModeControl, "aria-hidden", String(!released && !location.search.includes("embed")),
+        driveModeControl,
+        "aria-hidden",
+        String(!released && !location.search.includes("embed")),
       );
       setControlAttribute(
         driveModeControl,
@@ -72193,9 +74756,15 @@ function candidateEvidence(missions = {}) {
       }
       if (cameraControl) {
         setControlAttribute(
-          cameraControl, "data-camera-state", shotDirector.manualShot ? "manual" : "auto",
+          cameraControl,
+          "data-camera-state",
+          shotDirector.manualShot ? "manual" : "auto",
         );
-        setControlAttribute(cameraControl, "aria-label", `카메라 시점 이동 · 현재 ${shotDirector.label}`);
+        setControlAttribute(
+          cameraControl,
+          "aria-label",
+          `카메라 시점 이동 · 현재 ${shotDirector.label}`,
+        );
         if (cameraControl.disabled !== locked) cameraControl.disabled = locked;
       }
     }
@@ -72221,7 +74790,14 @@ function candidateEvidence(missions = {}) {
       hud.set("backend", `WebGPU · without ${disabledSubsystems.join(", ")}`, !0);
     let START_HEADING = Math.atan2(BH.start[0], BH.start[1]);
     (rover.reset(BH.start[0], BH.start[1], START_HEADING),
-      lander.place(BH.start[0], BH.start[1], START_HEADING, !0, entryPlanet === "terra" ? findTerraLandingSite : null),
+      lander.place(
+        BH.start[0],
+        BH.start[1],
+        START_HEADING,
+        !0,
+        entryPlanet === "terra" ? findTerraLandingSite : null,
+      ),
+      entryPlanet === "terra" && field?.centreOn(lander.group.position.x, lander.group.position.z),
       surfaceTraces.stamp(lander, heightCPU),
       (rover.auto = !1),
       rover.setViewMode("rear"),
@@ -72255,6 +74831,8 @@ function candidateEvidence(missions = {}) {
         lens: !!lens,
         performance: archiveMode ? archivePacer.snapshot() : null,
         scatter: scatter?.stats,
+        colony: field?.colony,
+        granite: graniteField?.stats,
       })),
       (window.TI_AUDIO = () => ambient.snapshot()),
       TEST &&
@@ -72307,11 +74885,17 @@ function candidateEvidence(missions = {}) {
         idleFor: experienceMode === "explorer" ? performance.now() - lastExplorerIntent : 0,
         manualPersistent: !0,
       })));
-    ((window.TI_ANOMALIES = () => restoration.stations.map(site => ({ ...site, distance: Math.hypot(rover.pos.x-site.x, rover.pos.z-site.z) }))),
+    ((window.TI_ANOMALIES = () =>
+      restoration.stations.map((site) => ({
+        ...site,
+        distance: Math.hypot(rover.pos.x - site.x, rover.pos.z - site.z),
+      }))),
       (window.TI_SURFACE = () => restoration.snapshot()),
       (window.TI_WATER = () => ({
         ...waterMission.snapshot(),
-        x: waterMission.site.x, y: heightCPU(waterMission.site.x, waterMission.site.z), z: waterMission.site.z,
+        x: waterMission.site.x,
+        y: heightCPU(waterMission.site.x, waterMission.site.z),
+        z: waterMission.site.z,
       })),
       (window.TI_MEMORY = () => ({
         ledger: missionMemory.snapshot(),
@@ -72346,38 +74930,78 @@ function candidateEvidence(missions = {}) {
             const next = PLANETS[world]?.next;
             return next ? voyage.start(PLANETS[next], performance.now()) : !1;
           },
-          keep: () => ({ ...landerClearance(lander, rover), docking: docking.phase, voyage: voyage.phase, auto: rover.auto, grounded: landerGrounded(lander), lander: [lander.group.position.x, lander.group.position.z, lander.group.rotation.y], rover: [rover.pos.x, rover.pos.z, rover.heading, rover.speed] }),
-          keepDrive: (throttle = null, steer = 0) => ((rover.scriptedDrive = throttle == null ? null : { throttle, steer }), !0),
+          keep: () => ({
+            ...landerClearance(lander, rover),
+            docking: docking.phase,
+            voyage: voyage.phase,
+            auto: rover.auto,
+            grounded: landerGrounded(lander),
+            lander: [lander.group.position.x, lander.group.position.z, lander.group.rotation.y],
+            rover: [rover.pos.x, rover.pos.z, rover.heading, rover.speed],
+          }),
+          keepDrive: (throttle = null, steer = 0) => (
+            (rover.scriptedDrive = throttle == null ? null : { throttle, steer }),
+            !0
+          ),
           keepRecall: () => docking.start(performance.now(), { physicalReturn: !0 }),
           keepPlace: (lx, lz, toward = null) => {
             let p = lander.dockingPoint(lz, lx),
               h = toward ? Math.atan2(p.x - toward[0], p.z - toward[1]) : rover.heading;
             return (rover.teleport(p.x, p.z, h), (rover.speed = 0), landerClearance(lander, rover));
           },
-          hatch: () => ({ phase: voyage.phase, ms: performance.now() - voyage.t0, ramp: lander.dock.progress, hold: lander.holdProgress }),
-          debris: () => ({ world: PAD_WORLD, alive: jetDebris.alive, visible: jetDebris.mesh.visible, jet: { ...jetDebris.jet } }),
-          scour: (v) => (v != null && surfaceTraces.setScour(v * SCOUR_LAND), { exposure: surfaceTraces.scour.value, site: surfaceTraces.scourSite.value.toArray(), stamped: surfaceTraces.stamped }),
+          hatch: () => ({
+            phase: voyage.phase,
+            ms: performance.now() - voyage.t0,
+            ramp: lander.dock.progress,
+            hold: lander.holdProgress,
+          }),
+          debris: () => ({
+            world: PAD_WORLD,
+            alive: jetDebris.alive,
+            visible: jetDebris.mesh.visible,
+            jet: { ...jetDebris.jet },
+          }),
+          scour: (v) => (
+            v != null && surfaceTraces.setScour(v * SCOUR_LAND),
+            {
+              exposure: surfaceTraces.scour.value,
+              site: surfaceTraces.scourSite.value.toArray(),
+              stamped: surfaceTraces.stamped,
+            }
+          ),
         }),
       TEST &&
         (window.TI_MISSION_TEST = {
           target: () => {
-            const t = world === "terra" ? restoration.target : world === "desert" ? waterMission.target : world === "granite" ? geologicalMemory.target : null;
+            const t =
+              world === "terra"
+                ? restoration.target
+                : world === "desert"
+                  ? waterMission.target
+                  : world === "granite"
+                    ? geologicalMemory.target
+                    : null;
             return t ? { id: t.id ?? t.stationId, x: t.x, z: t.z } : null;
           },
           goto: () => {
-            const t = world === "terra" ? restoration.target : world === "desert" ? waterMission.target : world === "granite" ? geologicalMemory.target : null;
+            const t =
+              world === "terra"
+                ? restoration.target
+                : world === "desert"
+                  ? waterMission.target
+                  : world === "granite"
+                    ? geologicalMemory.target
+                    : null;
             return t ? (rover.teleport(t.x, t.z, rover.heading), !0) : !1;
           },
         }),
-      (window.TI_RESTORATION = TEST
-        ? () => restoration.snapshot()
-        : void 0),
+      (window.TI_RESTORATION = TEST ? () => restoration.snapshot() : void 0),
       (window.TI_SEQUENCE = () => ({
         world,
         planets: Object.keys(PLANETS).length,
         observations: restoration.count,
-              selectedSite: restoration.selectedId,
-              prologue: prologuePhase,
+        selectedSite: restoration.selectedId,
+        prologue: prologuePhase,
         mission: world === "granite" ? geologicalMemory.state : PLANETS[world].mission,
         water: waterMission.state,
         waterDistance: waterMission.lastDistance,
@@ -72456,20 +75080,28 @@ function candidateEvidence(missions = {}) {
               5200,
             ));
         else if (planet.mission === "geological-memory") {
-        waterMission.reset();
-        const model = missionMemory.composeBody03({ start: planet.start, surveys: fieldArchive.data.missions, heightAt: heightCPU });
-        geologicalMemory.activate(model, now2);
-        revealAfterCompile(geologicalMemory);
-        fieldArchive.registerStations(fieldArchiveStationsFor("granite"));
-        shotDirector.mission = geologicalMemory;
-        rover.auto = true;
-        rover.missionHold = false;
-        rover.operatorHold = false;
-        captions.force({
-          r: 0,
-          ko: "다섯 암반의 균열을 촬영하고 후속 조사 지점을 선택하세요.",
-          en: "PHOTOGRAPH FIVE OUTCROPS · SELECT A FOLLOW-UP SITE",
-        }, now2, 7200);
+          waterMission.reset();
+          const model = missionMemory.composeBody03({
+            start: planet.start,
+            surveys: fieldArchive.data.missions,
+            heightAt: heightCPU,
+          });
+          geologicalMemory.activate(model, now2);
+          revealAfterCompile(geologicalMemory);
+          fieldArchive.registerStations(fieldArchiveStationsFor("granite"));
+          shotDirector.mission = geologicalMemory;
+          rover.auto = true;
+          rover.missionHold = false;
+          rover.operatorHold = false;
+          captions.force(
+            {
+              r: 0,
+              ko: "다섯 암반의 균열을 촬영하고 후속 조사 지점을 선택하세요.",
+              en: "PHOTOGRAPH FIVE OUTCROPS · SELECT A FOLLOW-UP SITE",
+            },
+            now2,
+            7200,
+          );
         }
       }
     }
@@ -72526,7 +75158,9 @@ function candidateEvidence(missions = {}) {
         geologicalMemory.event ||
         (world === "terra" && restoration.complete) ||
         (world === "desert" && waterMission.complete) ||
-        (world === "granite" && (!geologicalMemory.model || (geologicalMemory.complete && finalTableau?.phase !== "compare")))
+        (world === "granite" &&
+          (!geologicalMemory.model ||
+            (geologicalMemory.complete && finalTableau?.phase !== "compare")))
         ? !1
         : ((lastCheckpointAt = now2),
           writeCheckpoint({
@@ -72541,7 +75175,7 @@ function candidateEvidence(missions = {}) {
             selections: Array(6).fill(-1),
             desertReadings: world === "desert" ? waterMission.readings : [],
             geological: geologicalMemory.current,
-      bedrockVisitor: world === "granite" && geologicalMemory.visitorDrove,
+            bedrockVisitor: world === "granite" && geologicalMemory.visitorDrove,
             memory: missionMemory.snapshot(),
           }));
     }
@@ -72650,7 +75284,7 @@ function candidateEvidence(missions = {}) {
           document.body.classList.remove("ti-paused"),
           ambient?.resume(),
           animeRituals?.resume(),
-matterPassage?.resume(now2),
+          matterPassage?.resume(now2),
           running || ((running = !0), (tPrev = now2), loopGeneration++),
           queueLoop(loopGeneration),
           mobileControl?.recalibrate());
@@ -72679,6 +75313,7 @@ matterPassage?.resume(now2),
     async function rebuild() {
       const t0 = performance.now();
       await ground.recompute(renderer);
+      TEST && (window.TI_RENDERER = renderer);
       const t1 = performance.now();
       rc.ground = t1 - t0;
       if (!field || world !== "terra") {
@@ -72795,16 +75430,24 @@ matterPassage?.resume(now2),
     function missionObjectiveText() {
       if (world === "terra") return surfaceObjective();
       if (world === "desert") {
-        const done = waterMission.readings.length, sites = waterMission.sites.length;
-        return waterMission.state === "skipped" ? "탐사 종료" : waterMission.complete ? `분광 횡단 완료 · ${sites} / ${sites}` :
-          waterMission.site.title + (waterMission.state === "scanning" ? " · 분광 측정 중" :
-            Number.isFinite(waterMission.lastDistance) ? " · " + Math.round(waterMission.lastDistance) + " m" : " · 분광 관측") +
-          ` · ${done} / ${sites}`;
+        const done = waterMission.readings.length,
+          sites = waterMission.sites.length;
+        return waterMission.state === "skipped"
+          ? "탐사 종료"
+          : waterMission.complete
+            ? `분광 횡단 완료 · ${sites} / ${sites}`
+            : waterMission.site.title +
+              (waterMission.state === "scanning"
+                ? " · 분광 측정 중"
+                : Number.isFinite(waterMission.lastDistance)
+                  ? " · " + Math.round(waterMission.lastDistance) + " m"
+                  : " · 분광 관측") +
+              ` · ${done} / ${sites}`;
       }
       let total = geologicalMemory.model?.sites?.length ?? 5;
       return geologicalMemory.target
-      ? `${geologicalMemory.target.objective} · 균열 촬영 ${geologicalMemory.current}/${total}`
-      : `암반 균열 기록 · ${geologicalMemory.current}/${total}`;
+        ? `${geologicalMemory.target.objective} · 균열 촬영 ${geologicalMemory.current}/${total}`
+        : `암반 균열 기록 · ${geologicalMemory.current}/${total}`;
     }
     function reconStatusText() {
       if (world === "terra") return surfaceObjective();
@@ -72854,8 +75497,7 @@ matterPassage?.resume(now2),
           authoredExperienceLock() && enterObserver(now2, { resumeRoute: observerMayDrive() }));
       }
       rover.manualInputEnabled = experienceMode === "explorer" && !authoredExperienceLock();
-      let restorationHold =
-          world === "terra" && (restoration.shouldHold(rover.pos)),
+      let restorationHold = world === "terra" && restoration.shouldHold(rover.pos),
         waterHold = world === "desert" && waterMission.shouldHold(rover.pos),
         geologicalHold = world === "granite" && geologicalMemory.shouldHold(rover.pos);
       if (
@@ -72972,7 +75614,8 @@ matterPassage?.resume(now2),
           ((missionCompletionRequested = !1), completeCurrentMission(now2)),
         world === "desert" &&
           waterMission.complete &&
-          now2 - waterMission.confirmedAt >= (waterMission.state === "skipped" ? 1800 : WATER_CONFIRM_BREATH_MS) &&
+          now2 - waterMission.confirmedAt >=
+            (waterMission.state === "skipped" ? 1800 : WATER_CONFIRM_BREATH_MS) &&
           !docking.started &&
           docking.start(now2, { physicalReturn: !0 }),
         world === "terra" &&
@@ -73019,16 +75662,17 @@ matterPassage?.resume(now2),
         (surfaceTraces.update(dt),
         voyage.inSpace || dust?.update(dt, v),
         voyage.inSpace ? (jetDebris.mesh.visible = !1) : jetDebris.update(dt, camera, PAD_WORLD),
-        !voyage.active && !missionEnding && storm.update(dt, v, now2),
+        !missionEnding &&
+          storm.update(dt, v, now2, camera, world === "desert" ? waterMission : null),
         lander.update(now2, landerPresent || voyage.active),
         contactOcclusion.update(rover, lander, v, camera, heightCPU, now2, voyage.inSpace),
         updateLampOcclusion(lander),
         completionTableau)
       ) {
         let tableauProgress = Math.max(
-            0,
-            Math.min(1, (now2 - completionTableau.t0) / COMPLETION_TABLEAU_MS),
-          );
+          0,
+          Math.min(1, (now2 - completionTableau.t0) / COMPLETION_TABLEAU_MS),
+        );
         if (tableauProgress >= 0.7) animeRituals.beginCompletionSilence();
       }
       if (
@@ -73372,15 +76016,33 @@ matterPassage?.resume(now2),
       if (sites.length !== 5) return [];
       const base = { body, planet: "PLANET 03", world: "JOINTED GRANITE" };
       const definitions = [];
-      const labels = ["BEDROCK A / SILICATE SIGNATURE", "BEDROCK B / OXIDE SIGNATURE", "BEDROCK C / Mg-SILICATE SIGNATURE",
-        "BEDROCK D / K-FELDSPAR SIGNATURE", "BEDROCK E / PLAGIOCLASE SIGNATURE"];
-      for (const site of sites) definitions.push({
-        id: site.archiveId, label: labels[site.order], x: site.x, z: site.z,
-        radius: site.scanRadius, order: site.order,
-        capture: { profile: "wide", lens: "FIELD CAMERA", viewpoint: "BEDROCK TRANSECT",
-          aspect: 1.5, zoom: 1.15, focusX: 0.5, focusY: 0.56, projection: "rectilinear" },
-      });
-      return definitions.sort((a,b) => a.order-b.order).map(s => ({...base, ...s}));
+      const labels = [
+        "BEDROCK A / SILICATE SIGNATURE",
+        "BEDROCK B / OXIDE SIGNATURE",
+        "BEDROCK C / Mg-SILICATE SIGNATURE",
+        "BEDROCK D / K-FELDSPAR SIGNATURE",
+        "BEDROCK E / PLAGIOCLASE SIGNATURE",
+      ];
+      for (const site of sites)
+        definitions.push({
+          id: site.archiveId,
+          label: labels[site.order],
+          x: site.x,
+          z: site.z,
+          radius: site.scanRadius,
+          order: site.order,
+          capture: {
+            profile: "wide",
+            lens: "FIELD CAMERA",
+            viewpoint: "BEDROCK TRANSECT",
+            aspect: 1.5,
+            zoom: 1.15,
+            focusX: 0.5,
+            focusY: 0.56,
+            projection: "rectilinear",
+          },
+        });
+      return definitions.sort((a, b) => a.order - b.order).map((s) => ({ ...base, ...s }));
     }
     let archiveFrameCanvas = document.createElement("canvas"),
       archiveSampleCanvas = document.createElement("canvas");
@@ -73502,12 +76164,12 @@ matterPassage?.resume(now2),
         archivedMission.water === water &&
         archivedMission.model === model &&
         archivedMission.current === current
-      ) return;
+      )
+        return;
       archivedMission = { world, count: restoration.count, samples, water, model, current };
-      
     }
     function captureFieldArchiveObservation(now2, missionEnding) {
-  captureBedrockSurvey(now2);
+      captureBedrockSurvey(now2);
       if (
         !released ||
         pendingArrival ||
@@ -73518,9 +76180,9 @@ matterPassage?.resume(now2),
         return;
       syncArchiveMissionData(now2);
       if (world === "terra") {
-      surfaceSurveyTick({ x: rover.pos.x, z: rover.pos.z, speed: rover.speed }, now2);
-      return;
-    }
+        surfaceSurveyTick({ x: rover.pos.x, z: rover.pos.z, speed: rover.speed }, now2);
+        return;
+      }
       // Granite outcrops are recorded by the bedrock survey itself, not by passing them.
       let stations = world === "granite" ? [] : fieldArchiveStationsFor();
       if (!stations.length) return;
@@ -73555,10 +76217,10 @@ matterPassage?.resume(now2),
         : docking.phase === "turn"
           ? 1
           : docking.phase === "secure"
-          ? 1 - orbitEase(Math.max(0, Math.min(1, (now2 - docking.t0) / 600)))
-          : rover.stowedIn || docking.phase === "closing" || docking.phase === "docked"
-            ? 0
-            : 1;
+            ? 1 - orbitEase(Math.max(0, Math.min(1, (now2 - docking.t0) / 600)))
+            : rover.stowedIn || docking.phase === "closing" || docking.phase === "docked"
+              ? 0
+              : 1;
     }
     function openingLampGain(now2) {
       if (!openingShot) return 1;
@@ -73566,107 +76228,162 @@ matterPassage?.resume(now2),
       return 0.015 + 0.985 * orbitEase(Math.max(0, (p - 0.55) / 0.45));
     }
     function storeSurfaceSurvey() {
-  const state = restoration.snapshot();
-  missionMemory.data.surface = state;
-  missionMemory.persist();
-  fieldArchive.setMission("terra", state);
-}
-// Field readouts for one surface record. Thresholds below are authored survey criteria.
-function surfaceMeasureText(row, site) {
-  if (site.measure === "sun" && Number.isFinite(row.horizonDeg))
-    return row.sunlit
-      ? `태양 고도 ${row.sunDeg.toFixed(1)}° · 지평 ${row.horizonDeg.toFixed(1)}° · 수평면 일사 ${Math.round((row.insolation ?? 0) * 100)}%`
-      : `지평 ${row.horizonDeg.toFixed(1)}° > 태양 고도 ${row.sunDeg.toFixed(1)}° · 그늘 · 태양전지 출력 없음`;
-  if (site.measure === "shear" && Number.isFinite(row.laminaM))
-    return `기울기 ${row.slopeDeg.toFixed(1)}° · 층 어긋남 ${row.laminaM.toFixed(2)} m`;
-  if (site.measure === "footprint" && Number.isFinite(row.reliefM))
-    return `지름 20 m 안의 높이차 ${row.reliefM.toFixed(1)} m`;
-  return `기울기 ${row.slopeDeg.toFixed(1)}° · 요철 ${row.roughnessM.toFixed(2)} m`;
-}
-function surfaceMeasureEnglish(row, site) {
-  if (site.measure === "sun" && Number.isFinite(row.horizonDeg))
-    return `HORIZON ${row.horizonDeg.toFixed(1)}° / SUN ${row.sunDeg.toFixed(1)}° · ${row.sunlit ? `LEVEL ARRAY ${Math.round((row.insolation ?? 0) * 100)}%` : "ARRAY SHADED"}`;
-  if (site.measure === "shear" && Number.isFinite(row.laminaM)) return `LAMINA OFFSET ${row.laminaM.toFixed(2)} M`;
-  if (site.measure === "footprint" && Number.isFinite(row.reliefM)) return `RELIEF ${row.reliefM.toFixed(1)} M ACROSS 20 M`;
-  return `SLOPE ${row.slopeDeg.toFixed(1)}°`;
-}
-function surfaceShortfalls(rows) {
-  const out = [];
-  if (rows.some(row => row.sunlit === false)) out.push("일조 차단");
-  else if (rows.some(row => Number.isFinite(row.insolation) && row.insolation < 0.3)) out.push("일조 부족");
-  if (rows.some(row => row.reliefM > 0.5)) out.push("부지 높이차");
-  if (rows.some(row => row.laminaM > 0.05)) out.push("지층 어긋남");
-  if (rows.some(row => row.slopeDeg > 15)) out.push("급경사");
-  return out;
-}
-function surfaceCompletionCaption() {
-  const rows = restoration.observations, total = restoration.stations.length;
-  if (!rows.length) return { r: 0, ko: "지표 관측 없이 탐사 종료 · 로버 복귀", en: "SURVEY ENDED WITHOUT OBSERVATIONS · ROVER RETURNING" };
-  const gaps = surfaceShortfalls(rows).slice(0, 2);
-  return rows.length < total
-    ? { r: 0, ko: `지표 관측 ${rows.length}/${total}곳 전송 · 로버 복귀`, en: `${rows.length} OF ${total} SURFACE RECORDS SENT · ROVER RETURNING` }
-    : { r: 0, ko: `${gaps.length ? gaps.join(" · ") : "후속 조사 필요"} · 정착 조건 미충족 · 로버 복귀`,
-        en: "SURFACE RECORDS SENT · SETTLEMENT CONDITIONS NOT MET · ROVER RETURNING" };
-}
-function collectSurfaceObservation(row, now) {
-  const site = restoration.stations.find(s => s.id === row.id);
-  const profile = fieldArchive.data.stations.find(s => s.id === site.id)?.capture;
-  const frame = captureArchiveFrame(profile);
-  const record = fieldArchive.recordData(site, row, now);
-  if (record) {
-    Object.assign(record, {
-      x: site.x, z: site.z, capturePosition: { x: row.x, z: row.z },
-      heading: rover.heading, shot: shotDirector.rendered, capturedAt: now,
-      image: frame?.image ?? null, imageWidth: frame?.width ?? 0, imageHeight: frame?.height ?? 0,
-    });
-  }
-  storeSurfaceSurvey();
-  saveMissionCheckpoint(now, true);
-  flashArchiveRecord();
-  captions.force({ r: 0, ko: `${site.title} · ${surfaceMeasureText(row, site)} · ${restoration.count}/${restoration.stations.length}`,
-    en: `${site.label} · ${surfaceMeasureEnglish(row, site)}` }, now, 3400);
-}
-function reviewSurfaceSurvey() {
-  if (restoration.count !== restoration.stations.length || restoration.complete || restoration.reviewOpen) return;
-  const options = restoration.observations.map(row => {
-    const site = restoration.stations.find(s => s.id === row.id);
-    const record = fieldArchive.data.records.find(r => r.id === row.id);
-    return { id: row.id, label: site.title,
-      detail: `X ${row.x.toFixed(1)} / Z ${row.z.toFixed(1)}\n${surfaceMeasureText(row, site)}`,
-      image: record?.image ?? null };
-  });
-  const lower = restoration.observations.reduce((best, row) => row.slopeDeg < best.slopeDeg ? row : best);
-  const gaps = surfaceShortfalls(restoration.observations);
-  restoration.reviewOpen = window.BTKSurveyReview.choose({
-    title: "어느 지표를 다시 조사할까요?",
-    detail: `네 지점의 사진과 측정값을 비교해 후속 조사 좌표를 선택하세요.${gaps.length ? "\n확인된 제약: " + gaps.join(" · ") : ""}`,
-    options, autoId: experienceMode === "observer" ? lower.id : undefined,
-    onSelect(id) { if (restoration.select(id)) storeSurfaceSurvey(); },
-  });
-}
-function surfaceSurveyTick(v, now) {
-  if (!released || driveReleaseAt || pendingArrival || voyage.active || docking.started || completionTableau) return;
-  const row = restoration.update(v, now);
-  if (row) collectSurfaceObservation(row, now);
-  reviewSurfaceSurvey();
-}
-function surfaceObjective() {
-  if (restoration.complete) return restoration.selectedId ? "후속 조사 좌표 전송" : "탐사 종료 · 로버 복귀";
-  if (restoration.count === restoration.stations.length) return "후속 조사 좌표 선택";
-  const site = restoration.target;
-  const dx = rover.pos.x - site.x, dz = rover.pos.z - site.z;
-  const distance = Math.hypot(dx, dz);
-  let direction = "";
-  if (distance <= site.radius) direction = " · 멈춰서 관측";
-  else if (experienceMode === "explorer") {
-    const delta = Math.atan2(dx, dz) - rover.heading;
-    const angle = Math.atan2(Math.sin(delta), Math.cos(delta)) * 180 / Math.PI;
-    direction = Math.abs(angle) < 12 ? " · 정면" : ` · ${angle > 0 ? "왼쪽" : "오른쪽"} ${Math.round(Math.abs(angle) / 5) * 5}°`;
-  }
-  return `${site.title}${direction} · ${Math.round(distance)} m · ${restoration.count} / ${restoration.stations.length}`;
-}
+      const state = restoration.snapshot();
+      missionMemory.data.surface = state;
+      missionMemory.persist();
+      fieldArchive.setMission("terra", state);
+    }
+    // Field readouts for one surface record. Thresholds below are authored survey criteria.
+    function surfaceMeasureText(row, site) {
+      if (site.measure === "sun" && Number.isFinite(row.horizonDeg))
+        return row.sunlit
+          ? `태양 고도 ${row.sunDeg.toFixed(1)}° · 지평 ${row.horizonDeg.toFixed(1)}° · 수평면 일사 ${Math.round((row.insolation ?? 0) * 100)}%`
+          : `지평 ${row.horizonDeg.toFixed(1)}° > 태양 고도 ${row.sunDeg.toFixed(1)}° · 그늘 · 태양전지 출력 없음`;
+      if (site.measure === "shear" && Number.isFinite(row.laminaM))
+        return `기울기 ${row.slopeDeg.toFixed(1)}° · 층 어긋남 ${row.laminaM.toFixed(2)} m`;
+      if (site.measure === "footprint" && Number.isFinite(row.reliefM))
+        return `지름 20 m 안의 높이차 ${row.reliefM.toFixed(1)} m`;
+      return `기울기 ${row.slopeDeg.toFixed(1)}° · 요철 ${row.roughnessM.toFixed(2)} m`;
+    }
+    function surfaceMeasureEnglish(row, site) {
+      if (site.measure === "sun" && Number.isFinite(row.horizonDeg))
+        return `HORIZON ${row.horizonDeg.toFixed(1)}° / SUN ${row.sunDeg.toFixed(1)}° · ${row.sunlit ? `LEVEL ARRAY ${Math.round((row.insolation ?? 0) * 100)}%` : "ARRAY SHADED"}`;
+      if (site.measure === "shear" && Number.isFinite(row.laminaM))
+        return `LAMINA OFFSET ${row.laminaM.toFixed(2)} M`;
+      if (site.measure === "footprint" && Number.isFinite(row.reliefM))
+        return `RELIEF ${row.reliefM.toFixed(1)} M ACROSS 20 M`;
+      return `SLOPE ${row.slopeDeg.toFixed(1)}°`;
+    }
+    function surfaceShortfalls(rows) {
+      const out = [];
+      if (rows.some((row) => row.sunlit === false)) out.push("일조 차단");
+      else if (rows.some((row) => Number.isFinite(row.insolation) && row.insolation < 0.3))
+        out.push("일조 부족");
+      if (rows.some((row) => row.reliefM > 0.5)) out.push("부지 높이차");
+      if (rows.some((row) => row.laminaM > 0.05)) out.push("지층 어긋남");
+      if (rows.some((row) => row.slopeDeg > 15)) out.push("급경사");
+      return out;
+    }
+    function surfaceCompletionCaption() {
+      const rows = restoration.observations,
+        total = restoration.stations.length;
+      if (!rows.length)
+        return {
+          r: 0,
+          ko: "지표 관측 없이 탐사 종료 · 로버 복귀",
+          en: "SURVEY ENDED WITHOUT OBSERVATIONS · ROVER RETURNING",
+        };
+      const gaps = surfaceShortfalls(rows).slice(0, 2);
+      return rows.length < total
+        ? {
+            r: 0,
+            ko: `지표 관측 ${rows.length}/${total}곳 전송 · 로버 복귀`,
+            en: `${rows.length} OF ${total} SURFACE RECORDS SENT · ROVER RETURNING`,
+          }
+        : {
+            r: 0,
+            ko: `${gaps.length ? gaps.join(" · ") : "후속 조사 필요"} · 정착 조건 미충족 · 로버 복귀`,
+            en: "SURFACE RECORDS SENT · SETTLEMENT CONDITIONS NOT MET · ROVER RETURNING",
+          };
+    }
+    function collectSurfaceObservation(row, now) {
+      const site = restoration.stations.find((s) => s.id === row.id);
+      const profile = fieldArchive.data.stations.find((s) => s.id === site.id)?.capture;
+      const frame = captureArchiveFrame(profile);
+      const record = fieldArchive.recordData(site, row, now);
+      if (record) {
+        Object.assign(record, {
+          x: site.x,
+          z: site.z,
+          capturePosition: { x: row.x, z: row.z },
+          heading: rover.heading,
+          shot: shotDirector.rendered,
+          capturedAt: now,
+          image: frame?.image ?? null,
+          imageWidth: frame?.width ?? 0,
+          imageHeight: frame?.height ?? 0,
+        });
+      }
+      storeSurfaceSurvey();
+      saveMissionCheckpoint(now, true);
+      flashArchiveRecord();
+      captions.force(
+        {
+          r: 0,
+          ko: `${site.title} · ${surfaceMeasureText(row, site)} · ${restoration.count}/${restoration.stations.length}`,
+          en: `${site.label} · ${surfaceMeasureEnglish(row, site)}`,
+        },
+        now,
+        3400,
+      );
+    }
+    function reviewSurfaceSurvey() {
+      if (
+        restoration.count !== restoration.stations.length ||
+        restoration.complete ||
+        restoration.reviewOpen
+      )
+        return;
+      const options = restoration.observations.map((row) => {
+        const site = restoration.stations.find((s) => s.id === row.id);
+        const record = fieldArchive.data.records.find((r) => r.id === row.id);
+        return {
+          id: row.id,
+          label: site.title,
+          detail: `X ${row.x.toFixed(1)} / Z ${row.z.toFixed(1)}\n${surfaceMeasureText(row, site)}`,
+          image: record?.image ?? null,
+        };
+      });
+      const lower = restoration.observations.reduce((best, row) =>
+        row.slopeDeg < best.slopeDeg ? row : best,
+      );
+      const gaps = surfaceShortfalls(restoration.observations);
+      restoration.reviewOpen = window.BTKSurveyReview.choose({
+        title: "어느 지표를 다시 조사할까요?",
+        detail: `네 지점의 사진과 측정값을 비교해 후속 조사 좌표를 선택하세요.${gaps.length ? "\n확인된 제약: " + gaps.join(" · ") : ""}`,
+        options,
+        autoId: experienceMode === "observer" ? lower.id : undefined,
+        onSelect(id) {
+          if (restoration.select(id)) storeSurfaceSurvey();
+        },
+      });
+    }
+    function surfaceSurveyTick(v, now) {
+      if (
+        !released ||
+        driveReleaseAt ||
+        pendingArrival ||
+        voyage.active ||
+        docking.started ||
+        completionTableau
+      )
+        return;
+      const row = restoration.update(v, now);
+      if (row) collectSurfaceObservation(row, now);
+      reviewSurfaceSurvey();
+    }
+    function surfaceObjective() {
+      if (restoration.complete)
+        return restoration.selectedId ? "후속 조사 좌표 전송" : "탐사 종료 · 로버 복귀";
+      if (restoration.count === restoration.stations.length) return "후속 조사 좌표 선택";
+      const site = restoration.target;
+      const dx = rover.pos.x - site.x,
+        dz = rover.pos.z - site.z;
+      const distance = Math.hypot(dx, dz);
+      let direction = "";
+      if (distance <= site.radius) direction = " · 멈춰서 관측";
+      else if (experienceMode === "explorer") {
+        const delta = Math.atan2(dx, dz) - rover.heading;
+        const angle = (Math.atan2(Math.sin(delta), Math.cos(delta)) * 180) / Math.PI;
+        direction =
+          Math.abs(angle) < 12
+            ? " · 정면"
+            : ` · ${angle > 0 ? "왼쪽" : "오른쪽"} ${Math.round(Math.abs(angle) / 5) * 5}°`;
+      }
+      return `${site.title}${direction} · ${Math.round(distance)} m · ${restoration.count} / ${restoration.stations.length}`;
+    }
 
-function beginCompletionTableau(now2) {
+    function beginCompletionTableau(now2) {
       ((openingShot = null),
         shotDirector.setOpening(!1),
         enterObserver(now2, { resumeRoute: !1 }),
@@ -73675,7 +76392,6 @@ function beginCompletionTableau(now2) {
         (rover.missionHold = !0),
         (rover.scriptedDrive = { throttle: 0, steer: 0 }),
         rover.setViewMode("cinematic", { yaw: 0, pitch: 0.2, dist: 24 }),
-        
         document.body.classList.add("ti-completion-tableau"),
         captions.force(surfaceCompletionCaption(), now2, COMPLETION_TABLEAU_MS - 350),
         (kiosk.last = now2));
@@ -73686,8 +76402,7 @@ function beginCompletionTableau(now2) {
         p = Math.max(0, Math.min(1, elapsed / COMPLETION_TABLEAU_MS));
       ((rover.scriptedDrive = { throttle: 0, steer: 0 }),
         !(p < 1) &&
-          (
-          lander.setCompletionHighlight(null),
+          (lander.setCompletionHighlight(null),
           document.body.classList.remove("ti-completion-tableau"),
           (completionTableau = null),
           docking.start(now2, { physicalReturn: !0 })));
@@ -73773,7 +76488,6 @@ function beginCompletionTableau(now2) {
         (driveReleaseAt = 0),
         (dockedHoldUntil = 0),
         (failureResetAt = 0),
-        
         lander.setCompletionHighlight(null),
         document.body.classList.remove("ti-completion-tableau", "ti-memory-tableau"),
         (openingShot = null),
@@ -73806,6 +76520,7 @@ function beginCompletionTableau(now2) {
         mobileControl.reset(),
         enterObserver(performance.now(), { resumeRoute: location.search.includes("embed") }),
         lander.place(BH.start[0], BH.start[1], START_HEADING, !0, findTerraLandingSite),
+        field?.centreOn(lander.group.position.x, lander.group.position.z),
         surfaceTraces.reset("terra"),
         surfaceTraces.stamp(lander, heightCPU),
         restoration.reset(),

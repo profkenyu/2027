@@ -9,6 +9,7 @@
  *     title at entry and leaves with the first quiet; inside the main piece it is not shown.
  * Venue (venue.js): the works show no credit and no series links, except a way back to the
  *     station's selection screen when the visitor came from there.
+ * P1  Main journey pages prefetch the next page (see the second block below).
  */
 (() => {
   "use strict";
@@ -29,7 +30,8 @@
 
   if (!isWork) {
     // L2: inside the main piece the credit is not shown (index START screen and end.html keep it).
-    if (INNER.test(page)) style.textContent = "#credit, #ti-copyright { display: none !important; }";
+    if (INNER.test(page))
+      style.textContent = "#credit, #ti-copyright { display: none !important; }";
     return;
   }
 
@@ -79,26 +81,33 @@ html.ti-venue.ti-ui footer .ti-ui-away { display: none !important; }
 
   const now = () => performance.now();
   const visible = (el) => {
-    if (!el || !el.isConnected || !el.getClientRects().length || !el.textContent.trim()) return false;
+    if (!el || !el.isConnected || !el.getClientRects().length || !el.textContent.trim())
+      return false;
     const cs = getComputedStyle(el);
     return cs.display !== "none" && cs.visibility !== "hidden" && +cs.opacity > 0.05;
   };
   const operable = (target) =>
-    !(target instanceof Element) || !target.closest("header, footer, dialog, button, a, input, select, textarea");
+    !(target instanceof Element) ||
+    !target.closest("header, footer, dialog, button, a, input, select, textarea");
 
   // ----- control help: one line, for this visitor's input, until the first operation -----
   let helps = [];
   let touch = matchMedia("(hover: none) and (pointer: coarse)").matches;
   const setInput = (isTouch) => {
     touch = isTouch;
-    for (const s of helps) s.classList.toggle("ti-ui-other", (s.dataset.input === "touch") !== touch);
+    for (const s of helps)
+      s.classList.toggle("ti-ui-other", (s.dataset.input === "touch") !== touch);
   };
   const markHelp = () => {
     helps = [...document.querySelectorAll("#hint .control-help, #hint > span")].filter((s) =>
       /^\s*(Mouse|Touch)\b/.test(s.textContent),
     );
     for (const s of helps) s.dataset.input = /^\s*Touch/.test(s.textContent) ? "touch" : "mouse";
-    if (helps.some((s) => s.dataset.input === "touch") && helps.some((s) => s.dataset.input === "mouse")) setInput(touch);
+    if (
+      helps.some((s) => s.dataset.input === "touch") &&
+      helps.some((s) => s.dataset.input === "mouse")
+    )
+      setInput(touch);
   };
   const operated = () => root.classList.add("ti-ui-hint-done");
 
@@ -148,7 +157,11 @@ html.ti-venue.ti-ui footer .ti-ui-away { display: none !important; }
   addEventListener(
     "keydown",
     (e) => {
-      if (!["Tab", "Shift", "Control", "Alt", "Meta", "CapsLock", "Escape"].includes(e.key) && operable(e.target)) operated();
+      if (
+        !["Tab", "Shift", "Control", "Alt", "Meta", "CapsLock", "Escape"].includes(e.key) &&
+        operable(e.target)
+      )
+        operated();
       wake();
     },
     { capture: true },
@@ -189,12 +202,20 @@ html.ti-venue.ti-ui footer .ti-ui-away { display: none !important; }
       }
       if (innerWidth > 640 || !links.length) continue;
       const wraps = () => {
-        const tops = new Set(links.filter((a) => a.getClientRects().length).map((a) => Math.round(a.getBoundingClientRect().top)));
+        const tops = new Set(
+          links
+            .filter((a) => a.getClientRects().length)
+            .map((a) => Math.round(a.getBoundingClientRect().top)),
+        );
         return tops.size > 1;
       };
-      for (const a of links) a.textContent = a.dataset.full.replace(/^(이전|다음) 작품 · /, "$1 · ");
+      for (const a of links)
+        a.textContent = a.dataset.full.replace(/^(이전|다음) 작품 · /, "$1 · ");
       if (!wraps()) continue;
-      for (const a of links) a.textContent = a.dataset.full.replace(/^(이전|다음) 작품 · .*$/, "$1").replace(/^처음부터 · .*$/, "처음부터");
+      for (const a of links)
+        a.textContent = a.dataset.full
+          .replace(/^(이전|다음) 작품 · .*$/, "$1")
+          .replace(/^처음부터 · .*$/, "처음부터");
     }
   };
   const venueNav = () => {
@@ -216,7 +237,9 @@ html.ti-venue.ti-ui footer .ti-ui-away { display: none !important; }
   // ----- once per visit, in portrait on a phone -----
   function showRotateHint() {
     if (venue) return;
-    const portraitPhone = matchMedia("(orientation: portrait) and (pointer: coarse) and (max-width: 820px)");
+    const portraitPhone = matchMedia(
+      "(orientation: portrait) and (pointer: coarse) and (max-width: 820px)",
+    );
     if (!portraitPhone.matches) return;
     try {
       if (sessionStorage.getItem(ROTATE_KEY)) return;
@@ -238,11 +261,147 @@ html.ti-venue.ti-ui footer .ti-ui-away { display: none !important; }
   }
 
   const settle = () => (markHelp(), fitNav(), venueNav());
-  document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", settle, { once: true }) : settle();
+  document.readyState === "loading"
+    ? document.addEventListener("DOMContentLoaded", settle, { once: true })
+    : settle();
   addEventListener("load", () => (settle(), setTimeout(settle, 800)), { once: true });
   let resizeTimer = 0;
   addEventListener("resize", () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(fitNav, 150);
   });
+})();
+
+/* P1  Prefetch (12-11): after a page of the main journey has run for 20 s, the browser fetches the
+ *     next page and the files that page asks for at its start (runtime, tier model), at idle time,
+ *     so the next page opens from the cache. Web only (not file://); skipped with Save-Data or 2G.
+ *     Hashed file names are read from the next page itself, so a rebuild needs no change here.
+ */
+(() => {
+  "use strict";
+  if (!/^https?:$/.test(location.protocol)) return;
+  const net = navigator.connection;
+  if (net && (net.saveData || /2g/.test(net.effectiveType || ""))) return;
+  const NEXT = {
+    "planet-01.html": "space-01.html",
+    "planet-02.html": "space-02.html",
+    "planet-03.html": "space-03.html",
+    "space-01.html": "planet-02.html",
+    "space-02.html": "planet-03.html",
+    "space-03.html": "planet-04.html",
+    "planet-04.html": "migration.html",
+    "migration.html": "arrival.html",
+    "arrival.html": "terraform.html",
+    "terraform.html": "end.html",
+  };
+  const next = NEXT[location.pathname.split("/").pop()];
+  if (!next) return;
+  const params = new URLSearchParams(location.search);
+  // Same rules as the pages' performanceTier() and placeRenderTier().
+  const performanceTier = (p = params) => {
+    const forced = p.get("quality");
+    if (["high", "mid", "low"].includes(forced)) return forced;
+    if (p.has("terminal") || forced === "critical") return "low";
+    if (p.has("full")) return "high";
+    const coarse = matchMedia("(any-pointer: coarse)").matches;
+    if (
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+      (navigator.maxTouchPoints > 0 && coarse) ||
+      innerWidth < 700
+    )
+      return "low";
+    return (navigator.hardwareConcurrency || 4) >= 8 && (navigator.deviceMemory ?? 8) >= 8
+      ? "high"
+      : "mid";
+  };
+  const placeTier = () => {
+    const forced = params.get("quality");
+    if (["low", "mid", "high"].includes(forced)) return forced;
+    if (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1) return "low";
+    const automatic = new URLSearchParams(params);
+    automatic.delete("full");
+    return performanceTier(automatic) === "low" ? "low" : "mid";
+  };
+  // [folder, manifest anchor, key inside the manifest (or null), tier rule]
+  const transit = ["transit", "SCENE_MODEL_ASSETS = Object.freeze(", "transit", performanceTier];
+  const MODELS = {
+    "space-01.html": [transit],
+    "space-02.html": [transit],
+    "space-03.html": [transit],
+    "planet-04.html": [
+      ["candidate", "CANDIDATE_MODEL_ASSETS = Object.freeze(", null, placeTier],
+      ["canyon-light", "canyonLightFiles = {", null, placeTier],
+    ],
+    "arrival.html": [
+      ["arrival", "SCENE_MODEL_ASSETS = Object.freeze(", "arrival", placeTier],
+      ["canyon-light", "canyonLightFiles = {", null, placeTier],
+    ],
+    "terraform.html": [
+      ["arrival", "SCENE_MODEL_ASSETS = Object.freeze(", "arrival", placeTier],
+      ["canyon-light", "canyonLightFiles = {", null, placeTier],
+    ],
+    "end.html": [["canyon-light", "canyonLightFiles = {", null, placeTier]],
+  };
+  const seen = new Set([
+    new URL("venue.js", location.href).href,
+    new URL("site-ui.js", location.href).href,
+  ]);
+  const hint = (href) => {
+    const url = new URL(href, new URL(next, location.href)).href;
+    if (seen.has(url)) return;
+    seen.add(url);
+    const link = document.createElement("link");
+    link.rel = "prefetch";
+    link.href = url;
+    document.head.append(link);
+  };
+  // The page and its runtime are read as text (that request fills the cache); everything else is a hint.
+  const text = (href) =>
+    fetch(href, { credentials: "same-origin", priority: "low" }).then((r) =>
+      r.ok ? r.text() : "",
+    );
+  const pick = (source, [folder, anchor, key, rule]) => {
+    let at = source.indexOf(anchor);
+    if (at < 0) return null;
+    if (key) {
+      const k = source.slice(at, at + 4000).search(new RegExp(`["']?${key}["']?\\s*:\\s*\\{`));
+      if (k < 0) return null;
+      at += k;
+    }
+    const tier = rule();
+    const m = source
+      .slice(at, at + 1200)
+      .match(
+        new RegExp(`["']?${tier}["']?\\s*:\\s*\\{\\s*["']?file["']?\\s*:\\s*["']([\\w.-]+)["']`),
+      );
+    return m && `assets/${folder}/${m[1]}`;
+  };
+  async function run() {
+    const html = await text(next);
+    if (!html) return;
+    const sources = [html];
+    for (const m of html.matchAll(
+      /<(?:script|link)\b[^>]*?\b(?:src|data-src|href)="([^"]+\.(?:js|css)(?:\?[^"]*)?)"/g,
+    )) {
+      if (/^(\.\/)?assets\/runtime\//.test(m[1]))
+        sources.push(await text(new URL(m[1], new URL(next, location.href)).href));
+      else hint(m[1]);
+    }
+    for (const model of MODELS[next] || []) {
+      for (const source of sources) {
+        const href = pick(source, model);
+        if (href) {
+          hint(href);
+          break;
+        }
+      }
+    }
+  }
+  const start = () =>
+    setTimeout(
+      () =>
+        (window.requestIdleCallback || setTimeout)(() => run().catch(() => {}), { timeout: 10000 }),
+      20000,
+    );
+  document.readyState === "complete" ? start() : addEventListener("load", start, { once: true });
 })();

@@ -274,6 +274,16 @@ body[data-return-base] .topbar {
 <section class="notes"><p>도감에서는 조명과 시점을 달리해 작품 속 기체의 외형을 보여 줍니다. 개별 기체 사진은 세부 구조가 잘 보이도록 배율을 조정했습니다.</p><p>기체는 작품 속 임무에 맞춰 설계했습니다. 단열재와 외장 패널, 추진부는 실제 우주선의 구조를 참고해 표현했습니다. 이미지 속 구조선은 외형을 보여 주며, 설비의 작동과 구조·열 성능은 별도로 검증하지 않았습니다. 환형 이주선의 회전 주기는 연출을 위해 정한 값이며, 실제 인공중력의 크기를 나타내지 않습니다.</p></section><a data-return class="bottom" href="./index.html">RETURN</a
       ><footer>© 2026 KIM GUNWOO</footer></main
     ><script>
+      /* ═══════════ 20회 개인전 《BEYOND THE KNOWN》 · preview.html ═══════════
+       *
+       * 무엇   탈것 도감 — 탐사선·로버·이주선의 그림과 설명.
+       * 순서   여정 밖의 보조 페이지
+       * 함께   assets/preview/* (그림), venue.js
+       *
+       * 구성   전부 이 작품을 위해 쓴 코드다 (외부 라이브러리 없음).
+       *
+       * 지도   사이트 전체의 파일 구성과 여정 순서: README.md
+       * ════════════════════════════════════════════════════════════════════ */
       const entryDepth = history.length;
       const allowed = [
         "index.html",
@@ -286,7 +296,8 @@ body[data-return-base] .topbar {
         "planet-04.html",
         "migration.html",
         "arrival.html",
-        "terraform.html", "end.html",
+        "terraform.html",
+        "end.html",
         "field-archive.html",
         "guide.html",
       ];
@@ -298,7 +309,8 @@ body[data-return-base] .topbar {
       const fromGuide = page === "guide.html";
       if (fromGuide) destination.hash = "resources";
       function previousSceneURL() {
-        const isPreview = url => url.origin === location.origin && url.pathname === location.pathname;
+        const isPreview = (url) =>
+          url.origin === location.origin && url.pathname === location.pathname;
         // History retains the archive section, which the HTTP referrer omits.
         const navigation = window.navigation;
         if (navigation?.currentEntry) {
@@ -318,25 +330,38 @@ body[data-return-base] .topbar {
       let sameEntry = false;
       try {
         const ref = previousSceneURL();
-        sameEntry = !!ref && ref.protocol === destination.protocol &&
-          ref.origin === destination.origin && ref.pathname === destination.pathname;
+        sameEntry =
+          !!ref &&
+          ref.protocol === destination.protocol &&
+          ref.origin === destination.origin &&
+          ref.pathname === destination.pathname;
         if (sameEntry) {
           if (page === "field-archive.html") {
             const from = ref.searchParams.get("from");
             const archiveEntries = [
-              "guide.html", "index.html", "observe/fold.html", "observe/frame_drag.html", "observe/echo.html",
-              "observe/occlusion.html", "voyage/transfer.html", "voyage/delay.html", "voyage/abyss.html"
+              "guide.html",
+              "index.html",
+              "observe/fold.html",
+              "observe/frame_drag.html",
+              "observe/echo.html",
+              "observe/occlusion.html",
+              "voyage/transfer.html",
+              "voyage/delay.html",
+              "voyage/abyss.html",
             ];
             const origin = from === "voyage/echo.html" ? "observe/echo.html" : from;
             if (archiveEntries.includes(origin)) destination.searchParams.set("from", origin);
             destination.hash = ref.hash;
           }
           const quality = ref.searchParams.get("quality");
-          if (["low", "mid", "high"].includes(quality)) destination.searchParams.set("quality", quality);
+          if (["low", "mid", "high"].includes(quality))
+            destination.searchParams.set("quality", quality);
           for (const name of ["recordQuality", "recordMetrics", "full", "terminal"]) {
-            if (ref.searchParams.has(name)) destination.searchParams.set(name, ref.searchParams.get(name));
+            if (ref.searchParams.has(name))
+              destination.searchParams.set(name, ref.searchParams.get(name));
           }
-          if (ref.searchParams.get("exhibition") === "projector") destination.searchParams.set("exhibition", "projector");
+          if (ref.searchParams.get("exhibition") === "projector")
+            destination.searchParams.set("exhibition", "projector");
         }
       } catch {}
       for (const link of document.querySelectorAll("[data-return]")) {
@@ -344,7 +369,8 @@ body[data-return-base] .topbar {
         if (fromGuide) link.setAttribute("aria-label", "관람 가이드로 돌아가기");
         link.addEventListener("click", (event) => {
           if (
-            sameEntry && !fromGuide &&
+            sameEntry &&
+            !fromGuide &&
             history.length === entryDepth &&
             (!location.hash || ["#scale-ground", "#scale-fleet"].includes(location.hash)) &&
             history.length > 1 &&
@@ -364,7 +390,7 @@ body[data-return-base] .topbar {
   const tabs = [...disclosure.querySelectorAll('[role="tab"]')];
   const zoom = disclosure.querySelector("#scale-zoom");
   let active = tabs[0];
-  const panelFor = tab => document.getElementById(tab.getAttribute("aria-controls"));
+  const panelFor = (tab) => document.getElementById(tab.getAttribute("aria-controls"));
 
   function loadVisibleChart() {
     const panel = panelFor(active);
@@ -384,7 +410,7 @@ body[data-return-base] .topbar {
     panel.scrollLeft = panel.scrollTop = 0;
     loadVisibleChart();
   }
-  const tabFromHash = () => tabs.find(tab => "#" + tab.id === location.hash);
+  const tabFromHash = () => tabs.find((tab) => "#" + tab.id === location.hash);
   function openFromHash() {
     const tab = tabFromHash();
     if (tab) {
@@ -399,10 +425,12 @@ body[data-return-base] .topbar {
       if (tabFromHash() && location.hash !== "#" + tab.id)
         history.replaceState(history.state, "", "#" + tab.id);
     });
-    tab.addEventListener("keydown", event => {
+    tab.addEventListener("keydown", (event) => {
       const targets = {
-        ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length,
-        Home: 0, End: tabs.length - 1,
+        ArrowRight: (index + 1) % tabs.length,
+        ArrowLeft: (index + tabs.length - 1) % tabs.length,
+        Home: 0,
+        End: tabs.length - 1,
       };
       if (!Object.hasOwn(targets, event.key)) return;
       event.preventDefault();
@@ -432,11 +460,15 @@ body[data-return-base] .topbar {
               }
             }
           }
-          addEventListener("scroll", () => {
-            if (pending) return;
-            pending = true;
-            requestAnimationFrame(update);
-          }, { passive: true });
+          addEventListener(
+            "scroll",
+            () => {
+              if (pending) return;
+              pending = true;
+              requestAnimationFrame(update);
+            },
+            { passive: true },
+          );
           update();
         }
 
@@ -525,7 +557,11 @@ body .visitor-vehicle-index a{flex:none;white-space:nowrap}
             if (Object.hasOwn(names, from)) {
               const apply = () => {
                 if (returnLink.getAttribute("href") !== from) returnLink.setAttribute("href", from);
-                const label = names[from] + (from === "index.html" || from.endsWith("/occlusion.html") ? "으로 돌아가기" : "로 돌아가기");
+                const label =
+                  names[from] +
+                  (from === "index.html" || from.endsWith("/occlusion.html")
+                    ? "으로 돌아가기"
+                    : "로 돌아가기");
                 returnLink.setAttribute("aria-label", label);
                 const small = returnLink.querySelector("small");
                 if (small && small.textContent !== label) small.textContent = label;

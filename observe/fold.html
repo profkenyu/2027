@@ -521,6 +521,19 @@ body[data-return-base] .topbar {
       ></dialog
     ><noscript>이 작품은 JavaScript가 필요합니다.</noscript
     ><script type="module">
+/* ═══════════ 20회 개인전 《BEYOND THE KNOWN》 · observe/fold.html ═══════════
+ *
+ * 무엇   독립 작품 FOLD (Lambert W 분기).
+ * 순서   observe 연작
+ * 함께   venue.js, site-ui.js
+ *
+ * 구성   이 스크립트에는 두 종류의 구역이 번갈아 나온다. 구역마다 앞에 표시 줄이 있다.
+ *          // ────── [외부 라이브러리] …  원본 그대로 둔 구역. 정리·수정하지 않는다.
+ *          // ────── [전시 코드] …        이 작품을 위해 쓴 코드. 서식을 정리했다.
+ *        외부 라이브러리: three.js r185 (압축본)
+ *
+ * 지도   사이트 전체의 파일 구성과 여정 순서: README.md
+ * ════════════════════════════════════════════════════════════════════ */
 /*
 The MIT License
 
@@ -553,6 +566,8 @@ THE SOFTWARE.
    * Copyright 2010-2026 Three.js Authors
    * SPDX-License-Identifier: MIT
    */
+
+  // ────── [외부 라이브러리] three.js r185 (압축본) ────── 원본 그대로 둔 구역 (정리·수정하지 않음)
   var Xt=Object.defineProperty;var c=(e,t)=>Xt(e,"name",{value:t,configurable:true});var REVISION="185";var CullFaceNone=0;var CullFaceBack=1;var CullFaceFront=2;var PCFShadowMap=1;var PCFSoftShadowMap=2;var VSMShadowMap=3;var FrontSide=0;var BackSide=1;var DoubleSide=2;var NoBlending=0;var NormalBlending=1;var AdditiveBlending=2;var SubtractiveBlending=3;var MultiplyBlending=4;var CustomBlending=5;var AddEquation=100;var SubtractEquation=101;var ReverseSubtractEquation=102;var MinEquation=103;var MaxEquation=104;var ZeroFactor=200;var OneFactor=201;var SrcColorFactor=202;var OneMinusSrcColorFactor=203;var SrcAlphaFactor=204;var OneMinusSrcAlphaFactor=205;var DstAlphaFactor=206;var OneMinusDstAlphaFactor=207;var DstColorFactor=208;var OneMinusDstColorFactor=209;var SrcAlphaSaturateFactor=210;var ConstantColorFactor=211;var OneMinusConstantColorFactor=212;
 var ConstantAlphaFactor=213;var OneMinusConstantAlphaFactor=214;var NeverDepth=0;var AlwaysDepth=1;var LessDepth=2;var LessEqualDepth=3;var EqualDepth=4;var GreaterEqualDepth=5;var GreaterDepth=6;var NotEqualDepth=7;var MultiplyOperation=0;var MixOperation=1;var AddOperation=2;var NoToneMapping=0;var LinearToneMapping=1;var ReinhardToneMapping=2;var CineonToneMapping=3;var ACESFilmicToneMapping=4;var CustomToneMapping=5;var AgXToneMapping=6;var NeutralToneMapping=7;var UVMapping=300;var CubeReflectionMapping=301;var CubeRefractionMapping=302;var EquirectangularReflectionMapping=303;var EquirectangularRefractionMapping=304;var CubeUVReflectionMapping=306;var RepeatWrapping=1e3;var ClampToEdgeWrapping=1001;var MirroredRepeatWrapping=1002;var NearestFilter=1003;
 var NearestMipmapNearestFilter=1004;var NearestMipmapLinearFilter=1005;var LinearFilter=1006;var LinearMipmapNearestFilter=1007;var LinearMipmapLinearFilter=1008;var UnsignedByteType=1009;var ByteType=1010;var ShortType=1011;var UnsignedShortType=1012;var IntType=1013;var UnsignedIntType=1014;var FloatType=1015;var HalfFloatType=1016;var UnsignedShort4444Type=1017;var UnsignedShort5551Type=1018;var UnsignedInt248Type=1020;var UnsignedInt5999Type=35902;var UnsignedInt101111Type=35899;var AlphaFormat=1021;var RGBFormat=1022;var RGBAFormat=1023;var DepthFormat=1026;var DepthStencilFormat=1027;var RedFormat=1028;var RedIntegerFormat=1029;var RGFormat=1030;var RGIntegerFormat=1031;var RGBAIntegerFormat=1033;var RGB_S3TC_DXT1_Format=33776;var RGBA_S3TC_DXT1_Format=33777;
@@ -1710,313 +1725,1050 @@ _e,ce,Be,tt,Ke)}}}x.pixelStorei(D.UNPACK_ROW_LENGTH,nt);x.pixelStorei(D.UNPACK_I
 dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){return WebGLCoordinateSystem}get outputColorSpace(){return this._outputColorSpace}set outputColorSpace(e){this._outputColorSpace=e;const t=this.getContext();t.drawingBufferColorSpace=ColorManagement._getDrawingBufferColorSpace(e);t.unpackColorSpace=ColorManagement._getUnpackColorSpace()}};
 
 
+// ────── [전시 코드] ────── 이 작품을 위해 쓴 코드
 (() => {
-// MODEL: W exp(W)=x, separate real branches. This is not a gravity simulation.
-const EDGE=-1/Math.E,N=4096,RANGE=1/Math.E-1e-5;
-const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
-const smooth=(a,b,v)=>{const t=clamp((v-a)/(b-a));return t*t*(3-2*t)};
-function solve(x,lower){if(x<=EDGE+1e-14)return -1;let a=lower?-32:-1,b=lower?-1:3;for(let i=0;i<60;i++){const w=(a+b)*.5,f=w*Math.exp(w);if(lower?f>x:f<x)a=w;else b=w}return(a+b)*.5}
-const table=new Float32Array(N*4);let residual=0;
-for(let i=0;i<N;i++){const u=i/(N-1),x=EDGE+u*u*RANGE,xp=EDGE+u*u*5;const a=solve(x,false),b=solve(x,true),c=solve(xp,false);table[i*4]=a;table[i*4+1]=b;table[i*4+2]=c;table[i*4+3]=1;residual=Math.max(residual,Math.abs(a*Math.exp(a)-x),Math.abs(b*Math.exp(b)-x),Math.abs(c*Math.exp(c)-xp))}
-function wAt(x,lower=false){const negative=lower||x< -1e-5,range=negative?RANGE:5,u=Math.sqrt(clamp((x-EDGE)/range)),p=u*(N-1),i=Math.min(N-2,Math.floor(p)),f=p-i,j=lower?1:negative?0:2;return table[i*4+j]*(1-f)+table[(i+1)*4+j]*f}
-const texture=new DataTexture(table,N,1,RGBAFormat,FloatType);texture.minFilter=texture.magFilter=NearestFilter;texture.needsUpdate=true;
-// STATE / PERFORMANCE
-const params=new URLSearchParams(location.search),names=['LOW','MID','HIGH'],tiers=[{segments:14000,dpr:1,fps:30},{segments:28000,dpr:1.25,fps:60},{segments:44000,dpr:1.5,fps:60}];
-const forced=names.indexOf((params.get('quality')||'').toUpperCase());let level=forced>=0?forced:Math.min(innerWidth,innerHeight)<650||(navigator.deviceMemory||8)<=4?0:devicePixelRatio>1.8?1:2;
-const state={time:0,compression:0,targetCompression:0,twist:0,viewX:0,viewY:0,x:0,y:0,press:0,event:false,eventAt:null,paused:false,lost:false,ready:false,interaction:0,qualityChanges:0};
-const pointers=new Map(),keys=new Set(),marks=[document.querySelector('#contact-a'),document.querySelector('#contact-b')],host=document.querySelector('#view'),dialog=document.querySelector('#record'),notice=document.querySelector('#notice'),loading=document.querySelector('#loading');
-let renderer,scene,camera,world,nebula,stars,geometry,material,vessel,frame=0,last=0,lastDraw=0,average=0,slow=0,pairDistance=0,pairAngle=0,lastAudioCell=-1,lastAudio=0,lastInput=0,recordImage=null,recordLabel='아직 개입하지 않았습니다.';
-const uniforms={uTable:{value:texture},uTime:{value:0},uCompress:{value:0},uTwist:{value:0},uPress:{value:0},uContact:{value:new Vector2()},uAspect:{value:innerWidth/innerHeight}};
-function gap(){const x=EDGE+.23*(1-state.compression)*(1-state.compression);return wAt(x)-wAt(x,true)}
-function report(message){notice.textContent=message}
-// AUDIO: two brief voices mapped to the two W values. No idle oscillator or microphone request.
-const audio=(()=>{let ctx=null,master=null,enabled=false;return{snapshot:()=>({enabled,state:ctx?.state||'uninitialized'}),async toggle(){try{if(!ctx){ctx=new(window.AudioContext||window.webkitAudioContext)();master=ctx.createGain();master.gain.value=.23;master.connect(ctx.destination)}enabled=!enabled;if(enabled)await ctx.resume();else await ctx.suspend();document.querySelector('#sound').setAttribute('aria-pressed',String(enabled));document.querySelector('#sound').setAttribute('aria-label',enabled?'사운드 끄기':'사운드 켜기')}catch{enabled=false;report('이 브라우저에서는 소리를 사용할 수 없습니다.')}},gesture(){if(!enabled||!ctx||ctx.state!=='running'||gap()<.003||ctx.currentTime-lastAudio<.12)return;const cell=Math.round(state.targetCompression*70+state.twist*3);if(cell===lastAudioCell)return;lastAudioCell=cell;lastAudio=ctx.currentTime;const x=EDGE+.23*(1-state.compression)**2;for(const lower of [false,true]){const now=ctx.currentTime,o=ctx.createOscillator(),g=ctx.createGain();o.type='sine';o.frequency.setValueAtTime(160+Math.abs(wAt(x,lower)+1)*72,now);g.gain.setValueAtTime(0,now);g.gain.linearRampToValueAtTime(.06,now+.008);g.gain.exponentialRampToValueAtTime(.0001,now+.2);o.connect(g);g.connect(master);o.start(now);o.stop(now+.23);o.onended=()=>{o.disconnect();g.disconnect()}}},suspend(){ctx?.suspend().catch(()=>{})},resume(){if(enabled)ctx?.resume().catch(()=>{})}}})();
-function createVessel() {
-  const root = new Group(),
-    batches = new Map();
-  root.name = "TR-Q1-cruise";
-  root.userData.design = {
-  id: "TR-Q1",
-  configuration: "cruise",
-  legs: 4,
-  outlets: 9,
-  dockingRing: "aft, passive",
-  finish: "H1",
-  ramp: "closed",
-  rampMechanism: "telescoping-folded",
-};
-// 2026-12-11: the current TR-Q1 (planet pages, space pages, catalogue) in cruise.
-// H1 finish: neutral white coat on the upper pressure hull, charcoal SiC/SiC
-// lower hull, stage and heat shield, bead-blasted titanium legs and fittings.
-// Four legs on 45-degree mounts, folded. Aft passive docking ring, four transfer
-// and four attitude outlets (space-page positions), one descent engine below.
-// Hull outline and rings are the planet engine's own (HULL_OUTLINE, HULL_RINGS).
-const white = new MeshStandardMaterial({
-  vertexColors: true,
-  color: 0xffffff,
-  roughness: 0.58,
-  metalness: 0.04,
-});
-// Seal the edges of the actual formed panels. Derivative filtering
-// removes subpixel seams as the vessel recedes through the frame.
-white.onBeforeCompile = (shader) => {
-  shader.vertexShader = shader.vertexShader
-    .replace("#include <common>", "#include <common>\nattribute vec2 surveyFaceUV; varying vec2 vSurveyFaceUV;")
-    .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSurveyFaceUV=surveyFaceUV;");
-  shader.fragmentShader = shader.fragmentShader
-    .replace("#include <common>", "#include <common>\nvarying vec2 vSurveyFaceUV;")
-    .replace("#include <color_fragment>", `#include <color_fragment>
+  // MODEL: W exp(W)=x, separate real branches. This is not a gravity simulation.
+  const EDGE = -1 / Math.E,
+    N = 4096,
+    RANGE = 1 / Math.E - 1e-5;
+  const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+  const smooth = (a, b, v) => {
+    const t = clamp((v - a) / (b - a));
+    return t * t * (3 - 2 * t);
+  };
+  function solve(x, lower) {
+    if (x <= EDGE + 1e-14) return -1;
+    let a = lower ? -32 : -1,
+      b = lower ? -1 : 3;
+    for (let i = 0; i < 60; i++) {
+      const w = (a + b) * 0.5,
+        f = w * Math.exp(w);
+      if (lower ? f > x : f < x) a = w;
+      else b = w;
+    }
+    return (a + b) * 0.5;
+  }
+  const table = new Float32Array(N * 4);
+  let residual = 0;
+  for (let i = 0; i < N; i++) {
+    const u = i / (N - 1),
+      x = EDGE + u * u * RANGE,
+      xp = EDGE + u * u * 5;
+    const a = solve(x, false),
+      b = solve(x, true),
+      c = solve(xp, false);
+    table[i * 4] = a;
+    table[i * 4 + 1] = b;
+    table[i * 4 + 2] = c;
+    table[i * 4 + 3] = 1;
+    residual = Math.max(
+      residual,
+      Math.abs(a * Math.exp(a) - x),
+      Math.abs(b * Math.exp(b) - x),
+      Math.abs(c * Math.exp(c) - xp),
+    );
+  }
+  function wAt(x, lower = false) {
+    const negative = lower || x < -1e-5,
+      range = negative ? RANGE : 5,
+      u = Math.sqrt(clamp((x - EDGE) / range)),
+      p = u * (N - 1),
+      i = Math.min(N - 2, Math.floor(p)),
+      f = p - i,
+      j = lower ? 1 : negative ? 0 : 2;
+    return table[i * 4 + j] * (1 - f) + table[(i + 1) * 4 + j] * f;
+  }
+  const texture = new DataTexture(table, N, 1, RGBAFormat, FloatType);
+  texture.minFilter = texture.magFilter = NearestFilter;
+  texture.needsUpdate = true;
+  // STATE / PERFORMANCE
+  const params = new URLSearchParams(location.search),
+    names = ["LOW", "MID", "HIGH"],
+    tiers = [
+      { segments: 14000, dpr: 1, fps: 30 },
+      { segments: 28000, dpr: 1.25, fps: 60 },
+      { segments: 44000, dpr: 1.5, fps: 60 },
+    ];
+  const forced = names.indexOf((params.get("quality") || "").toUpperCase());
+  let level =
+    forced >= 0
+      ? forced
+      : Math.min(innerWidth, innerHeight) < 650 || (navigator.deviceMemory || 8) <= 4
+        ? 0
+        : devicePixelRatio > 1.8
+          ? 1
+          : 2;
+  const state = {
+    time: 0,
+    compression: 0,
+    targetCompression: 0,
+    twist: 0,
+    viewX: 0,
+    viewY: 0,
+    x: 0,
+    y: 0,
+    press: 0,
+    event: false,
+    eventAt: null,
+    paused: false,
+    lost: false,
+    ready: false,
+    interaction: 0,
+    qualityChanges: 0,
+  };
+  const pointers = new Map(),
+    keys = new Set(),
+    marks = [document.querySelector("#contact-a"), document.querySelector("#contact-b")],
+    host = document.querySelector("#view"),
+    dialog = document.querySelector("#record"),
+    notice = document.querySelector("#notice"),
+    loading = document.querySelector("#loading");
+  let renderer,
+    scene,
+    camera,
+    world,
+    nebula,
+    stars,
+    geometry,
+    material,
+    vessel,
+    frame = 0,
+    last = 0,
+    lastDraw = 0,
+    average = 0,
+    slow = 0,
+    pairDistance = 0,
+    pairAngle = 0,
+    lastAudioCell = -1,
+    lastAudio = 0,
+    lastInput = 0,
+    recordImage = null,
+    recordLabel = "아직 개입하지 않았습니다.";
+  const uniforms = {
+    uTable: { value: texture },
+    uTime: { value: 0 },
+    uCompress: { value: 0 },
+    uTwist: { value: 0 },
+    uPress: { value: 0 },
+    uContact: { value: new Vector2() },
+    uAspect: { value: innerWidth / innerHeight },
+  };
+  function gap() {
+    const x = EDGE + 0.23 * (1 - state.compression) * (1 - state.compression);
+    return wAt(x) - wAt(x, true);
+  }
+  function report(message) {
+    notice.textContent = message;
+  }
+  // AUDIO: two brief voices mapped to the two W values. No idle oscillator or microphone request.
+  const audio = (() => {
+    let ctx = null,
+      master = null,
+      enabled = false;
+    return {
+      snapshot: () => ({ enabled, state: ctx?.state || "uninitialized" }),
+      async toggle() {
+        try {
+          if (!ctx) {
+            ctx = new (window.AudioContext || window.webkitAudioContext)();
+            master = ctx.createGain();
+            master.gain.value = 0.23;
+            master.connect(ctx.destination);
+          }
+          enabled = !enabled;
+          if (enabled) await ctx.resume();
+          else await ctx.suspend();
+          document.querySelector("#sound").setAttribute("aria-pressed", String(enabled));
+          document
+            .querySelector("#sound")
+            .setAttribute("aria-label", enabled ? "사운드 끄기" : "사운드 켜기");
+        } catch {
+          enabled = false;
+          report("이 브라우저에서는 소리를 사용할 수 없습니다.");
+        }
+      },
+      gesture() {
+        if (
+          !enabled ||
+          !ctx ||
+          ctx.state !== "running" ||
+          gap() < 0.003 ||
+          ctx.currentTime - lastAudio < 0.12
+        )
+          return;
+        const cell = Math.round(state.targetCompression * 70 + state.twist * 3);
+        if (cell === lastAudioCell) return;
+        lastAudioCell = cell;
+        lastAudio = ctx.currentTime;
+        const x = EDGE + 0.23 * (1 - state.compression) ** 2;
+        for (const lower of [false, true]) {
+          const now = ctx.currentTime,
+            o = ctx.createOscillator(),
+            g = ctx.createGain();
+          o.type = "sine";
+          o.frequency.setValueAtTime(160 + Math.abs(wAt(x, lower) + 1) * 72, now);
+          g.gain.setValueAtTime(0, now);
+          g.gain.linearRampToValueAtTime(0.06, now + 0.008);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
+          o.connect(g);
+          g.connect(master);
+          o.start(now);
+          o.stop(now + 0.23);
+          o.onended = () => {
+            o.disconnect();
+            g.disconnect();
+          };
+        }
+      },
+      suspend() {
+        ctx?.suspend().catch(() => {});
+      },
+      resume() {
+        if (enabled) ctx?.resume().catch(() => {});
+      },
+    };
+  })();
+  function createVessel() {
+    const root = new Group(),
+      batches = new Map();
+    root.name = "TR-Q1-cruise";
+    root.userData.design = {
+      id: "TR-Q1",
+      configuration: "cruise",
+      legs: 4,
+      outlets: 9,
+      dockingRing: "aft, passive",
+      finish: "H1",
+      ramp: "closed",
+      rampMechanism: "telescoping-folded",
+    };
+    // 2026-12-11: the current TR-Q1 (planet pages, space pages, catalogue) in cruise.
+    // H1 finish: neutral white coat on the upper pressure hull, charcoal SiC/SiC
+    // lower hull, stage and heat shield, bead-blasted titanium legs and fittings.
+    // Four legs on 45-degree mounts, folded. Aft passive docking ring, four transfer
+    // and four attitude outlets (space-page positions), one descent engine below.
+    // Hull outline and rings are the planet engine's own (HULL_OUTLINE, HULL_RINGS).
+    const white = new MeshStandardMaterial({
+      vertexColors: true,
+      color: 0xffffff,
+      roughness: 0.58,
+      metalness: 0.04,
+    });
+    // Seal the edges of the actual formed panels. Derivative filtering
+    // removes subpixel seams as the vessel recedes through the frame.
+    white.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "#include <common>",
+          "#include <common>\nattribute vec2 surveyFaceUV; varying vec2 vSurveyFaceUV;",
+        )
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSurveyFaceUV=surveyFaceUV;");
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying vec2 vSurveyFaceUV;")
+        .replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>
       vec2 edge=min(vSurveyFaceUV,1.-vSurveyFaceUV);
       float pixel=max(fwidth(vSurveyFaceUV.x),fwidth(vSurveyFaceUV.y));
       float seal=(1.-smoothstep(0.,.017+pixel,min(edge.x,edge.y)))
                  *(1.-smoothstep(.035,.14,pixel));
-      diffuseColor.rgb*=1.-.42*seal;`)
-    .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor=min(1.,roughnessFactor+.20*seal);");
-};
-const dark = new MeshStandardMaterial({ color: 0x46474a, roughness: 0.78, metalness: 0.12 });
-const metal = new MeshStandardMaterial({ color: 0xa9adb1, roughness: 0.4, metalness: 0.85 });
-const foil = new MeshStandardMaterial({ color: 0xdcdedf, roughness: 0.9, metalness: 0.02 });
-const glass = new MeshStandardMaterial({ color: 0x102630, roughness: 0.28, metalness: 0.35 });
-const ceramic = new MeshStandardMaterial({ color: 0xcfcfcf, roughness: 0.58, metalness: 0.04 });
-const fitting = new MeshStandardMaterial({ color: 0xb2b6ba, roughness: 0.38, metalness: 0.9, side: 2 });
-const throat = new MeshStandardMaterial({ color: 0x1a1b1d, roughness: 0.6, metalness: 0.3, side: 2 });
-root.servicePanelMaterial = glass;
-const up = new Vector3(0, 1, 0);
-function add(g, m, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
-  const o = new Object3D();
-  o.position.set(x, y, z);
-  o.rotation.set(rx, ry, rz);
-  o.updateMatrix();
-  g.applyMatrix4(o.matrix);
-  const flat = g.index ? g.toNonIndexed() : g;
-  if (flat !== g) g.dispose();
-  if (!flat.attributes.normal) flat.computeVertexNormals();
-  if (!batches.has(m)) batches.set(m, []);
-  batches.get(m).push(flat);
-}
-function rod(a, b, r = 0.045, m = metal, sides = 8) {
-  const v = new Vector3(...a),
-    w = new Vector3(...b),
-    d = w.clone().sub(v);
-  const g = new CylinderGeometry(r, r, d.length(), sides);
-  g.applyQuaternion(new Quaternion().setFromUnitVectors(up, d.normalize()));
-  v.add(w).multiplyScalar(0.5);
-  add(g, m, v.x, v.y, v.z);
-}
-// Surface of revolution: rows of [radius, height] swept about +y.
-function lathe(rows, sectors) {
-  const vertices = [];
-  for (let i = 0; i < sectors; i++) {
-    const a = 2 * Math.PI * i / sectors, b = 2 * Math.PI * (i + 1) / sectors;
-    const point = ([r, y], angle) => [r * Math.sin(angle), y, r * Math.cos(angle)];
-    for (let j = 1; j < rows.length; j++) {
-      const p = point(rows[j - 1], a), q = point(rows[j - 1], b);
-      const r = point(rows[j], a), t = point(rows[j], b);
-      vertices.push(...p, ...q, ...r, ...q, ...t, ...r);
+      diffuseColor.rgb*=1.-.42*seal;`,
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          "#include <roughnessmap_fragment>\nroughnessFactor=min(1.,roughnessFactor+.20*seal);",
+        );
+    };
+    const dark = new MeshStandardMaterial({ color: 0x46474a, roughness: 0.78, metalness: 0.12 });
+    const metal = new MeshStandardMaterial({ color: 0xa9adb1, roughness: 0.4, metalness: 0.85 });
+    const foil = new MeshStandardMaterial({ color: 0xdcdedf, roughness: 0.9, metalness: 0.02 });
+    const glass = new MeshStandardMaterial({ color: 0x102630, roughness: 0.28, metalness: 0.35 });
+    const ceramic = new MeshStandardMaterial({ color: 0xcfcfcf, roughness: 0.58, metalness: 0.04 });
+    const fitting = new MeshStandardMaterial({
+      color: 0xb2b6ba,
+      roughness: 0.38,
+      metalness: 0.9,
+      side: 2,
+    });
+    const throat = new MeshStandardMaterial({
+      color: 0x1a1b1d,
+      roughness: 0.6,
+      metalness: 0.3,
+      side: 2,
+    });
+    root.servicePanelMaterial = glass;
+    const up = new Vector3(0, 1, 0);
+    function add(g, m, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
+      const o = new Object3D();
+      o.position.set(x, y, z);
+      o.rotation.set(rx, ry, rz);
+      o.updateMatrix();
+      g.applyMatrix4(o.matrix);
+      const flat = g.index ? g.toNonIndexed() : g;
+      if (flat !== g) g.dispose();
+      if (!flat.attributes.normal) flat.computeVertexNormals();
+      if (!batches.has(m)) batches.set(m, []);
+      batches.get(m).push(flat);
     }
-  }
-  const geometry = new BufferGeometry();
-  geometry.setAttribute("position", new BufferAttribute(new Float32Array(vertices), 3));
-  geometry.computeVertexNormals();
-  return geometry;
-}
-// Match the flight model's envelope at the scale used by the observation scenes.
-const hullScale = 0.54;
-const hullOffsetY = -1.313;
-const outline = [
-  [0, -3.32], [2.04, -3.24], [3.55, -2.28], [4.18, -0.68], [4.04, 1.16], [3.22, 2.76], [1.84, 3.65],
-  [0, 3.93], [-1.84, 3.65], [-3.22, 2.76], [-4.04, 1.16], [-4.18, -0.68], [-3.55, -2.28], [-2.04, -3.24],
-];
-const sections = [
-  [1.88, 0.78], [2.32, 0.87], [2.72, 0.94], [3.22, 0.99], [4.15, 1], [4.68, 0.91], [5.13, 0.68], [5.49, 0.34],
-];
-const rings = sections.map(([y, radius]) =>
-  outline.map(([x, z]) => [x * radius, y, z * radius]),
-);
-const shell = [], coat = [], faceUV = [];
-const coatTone = (r, i) => {
-  const lot = (i * 7 + r * 3) % 13;
-  // White coat above the 4.15 m ring; charcoal CMC below (H1).
-  return sections[r][0] > 4.2 ? 0.62 * (1 - lot * 0.006) : 0.062 * (1 + lot * 0.025);
-};
-for (let i = 0; i < outline.length; i++) {
-  const j = (i + 1) % outline.length;
-  for (let r = 1; r < rings.length; r++) {
-    const a = rings[r - 1][i],
-      b = rings[r - 1][j];
-    const c = rings[r][i],
-      d = rings[r][j];
-    shell.push(...a, ...c, ...b, ...b, ...c, ...d);
-    faceUV.push(0, 0, 0, 1, 1, 0, 1, 0, 0, 1, 1, 1);
-    const tone = coatTone(r, i);
-    for (let k = 0; k < 6; k++) coat.push(tone, tone, tone * 0.985);
-  }
-  shell.push(0, sections[0][0], 0, ...rings[0][i], ...rings[0][j]);
-  const top = rings.at(-1);
-  shell.push(0, sections.at(-1)[0], 0, ...top[j], ...top[i]);
-  for (let k = 0; k < 3; k++) { coat.push(0.062, 0.062, 0.064); faceUV.push(0.5, 0.5); }
-  for (let k = 0; k < 3; k++) { coat.push(0.62, 0.62, 0.61); faceUV.push(0.5, 0.5); }
-}
-const hull = new BufferGeometry();
-hull.setAttribute("position", new BufferAttribute(new Float32Array(shell), 3));
-hull.setAttribute("color", new BufferAttribute(new Float32Array(coat), 3));
-hull.setAttribute("surveyFaceUV", new BufferAttribute(new Float32Array(faceUV), 2));
-hull.computeVertexNormals();
-add(hull, white);
-add(new CylinderGeometry(3.05, 3.05, 1.38, 16), dark, 0, 1.92, 0);
-add(new CylinderGeometry(2.25, 2.85, 0.82, 8), dark, 0, 1.12, 0);
-add(new CylinderGeometry(2.98, 2.98, 0.12, 16), metal, 0, 1.26, 0);
-add(new CylinderGeometry(2.98, 2.98, 0.12, 16), metal, 0, 2.56, 0);
-// Service cells on the stage (aerogel blankets), none over the bay.
-for (const a of [0, Math.PI / 2, -Math.PI / 2])
-  add(new BoxGeometry(1.38, 0.88, 0.16), foil, Math.sin(a) * 3.04, 1.9, Math.cos(a) * 3.04, 0, a);
-
-// The folded ramp closes the bay at the front, both leaves nested.
-add(new BoxGeometry(3.14, 2.74, 0.16), dark, 0, 3.41, -3.69);
-for (const side of [-1, 1]) {
-  add(new BoxGeometry(0.15, 2.68, 0.21), metal, side * 1.43, 3.41, -3.71);
-  add(new BoxGeometry(1.15, 0.38, 0.11), glass, side * 1.03, 4.92, -2.62, 0, side * 0.28);
-}
-add(new BoxGeometry(3.06, 0.15, 0.2), metal, 0, 2.04, -3.78);
-add(new BoxGeometry(3.86, 0.22, 0.3), metal, 0, 4.86, -3.66);
-
-// Four legs on the 45-degree mounts, folded up against the lower hull.
-for (let i = 0; i < 4; i++) {
-  const angle = Math.PI / 4 + (i * Math.PI) / 2;
-  const c = Math.cos(angle),
-    s = Math.sin(angle);
-  const at = (radius, y) => [c * radius, y, s * radius];
-  rod(at(3.42, 2.24), at(4.72, 2.62), 0.2, ceramic, 10);
-  rod(at(4.72, 2.62), at(4.94, 3.72), 0.12, metal, 10);
-  rod(at(4.6, 2.4), at(4.86, 3.38), 0.065, metal, 6);
-  rod(at(4.9, 3.66), at(5.08, 3.66), 0.62, metal, 12);
-}
-// Descent engine under the heat shield: rim and recessed bore as one section.
-add(lathe([[.90, .455], [1, .455], [1, .488], [.96, .51], [.79, .595], [.53, .79], [.46, .88], [.48, 1.085]].map(([r, y]) => [r * .94, y]), 20), metal);
-add(lathe([[.43, .83], [.51, .75], [.71, .60], [.90, .475], [.90, .455]].map(([r, y]) => [r * .94, y]), 20), dark);
-add(new CylinderGeometry(.94 * .51, .94 * .51, .014, 20), dark, 0, .754, 0);
-// Aft passive docking ring: collar, latch face and closed hatch (axis y 3.6).
-const collar = lathe([[0, 3.45], [0.98, 3.45], [0.98, 4.10], [0.92, 4.14], [0.92, 4.25], [0.62, 4.25], [0.62, 4.06], [0, 4.06]]
-  .map(([r, z]) => [r, z]), 32);
-collar.rotateX(Math.PI / 2);
-add(collar, fitting, 0, 3.6, 0);
-// Transfer (aft 12.6 deg, forward 13.7 deg cant) and attitude outlets.
-const bellRows = (radius, depth, seat) => [
-  [.70, -seat], [.92, -depth * 1.05], [.72, -depth * .90], [.59, -depth * .69], [.74, -depth * .38],
-  [.99, -depth * .08], [1, -.006], [.94, 0], [.86, -.006], [.68, -depth * .36], [.44, -depth * .74],
-  [.24, -depth], [.02, -depth * 1.01],
-].map(([r, y]) => [r * radius, y]);
-const aim = new Vector3();
-const bell = (radius, depth, seat, x, y, z, direction) => {
-  const rows = bellRows(radius, depth, seat);
-  const q = new Quaternion().setFromUnitVectors(up, direction);
-  for (const [part, material] of [[rows.slice(0, 8), fitting], [rows.slice(7), throat]]) {
-    const g = lathe(part, 14);
-    g.applyQuaternion(q);
-    add(g, material, x, y, z);
-  }
-};
-for (const side of [-1, 1])
-  for (const end of [-1, 1]) {
-    bell(.123, .19, .72, side * 4.09, 4.35, end * 1.62, aim.set(side, 0, 0));
-    bell(.23, .25, .88, side * 2.30, 3.68, end * (end === 1 ? 3.93 : 3.60),
-      end === 1 ? aim.set(0, Math.sin(.2199), Math.cos(.2199)) : aim.set(0, Math.sin(.2391), -Math.cos(.2391)));
-  }
-// Sensor crown and mast.
-add(new CylinderGeometry(1.12, 1.48, 0.36, 12), dark, 0, 5.62, 0);
-add(new BoxGeometry(1.94, 0.16, 0.54), metal, 0, 5.88, 0);
-rod([-0.56, 5.8, 0], [-0.56, 6.6, 0], 0.055);
-add(new BoxGeometry(0.25, 0.16, 0.24), dark, -0.56, 6.6, 0);
-for (const [m, list] of batches) {
-    const count = list.reduce((n, g) => n + g.attributes.position.count, 0),
-      p = new Float32Array(count * 3),
-      n = new Float32Array(count * 3);
-    const colors = m === white ? new Float32Array(count*3).fill(1) : null;
-    const uv = m === white ? new Float32Array(count*2).fill(.5) : null;
-    let at = 0;
-    for (const g of list) {
-      p.set(g.attributes.position.array, at);
-      n.set(g.attributes.normal.array, at);
-      if (colors && g.attributes.color) colors.set(g.attributes.color.array,at);
-      if (uv && g.attributes.surveyFaceUV) uv.set(g.attributes.surveyFaceUV.array,at*2/3);
-      at += g.attributes.position.array.length;
-      g.dispose();
+    function rod(a, b, r = 0.045, m = metal, sides = 8) {
+      const v = new Vector3(...a),
+        w = new Vector3(...b),
+        d = w.clone().sub(v);
+      const g = new CylinderGeometry(r, r, d.length(), sides);
+      g.applyQuaternion(new Quaternion().setFromUnitVectors(up, d.normalize()));
+      v.add(w).multiplyScalar(0.5);
+      add(g, m, v.x, v.y, v.z);
     }
-    const g = new BufferGeometry();
-    g.setAttribute("position", new BufferAttribute(p, 3));
-    g.setAttribute("normal", new BufferAttribute(n, 3));
-    if(colors) g.setAttribute("color",new BufferAttribute(colors,3));
-    if(uv) g.setAttribute("surveyFaceUV",new BufferAttribute(uv,2));
-    g.scale(hullScale, hullScale, hullScale);
-    g.translate(0, hullOffsetY, 0);
-    g.computeBoundingSphere();
-    root.add(new Mesh(g, m));
+    // Surface of revolution: rows of [radius, height] swept about +y.
+    function lathe(rows, sectors) {
+      const vertices = [];
+      for (let i = 0; i < sectors; i++) {
+        const a = (2 * Math.PI * i) / sectors,
+          b = (2 * Math.PI * (i + 1)) / sectors;
+        const point = ([r, y], angle) => [r * Math.sin(angle), y, r * Math.cos(angle)];
+        for (let j = 1; j < rows.length; j++) {
+          const p = point(rows[j - 1], a),
+            q = point(rows[j - 1], b);
+          const r = point(rows[j], a),
+            t = point(rows[j], b);
+          vertices.push(...p, ...q, ...r, ...q, ...t, ...r);
+        }
+      }
+      const geometry = new BufferGeometry();
+      geometry.setAttribute("position", new BufferAttribute(new Float32Array(vertices), 3));
+      geometry.computeVertexNormals();
+      return geometry;
+    }
+    // Match the flight model's envelope at the scale used by the observation scenes.
+    const hullScale = 0.54;
+    const hullOffsetY = -1.313;
+    const outline = [
+      [0, -3.32],
+      [2.04, -3.24],
+      [3.55, -2.28],
+      [4.18, -0.68],
+      [4.04, 1.16],
+      [3.22, 2.76],
+      [1.84, 3.65],
+      [0, 3.93],
+      [-1.84, 3.65],
+      [-3.22, 2.76],
+      [-4.04, 1.16],
+      [-4.18, -0.68],
+      [-3.55, -2.28],
+      [-2.04, -3.24],
+    ];
+    const sections = [
+      [1.88, 0.78],
+      [2.32, 0.87],
+      [2.72, 0.94],
+      [3.22, 0.99],
+      [4.15, 1],
+      [4.68, 0.91],
+      [5.13, 0.68],
+      [5.49, 0.34],
+    ];
+    const rings = sections.map(([y, radius]) =>
+      outline.map(([x, z]) => [x * radius, y, z * radius]),
+    );
+    const shell = [],
+      coat = [],
+      faceUV = [];
+    const coatTone = (r, i) => {
+      const lot = (i * 7 + r * 3) % 13;
+      // White coat above the 4.15 m ring; charcoal CMC below (H1).
+      return sections[r][0] > 4.2 ? 0.62 * (1 - lot * 0.006) : 0.062 * (1 + lot * 0.025);
+    };
+    for (let i = 0; i < outline.length; i++) {
+      const j = (i + 1) % outline.length;
+      for (let r = 1; r < rings.length; r++) {
+        const a = rings[r - 1][i],
+          b = rings[r - 1][j];
+        const c = rings[r][i],
+          d = rings[r][j];
+        shell.push(...a, ...c, ...b, ...b, ...c, ...d);
+        faceUV.push(0, 0, 0, 1, 1, 0, 1, 0, 0, 1, 1, 1);
+        const tone = coatTone(r, i);
+        for (let k = 0; k < 6; k++) coat.push(tone, tone, tone * 0.985);
+      }
+      shell.push(0, sections[0][0], 0, ...rings[0][i], ...rings[0][j]);
+      const top = rings.at(-1);
+      shell.push(0, sections.at(-1)[0], 0, ...top[j], ...top[i]);
+      for (let k = 0; k < 3; k++) {
+        coat.push(0.062, 0.062, 0.064);
+        faceUV.push(0.5, 0.5);
+      }
+      for (let k = 0; k < 3; k++) {
+        coat.push(0.62, 0.62, 0.61);
+        faceUV.push(0.5, 0.5);
+      }
+    }
+    const hull = new BufferGeometry();
+    hull.setAttribute("position", new BufferAttribute(new Float32Array(shell), 3));
+    hull.setAttribute("color", new BufferAttribute(new Float32Array(coat), 3));
+    hull.setAttribute("surveyFaceUV", new BufferAttribute(new Float32Array(faceUV), 2));
+    hull.computeVertexNormals();
+    add(hull, white);
+    add(new CylinderGeometry(3.05, 3.05, 1.38, 16), dark, 0, 1.92, 0);
+    add(new CylinderGeometry(2.25, 2.85, 0.82, 8), dark, 0, 1.12, 0);
+    add(new CylinderGeometry(2.98, 2.98, 0.12, 16), metal, 0, 1.26, 0);
+    add(new CylinderGeometry(2.98, 2.98, 0.12, 16), metal, 0, 2.56, 0);
+    // Service cells on the stage (aerogel blankets), none over the bay.
+    for (const a of [0, Math.PI / 2, -Math.PI / 2])
+      add(
+        new BoxGeometry(1.38, 0.88, 0.16),
+        foil,
+        Math.sin(a) * 3.04,
+        1.9,
+        Math.cos(a) * 3.04,
+        0,
+        a,
+      );
+
+    // The folded ramp closes the bay at the front, both leaves nested.
+    add(new BoxGeometry(3.14, 2.74, 0.16), dark, 0, 3.41, -3.69);
+    for (const side of [-1, 1]) {
+      add(new BoxGeometry(0.15, 2.68, 0.21), metal, side * 1.43, 3.41, -3.71);
+      add(new BoxGeometry(1.15, 0.38, 0.11), glass, side * 1.03, 4.92, -2.62, 0, side * 0.28);
+    }
+    add(new BoxGeometry(3.06, 0.15, 0.2), metal, 0, 2.04, -3.78);
+    add(new BoxGeometry(3.86, 0.22, 0.3), metal, 0, 4.86, -3.66);
+
+    // Four legs on the 45-degree mounts, folded up against the lower hull.
+    for (let i = 0; i < 4; i++) {
+      const angle = Math.PI / 4 + (i * Math.PI) / 2;
+      const c = Math.cos(angle),
+        s = Math.sin(angle);
+      const at = (radius, y) => [c * radius, y, s * radius];
+      rod(at(3.42, 2.24), at(4.72, 2.62), 0.2, ceramic, 10);
+      rod(at(4.72, 2.62), at(4.94, 3.72), 0.12, metal, 10);
+      rod(at(4.6, 2.4), at(4.86, 3.38), 0.065, metal, 6);
+      rod(at(4.9, 3.66), at(5.08, 3.66), 0.62, metal, 12);
+    }
+    // Descent engine under the heat shield: rim and recessed bore as one section.
+    add(
+      lathe(
+        [
+          [0.9, 0.455],
+          [1, 0.455],
+          [1, 0.488],
+          [0.96, 0.51],
+          [0.79, 0.595],
+          [0.53, 0.79],
+          [0.46, 0.88],
+          [0.48, 1.085],
+        ].map(([r, y]) => [r * 0.94, y]),
+        20,
+      ),
+      metal,
+    );
+    add(
+      lathe(
+        [
+          [0.43, 0.83],
+          [0.51, 0.75],
+          [0.71, 0.6],
+          [0.9, 0.475],
+          [0.9, 0.455],
+        ].map(([r, y]) => [r * 0.94, y]),
+        20,
+      ),
+      dark,
+    );
+    add(new CylinderGeometry(0.94 * 0.51, 0.94 * 0.51, 0.014, 20), dark, 0, 0.754, 0);
+    // Aft passive docking ring: collar, latch face and closed hatch (axis y 3.6).
+    const collar = lathe(
+      [
+        [0, 3.45],
+        [0.98, 3.45],
+        [0.98, 4.1],
+        [0.92, 4.14],
+        [0.92, 4.25],
+        [0.62, 4.25],
+        [0.62, 4.06],
+        [0, 4.06],
+      ].map(([r, z]) => [r, z]),
+      32,
+    );
+    collar.rotateX(Math.PI / 2);
+    add(collar, fitting, 0, 3.6, 0);
+    // Transfer (aft 12.6 deg, forward 13.7 deg cant) and attitude outlets.
+    const bellRows = (radius, depth, seat) =>
+      [
+        [0.7, -seat],
+        [0.92, -depth * 1.05],
+        [0.72, -depth * 0.9],
+        [0.59, -depth * 0.69],
+        [0.74, -depth * 0.38],
+        [0.99, -depth * 0.08],
+        [1, -0.006],
+        [0.94, 0],
+        [0.86, -0.006],
+        [0.68, -depth * 0.36],
+        [0.44, -depth * 0.74],
+        [0.24, -depth],
+        [0.02, -depth * 1.01],
+      ].map(([r, y]) => [r * radius, y]);
+    const aim = new Vector3();
+    const bell = (radius, depth, seat, x, y, z, direction) => {
+      const rows = bellRows(radius, depth, seat);
+      const q = new Quaternion().setFromUnitVectors(up, direction);
+      for (const [part, material] of [
+        [rows.slice(0, 8), fitting],
+        [rows.slice(7), throat],
+      ]) {
+        const g = lathe(part, 14);
+        g.applyQuaternion(q);
+        add(g, material, x, y, z);
+      }
+    };
+    for (const side of [-1, 1])
+      for (const end of [-1, 1]) {
+        bell(0.123, 0.19, 0.72, side * 4.09, 4.35, end * 1.62, aim.set(side, 0, 0));
+        bell(
+          0.23,
+          0.25,
+          0.88,
+          side * 2.3,
+          3.68,
+          end * (end === 1 ? 3.93 : 3.6),
+          end === 1
+            ? aim.set(0, Math.sin(0.2199), Math.cos(0.2199))
+            : aim.set(0, Math.sin(0.2391), -Math.cos(0.2391)),
+        );
+      }
+    // Sensor crown and mast.
+    add(new CylinderGeometry(1.12, 1.48, 0.36, 12), dark, 0, 5.62, 0);
+    add(new BoxGeometry(1.94, 0.16, 0.54), metal, 0, 5.88, 0);
+    rod([-0.56, 5.8, 0], [-0.56, 6.6, 0], 0.055);
+    add(new BoxGeometry(0.25, 0.16, 0.24), dark, -0.56, 6.6, 0);
+    for (const [m, list] of batches) {
+      const count = list.reduce((n, g) => n + g.attributes.position.count, 0),
+        p = new Float32Array(count * 3),
+        n = new Float32Array(count * 3);
+      const colors = m === white ? new Float32Array(count * 3).fill(1) : null;
+      const uv = m === white ? new Float32Array(count * 2).fill(0.5) : null;
+      let at = 0;
+      for (const g of list) {
+        p.set(g.attributes.position.array, at);
+        n.set(g.attributes.normal.array, at);
+        if (colors && g.attributes.color) colors.set(g.attributes.color.array, at);
+        if (uv && g.attributes.surveyFaceUV) uv.set(g.attributes.surveyFaceUV.array, (at * 2) / 3);
+        at += g.attributes.position.array.length;
+        g.dispose();
+      }
+      const g = new BufferGeometry();
+      g.setAttribute("position", new BufferAttribute(p, 3));
+      g.setAttribute("normal", new BufferAttribute(n, 3));
+      if (colors) g.setAttribute("color", new BufferAttribute(colors, 3));
+      if (uv) g.setAttribute("surveyFaceUV", new BufferAttribute(uv, 2));
+      g.scale(hullScale, hullScale, hullScale);
+      g.translate(0, hullOffsetY, 0);
+      g.computeBoundingSphere();
+      root.add(new Mesh(g, m));
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = 256;
+    canvas.height = 64;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#b7c1c4";
+    ctx.font = "500 34px sans-serif";
+    ctx.fillText("TR-Q1", 12, 44);
+    const texture = new Texture(canvas);
+    texture.needsUpdate = true;
+    texture.colorSpace = SRGBColorSpace;
+    const label = new Mesh(
+      new PlaneGeometry(0.82, 0.2),
+      new MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }),
+    );
+    label.position.set(0, 0.68, -2.067);
+    label.rotation.y = Math.PI;
+    root.add(label);
+    return root;
   }
-  const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 64;
-  const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#b7c1c4";
-  ctx.font = "500 34px sans-serif";
-  ctx.fillText("TR-Q1", 12, 44);
-  const texture = new Texture(canvas);
-  texture.needsUpdate = true;
-  texture.colorSpace = SRGBColorSpace;
-  const label = new Mesh(
-    new PlaneGeometry(0.82, 0.2),
-    new MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }),
-  );
-  label.position.set(0, 0.68, -2.067);
-  label.rotation.y = Math.PI;
-  root.add(label);
-return root;
-}
 
-
-
-// RENDERING: the original cylindrical helix remains a single central field.
-let randomState=902614;function random(){randomState=(Math.imul(randomState,1664525)+1013904223)>>>0;return randomState/4294967296}
-function radical(n){let r=0,f=.5;while(n){r+=(n&1)*f;n>>=1;f*=.5}return r}
-function build(){const max=tiers[2].segments,seeds=new Float32Array(max*2*4),positions=new Float32Array(max*2*3),steps=1280;
-for(let i=0;i<max;i++){
- const strand=Math.floor(i/(steps*2)),lower=Math.floor(i/steps)%2,j=i%steps,q=.008+.984*radical(strand+1),argument=EDGE+q*(lower?RANGE:5),offset=(strand*.61803398875%1)*1.1;
- for(let e=0;e<2;e++){const n=(i*2+e)*4;seeds[n]=argument;seeds[n+1]=lower;seeds[n+2]=(j+e)/steps*Math.PI*40+offset;seeds[n+3]=.2+.8*radical(strand+7)}
-}
-geometry=new BufferGeometry();geometry.setAttribute('position',new BufferAttribute(positions,3));geometry.setAttribute('aSeed',new BufferAttribute(seeds,4));material=new ShaderMaterial({uniforms,transparent:true,depthWrite:false,blending:AdditiveBlending,toneMapped:false,vertexShader:`
+  // RENDERING: the original cylindrical helix remains a single central field.
+  let randomState = 902614;
+  function random() {
+    randomState = (Math.imul(randomState, 1664525) + 1013904223) >>> 0;
+    return randomState / 4294967296;
+  }
+  function radical(n) {
+    let r = 0,
+      f = 0.5;
+    while (n) {
+      r += (n & 1) * f;
+      n >>= 1;
+      f *= 0.5;
+    }
+    return r;
+  }
+  function build() {
+    const max = tiers[2].segments,
+      seeds = new Float32Array(max * 2 * 4),
+      positions = new Float32Array(max * 2 * 3),
+      steps = 1280;
+    for (let i = 0; i < max; i++) {
+      const strand = Math.floor(i / (steps * 2)),
+        lower = Math.floor(i / steps) % 2,
+        j = i % steps,
+        q = 0.008 + 0.984 * radical(strand + 1),
+        argument = EDGE + q * (lower ? RANGE : 5),
+        offset = ((strand * 0.61803398875) % 1) * 1.1;
+      for (let e = 0; e < 2; e++) {
+        const n = (i * 2 + e) * 4;
+        seeds[n] = argument;
+        seeds[n + 1] = lower;
+        seeds[n + 2] = ((j + e) / steps) * Math.PI * 40 + offset;
+        seeds[n + 3] = 0.2 + 0.8 * radical(strand + 7);
+      }
+    }
+    geometry = new BufferGeometry();
+    geometry.setAttribute("position", new BufferAttribute(positions, 3));
+    geometry.setAttribute("aSeed", new BufferAttribute(seeds, 4));
+    material = new ShaderMaterial({
+      uniforms,
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+      toneMapped: false,
+      vertexShader: `
  attribute vec4 aSeed;uniform sampler2D uTable;uniform float uTime,uCompress,uTwist,uPress,uAspect;uniform vec2 uContact;varying vec3 vColor;varying float vAlpha;
  float W(float x,float lower){float neg=max(lower,1.-step(-.00001,x));float range=mix(5.,.3678694411714423,neg);float u=sqrt(clamp((x+.3678794411714423)/range,0.,1.)),p=u*4095.,i=min(4094.,floor(p));vec4 q=mix(texture2D(uTable,vec2((i+.5)/4096.,.5)),texture2D(uTable,vec2((i+1.5)/4096.,.5)),p-i);return mix(mix(q.b,q.r,neg),q.g,lower);}
  vec3 form(float w,float phase){float r=abs(w)*12.;float angle=phase+uTwist*(.2+.8*exp(-r*r/2000.));return vec3(cos(angle)*r,sin(angle)*r,phase*.6-40.);}
  void main(){float branch=aSeed.y;float initialW=W(aSeed.x,branch);vec3 original=form(initialW,aSeed.z);vec4 projected=projectionMatrix*modelViewMatrix*vec4(original,1.);vec2 screen=projected.xy/max(.1,projected.w),d=(screen-uContact)*vec2(uAspect,1.);float touch=exp(-dot(d,d)/.045)*uPress*step(0.,projected.w);float argument=-.3678794411714423+(aSeed.x+.3678794411714423)*pow(1.-uCompress,2.);argument=max(-.3678794411714423,argument-touch*.004*(1.-uCompress));float w=W(max(argument,-.3678794411714423),branch);vec3 p=form(w,aSeed.z);p.z+=touch*2.;vec4 eye=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*eye;float endpoint=smoothstep(0.,5.,aSeed.z)*(1.-smoothstep(120.,125.664,aSeed.z));float farFade=exp(-max(-eye.z-70.,0.)/190.);float nearFade=smoothstep(4.,22.,-eye.z);float radialFade=exp(-max(abs(w)*12.-45.,0.)/70.);vColor=mix(vec3(.72,.42,.28),vec3(.25,.54,.66),branch);vColor=mix(vColor,vec3(.5,.59,.61),uCompress*.5);vAlpha=endpoint*farFade*nearFade*radialFade*(.155+.045*aSeed.w)*smoothstep(0.,5.,uTime)/(1.+pow(uCompress,8.)*2.);
- }`,fragmentShader:`varying vec3 vColor;varying float vAlpha;void main(){if(vAlpha<.001)discard;gl_FragColor=vec4(vColor,vAlpha);
+ }`,
+      fragmentShader: `varying vec3 vColor;varying float vAlpha;void main(){if(vAlpha<.001)discard;gl_FragColor=vec4(vColor,vAlpha);
  #include <colorspace_fragment>
- }`});stars=new LineSegments(geometry,material);stars.frustumCulled=false;nebula.add(stars)}
-function applyQuality(){if(!renderer)return;const q=tiers[level],ratio=Math.min(devicePixelRatio||1,q.dpr);renderer.setPixelRatio(ratio);renderer.setSize(innerWidth,innerHeight);geometry.setDrawRange(0,q.segments*2);uniforms.uAspect.value=innerWidth/innerHeight}
-function resize(){if(!renderer)return;camera.aspect=innerWidth/innerHeight;camera.fov=innerWidth<innerHeight?55:50;camera.updateProjectionMatrix();applyQuality()}
-function snapshot(){return{work:'lambert',quality:names[level],time:state.time,finite:[state.compression,state.twist,camera?.position.x||0,gap()].every(Number.isFinite),contacts:pointers.size,interaction:state.interaction,inputCount:state.interaction,signature:state.event,signatureAt:state.eventAt,reversible:true,autoRotation:true,nebulaRotation:nebula?.rotation.toArray().slice(0,3)||[],compression:state.compression,targetCompression:state.targetCompression,gap:gap(),twist:state.twist,paused:state.paused,lost:state.lost,ready:state.ready,frames:frame,drawCalls:renderer?.info.render.calls||0,segments:tiers[level].segments,residual,qualityChanges:state.qualityChanges,vesselVisible:!!vessel?.visible,vesselScale:vessel?.scale.x||0,vesselPosition:vessel?.position.toArray()||[],vesselDesign:vessel?.userData.design||null,audio:audio.snapshot(),camera:camera?.position.toArray()||[],viewport:[innerWidth,innerHeight]}}
-function saveRecord(){if(!renderer)return;try{paint();recordImage=renderer.domElement.toDataURL('image/jpeg',.66)}catch{}recordLabel=`압축 ${(state.compression*100).toFixed(1)}% · 분지 간격 ${gap().toFixed(4)} · ${gap()<.003?'두 분지가 하나의 경계에 닿았습니다.':state.event?'닿았던 두 분지가 다시 펼쳐졌습니다.':'두 분지는 아직 떨어져 있습니다.'}`;document.querySelector('#saved-state').textContent=recordLabel;if(recordImage){const img=document.querySelector('#saved-image');img.src=recordImage;img.classList.add('has-image')}}
-function complete(){if(state.event||gap()>.003)return;state.event=true;state.eventAt=state.time;report('두 갈래가 하나의 경계에 닿았습니다. 다시 펼칠 수 있습니다.');saveRecord()}
-function adjust(amount,twist=0){if(state.paused||state.lost)return;state.targetCompression=clamp(state.targetCompression+amount);state.twist+=twist;state.interaction++;lastInput=state.time;audio.gesture()}
-function contact(x,y){uniforms.uContact.value.set(x/innerWidth*2-1,1-y/innerHeight*2)}
-function pair(){if(pointers.size!==2){pairDistance=0;return}const [a,b]=pointers.values();pairDistance=Math.hypot(a.x-b.x,a.y-b.y);pairAngle=Math.atan2(b.y-a.y,b.x-a.x)}
-function down(e){if(e.button>0||state.paused||state.lost||dialog.open||pointers.size>=2)return;e.preventDefault();host.focus({preventScroll:true});const occupied=[...pointers.values()].map(p=>p.mark),mark=occupied.includes(0)?1:0;pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,mark});host.setPointerCapture(e.pointerId);marks[mark].classList.add('active');marks[mark].style.left=e.clientX+'px';marks[mark].style.top=e.clientY+'px';contact(e.clientX,e.clientY);pair();state.interaction++;lastInput=state.time}
-function move(e){state.x=(e.clientX/innerWidth-.5)*2;state.y=(.5-e.clientY/innerHeight)*2;const p=pointers.get(e.pointerId);if(!p||state.paused||state.lost)return;e.preventDefault();const dx=e.clientX-p.x,dy=e.clientY-p.y,span=Math.min(innerWidth,innerHeight);if(pointers.size===2){const previousDistance=pairDistance,previousAngle=pairAngle;p.x=e.clientX;p.y=e.clientY;pair();const angle=Math.atan2(Math.sin(pairAngle-previousAngle),Math.cos(pairAngle-previousAngle));adjust((previousDistance-pairDistance)/span*1.1,angle*.8)}else{p.x=e.clientX;p.y=e.clientY;adjust(-dy/span*.85,dx/span*2.4)}marks[p.mark].style.left=e.clientX+'px';marks[p.mark].style.top=e.clientY+'px';contact(e.clientX,e.clientY)}
-function release(id,record=true){const p=pointers.get(id);if(!p)return;pointers.delete(id);marks[p.mark].classList.remove('active');try{host.releasePointerCapture(id)}catch{}pair();if(record&&pointers.size===0&&state.interaction)saveRecord()}
-function releaseAll(record=false){for(const id of [...pointers.keys()])release(id,record);keys.clear()}
-function reset(){releaseAll();state.time=0;state.interaction=0;state.press=state.viewX=state.viewY=state.x=state.y=0;state.compression=state.targetCompression=0;state.twist=0;state.event=false;state.eventAt=null;state.paused=false;last=lastDraw=0;lastAudioCell=-1;report('새 관측을 시작합니다.');audio.resume();queue()}
-function pause(value){state.paused=value;releaseAll(false);last=lastDraw=0;if(value){stop();audio.suspend();report('관측 일시 정지')}else{audio.resume();report('');queue()}}
-function update(dt){state.time+=dt;const follow=1-Math.exp(-dt*9);state.compression+=(state.targetCompression-state.compression)*follow;if(state.targetCompression===1&&state.compression>.9999)state.compression=1;if(state.interaction>0)complete();state.press+=(pointers.size?1-state.press:-state.press)*(1-Math.exp(-dt*(pointers.size?15:4)));state.viewX+=(-state.y*.22-state.viewX)*(1-Math.exp(-dt*2));state.viewY+=(state.x*.28-state.viewY)*(1-Math.exp(-dt*2));if(keys.has('ArrowUp'))adjust(dt*.3);if(keys.has('ArrowDown'))adjust(-dt*.3);if(keys.has('ArrowLeft'))adjust(0,-dt*.8);if(keys.has('ArrowRight'))adjust(0,dt*.8)}
-function poseVessel(){if(!vessel)return;const x=EDGE+.23*(1-state.compression)*(1-state.compression),w=wAt(x,true),r=absW(w)*12,phase=200/3+(w+1)*3.6,angle=phase+state.twist*(.2+.8*Math.exp(-r*r/2000));vessel.position.set(Math.cos(angle)*r,Math.sin(angle)*r,phase*.6-40);vessel.rotation.set(.48+(w+1)*.09,state.twist*.12,.25+(w+1)*.9);vessel.scale.setScalar(2.2);vessel.visible=true}
-function absW(w){return Math.abs(w)}
-function paint(){poseVessel();const motion=matchMedia('(prefers-reduced-motion:reduce)').matches?.25:1;world.rotation.set(state.viewX,state.viewY,0);nebula.rotation.set(0,state.time*.042*motion,state.time*.03*motion);const theta=.54+state.time*.15*motion;const radius=innerWidth<innerHeight?190:175;camera.position.set(Math.cos(theta)*radius,8,Math.sin(theta)*radius);camera.lookAt(0,0,-3);uniforms.uTime.value=state.time;uniforms.uCompress.value=state.compression;uniforms.uTwist.value=state.twist;uniforms.uPress.value=state.press;renderer.render(scene,camera);frame++;if(frame%12===0){const t=Math.floor(state.time);document.querySelector('#elapsed').textContent=String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0');document.querySelector('#gap').textContent=gap().toFixed(3)}}
-let loop=0,pageActive=true;function queue(){if(!loop&&pageActive&&!document.hidden&&!state.lost&&!state.paused&&!dialog.open)loop=requestAnimationFrame(tick)}function stop(){if(loop)cancelAnimationFrame(loop);loop=0;last=lastDraw=0}function tick(now){loop=0;if(!pageActive||document.hidden||state.lost||dialog.open){last=lastDraw=0;return}const dt=last?Math.min(.06,(now-last)*.001):0;last=now;if(!state.paused)update(dt);if(now-lastDraw>=1000/tiers[level].fps-.7){const start=performance.now();paint();lastDraw=now;const cost=performance.now()-start;average=average*.96+cost*.04;if(forced<0&&!state.paused&&state.time>5&&level>0){slow=average>16?slow+dt:Math.max(0,slow-dt*.5);if(slow>5){level--;state.qualityChanges++;slow=0;applyQuality()}}}queue()}
-try{scene=new Scene();scene.background=new Color('#000000');camera=new PerspectiveCamera(50,innerWidth/innerHeight,.1,1200);renderer=new WebGLRenderer({antialias:level>0,powerPreference:'default',preserveDrawingBuffer:false});renderer.outputColorSpace=SRGBColorSpace;host.appendChild(renderer.domElement);world=new Group();nebula=new Group();scene.add(world);world.add(nebula);build();vessel=createVessel();nebula.add(vessel);scene.add(new HemisphereLight(11780812,1450024,.85));const key=new DirectionalLight(14477293,2.2);key.position.set(120,280,400);scene.add(key);const edge=new DirectionalLight(9216944,.65);edge.position.set(-260,-20,-100);scene.add(edge);resize();state.ready=true;paint();loading.classList.add('done');loading.setAttribute('aria-hidden','true');queue();
-renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();state.lost=true;releaseAll();stop();audio.suspend();loading.textContent='화면 복원 대기 중';loading.classList.remove('done')});renderer.domElement.addEventListener('webglcontextrestored',()=>{state.lost=false;texture.needsUpdate=true;geometry.attributes.aSeed.needsUpdate=true;applyQuality();paint();loading.classList.add('done');queue()});
-}catch(error){console.error(error);loading.textContent='화면을 시작할 수 없습니다. WebGL 2 지원 브라우저에서 다시 열어 주세요.'}
-host.addEventListener('pointerdown',down);host.addEventListener('pointermove',move);for(const name of ['pointerup','pointercancel','lostpointercapture'])host.addEventListener(name,e=>release(e.pointerId,name==='pointerup'));host.addEventListener('wheel',e=>{e.preventDefault();adjust(e.deltaY*.0007);saveRecord()},{passive:false});host.addEventListener('contextmenu',e=>e.preventDefault());
-document.querySelector('#sound').addEventListener('click',()=>audio.toggle());document.querySelector('#restart').addEventListener('click',reset);document.querySelector('#about').addEventListener('click',()=>{releaseAll();saveRecord();dialog.showModal();audio.suspend();stop()});document.querySelector('#close').addEventListener('click',()=>dialog.close());dialog.addEventListener('close',()=>{last=lastDraw=0;if(!state.paused)audio.resume();queue()});
-addEventListener('keydown',e=>{if(dialog.open||e.target.closest('input,textarea,[contenteditable=true]'))return;if(['Space','Enter'].includes(e.code)&&e.target.closest('button,a'))return;if(['Space','KeyP','KeyR','KeyM','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(['Space','KeyP'].includes(e.code)&&!e.repeat)pause(!state.paused);else if(e.code==='KeyR'&&!e.repeat)reset();else if(e.code==='KeyM'&&!e.repeat)audio.toggle();else if(e.code.startsWith('Arrow'))keys.add(e.code)});addEventListener('keyup',e=>{keys.delete(e.code);if(!keys.size&&state.interaction)saveRecord()});addEventListener('resize',()=>{releaseAll();resize()});if(visualViewport)visualViewport.addEventListener('resize',resize);addEventListener('blur',()=>releaseAll());document.addEventListener('visibilitychange',()=>{releaseAll();stop();if(document.hidden)audio.suspend();else{if(!state.paused)audio.resume();queue()}});addEventListener('pagehide',()=>{pageActive=false;releaseAll();stop();audio.suspend()});addEventListener('pageshow',()=>{pageActive=true;resize();queue()});
-window.__ARTWORK__={renderer,snapshot,reset,setPaused:pause,advance(seconds){const n=Math.max(1,Math.ceil(seconds*60));for(let i=0;i<n;i++)update(seconds/n);paint();return snapshot()},...(params.has('inspect')?{setCompression(v){state.targetCompression=state.compression=clamp(v);if(state.interaction>0)complete();paint();return snapshot()}}:{})};
-
+ }`,
+    });
+    stars = new LineSegments(geometry, material);
+    stars.frustumCulled = false;
+    nebula.add(stars);
+  }
+  function applyQuality() {
+    if (!renderer) return;
+    const q = tiers[level],
+      ratio = Math.min(devicePixelRatio || 1, q.dpr);
+    renderer.setPixelRatio(ratio);
+    renderer.setSize(innerWidth, innerHeight);
+    geometry.setDrawRange(0, q.segments * 2);
+    uniforms.uAspect.value = innerWidth / innerHeight;
+  }
+  function resize() {
+    if (!renderer) return;
+    camera.aspect = innerWidth / innerHeight;
+    camera.fov = innerWidth < innerHeight ? 55 : 50;
+    camera.updateProjectionMatrix();
+    applyQuality();
+  }
+  function snapshot() {
+    return {
+      work: "lambert",
+      quality: names[level],
+      time: state.time,
+      finite: [state.compression, state.twist, camera?.position.x || 0, gap()].every(
+        Number.isFinite,
+      ),
+      contacts: pointers.size,
+      interaction: state.interaction,
+      inputCount: state.interaction,
+      signature: state.event,
+      signatureAt: state.eventAt,
+      reversible: true,
+      autoRotation: true,
+      nebulaRotation: nebula?.rotation.toArray().slice(0, 3) || [],
+      compression: state.compression,
+      targetCompression: state.targetCompression,
+      gap: gap(),
+      twist: state.twist,
+      paused: state.paused,
+      lost: state.lost,
+      ready: state.ready,
+      frames: frame,
+      drawCalls: renderer?.info.render.calls || 0,
+      segments: tiers[level].segments,
+      residual,
+      qualityChanges: state.qualityChanges,
+      vesselVisible: !!vessel?.visible,
+      vesselScale: vessel?.scale.x || 0,
+      vesselPosition: vessel?.position.toArray() || [],
+      vesselDesign: vessel?.userData.design || null,
+      audio: audio.snapshot(),
+      camera: camera?.position.toArray() || [],
+      viewport: [innerWidth, innerHeight],
+    };
+  }
+  function saveRecord() {
+    if (!renderer) return;
+    try {
+      paint();
+      recordImage = renderer.domElement.toDataURL("image/jpeg", 0.66);
+    } catch {}
+    recordLabel = `압축 ${(state.compression * 100).toFixed(1)}% · 분지 간격 ${gap().toFixed(4)} · ${gap() < 0.003 ? "두 분지가 하나의 경계에 닿았습니다." : state.event ? "닿았던 두 분지가 다시 펼쳐졌습니다." : "두 분지는 아직 떨어져 있습니다."}`;
+    document.querySelector("#saved-state").textContent = recordLabel;
+    if (recordImage) {
+      const img = document.querySelector("#saved-image");
+      img.src = recordImage;
+      img.classList.add("has-image");
+    }
+  }
+  function complete() {
+    if (state.event || gap() > 0.003) return;
+    state.event = true;
+    state.eventAt = state.time;
+    report("두 갈래가 하나의 경계에 닿았습니다. 다시 펼칠 수 있습니다.");
+    saveRecord();
+  }
+  function adjust(amount, twist = 0) {
+    if (state.paused || state.lost) return;
+    state.targetCompression = clamp(state.targetCompression + amount);
+    state.twist += twist;
+    state.interaction++;
+    lastInput = state.time;
+    audio.gesture();
+  }
+  function contact(x, y) {
+    uniforms.uContact.value.set((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2);
+  }
+  function pair() {
+    if (pointers.size !== 2) {
+      pairDistance = 0;
+      return;
+    }
+    const [a, b] = pointers.values();
+    pairDistance = Math.hypot(a.x - b.x, a.y - b.y);
+    pairAngle = Math.atan2(b.y - a.y, b.x - a.x);
+  }
+  function down(e) {
+    if (e.button > 0 || state.paused || state.lost || dialog.open || pointers.size >= 2) return;
+    e.preventDefault();
+    host.focus({ preventScroll: true });
+    const occupied = [...pointers.values()].map((p) => p.mark),
+      mark = occupied.includes(0) ? 1 : 0;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, mark });
+    host.setPointerCapture(e.pointerId);
+    marks[mark].classList.add("active");
+    marks[mark].style.left = e.clientX + "px";
+    marks[mark].style.top = e.clientY + "px";
+    contact(e.clientX, e.clientY);
+    pair();
+    state.interaction++;
+    lastInput = state.time;
+  }
+  function move(e) {
+    state.x = (e.clientX / innerWidth - 0.5) * 2;
+    state.y = (0.5 - e.clientY / innerHeight) * 2;
+    const p = pointers.get(e.pointerId);
+    if (!p || state.paused || state.lost) return;
+    e.preventDefault();
+    const dx = e.clientX - p.x,
+      dy = e.clientY - p.y,
+      span = Math.min(innerWidth, innerHeight);
+    if (pointers.size === 2) {
+      const previousDistance = pairDistance,
+        previousAngle = pairAngle;
+      p.x = e.clientX;
+      p.y = e.clientY;
+      pair();
+      const angle = Math.atan2(
+        Math.sin(pairAngle - previousAngle),
+        Math.cos(pairAngle - previousAngle),
+      );
+      adjust(((previousDistance - pairDistance) / span) * 1.1, angle * 0.8);
+    } else {
+      p.x = e.clientX;
+      p.y = e.clientY;
+      adjust((-dy / span) * 0.85, (dx / span) * 2.4);
+    }
+    marks[p.mark].style.left = e.clientX + "px";
+    marks[p.mark].style.top = e.clientY + "px";
+    contact(e.clientX, e.clientY);
+  }
+  function release(id, record = true) {
+    const p = pointers.get(id);
+    if (!p) return;
+    pointers.delete(id);
+    marks[p.mark].classList.remove("active");
+    try {
+      host.releasePointerCapture(id);
+    } catch {}
+    pair();
+    if (record && pointers.size === 0 && state.interaction) saveRecord();
+  }
+  function releaseAll(record = false) {
+    for (const id of [...pointers.keys()]) release(id, record);
+    keys.clear();
+  }
+  function reset() {
+    releaseAll();
+    state.time = 0;
+    state.interaction = 0;
+    state.press = state.viewX = state.viewY = state.x = state.y = 0;
+    state.compression = state.targetCompression = 0;
+    state.twist = 0;
+    state.event = false;
+    state.eventAt = null;
+    state.paused = false;
+    last = lastDraw = 0;
+    lastAudioCell = -1;
+    report("새 관측을 시작합니다.");
+    audio.resume();
+    queue();
+  }
+  function pause(value) {
+    state.paused = value;
+    releaseAll(false);
+    last = lastDraw = 0;
+    if (value) {
+      stop();
+      audio.suspend();
+      report("관측 일시 정지");
+    } else {
+      audio.resume();
+      report("");
+      queue();
+    }
+  }
+  function update(dt) {
+    state.time += dt;
+    const follow = 1 - Math.exp(-dt * 9);
+    state.compression += (state.targetCompression - state.compression) * follow;
+    if (state.targetCompression === 1 && state.compression > 0.9999) state.compression = 1;
+    if (state.interaction > 0) complete();
+    state.press +=
+      (pointers.size ? 1 - state.press : -state.press) *
+      (1 - Math.exp(-dt * (pointers.size ? 15 : 4)));
+    state.viewX += (-state.y * 0.22 - state.viewX) * (1 - Math.exp(-dt * 2));
+    state.viewY += (state.x * 0.28 - state.viewY) * (1 - Math.exp(-dt * 2));
+    if (keys.has("ArrowUp")) adjust(dt * 0.3);
+    if (keys.has("ArrowDown")) adjust(-dt * 0.3);
+    if (keys.has("ArrowLeft")) adjust(0, -dt * 0.8);
+    if (keys.has("ArrowRight")) adjust(0, dt * 0.8);
+  }
+  function poseVessel() {
+    if (!vessel) return;
+    const x = EDGE + 0.23 * (1 - state.compression) * (1 - state.compression),
+      w = wAt(x, true),
+      r = absW(w) * 12,
+      phase = 200 / 3 + (w + 1) * 3.6,
+      angle = phase + state.twist * (0.2 + 0.8 * Math.exp((-r * r) / 2000));
+    vessel.position.set(Math.cos(angle) * r, Math.sin(angle) * r, phase * 0.6 - 40);
+    vessel.rotation.set(0.48 + (w + 1) * 0.09, state.twist * 0.12, 0.25 + (w + 1) * 0.9);
+    vessel.scale.setScalar(2.2);
+    vessel.visible = true;
+  }
+  function absW(w) {
+    return Math.abs(w);
+  }
+  function paint() {
+    poseVessel();
+    const motion = matchMedia("(prefers-reduced-motion:reduce)").matches ? 0.25 : 1;
+    world.rotation.set(state.viewX, state.viewY, 0);
+    nebula.rotation.set(0, state.time * 0.042 * motion, state.time * 0.03 * motion);
+    const theta = 0.54 + state.time * 0.15 * motion;
+    const radius = innerWidth < innerHeight ? 190 : 175;
+    camera.position.set(Math.cos(theta) * radius, 8, Math.sin(theta) * radius);
+    camera.lookAt(0, 0, -3);
+    uniforms.uTime.value = state.time;
+    uniforms.uCompress.value = state.compression;
+    uniforms.uTwist.value = state.twist;
+    uniforms.uPress.value = state.press;
+    renderer.render(scene, camera);
+    frame++;
+    if (frame % 12 === 0) {
+      const t = Math.floor(state.time);
+      document.querySelector("#elapsed").textContent =
+        String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0");
+      document.querySelector("#gap").textContent = gap().toFixed(3);
+    }
+  }
+  let loop = 0,
+    pageActive = true;
+  function queue() {
+    if (!loop && pageActive && !document.hidden && !state.lost && !state.paused && !dialog.open)
+      loop = requestAnimationFrame(tick);
+  }
+  function stop() {
+    if (loop) cancelAnimationFrame(loop);
+    loop = 0;
+    last = lastDraw = 0;
+  }
+  function tick(now) {
+    loop = 0;
+    if (!pageActive || document.hidden || state.lost || dialog.open) {
+      last = lastDraw = 0;
+      return;
+    }
+    const dt = last ? Math.min(0.06, (now - last) * 0.001) : 0;
+    last = now;
+    if (!state.paused) update(dt);
+    if (now - lastDraw >= 1000 / tiers[level].fps - 0.7) {
+      const start = performance.now();
+      paint();
+      lastDraw = now;
+      const cost = performance.now() - start;
+      average = average * 0.96 + cost * 0.04;
+      if (forced < 0 && !state.paused && state.time > 5 && level > 0) {
+        slow = average > 16 ? slow + dt : Math.max(0, slow - dt * 0.5);
+        if (slow > 5) {
+          level--;
+          state.qualityChanges++;
+          slow = 0;
+          applyQuality();
+        }
+      }
+    }
+    queue();
+  }
+  try {
+    scene = new Scene();
+    scene.background = new Color("#000000");
+    camera = new PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 1200);
+    renderer = new WebGLRenderer({
+      antialias: level > 0,
+      powerPreference: "default",
+      preserveDrawingBuffer: false,
+    });
+    renderer.outputColorSpace = SRGBColorSpace;
+    host.appendChild(renderer.domElement);
+    world = new Group();
+    nebula = new Group();
+    scene.add(world);
+    world.add(nebula);
+    build();
+    vessel = createVessel();
+    nebula.add(vessel);
+    scene.add(new HemisphereLight(11780812, 1450024, 0.85));
+    const key = new DirectionalLight(14477293, 2.2);
+    key.position.set(120, 280, 400);
+    scene.add(key);
+    const edge = new DirectionalLight(9216944, 0.65);
+    edge.position.set(-260, -20, -100);
+    scene.add(edge);
+    resize();
+    state.ready = true;
+    paint();
+    loading.classList.add("done");
+    loading.setAttribute("aria-hidden", "true");
+    queue();
+    renderer.domElement.addEventListener("webglcontextlost", (e) => {
+      e.preventDefault();
+      state.lost = true;
+      releaseAll();
+      stop();
+      audio.suspend();
+      loading.textContent = "화면 복원 대기 중";
+      loading.classList.remove("done");
+    });
+    renderer.domElement.addEventListener("webglcontextrestored", () => {
+      state.lost = false;
+      texture.needsUpdate = true;
+      geometry.attributes.aSeed.needsUpdate = true;
+      applyQuality();
+      paint();
+      loading.classList.add("done");
+      queue();
+    });
+  } catch (error) {
+    console.error(error);
+    loading.textContent = "화면을 시작할 수 없습니다. WebGL 2 지원 브라우저에서 다시 열어 주세요.";
+  }
+  host.addEventListener("pointerdown", down);
+  host.addEventListener("pointermove", move);
+  for (const name of ["pointerup", "pointercancel", "lostpointercapture"])
+    host.addEventListener(name, (e) => release(e.pointerId, name === "pointerup"));
+  host.addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      adjust(e.deltaY * 0.0007);
+      saveRecord();
+    },
+    { passive: false },
+  );
+  host.addEventListener("contextmenu", (e) => e.preventDefault());
+  document.querySelector("#sound").addEventListener("click", () => audio.toggle());
+  document.querySelector("#restart").addEventListener("click", reset);
+  document.querySelector("#about").addEventListener("click", () => {
+    releaseAll();
+    saveRecord();
+    dialog.showModal();
+    audio.suspend();
+    stop();
+  });
+  document.querySelector("#close").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => {
+    last = lastDraw = 0;
+    if (!state.paused) audio.resume();
+    queue();
+  });
+  addEventListener("keydown", (e) => {
+    if (dialog.open || e.target.closest("input,textarea,[contenteditable=true]")) return;
+    if (["Space", "Enter"].includes(e.code) && e.target.closest("button,a")) return;
+    if (
+      ["Space", "KeyP", "KeyR", "KeyM", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(
+        e.code,
+      )
+    )
+      e.preventDefault();
+    if (["Space", "KeyP"].includes(e.code) && !e.repeat) pause(!state.paused);
+    else if (e.code === "KeyR" && !e.repeat) reset();
+    else if (e.code === "KeyM" && !e.repeat) audio.toggle();
+    else if (e.code.startsWith("Arrow")) keys.add(e.code);
+  });
+  addEventListener("keyup", (e) => {
+    keys.delete(e.code);
+    if (!keys.size && state.interaction) saveRecord();
+  });
+  addEventListener("resize", () => {
+    releaseAll();
+    resize();
+  });
+  if (visualViewport) visualViewport.addEventListener("resize", resize);
+  addEventListener("blur", () => releaseAll());
+  document.addEventListener("visibilitychange", () => {
+    releaseAll();
+    stop();
+    if (document.hidden) audio.suspend();
+    else {
+      if (!state.paused) audio.resume();
+      queue();
+    }
+  });
+  addEventListener("pagehide", () => {
+    pageActive = false;
+    releaseAll();
+    stop();
+    audio.suspend();
+  });
+  addEventListener("pageshow", () => {
+    pageActive = true;
+    resize();
+    queue();
+  });
+  window.__ARTWORK__ = {
+    renderer,
+    snapshot,
+    reset,
+    setPaused: pause,
+    advance(seconds) {
+      const n = Math.max(1, Math.ceil(seconds * 60));
+      for (let i = 0; i < n; i++) update(seconds / n);
+      paint();
+      return snapshot();
+    },
+    ...(params.has("inspect")
+      ? {
+          setCompression(v) {
+            state.targetCompression = state.compression = clamp(v);
+            if (state.interaction > 0) complete();
+            paint();
+            return snapshot();
+          },
+        }
+      : {}),
+  };
 })();
 })();
 </script
@@ -2123,7 +2875,11 @@ body .visitor-vehicle-index a{flex:none;white-space:nowrap}
             if (Object.hasOwn(names, from)) {
               const apply = () => {
                 if (returnLink.getAttribute("href") !== from) returnLink.setAttribute("href", from);
-                const label = names[from] + (from === "index.html" || from.endsWith("/occlusion.html") ? "으로 돌아가기" : "로 돌아가기");
+                const label =
+                  names[from] +
+                  (from === "index.html" || from.endsWith("/occlusion.html")
+                    ? "으로 돌아가기"
+                    : "로 돌아가기");
                 returnLink.setAttribute("aria-label", label);
                 const small = returnLink.querySelector("small");
                 if (small && small.textContent !== label) small.textContent = label;

@@ -579,6 +579,19 @@ body[data-return-base] .topbar {
       ></dialog
     >
     <script>
+      /* ═══════════ 20회 개인전 《BEYOND THE KNOWN》 · observe/frame_drag.html ═══════════
+       *
+       * 무엇   독립 작품 KERR PLASMA / FRAME DRAG.
+       * 순서   observe 연작
+       * 함께   venue.js, site-ui.js
+       *
+       * 구성   이 스크립트에는 두 종류의 구역이 번갈아 나온다. 구역마다 앞에 표시 줄이 있다.
+       *          // ────── [외부 라이브러리] …  원본 그대로 둔 구역. 정리·수정하지 않는다.
+       *          // ────── [전시 코드] …        이 작품을 위해 쓴 코드. 서식을 정리했다.
+       *        외부 라이브러리: three.js r185 (압축본)
+       *
+       * 지도   사이트 전체의 파일 구성과 여정 순서: README.md
+       * ════════════════════════════════════════════════════════════════════ */
       /*
 The MIT License
 
@@ -609,6 +622,8 @@ THE SOFTWARE.
          * Copyright 2010-2026 Three.js Authors
          * SPDX-License-Identifier: MIT
          */
+
+        // ────── [외부 라이브러리] three.js r185 (압축본) ────── 원본 그대로 둔 구역 (정리·수정하지 않음)
         var Xt=Object.defineProperty;var c=(e,t)=>Xt(e,"name",{value:t,configurable:true});var REVISION="185";var CullFaceNone=0;var CullFaceBack=1;var CullFaceFront=2;var PCFShadowMap=1;var PCFSoftShadowMap=2;var VSMShadowMap=3;var FrontSide=0;var BackSide=1;var DoubleSide=2;var NoBlending=0;var NormalBlending=1;var AdditiveBlending=2;var SubtractiveBlending=3;var MultiplyBlending=4;var CustomBlending=5;var AddEquation=100;var SubtractEquation=101;var ReverseSubtractEquation=102;var MinEquation=103;var MaxEquation=104;var ZeroFactor=200;var OneFactor=201;var SrcColorFactor=202;var OneMinusSrcColorFactor=203;var SrcAlphaFactor=204;var OneMinusSrcAlphaFactor=205;var DstAlphaFactor=206;var OneMinusDstAlphaFactor=207;var DstColorFactor=208;var OneMinusDstColorFactor=209;var SrcAlphaSaturateFactor=210;var ConstantColorFactor=211;var OneMinusConstantColorFactor=212;
 var ConstantAlphaFactor=213;var OneMinusConstantAlphaFactor=214;var NeverDepth=0;var AlwaysDepth=1;var LessDepth=2;var LessEqualDepth=3;var EqualDepth=4;var GreaterEqualDepth=5;var GreaterDepth=6;var NotEqualDepth=7;var MultiplyOperation=0;var MixOperation=1;var AddOperation=2;var NoToneMapping=0;var LinearToneMapping=1;var ReinhardToneMapping=2;var CineonToneMapping=3;var ACESFilmicToneMapping=4;var CustomToneMapping=5;var AgXToneMapping=6;var NeutralToneMapping=7;var UVMapping=300;var CubeReflectionMapping=301;var CubeRefractionMapping=302;var EquirectangularReflectionMapping=303;var EquirectangularRefractionMapping=304;var CubeUVReflectionMapping=306;var RepeatWrapping=1e3;var ClampToEdgeWrapping=1001;var MirroredRepeatWrapping=1002;var NearestFilter=1003;
 var NearestMipmapNearestFilter=1004;var NearestMipmapLinearFilter=1005;var LinearFilter=1006;var LinearMipmapNearestFilter=1007;var LinearMipmapLinearFilter=1008;var UnsignedByteType=1009;var ByteType=1010;var ShortType=1011;var UnsignedShortType=1012;var IntType=1013;var UnsignedIntType=1014;var FloatType=1015;var HalfFloatType=1016;var UnsignedShort4444Type=1017;var UnsignedShort5551Type=1018;var UnsignedInt248Type=1020;var UnsignedInt5999Type=35902;var UnsignedInt101111Type=35899;var AlphaFormat=1021;var RGBFormat=1022;var RGBAFormat=1023;var DepthFormat=1026;var DepthStencilFormat=1027;var RedFormat=1028;var RedIntegerFormat=1029;var RGFormat=1030;var RGIntegerFormat=1031;var RGBAIntegerFormat=1033;var RGB_S3TC_DXT1_Format=33776;var RGBA_S3TC_DXT1_Format=33777;
@@ -1764,6 +1779,8 @@ xe,Re,_e,ce,Ee,Oe,_e,ce,D.DEPTH_BUFFER_BIT,D.NEAREST)}x.bindFramebuffer(D.READ_F
 xe,Re,_e,ce,Ee,Oe,_e,ce,D.COLOR_BUFFER_BIT,D.NEAREST)}else if(Ve){D.copyTexSubImage3D(ve,he,Ee,Oe,Ze+ze,xe,Re,_e,ce)}else{D.copyTexSubImage2D(ve,he,Ee,Oe,xe,Re,_e,ce)}}x.bindFramebuffer(D.READ_FRAMEBUFFER,null);x.bindFramebuffer(D.DRAW_FRAMEBUFFER,null)}else{if(Ve){if(M.isDataTexture||M.isData3DTexture){D.texSubImage3D(ve,he,Ee,Oe,Ze,_e,ce,Me,Be,tt,Ke.data)}else if(U.isCompressedArrayTexture){D.compressedTexSubImage3D(ve,he,Ee,Oe,Ze,_e,ce,Me,Be,Ke.data)}else{D.texSubImage3D(ve,he,Ee,Oe,Ze,_e,ce,Me,Be,tt,Ke)}}else{if(M.isDataTexture){D.texSubImage2D(D.TEXTURE_2D,he,Ee,Oe,_e,ce,Be,tt,Ke.data)}else if(M.isCompressedTexture){D.compressedTexSubImage2D(D.TEXTURE_2D,he,Ee,Oe,Ke.width,Ke.height,Be,Ke.data)}else{D.texSubImage2D(D.TEXTURE_2D,he,Ee,Oe,
 _e,ce,Be,tt,Ke)}}}x.pixelStorei(D.UNPACK_ROW_LENGTH,nt);x.pixelStorei(D.UNPACK_IMAGE_HEIGHT,Ue);x.pixelStorei(D.UNPACK_SKIP_PIXELS,st);x.pixelStorei(D.UNPACK_SKIP_ROWS,ot);x.pixelStorei(D.UNPACK_SKIP_IMAGES,ct);if(he===0&&U.generateMipmaps){D.generateMipmap(ve)}x.unbindTexture()};this.initRenderTarget=function(M){if(L.get(M).__webglFramebuffer===void 0){H.setupRenderTarget(M)}};this.initTexture=function(M){if(M.isCubeTexture){H.setTextureCube(M,0)}else if(M.isData3DTexture){H.setTexture3D(M,0)}else if(M.isDataArrayTexture||M.isCompressedArrayTexture){H.setTexture2DArray(M,0)}else{H.setTexture2D(M,0)}x.unbindTexture()};this.resetState=function(){B=0;q=0;O=null;x.reset();se.reset()};if(typeof __THREE_DEVTOOLS__!=="undefined"){__THREE_DEVTOOLS__.
 dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){return WebGLCoordinateSystem}get outputColorSpace(){return this._outputColorSpace}set outputColorSpace(e){this._outputColorSpace=e;const t=this.getContext();t.drawingBufferColorSpace=ColorManagement._getDrawingBufferColorSpace(e);t.unpackColorSpace=ColorManagement._getUnpackColorSpace()}};
+
+        // ────── [전시 코드] ────── 이 작품을 위해 쓴 코드
         function installObservationLoss(root) {
           const loss = { value: 0 },
             observedFrame = { value: new Matrix4() };
@@ -1815,217 +1832,359 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
             batches = new Map();
           root.name = "TR-Q1-cruise";
           root.userData.design = {
-  id: "TR-Q1",
-  configuration: "cruise",
-  legs: 4,
-  outlets: 9,
-  dockingRing: "aft, passive",
-  finish: "H1",
-  ramp: "closed",
-  rampMechanism: "telescoping-folded",
-};
-// 2026-12-11: the current TR-Q1 (planet pages, space pages, catalogue) in cruise.
-// H1 finish: neutral white coat on the upper pressure hull, charcoal SiC/SiC
-// lower hull, stage and heat shield, bead-blasted titanium legs and fittings.
-// Four legs on 45-degree mounts, folded. Aft passive docking ring, four transfer
-// and four attitude outlets (space-page positions), one descent engine below.
-// Hull outline and rings are the planet engine's own (HULL_OUTLINE, HULL_RINGS).
-const white = new MeshStandardMaterial({
-  vertexColors: true,
-  color: 0xffffff,
-  roughness: 0.58,
-  metalness: 0.04,
-});
-// Seal the edges of the actual formed panels. Derivative filtering
-// removes subpixel seams as the vessel recedes through the frame.
-white.onBeforeCompile = (shader) => {
-  shader.vertexShader = shader.vertexShader
-    .replace("#include <common>", "#include <common>\nattribute vec2 surveyFaceUV; varying vec2 vSurveyFaceUV;")
-    .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSurveyFaceUV=surveyFaceUV;");
-  shader.fragmentShader = shader.fragmentShader
-    .replace("#include <common>", "#include <common>\nvarying vec2 vSurveyFaceUV;")
-    .replace("#include <color_fragment>", `#include <color_fragment>
+            id: "TR-Q1",
+            configuration: "cruise",
+            legs: 4,
+            outlets: 9,
+            dockingRing: "aft, passive",
+            finish: "H1",
+            ramp: "closed",
+            rampMechanism: "telescoping-folded",
+          };
+          // 2026-12-11: the current TR-Q1 (planet pages, space pages, catalogue) in cruise.
+          // H1 finish: neutral white coat on the upper pressure hull, charcoal SiC/SiC
+          // lower hull, stage and heat shield, bead-blasted titanium legs and fittings.
+          // Four legs on 45-degree mounts, folded. Aft passive docking ring, four transfer
+          // and four attitude outlets (space-page positions), one descent engine below.
+          // Hull outline and rings are the planet engine's own (HULL_OUTLINE, HULL_RINGS).
+          const white = new MeshStandardMaterial({
+            vertexColors: true,
+            color: 0xffffff,
+            roughness: 0.58,
+            metalness: 0.04,
+          });
+          // Seal the edges of the actual formed panels. Derivative filtering
+          // removes subpixel seams as the vessel recedes through the frame.
+          white.onBeforeCompile = (shader) => {
+            shader.vertexShader = shader.vertexShader
+              .replace(
+                "#include <common>",
+                "#include <common>\nattribute vec2 surveyFaceUV; varying vec2 vSurveyFaceUV;",
+              )
+              .replace(
+                "#include <begin_vertex>",
+                "#include <begin_vertex>\nvSurveyFaceUV=surveyFaceUV;",
+              );
+            shader.fragmentShader = shader.fragmentShader
+              .replace("#include <common>", "#include <common>\nvarying vec2 vSurveyFaceUV;")
+              .replace(
+                "#include <color_fragment>",
+                `#include <color_fragment>
       vec2 edge=min(vSurveyFaceUV,1.-vSurveyFaceUV);
       float pixel=max(fwidth(vSurveyFaceUV.x),fwidth(vSurveyFaceUV.y));
       float seal=(1.-smoothstep(0.,.017+pixel,min(edge.x,edge.y)))
                  *(1.-smoothstep(.035,.14,pixel));
-      diffuseColor.rgb*=1.-.42*seal;`)
-    .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor=min(1.,roughnessFactor+.20*seal);");
-};
-const dark = new MeshStandardMaterial({ color: 0x46474a, roughness: 0.78, metalness: 0.12 });
-const metal = new MeshStandardMaterial({ color: 0xa9adb1, roughness: 0.4, metalness: 0.85 });
-const foil = new MeshStandardMaterial({ color: 0xdcdedf, roughness: 0.9, metalness: 0.02 });
-const glass = new MeshStandardMaterial({ color: 0x102630, roughness: 0.28, metalness: 0.35 });
-const ceramic = new MeshStandardMaterial({ color: 0xcfcfcf, roughness: 0.58, metalness: 0.04 });
-const fitting = new MeshStandardMaterial({ color: 0xb2b6ba, roughness: 0.38, metalness: 0.9, side: 2 });
-const throat = new MeshStandardMaterial({ color: 0x1a1b1d, roughness: 0.6, metalness: 0.3, side: 2 });
-root.servicePanelMaterial = glass;
-const up = new Vector3(0, 1, 0);
-function add(g, m, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
-  const o = new Object3D();
-  o.position.set(x, y, z);
-  o.rotation.set(rx, ry, rz);
-  o.updateMatrix();
-  g.applyMatrix4(o.matrix);
-  const flat = g.index ? g.toNonIndexed() : g;
-  if (flat !== g) g.dispose();
-  if (!flat.attributes.normal) flat.computeVertexNormals();
-  if (!batches.has(m)) batches.set(m, []);
-  batches.get(m).push(flat);
-}
-function rod(a, b, r = 0.045, m = metal, sides = 8) {
-  const v = new Vector3(...a),
-    w = new Vector3(...b),
-    d = w.clone().sub(v);
-  const g = new CylinderGeometry(r, r, d.length(), sides);
-  g.applyQuaternion(new Quaternion().setFromUnitVectors(up, d.normalize()));
-  v.add(w).multiplyScalar(0.5);
-  add(g, m, v.x, v.y, v.z);
-}
-// Surface of revolution: rows of [radius, height] swept about +y.
-function lathe(rows, sectors) {
-  const vertices = [];
-  for (let i = 0; i < sectors; i++) {
-    const a = 2 * Math.PI * i / sectors, b = 2 * Math.PI * (i + 1) / sectors;
-    const point = ([r, y], angle) => [r * Math.sin(angle), y, r * Math.cos(angle)];
-    for (let j = 1; j < rows.length; j++) {
-      const p = point(rows[j - 1], a), q = point(rows[j - 1], b);
-      const r = point(rows[j], a), t = point(rows[j], b);
-      vertices.push(...p, ...q, ...r, ...q, ...t, ...r);
-    }
-  }
-  const geometry = new BufferGeometry();
-  geometry.setAttribute("position", new BufferAttribute(new Float32Array(vertices), 3));
-  geometry.computeVertexNormals();
-  return geometry;
-}
-// Match the flight model's envelope at the scale used by the observation scenes.
-const hullScale = 0.54;
-const hullOffsetY = -1.313;
-const outline = [
-  [0, -3.32], [2.04, -3.24], [3.55, -2.28], [4.18, -0.68], [4.04, 1.16], [3.22, 2.76], [1.84, 3.65],
-  [0, 3.93], [-1.84, 3.65], [-3.22, 2.76], [-4.04, 1.16], [-4.18, -0.68], [-3.55, -2.28], [-2.04, -3.24],
-];
-const sections = [
-  [1.88, 0.78], [2.32, 0.87], [2.72, 0.94], [3.22, 0.99], [4.15, 1], [4.68, 0.91], [5.13, 0.68], [5.49, 0.34],
-];
-const rings = sections.map(([y, radius]) =>
-  outline.map(([x, z]) => [x * radius, y, z * radius]),
-);
-const shell = [], coat = [], faceUV = [];
-const coatTone = (r, i) => {
-  const lot = (i * 7 + r * 3) % 13;
-  // White coat above the 4.15 m ring; charcoal CMC below (H1).
-  return sections[r][0] > 4.2 ? 0.62 * (1 - lot * 0.006) : 0.062 * (1 + lot * 0.025);
-};
-for (let i = 0; i < outline.length; i++) {
-  const j = (i + 1) % outline.length;
-  for (let r = 1; r < rings.length; r++) {
-    const a = rings[r - 1][i],
-      b = rings[r - 1][j];
-    const c = rings[r][i],
-      d = rings[r][j];
-    shell.push(...a, ...c, ...b, ...b, ...c, ...d);
-    faceUV.push(0, 0, 0, 1, 1, 0, 1, 0, 0, 1, 1, 1);
-    const tone = coatTone(r, i);
-    for (let k = 0; k < 6; k++) coat.push(tone, tone, tone * 0.985);
-  }
-  shell.push(0, sections[0][0], 0, ...rings[0][i], ...rings[0][j]);
-  const top = rings.at(-1);
-  shell.push(0, sections.at(-1)[0], 0, ...top[j], ...top[i]);
-  for (let k = 0; k < 3; k++) { coat.push(0.062, 0.062, 0.064); faceUV.push(0.5, 0.5); }
-  for (let k = 0; k < 3; k++) { coat.push(0.62, 0.62, 0.61); faceUV.push(0.5, 0.5); }
-}
-const hull = new BufferGeometry();
-hull.setAttribute("position", new BufferAttribute(new Float32Array(shell), 3));
-hull.setAttribute("color", new BufferAttribute(new Float32Array(coat), 3));
-hull.setAttribute("surveyFaceUV", new BufferAttribute(new Float32Array(faceUV), 2));
-hull.computeVertexNormals();
-add(hull, white);
-add(new CylinderGeometry(3.05, 3.05, 1.38, 16), dark, 0, 1.92, 0);
-add(new CylinderGeometry(2.25, 2.85, 0.82, 8), dark, 0, 1.12, 0);
-add(new CylinderGeometry(2.98, 2.98, 0.12, 16), metal, 0, 1.26, 0);
-add(new CylinderGeometry(2.98, 2.98, 0.12, 16), metal, 0, 2.56, 0);
-// Service cells on the stage (aerogel blankets), none over the bay.
-for (const a of [0, Math.PI / 2, -Math.PI / 2])
-  add(new BoxGeometry(1.38, 0.88, 0.16), foil, Math.sin(a) * 3.04, 1.9, Math.cos(a) * 3.04, 0, a);
+      diffuseColor.rgb*=1.-.42*seal;`,
+              )
+              .replace(
+                "#include <roughnessmap_fragment>",
+                "#include <roughnessmap_fragment>\nroughnessFactor=min(1.,roughnessFactor+.20*seal);",
+              );
+          };
+          const dark = new MeshStandardMaterial({
+            color: 0x46474a,
+            roughness: 0.78,
+            metalness: 0.12,
+          });
+          const metal = new MeshStandardMaterial({
+            color: 0xa9adb1,
+            roughness: 0.4,
+            metalness: 0.85,
+          });
+          const foil = new MeshStandardMaterial({
+            color: 0xdcdedf,
+            roughness: 0.9,
+            metalness: 0.02,
+          });
+          const glass = new MeshStandardMaterial({
+            color: 0x102630,
+            roughness: 0.28,
+            metalness: 0.35,
+          });
+          const ceramic = new MeshStandardMaterial({
+            color: 0xcfcfcf,
+            roughness: 0.58,
+            metalness: 0.04,
+          });
+          const fitting = new MeshStandardMaterial({
+            color: 0xb2b6ba,
+            roughness: 0.38,
+            metalness: 0.9,
+            side: 2,
+          });
+          const throat = new MeshStandardMaterial({
+            color: 0x1a1b1d,
+            roughness: 0.6,
+            metalness: 0.3,
+            side: 2,
+          });
+          root.servicePanelMaterial = glass;
+          const up = new Vector3(0, 1, 0);
+          function add(g, m, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
+            const o = new Object3D();
+            o.position.set(x, y, z);
+            o.rotation.set(rx, ry, rz);
+            o.updateMatrix();
+            g.applyMatrix4(o.matrix);
+            const flat = g.index ? g.toNonIndexed() : g;
+            if (flat !== g) g.dispose();
+            if (!flat.attributes.normal) flat.computeVertexNormals();
+            if (!batches.has(m)) batches.set(m, []);
+            batches.get(m).push(flat);
+          }
+          function rod(a, b, r = 0.045, m = metal, sides = 8) {
+            const v = new Vector3(...a),
+              w = new Vector3(...b),
+              d = w.clone().sub(v);
+            const g = new CylinderGeometry(r, r, d.length(), sides);
+            g.applyQuaternion(new Quaternion().setFromUnitVectors(up, d.normalize()));
+            v.add(w).multiplyScalar(0.5);
+            add(g, m, v.x, v.y, v.z);
+          }
+          // Surface of revolution: rows of [radius, height] swept about +y.
+          function lathe(rows, sectors) {
+            const vertices = [];
+            for (let i = 0; i < sectors; i++) {
+              const a = (2 * Math.PI * i) / sectors,
+                b = (2 * Math.PI * (i + 1)) / sectors;
+              const point = ([r, y], angle) => [r * Math.sin(angle), y, r * Math.cos(angle)];
+              for (let j = 1; j < rows.length; j++) {
+                const p = point(rows[j - 1], a),
+                  q = point(rows[j - 1], b);
+                const r = point(rows[j], a),
+                  t = point(rows[j], b);
+                vertices.push(...p, ...q, ...r, ...q, ...t, ...r);
+              }
+            }
+            const geometry = new BufferGeometry();
+            geometry.setAttribute("position", new BufferAttribute(new Float32Array(vertices), 3));
+            geometry.computeVertexNormals();
+            return geometry;
+          }
+          // Match the flight model's envelope at the scale used by the observation scenes.
+          const hullScale = 0.54;
+          const hullOffsetY = -1.313;
+          const outline = [
+            [0, -3.32],
+            [2.04, -3.24],
+            [3.55, -2.28],
+            [4.18, -0.68],
+            [4.04, 1.16],
+            [3.22, 2.76],
+            [1.84, 3.65],
+            [0, 3.93],
+            [-1.84, 3.65],
+            [-3.22, 2.76],
+            [-4.04, 1.16],
+            [-4.18, -0.68],
+            [-3.55, -2.28],
+            [-2.04, -3.24],
+          ];
+          const sections = [
+            [1.88, 0.78],
+            [2.32, 0.87],
+            [2.72, 0.94],
+            [3.22, 0.99],
+            [4.15, 1],
+            [4.68, 0.91],
+            [5.13, 0.68],
+            [5.49, 0.34],
+          ];
+          const rings = sections.map(([y, radius]) =>
+            outline.map(([x, z]) => [x * radius, y, z * radius]),
+          );
+          const shell = [],
+            coat = [],
+            faceUV = [];
+          const coatTone = (r, i) => {
+            const lot = (i * 7 + r * 3) % 13;
+            // White coat above the 4.15 m ring; charcoal CMC below (H1).
+            return sections[r][0] > 4.2 ? 0.62 * (1 - lot * 0.006) : 0.062 * (1 + lot * 0.025);
+          };
+          for (let i = 0; i < outline.length; i++) {
+            const j = (i + 1) % outline.length;
+            for (let r = 1; r < rings.length; r++) {
+              const a = rings[r - 1][i],
+                b = rings[r - 1][j];
+              const c = rings[r][i],
+                d = rings[r][j];
+              shell.push(...a, ...c, ...b, ...b, ...c, ...d);
+              faceUV.push(0, 0, 0, 1, 1, 0, 1, 0, 0, 1, 1, 1);
+              const tone = coatTone(r, i);
+              for (let k = 0; k < 6; k++) coat.push(tone, tone, tone * 0.985);
+            }
+            shell.push(0, sections[0][0], 0, ...rings[0][i], ...rings[0][j]);
+            const top = rings.at(-1);
+            shell.push(0, sections.at(-1)[0], 0, ...top[j], ...top[i]);
+            for (let k = 0; k < 3; k++) {
+              coat.push(0.062, 0.062, 0.064);
+              faceUV.push(0.5, 0.5);
+            }
+            for (let k = 0; k < 3; k++) {
+              coat.push(0.62, 0.62, 0.61);
+              faceUV.push(0.5, 0.5);
+            }
+          }
+          const hull = new BufferGeometry();
+          hull.setAttribute("position", new BufferAttribute(new Float32Array(shell), 3));
+          hull.setAttribute("color", new BufferAttribute(new Float32Array(coat), 3));
+          hull.setAttribute("surveyFaceUV", new BufferAttribute(new Float32Array(faceUV), 2));
+          hull.computeVertexNormals();
+          add(hull, white);
+          add(new CylinderGeometry(3.05, 3.05, 1.38, 16), dark, 0, 1.92, 0);
+          add(new CylinderGeometry(2.25, 2.85, 0.82, 8), dark, 0, 1.12, 0);
+          add(new CylinderGeometry(2.98, 2.98, 0.12, 16), metal, 0, 1.26, 0);
+          add(new CylinderGeometry(2.98, 2.98, 0.12, 16), metal, 0, 2.56, 0);
+          // Service cells on the stage (aerogel blankets), none over the bay.
+          for (const a of [0, Math.PI / 2, -Math.PI / 2])
+            add(
+              new BoxGeometry(1.38, 0.88, 0.16),
+              foil,
+              Math.sin(a) * 3.04,
+              1.9,
+              Math.cos(a) * 3.04,
+              0,
+              a,
+            );
 
-// The folded ramp closes the bay at the front, both leaves nested.
-add(new BoxGeometry(3.14, 2.74, 0.16), dark, 0, 3.41, -3.69);
-for (const side of [-1, 1]) {
-  add(new BoxGeometry(0.15, 2.68, 0.21), metal, side * 1.43, 3.41, -3.71);
-  add(new BoxGeometry(1.15, 0.38, 0.11), glass, side * 1.03, 4.92, -2.62, 0, side * 0.28);
-}
-add(new BoxGeometry(3.06, 0.15, 0.2), metal, 0, 2.04, -3.78);
-add(new BoxGeometry(3.86, 0.22, 0.3), metal, 0, 4.86, -3.66);
+          // The folded ramp closes the bay at the front, both leaves nested.
+          add(new BoxGeometry(3.14, 2.74, 0.16), dark, 0, 3.41, -3.69);
+          for (const side of [-1, 1]) {
+            add(new BoxGeometry(0.15, 2.68, 0.21), metal, side * 1.43, 3.41, -3.71);
+            add(new BoxGeometry(1.15, 0.38, 0.11), glass, side * 1.03, 4.92, -2.62, 0, side * 0.28);
+          }
+          add(new BoxGeometry(3.06, 0.15, 0.2), metal, 0, 2.04, -3.78);
+          add(new BoxGeometry(3.86, 0.22, 0.3), metal, 0, 4.86, -3.66);
 
-// Four legs on the 45-degree mounts, folded up against the lower hull.
-for (let i = 0; i < 4; i++) {
-  const angle = Math.PI / 4 + (i * Math.PI) / 2;
-  const c = Math.cos(angle),
-    s = Math.sin(angle);
-  const at = (radius, y) => [c * radius, y, s * radius];
-  rod(at(3.42, 2.24), at(4.72, 2.62), 0.2, ceramic, 10);
-  rod(at(4.72, 2.62), at(4.94, 3.72), 0.12, metal, 10);
-  rod(at(4.6, 2.4), at(4.86, 3.38), 0.065, metal, 6);
-  rod(at(4.9, 3.66), at(5.08, 3.66), 0.62, metal, 12);
-}
-// Descent engine under the heat shield: rim and recessed bore as one section.
-add(lathe([[.90, .455], [1, .455], [1, .488], [.96, .51], [.79, .595], [.53, .79], [.46, .88], [.48, 1.085]].map(([r, y]) => [r * .94, y]), 20), metal);
-add(lathe([[.43, .83], [.51, .75], [.71, .60], [.90, .475], [.90, .455]].map(([r, y]) => [r * .94, y]), 20), dark);
-add(new CylinderGeometry(.94 * .51, .94 * .51, .014, 20), dark, 0, .754, 0);
-// Aft passive docking ring: collar, latch face and closed hatch (axis y 3.6).
-const collar = lathe([[0, 3.45], [0.98, 3.45], [0.98, 4.10], [0.92, 4.14], [0.92, 4.25], [0.62, 4.25], [0.62, 4.06], [0, 4.06]]
-  .map(([r, z]) => [r, z]), 32);
-collar.rotateX(Math.PI / 2);
-add(collar, fitting, 0, 3.6, 0);
-// Transfer (aft 12.6 deg, forward 13.7 deg cant) and attitude outlets.
-const bellRows = (radius, depth, seat) => [
-  [.70, -seat], [.92, -depth * 1.05], [.72, -depth * .90], [.59, -depth * .69], [.74, -depth * .38],
-  [.99, -depth * .08], [1, -.006], [.94, 0], [.86, -.006], [.68, -depth * .36], [.44, -depth * .74],
-  [.24, -depth], [.02, -depth * 1.01],
-].map(([r, y]) => [r * radius, y]);
-const aim = new Vector3();
-const bell = (radius, depth, seat, x, y, z, direction) => {
-  const rows = bellRows(radius, depth, seat);
-  const q = new Quaternion().setFromUnitVectors(up, direction);
-  for (const [part, material] of [[rows.slice(0, 8), fitting], [rows.slice(7), throat]]) {
-    const g = lathe(part, 14);
-    g.applyQuaternion(q);
-    add(g, material, x, y, z);
-  }
-};
-for (const side of [-1, 1])
-  for (const end of [-1, 1]) {
-    bell(.123, .19, .72, side * 4.09, 4.35, end * 1.62, aim.set(side, 0, 0));
-    bell(.23, .25, .88, side * 2.30, 3.68, end * (end === 1 ? 3.93 : 3.60),
-      end === 1 ? aim.set(0, Math.sin(.2199), Math.cos(.2199)) : aim.set(0, Math.sin(.2391), -Math.cos(.2391)));
-  }
-// Sensor crown and mast.
-add(new CylinderGeometry(1.12, 1.48, 0.36, 12), dark, 0, 5.62, 0);
-add(new BoxGeometry(1.94, 0.16, 0.54), metal, 0, 5.88, 0);
-rod([-0.56, 5.8, 0], [-0.56, 6.6, 0], 0.055);
-add(new BoxGeometry(0.25, 0.16, 0.24), dark, -0.56, 6.6, 0);
-for (const [m, list] of batches) {
+          // Four legs on the 45-degree mounts, folded up against the lower hull.
+          for (let i = 0; i < 4; i++) {
+            const angle = Math.PI / 4 + (i * Math.PI) / 2;
+            const c = Math.cos(angle),
+              s = Math.sin(angle);
+            const at = (radius, y) => [c * radius, y, s * radius];
+            rod(at(3.42, 2.24), at(4.72, 2.62), 0.2, ceramic, 10);
+            rod(at(4.72, 2.62), at(4.94, 3.72), 0.12, metal, 10);
+            rod(at(4.6, 2.4), at(4.86, 3.38), 0.065, metal, 6);
+            rod(at(4.9, 3.66), at(5.08, 3.66), 0.62, metal, 12);
+          }
+          // Descent engine under the heat shield: rim and recessed bore as one section.
+          add(
+            lathe(
+              [
+                [0.9, 0.455],
+                [1, 0.455],
+                [1, 0.488],
+                [0.96, 0.51],
+                [0.79, 0.595],
+                [0.53, 0.79],
+                [0.46, 0.88],
+                [0.48, 1.085],
+              ].map(([r, y]) => [r * 0.94, y]),
+              20,
+            ),
+            metal,
+          );
+          add(
+            lathe(
+              [
+                [0.43, 0.83],
+                [0.51, 0.75],
+                [0.71, 0.6],
+                [0.9, 0.475],
+                [0.9, 0.455],
+              ].map(([r, y]) => [r * 0.94, y]),
+              20,
+            ),
+            dark,
+          );
+          add(new CylinderGeometry(0.94 * 0.51, 0.94 * 0.51, 0.014, 20), dark, 0, 0.754, 0);
+          // Aft passive docking ring: collar, latch face and closed hatch (axis y 3.6).
+          const collar = lathe(
+            [
+              [0, 3.45],
+              [0.98, 3.45],
+              [0.98, 4.1],
+              [0.92, 4.14],
+              [0.92, 4.25],
+              [0.62, 4.25],
+              [0.62, 4.06],
+              [0, 4.06],
+            ].map(([r, z]) => [r, z]),
+            32,
+          );
+          collar.rotateX(Math.PI / 2);
+          add(collar, fitting, 0, 3.6, 0);
+          // Transfer (aft 12.6 deg, forward 13.7 deg cant) and attitude outlets.
+          const bellRows = (radius, depth, seat) =>
+            [
+              [0.7, -seat],
+              [0.92, -depth * 1.05],
+              [0.72, -depth * 0.9],
+              [0.59, -depth * 0.69],
+              [0.74, -depth * 0.38],
+              [0.99, -depth * 0.08],
+              [1, -0.006],
+              [0.94, 0],
+              [0.86, -0.006],
+              [0.68, -depth * 0.36],
+              [0.44, -depth * 0.74],
+              [0.24, -depth],
+              [0.02, -depth * 1.01],
+            ].map(([r, y]) => [r * radius, y]);
+          const aim = new Vector3();
+          const bell = (radius, depth, seat, x, y, z, direction) => {
+            const rows = bellRows(radius, depth, seat);
+            const q = new Quaternion().setFromUnitVectors(up, direction);
+            for (const [part, material] of [
+              [rows.slice(0, 8), fitting],
+              [rows.slice(7), throat],
+            ]) {
+              const g = lathe(part, 14);
+              g.applyQuaternion(q);
+              add(g, material, x, y, z);
+            }
+          };
+          for (const side of [-1, 1])
+            for (const end of [-1, 1]) {
+              bell(0.123, 0.19, 0.72, side * 4.09, 4.35, end * 1.62, aim.set(side, 0, 0));
+              bell(
+                0.23,
+                0.25,
+                0.88,
+                side * 2.3,
+                3.68,
+                end * (end === 1 ? 3.93 : 3.6),
+                end === 1
+                  ? aim.set(0, Math.sin(0.2199), Math.cos(0.2199))
+                  : aim.set(0, Math.sin(0.2391), -Math.cos(0.2391)),
+              );
+            }
+          // Sensor crown and mast.
+          add(new CylinderGeometry(1.12, 1.48, 0.36, 12), dark, 0, 5.62, 0);
+          add(new BoxGeometry(1.94, 0.16, 0.54), metal, 0, 5.88, 0);
+          rod([-0.56, 5.8, 0], [-0.56, 6.6, 0], 0.055);
+          add(new BoxGeometry(0.25, 0.16, 0.24), dark, -0.56, 6.6, 0);
+          for (const [m, list] of batches) {
             const count = list.reduce((n, g) => n + g.attributes.position.count, 0),
               p = new Float32Array(count * 3),
               n = new Float32Array(count * 3);
-            const colors = m === white ? new Float32Array(count*3).fill(1) : null;
-            const uv = m === white ? new Float32Array(count*2).fill(.5) : null;
+            const colors = m === white ? new Float32Array(count * 3).fill(1) : null;
+            const uv = m === white ? new Float32Array(count * 2).fill(0.5) : null;
             let at = 0;
             for (const g of list) {
               p.set(g.attributes.position.array, at);
               n.set(g.attributes.normal.array, at);
-              if (colors && g.attributes.color) colors.set(g.attributes.color.array,at);
-              if (uv && g.attributes.surveyFaceUV) uv.set(g.attributes.surveyFaceUV.array,at*2/3);
+              if (colors && g.attributes.color) colors.set(g.attributes.color.array, at);
+              if (uv && g.attributes.surveyFaceUV)
+                uv.set(g.attributes.surveyFaceUV.array, (at * 2) / 3);
               at += g.attributes.position.array.length;
               g.dispose();
             }
             const g = new BufferGeometry();
             g.setAttribute("position", new BufferAttribute(p, 3));
             g.setAttribute("normal", new BufferAttribute(n, 3));
-            if(colors) g.setAttribute("color",new BufferAttribute(colors,3));
-            if(uv) g.setAttribute("surveyFaceUV",new BufferAttribute(uv,2));
+            if (colors) g.setAttribute("color", new BufferAttribute(colors, 3));
+            if (uv) g.setAttribute("surveyFaceUV", new BufferAttribute(uv, 2));
             g.scale(hullScale, hullScale, hullScale);
             g.translate(0, hullOffsetY, 0);
             g.computeBoundingSphere();
@@ -2048,7 +2207,7 @@ for (const [m, list] of batches) {
           label.position.set(0, 0.68, -2.067);
           label.rotation.y = Math.PI;
           root.add(label);
-return root;
+          return root;
         }
         return {
           createVessel,
@@ -2583,7 +2742,7 @@ return root;
         // Derivative of the shader's logarithmically interpolated radial field.
         function fieldSlope(values, r) {
           const p =
-            clamp(Math.log(clamp(r, RMIN, RMAX) / RMIN) / Math.log(RMAX / RMIN)) * (SAMPLES - 1),
+              clamp(Math.log(clamp(r, RMIN, RMAX) / RMIN) / Math.log(RMAX / RMIN)) * (SAMPLES - 1),
             i = Math.min(SAMPLES - 2, Math.floor(p));
           return ((values[i + 1] - values[i]) * (SAMPLES - 1)) / (r * Math.log(RMAX / RMIN));
         }
@@ -2615,11 +2774,7 @@ return root;
               lifted * peel * 0.96 * Math.sin(contact) * Math.cos(contact),
             cosine = Math.cos(turn),
             sine = Math.sin(turn);
-          shipRadial.set(
-            cosine - sine * radial * turnR,
-            heightR,
-            sine + cosine * radial * turnR,
-          );
+          shipRadial.set(cosine - sine * radial * turnR, heightR, sine + cosine * radial * turnR);
           shipHeading
             .set(
               cosine * radialTheta - sine * radial,
@@ -3596,7 +3751,11 @@ body .visitor-vehicle-index a{flex:none;white-space:nowrap}
             if (Object.hasOwn(names, from)) {
               const apply = () => {
                 if (returnLink.getAttribute("href") !== from) returnLink.setAttribute("href", from);
-                const label = names[from] + (from === "index.html" || from.endsWith("/occlusion.html") ? "으로 돌아가기" : "로 돌아가기");
+                const label =
+                  names[from] +
+                  (from === "index.html" || from.endsWith("/occlusion.html")
+                    ? "으로 돌아가기"
+                    : "로 돌아가기");
                 returnLink.setAttribute("aria-label", label);
                 const small = returnLink.querySelector("small");
                 if (small && small.textContent !== label) small.textContent = label;

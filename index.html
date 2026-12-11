@@ -1254,6 +1254,21 @@ html.ti-venue #opening-links {
     <div id="opening-error" role="alert" hidden></div>
 
     <script type="module">
+      /* ═══════════ 20회 개인전 《BEYOND THE KNOWN》 · index.html ═══════════
+       *
+       * 무엇   시작 화면 — 오프닝(격납고 시점 연출)과 START. 관객이 여정을 시작하는 문.
+       * 순서   여정의 시작 (다음: planet-01)
+       * 함께   assets/opening/* (모델), venue.js, anime.js
+       *
+       * 구성   이 스크립트에는 두 종류의 구역이 번갈아 나온다. 구역마다 앞에 표시 줄이 있다.
+       *          // ────── [외부 라이브러리] …  원본 그대로 둔 구역. 정리·수정하지 않는다.
+       *          // ────── [전시 코드] …        이 작품을 위해 쓴 코드. 서식을 정리했다.
+       *        외부 라이브러리: anime.js, three.js r185
+       *        "// works/…/파일.js" 같은 줄은 원래 소스 파일이 시작하는 자리다.
+       *        (works/shared, works/opening, works/terra_incognita, engine/core, works/first_dawn 등)
+       *
+       * 지도   사이트 전체의 파일 구성과 여정 순서: README.md
+       * ════════════════════════════════════════════════════════════════════ */
       // exhibition-source/works/shared/performance-policy.js
       function performanceTier(
         params2 = new URLSearchParams(globalThis.location?.search || ""),
@@ -1284,8 +1299,20 @@ html.ti-venue #opening-links {
         POV_DURATION = 9600,
         // group ids: 0-5 wheels, 6 rover body, 7 mast, 8 lander core, 9 legs, 10 hull, 11 bay + ramp, 12 hold-downs, 13 turntable
         POV_COLORS = [
-          "#789c9f", "#789c9f", "#789c9f", "#aad6d7", "#aad6d7", "#aad6d7",
-          "#8fb2b6", "#bdedeb", "#5d8489", "#4b7176", "#477379", "#a7c4c8", "#d6f4f1", "#86aeb2",
+          "#789c9f",
+          "#789c9f",
+          "#789c9f",
+          "#aad6d7",
+          "#aad6d7",
+          "#aad6d7",
+          "#8fb2b6",
+          "#bdedeb",
+          "#5d8489",
+          "#4b7176",
+          "#477379",
+          "#a7c4c8",
+          "#d6f4f1",
+          "#86aeb2",
         ].map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)),
         POV_LENS = { k1: 0.18, k2: 0.02 },
         // Bay turntable as in planet-engine.js: the rover is turned 180 degrees after stowing, then clamped.
@@ -1338,12 +1365,19 @@ html.ti-venue #opening-links {
           let l = Math.hypot(...a) || 1;
           return [a[0] / l, a[1] / l, a[2] / l];
         },
-        povCross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+        povCross = (a, b) => [
+          a[1] * b[2] - a[2] * b[1],
+          a[2] * b[0] - a[0] * b[2],
+          a[0] * b[1] - a[1] * b[0],
+        ],
         povDot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
       var OpeningBlueprintSequence = class {
         constructor({ preparedModels, tier: tier2 }) {
           ((this.models = Object.fromEntries(
-            Object.entries(preparedModels).map(([k, { segments, dimensions }]) => [k, { segments, dimensions }]),
+            Object.entries(preparedModels).map(([k, { segments, dimensions }]) => [
+              k,
+              { segments, dimensions },
+            ]),
           )),
             (this.tier = tier2),
             (this.draws = 0),
@@ -1351,7 +1385,10 @@ html.ti-venue #opening-links {
             (this.reduced = matchMedia("(prefers-reduced-motion: reduce)").matches),
             (this.el = document.createElement("section")),
             (this.el.id = "ti-opening-blueprints"),
-            this.el.setAttribute("aria-label", "TR-Q1 탐사선의 선이 흐려지고, 턴테이블 위에 고정된 TR-R01의 마스트 시점으로 램프 너머를 바라본다"),
+            this.el.setAttribute(
+              "aria-label",
+              "TR-Q1 탐사선의 선이 흐려지고, 턴테이블 위에 고정된 TR-R01의 마스트 시점으로 램프 너머를 바라본다",
+            ),
             (this.el.style.cssText =
               "position:fixed;inset:0;background:#060b0d;z-index:12;pointer-events:none;color:#a0cad1"),
             (this.canvas = document.createElement("canvas")),
@@ -1373,7 +1410,10 @@ html.ti-venue #opening-links {
           }));
           if (!gl) throw new Error("WebGL unavailable for opening sequence");
           this._build(preparedModels);
-          ((this.resize = () => (this.paint(this.elapsed), this.active || this.el.hidden || this.frameStart())),
+          ((this.resize = () => (
+            this.paint(this.elapsed),
+            this.active || this.el.hidden || this.frameStart()
+          )),
             (this.observer = new ResizeObserver(this.resize)),
             this.observer.observe(this.canvas));
         }
@@ -1402,24 +1442,34 @@ html.ti-venue #opening-links {
               g = 7;
               for (let e = 0; e < 2; e++) rc[j + e * 3 + 1] > headY && (headY = rc[j + e * 3 + 1]);
             }
-            for (let e = 0; e < 2; e++) push(rc[j + e * 3], rc[j + e * 3 + 1] + 2.61, rc[j + e * 3 + 2] + TT_Z, g);
+            for (let e = 0; e < 2; e++)
+              push(rc[j + e * 3], rc[j + e * 3 + 1] + 2.61, rc[j + e * 3 + 2] + TT_Z, g);
           }
           let hn = 0;
           for (let i = 0; i < rover.segmentParts.length; i++)
             if (rover.segmentParts[i] === 3)
               for (let e = 0; e < 2; e++) {
                 let j = i * 6 + e * 3;
-                rc[j + 1] > headY - 0.12 && ((head[0] += rc[j]), (head[2] += rc[j + 2] + TT_Z), hn++);
+                rc[j + 1] > headY - 0.12 &&
+                  ((head[0] += rc[j]), (head[2] += rc[j + 2] + TT_Z), hn++);
               }
           ((head[0] /= hn || 1), (head[2] /= hn || 1), (head[1] = headY + 2.61 - 0.07));
           this.head = head;
           let lc = lander.coords;
           // Bay boxes the engine widened by 0.12 m a side: [|x| faces], [y faces], [z faces].
           let widened = [
-              [[1.53, 1.79], [2.02, 4.94], [-4.04, -2.72]], // hatch side frames
+              [
+                [1.53, 1.79],
+                [2.02, 4.94],
+                [-4.04, -2.72],
+              ], // hatch side frames
               [[1.81], [4.88, 5.1], [-4.06, -2.7]], // lintel
               [[1.63], [1.94, 2.04], [-3.88, 0.9]], // floor
-              [[1.53, 1.63], [2.04, 4.98], [-3.84, 0.94]], // side walls
+              [
+                [1.53, 1.63],
+                [2.04, 4.98],
+                [-3.84, 0.94],
+              ], // side walls
               [[1.63], [4.9, 5.0], [-3.84, 0.94]], // ceiling
               [[1.59], [2.04, 4.98], [0.84, 0.96]], // back bulkhead
             ],
@@ -1436,7 +1486,8 @@ html.ti-venue #opening-links {
               A = [lc[j], lc[j + 1], lc[j + 2]],
               B = [lc[j + 3], lc[j + 4], lc[j + 5]];
             if (g === 11) {
-              if (widened.some((box) => corner(A, box) && corner(B, box))) ((A = widen(A)), (B = widen(B)));
+              if (widened.some((box) => corner(A, box) && corner(B, box)))
+                ((A = widen(A)), (B = widen(B)));
               else if (onFloor(A) && onFloor(B)) {
                 let lo = Math.min(A[2], B[2]),
                   hi = Math.max(A[2], B[2]);
@@ -1461,7 +1512,11 @@ html.ti-venue #opening-links {
               for (let k = 0; k < n; k++) {
                 let u = (k / n) * 2 * Math.PI,
                   v = ((k + 1) / n) * 2 * Math.PI;
-                line([Math.sin(u) * r, y, TT_Z + Math.cos(u) * r], [Math.sin(v) * r, y, TT_Z + Math.cos(v) * r], 13);
+                line(
+                  [Math.sin(u) * r, y, TT_Z + Math.cos(u) * r],
+                  [Math.sin(v) * r, y, TT_Z + Math.cos(v) * r],
+                  13,
+                );
               }
             },
             box = (cx, cy, cz, w, h, d) => {
@@ -1509,12 +1564,19 @@ html.ti-venue #opening-links {
             "vec4 p=m*vec4(a.xyz,1.);c=vec4(col,k);" +
             // inverse of the engine's mast-camera barrel warp (k1 0.18, k2 0.02), applied per vertex
             "if(lens>0.&&p.w>0.){vec2 s=p.xy/p.w;vec2 q=s;for(int i=0;i<3;i++){vec2 z=q*vec2(asp,1.);float r2=dot(z,z)*.25;q=s*(1.+r2*" +
-            POV_LENS.k1.toFixed(3) + "+r2*r2*" + POV_LENS.k2.toFixed(3) + ");}p.xy=mix(s,q,lens)*p.w;}" +
+            POV_LENS.k1.toFixed(3) +
+            "+r2*r2*" +
+            POV_LENS.k2.toFixed(3) +
+            ");}p.xy=mix(s,q,lens)*p.w;}" +
             "gl_Position=p;}";
           let fs = "precision mediump float;varying vec4 c;void main(){gl_FragColor=c;}",
             shader = (type, src) => {
               let s = gl.createShader(type);
-              if ((gl.shaderSource(s, src), gl.compileShader(s), !gl.getShaderParameter(s, gl.COMPILE_STATUS)))
+              if (
+                (gl.shaderSource(s, src),
+                gl.compileShader(s),
+                !gl.getShaderParameter(s, gl.COMPILE_STATUS))
+              )
                 throw new Error(gl.getShaderInfoLog(s));
               return s;
             },
@@ -1527,7 +1589,12 @@ html.ti-venue #opening-links {
           )
             throw new Error(gl.getProgramInfoLog(prog));
           ((this.prog = prog),
-            (this.u = Object.fromEntries(["m", "lens", "asp", "al", "co"].map((k) => [k, gl.getUniformLocation(prog, k === "al" || k === "co" ? k + "[0]" : k)]))),
+            (this.u = Object.fromEntries(
+              ["m", "lens", "asp", "al", "co"].map((k) => [
+                k,
+                gl.getUniformLocation(prog, k === "al" || k === "co" ? k + "[0]" : k),
+              ]),
+            )),
             (this.buffer = gl.createBuffer()),
             gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer),
             gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW),
@@ -1541,14 +1608,21 @@ html.ti-venue #opening-links {
             (this.alpha = new Float32Array(14)),
             (this.matrix = new Float32Array(16)));
           // final mast key: inside the real mast head, looking aft over the deck before the mast pans to the ramp
-          ((POV_KEYS[3].p = head.slice()), (POV_KEYS[3].a = [head[0], head[1] - 0.05, head[2] + 4]));
+          ((POV_KEYS[3].p = head.slice()),
+            (POV_KEYS[3].a = [head[0], head[1] - 0.05, head[2] + 4]));
         }
         camera(t) {
           let keys = POV_KEYS,
             r = this.reduced,
             u = r ? (t < 3600 ? 0 : t < 5600 ? 1 : t < 7000 ? 2 : 3) : povHermite(keys, t),
-            pos = povCatmull(keys.map((k) => k.p), u),
-            aim = povCatmull(keys.map((k) => k.a), u),
+            pos = povCatmull(
+              keys.map((k) => k.p),
+              u,
+            ),
+            aim = povCatmull(
+              keys.map((k) => k.a),
+              u,
+            ),
             dir = povNorm(povSub(aim, pos)),
             i = Math.min(keys.length - 2, Math.floor(u)),
             f = u - i,
@@ -1562,7 +1636,11 @@ html.ti-venue #opening-links {
               s = Math.sin(yaw),
               d = [dir[0] * c + dir[2] * s, dir[1], -dir[0] * s + dir[2] * c],
               h = Math.hypot(d[0], d[2]) || 1;
-            dir = povNorm([(d[0] / h) * Math.cos(pitch), Math.sin(pitch) + d[1] * (1 - pan), (d[2] / h) * Math.cos(pitch)]);
+            dir = povNorm([
+              (d[0] / h) * Math.cos(pitch),
+              Math.sin(pitch) + d[1] * (1 - pan),
+              (d[2] / h) * Math.cos(pitch),
+            ]);
           }
           return { pos, dir, fov, lens: r ? (t < 7000 ? 0 : 1) : smooth(6500, 7700, t) };
         }
@@ -1598,7 +1676,11 @@ html.ti-venue #opening-links {
               let x = d[o],
                 y = d[o + 1],
                 z = d[o + 2];
-              return [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[3] * x + m[7] * y + m[11] * z + m[15]];
+              return [
+                m[0] * x + m[4] * y + m[8] * z + m[12],
+                m[1] * x + m[5] * y + m[9] * z + m[13],
+                m[3] * x + m[7] * y + m[11] * z + m[15],
+              ];
             },
             screen = (p) => {
               let sx = p[0] / p[2],
@@ -1611,7 +1693,10 @@ html.ti-venue #opening-links {
                   f = 1 + r2 * POV_LENS.k1 + r2 * r2 * POV_LENS.k2;
                 ((qx = sx * f), (qy = sy * f));
               }
-              return [(sx + (qx - sx) * lens) * 0.5 * w + w / 2, h / 2 - (sy + (qy - sy) * lens) * 0.5 * h];
+              return [
+                (sx + (qx - sx) * lens) * 0.5 * w + w / 2,
+                h / 2 - (sy + (qy - sy) * lens) * 0.5 * h,
+              ];
             };
           for (let o = 0; o < d.length; o += 8) {
             if (A[Math.round(d[o + 3])] < 0.01) continue;
@@ -1675,7 +1760,13 @@ html.ti-venue #opening-links {
                   l = stack.length ? stack[stack.length - 1] + 1 : 0,
                   r = x - 1;
                 if (H && y - H + 1 <= sy && l <= sx && r >= sx && H * (r - l + 1) > area)
-                  ((area = H * (r - l + 1)), (best = { x: l * cell, y: (y - H + 1) * cell, w: (r - l + 1) * cell, h: H * cell }));
+                  ((area = H * (r - l + 1)),
+                    (best = {
+                      x: l * cell,
+                      y: (y - H + 1) * cell,
+                      w: (r - l + 1) * cell,
+                      h: H * cell,
+                    }));
               }
               stack.push(x);
             }
@@ -1693,7 +1784,24 @@ html.ti-venue #opening-links {
             x = y / aspect,
             a = (far + near) / (near - far),
             b = (2 * far * near) / (near - far),
-            v = [s[0], up[0], -f[0], 0, s[1], up[1], -f[1], 0, s[2], up[2], -f[2], 0, -povDot(s, e), -povDot(up, e), povDot(f, e), 1],
+            v = [
+              s[0],
+              up[0],
+              -f[0],
+              0,
+              s[1],
+              up[1],
+              -f[1],
+              0,
+              s[2],
+              up[2],
+              -f[2],
+              0,
+              -povDot(s, e),
+              -povDot(up, e),
+              povDot(f, e),
+              1,
+            ],
             p = [x, 0, 0, 0, 0, y, 0, 0, 0, 0, a, -1, 0, 0, b, 0],
             m = this.matrix;
           for (let c = 0; c < 4; c++)
@@ -1718,9 +1826,11 @@ html.ti-venue #opening-links {
             (A[11] = show * (0.34 - dissolve * 0.16) * (1 - extinct * 0.35)));
           for (let w = 0; w < 6; w++) {
             let axle = w % 3;
-            A[w] = smooth(2700 + axle * 380, 3900 + axle * 380, t) * (w < 3 ? 0.5 : 0.7) * (1 - enter);
+            A[w] =
+              smooth(2700 + axle * 380, 3900 + axle * 380, t) * (w < 3 ? 0.5 : 0.7) * (1 - enter);
           }
-          ((A[6] = smooth(3200, 4400, t) * 0.55 * (1 - enter)), (A[7] = smooth(3900, 5000, t) * 0.85 * (1 - enter)));
+          ((A[6] = smooth(3200, 4400, t) * 0.55 * (1 - enter)),
+            (A[7] = smooth(3900, 5000, t) * 0.85 * (1 - enter)));
           // hold-down beat: the jaws light while the rover recedes, then the rover returns
           let lock = smooth(4500, 5100, t) * (1 - smooth(5900, 6500, t)),
             rest = 1 - 0.62 * lock;
@@ -1744,7 +1854,10 @@ html.ti-venue #opening-links {
             w = c.clientWidth,
             h = c.clientHeight;
           if (!w || !h || gl.isContextLost()) return;
-          let dpi = Math.min(devicePixelRatio, this.tier === "high" ? 1.75 : this.tier === "mid" ? 1.4 : 1);
+          let dpi = Math.min(
+            devicePixelRatio,
+            this.tier === "high" ? 1.75 : this.tier === "mid" ? 1.4 : 1,
+          );
           ((c.width !== Math.round(w * dpi) || c.height !== Math.round(h * dpi)) &&
             ((c.width = Math.round(w * dpi)), (c.height = Math.round(h * dpi))),
             gl.viewport(0, 0, c.width, c.height),
@@ -1752,8 +1865,7 @@ html.ti-venue #opening-links {
             gl.clear(gl.COLOR_BUFFER_BIT));
           let aspect = w / h,
             cam = this.view(t, aspect);
-          (
-            gl.useProgram(this.prog),
+          (gl.useProgram(this.prog),
             gl.uniformMatrix4fv(this.u.m, !1, this._matrix(cam, aspect)),
             gl.uniform1f(this.u.lens, cam.lens),
             gl.uniform1f(this.u.asp, aspect),
@@ -1771,7 +1883,18 @@ html.ti-venue #opening-links {
           (this.label.textContent !== label && (this.label.textContent = label),
             (this.label.style.opacity = (0.86 * (1 - smooth(8600, 9400, t))).toFixed(3)),
             this.draws++,
-            (this.current = t < 2500 ? "lander" : t < 5000 ? "rover" : t < 6600 ? "rear" : t < 7700 ? "mast" : t < 9300 ? "pan" : "hold"));
+            (this.current =
+              t < 2500
+                ? "lander"
+                : t < 5000
+                  ? "rover"
+                  : t < 6600
+                    ? "rear"
+                    : t < 7700
+                      ? "mast"
+                      : t < 9300
+                        ? "pan"
+                        : "hold"));
         }
         seek(ms) {
           ((this.elapsed = Math.min(POV_DURATION, Math.max(0, ms))),
@@ -1783,8 +1906,11 @@ html.ti-venue #opening-links {
           if (!this.active || this.paused) return;
           this.elapsed = Math.min(POV_DURATION, now2 - this.started);
           let step = 1e3 / (this.reduced ? 8 : this.tier === "low" ? 30 : 60);
-          ((this.last == null || this.elapsed - this.last >= step - 2) && (this.paint(this.elapsed), (this.last = this.elapsed)),
-            this.elapsed >= POV_DURATION ? this.complete() : (this.frame = requestAnimationFrame(this.tick)));
+          ((this.last == null || this.elapsed - this.last >= step - 2) &&
+            (this.paint(this.elapsed), (this.last = this.elapsed)),
+            this.elapsed >= POV_DURATION
+              ? this.complete()
+              : (this.frame = requestAnimationFrame(this.tick)));
         };
         complete() {
           if (!this.active) return;
@@ -1798,7 +1924,13 @@ html.ti-venue #opening-links {
           let inner = document.querySelector("#ti-prologue .inner");
           (document.body.classList.remove("ti-doorway", "ti-doorway-lean"),
             inner &&
-              this.home?.forEach(([el, next]) => el && (next && next.parentNode === inner ? inner.insertBefore(el, next) : inner.append(el))),
+              this.home?.forEach(
+                ([el, next]) =>
+                  el &&
+                  (next && next.parentNode === inner
+                    ? inner.insertBefore(el, next)
+                    : inner.append(el)),
+              ),
             this.floor?.remove());
         }
         frameStart() {
@@ -1819,7 +1951,13 @@ html.ti-venue #opening-links {
               ]));
           }
           let restore = () => this.unframe();
-          if ((restore(), this.el.hidden || matchMedia("(pointer: coarse) and (orientation: landscape) and (max-height: 520px)").matches)) return;
+          if (
+            (restore(),
+            this.el.hidden ||
+              matchMedia("(pointer: coarse) and (orientation: landscape) and (max-height: 520px)")
+                .matches)
+          )
+            return;
           let barT = document.querySelector(".bar.t")?.getBoundingClientRect(),
             barB = document.querySelector(".bar.b")?.getBoundingClientRect(),
             W = this.canvas.clientWidth,
@@ -1838,7 +1976,8 @@ html.ti-venue #opening-links {
             pro.append(floor),
             body.classList.add("ti-doorway"));
           let fits = () =>
-            inner.scrollHeight <= inner.clientHeight + 1 && (!floor.children.length || floor.getBoundingClientRect().top >= r.y + r.h + 6);
+            inner.scrollHeight <= inner.clientHeight + 1 &&
+            (!floor.children.length || floor.getBoundingClientRect().top >= r.y + r.h + 6);
           // remove before shrinking: first the survey tag line, then the guide link steps down onto the floor
           fits() ||
             (body.classList.add("ti-doorway-lean"), fits()) ||
@@ -1883,6 +2022,7 @@ html.ti-venue #opening-links {
         }
       };
 
+      // ────── [외부 라이브러리] anime.js ────── 원본 그대로 둔 구역 (정리·수정하지 않음)
       // exhibition-source/node_modules/animejs/dist/modules/core/consts.js
       var isBrowser = typeof window < "u",
         win = isBrowser
@@ -5150,6 +5290,7 @@ html.ti-venue #opening-links {
         return (t) => roundMethod(clamp(t, 0, 1) * steps2) * (1 / steps2);
       };
 
+      // ────── [전시 코드] ────── 이 작품을 위해 쓴 코드
       // exhibition-source/works/terra_incognita/anime-rituals.js
       var clamp01 = (value) => Math.max(0, Math.min(1, value)),
         smooth2 = (value) => {
@@ -5751,6 +5892,7 @@ html.ti-venue #opening-links {
           : null;
       }
 
+      // ────── [외부 라이브러리] three.js r185 ────── 원본 그대로 둔 구역 (정리·수정하지 않음)
       // exhibition-source/node_modules/three/build/three.core.js
       var PCFShadowMap = 1;
       var VSMShadowMap = 3;
@@ -19281,6 +19423,7 @@ void main() {
         14506, 1783, 14324, 1608, 13996, 1398, 13702, 1183,
       ]);
 
+      // ────── [전시 코드] ────── 이 작품을 위해 쓴 코드
       // exhibition-source/works/first_dawn/maintenance-vehicle.js
       var MODEL_SCALE = (2.54 * (315 / 185)) / 4.49;
       var up = new Vector3(0, 1, 0);
@@ -19436,7 +19579,18 @@ void main() {
                 continue;
               let row = { id: item.id, x: item.x, z: item.z };
               typeof item.label == "string" && (row.label = item.label.slice(0, 140));
-              for (let key2 of ["slopeDeg", "roughnessM", "bandDepth", "horizonDeg", "sunDeg", "insolation", "reliefM", "laminaM", "longestTraceM", "traceGaps"])
+              for (let key2 of [
+                "slopeDeg",
+                "roughnessM",
+                "bandDepth",
+                "horizonDeg",
+                "sunDeg",
+                "insolation",
+                "reliefM",
+                "laminaM",
+                "longestTraceM",
+                "traceGaps",
+              ])
                 Number.isFinite(item[key2]) && (row[key2] = item[key2]);
               if ((rows.push(row), rows.length === 6)) break;
             }
@@ -19897,7 +20051,11 @@ body .visitor-vehicle-index a{flex:none;white-space:nowrap}
 `;
           document.head.append(style);
           const path = location.pathname;
-          if (!document.getElementById("opening-links") && document.querySelector("#ti-prologue") && document.querySelector("#ti-start")) {
+          if (
+            !document.getElementById("opening-links") &&
+            document.querySelector("#ti-prologue") &&
+            document.querySelector("#ti-start")
+          ) {
             const a = document.createElement("a");
             a.id = "opening-archive-link";
             a.href = path.includes("/works/opening/")
@@ -19978,7 +20136,11 @@ body .visitor-vehicle-index a{flex:none;white-space:nowrap}
             if (Object.hasOwn(names, from)) {
               const apply = () => {
                 if (returnLink.getAttribute("href") !== from) returnLink.setAttribute("href", from);
-                const label = names[from] + (from === "index.html" || from.endsWith("/occlusion.html") ? "으로 돌아가기" : "로 돌아가기");
+                const label =
+                  names[from] +
+                  (from === "index.html" || from.endsWith("/occlusion.html")
+                    ? "으로 돌아가기"
+                    : "로 돌아가기");
                 returnLink.setAttribute("aria-label", label);
                 const small = returnLink.querySelector("small");
                 if (small && small.textContent !== label) small.textContent = label;

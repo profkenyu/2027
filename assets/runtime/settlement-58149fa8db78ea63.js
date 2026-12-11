@@ -1,3 +1,18 @@
+/* ═══════════ 20회 개인전 《BEYOND THE KNOWN》 · assets/runtime/settlement-*.js ═══════════
+ *
+ * 무엇   도착·정착 공용 런타임 — 이주 함대의 도착(arrival)과 정착지 건설(terraform) 장면.
+ * 순서   arrival.html · terraform.html 이 불러 씀 (파일 이름의 16자리는 내용 해시)
+ * 함께   assets/arrival/*, assets/canyon-light/*
+ *
+ * 구성   이 스크립트에는 두 종류의 구역이 번갈아 나온다. 구역마다 앞에 표시 줄이 있다.
+ *          // ────── [외부 라이브러리] …  원본 그대로 둔 구역. 정리·수정하지 않는다.
+ *          // ────── [전시 코드] …        이 작품을 위해 쓴 코드. 서식을 정리했다.
+ *        외부 라이브러리: Babel 런타임, Tone.js 15.1, three.js r185, anime.js
+ *        "// works/…/파일.js" 같은 줄은 원래 소스 파일이 시작하는 자리다.
+ *        (works/first_dawn, works/shared, works/space, works/candidate, works/first_dawn/habitat 등)
+ *
+ * 지도   사이트 전체의 파일 구성과 여정 순서: README.md
+ * ════════════════════════════════════════════════════════════════════ */
 "use strict";
 (async () => {
 
@@ -27,6 +42,7 @@ var __toESM = (mod, isNodeMode, target2) => (target2 = mod != null ? __create(__
   mod
 ));
 
+// ────── [외부 라이브러리] Babel 런타임 · Tone.js 15.1 ────── 원본 그대로 둔 구역 (정리·수정하지 않음)
 // node_modules/@babel/runtime/helpers/arrayWithHoles.js
 var require_arrayWithHoles = __commonJS({
   "node_modules/@babel/runtime/helpers/arrayWithHoles.js"(exports, module) {
@@ -478,23 +494,34 @@ var require_bundle = __commonJS({
   }
 });
 
+// ────── [전시 코드] ────── 이 작품을 위해 쓴 코드
 // works/first_dawn/load-response.js
 function createLoadResponse(distance, duration, settling) {
   const step = 1 / 120;
   const count = Math.ceil((duration + settling) / step);
   const values = new Float64Array(count + 1);
-  const omega = 1.6, damping = 0.82, lineLength = 8, gain = 0.085;
-  let angle = 0, velocity = 0;
+  const omega = 1.6,
+    damping = 0.82,
+    lineLength = 8,
+    gain = 0.085;
+  let angle = 0,
+    velocity = 0;
   for (let i = 1; i <= count; i++) {
-    const u = Math.min(1, i * step / duration);
-    const acceleration = u < 1 ? distance * 60 * u * (1 - u) * (1 - 2 * u) / (duration * duration) : 0;
-    velocity += (-2 * damping * omega * velocity - omega * omega * angle - gain * acceleration / lineLength) * step;
+    const u = Math.min(1, (i * step) / duration);
+    const acceleration =
+      u < 1 ? (distance * 60 * u * (1 - u) * (1 - 2 * u)) / (duration * duration) : 0;
+    velocity +=
+      (-2 * damping * omega * velocity -
+        omega * omega * angle -
+        (gain * acceleration) / lineLength) *
+      step;
     angle += velocity * step;
     values[i] = Math.max(-0.018, Math.min(0.018, angle));
   }
   return (seconds2) => {
     if (seconds2 <= 0 || seconds2 >= count * step) return 0;
-    const sample = seconds2 / step, index = Math.floor(sample);
+    const sample = seconds2 / step,
+      index = Math.floor(sample);
     return values[index] + (values[index + 1] - values[index]) * (sample - index);
   };
 }
@@ -523,292 +550,261 @@ float nitiWeave(vec3 q, float R0, float pitch, float halfW, bool cut) {
 }`;
 
 function nitiTyreMaterial(T, { radius, cells, tier = "mid", half = 0.2, color = 0xa7a49e }) {
-  const material = new T.MeshStandardMaterial({ color, metalness: 0.72, roughness: 0.5, side: T.DoubleSide ?? 2 });
-  const pitch = (2 * Math.PI * radius) / cells, cut = tier !== "low";
+  const material = new T.MeshStandardMaterial({
+    color,
+    metalness: 0.72,
+    roughness: 0.5,
+    side: T.DoubleSide ?? 2,
+  });
+  const pitch = (2 * Math.PI * radius) / cells,
+    cut = tier !== "low";
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vNiTi;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvNiTi = position;");
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vNiTi;\n" + NITI_TYRE_GLSL)
-      .replace("#include <alphatest_fragment>", `#include <alphatest_fragment>
-      diffuseColor.rgb *= nitiWeave(vNiTi, ${radius.toFixed(4)}, ${pitch.toFixed(5)}, ${half.toFixed(3)}, ${cut});`);
+      .replace(
+        "#include <alphatest_fragment>",
+        `#include <alphatest_fragment>
+      diffuseColor.rgb *= nitiWeave(vNiTi, ${radius.toFixed(4)}, ${pitch.toFixed(5)}, ${half.toFixed(3)}, ${cut});`,
+      );
   };
   material.customProgramCacheKey = () => `niti-v1-${radius}-${cells}-${half}-${cut}`;
   material.name = "niti-woven-tyre";
   return material;
 }
 
-const {settlementFinish, settlementSurfaceUV} = (() => {
-// Each cell follows a particular part's UV layout. The colour is a pigment
-// multiplier; the second image packs relief, roughness and metalness in RGB.
-const finishes = [
-  "shell",
-  "hatch",
-  "tread",
-  "deck",
-  "cover",
-  "sidewall",
-  "shoe",
-  "bearing",
-];
-const tiles = new Map();
-const cap = (n) => Math.max(0, Math.min(1, n));
-const band = (n, centre, radius, edge) =>
-  cap((radius + edge - Math.abs(n - centre)) / (2 * edge));
+const { settlementFinish, settlementSurfaceUV } = (() => {
+  // Each cell follows a particular part's UV layout. The colour is a pigment
+  // multiplier; the second image packs relief, roughness and metalness in RGB.
+  const finishes = ["shell", "hatch", "tread", "deck", "cover", "sidewall", "shoe", "bearing"];
+  const tiles = new Map();
+  const cap = (n) => Math.max(0, Math.min(1, n));
+  const band = (n, centre, radius, edge) =>
+    cap((radius + edge - Math.abs(n - centre)) / (2 * edge));
 
-function makeFinishAtlas(tier) {
-  const tile = { low: 64, mid: 96, high: 128 }[tier] ?? 96;
-  const width = 4 * tile,
-    height = 2 * tile,
-    gutter = 3;
-  const pigment = new Uint8Array(width * height * 4),
-    pbr = new Uint8Array(pigment.length);
-  for (let k = 0; k < finishes.length; k++) {
-    const kind = finishes[k];
-    for (let j = 0; j < tile; j++)
-      for (let i = 0; i < tile; i++) {
-        const u = cap((i - gutter) / (tile - 2 * gutter - 1));
-        const v = cap((j - gutter) / (tile - 2 * gutter - 1));
-        const edge = 0.54 / (tile - 2 * gutter);
-        const ix = Math.floor(u * 127),
-          iy = Math.floor(v * 127);
-        const seed =
-          Math.imul(ix + 97, 2246822519) ^ Math.imul(iy + 59, 1597334677);
-        const grain = ((seed ^ (seed >>> 15)) >>> 0) / 4294967295 - 0.5;
-        const left = Math.min(u, 1 - u),
-          end = Math.min(v, 1 - v);
-        let tone = 0.98,
-          rough = 0.7,
-          metal = 0.08,
-          relief = 0.5,
-          warmth = 0;
-        if (kind === "shell" || kind === "cover" || kind === "hatch") {
-          // Quarter-turn retainers trap a dark ring around a dull metal head.
-          const cx = kind === "hatch" ? 0.112 : 0.089;
-          const cy = kind === "shell" ? 0.2 : 0.12;
-          const r = Math.hypot(
-            (left - cx) * (kind === "cover" ? 2.25 : 1),
-            end - cy,
-          );
-          const radius =
-            kind === "cover" ? 0.028 : kind === "shell" ? 0.023 : 0.018;
-          const seat = cap((radius + edge - r) / (2 * edge));
-          const head = cap((radius * 0.55 + edge - r) / (2 * edge));
-          const slot =
-            head * band(left - cx - 0.4 * (end - cy), 0, 0.003, edge);
-          // Faint annular burnishing around the captive tool seat and a quiet
-          // change in lacquer gloss across the broad formed covers.
-          const collar = band(r, radius * 1.36, 0.008, edge);
-          const paint = (u * (1 - u) * 4 - 0.5) * (v * (1 - v) * 4);
-          rough += paint * 0.092 - collar * 0.15;
-          metal += collar * 0.075;
-          tone -= 0.39 * seat - 0.21 * head + 0.19 * slot;
-          rough -= 0.29 * head;
-          metal += 0.65 * head;
-          relief -= 0.19 * seat - 0.1 * head;
-          if (kind === "cover") {
-            // Recessed rectangular service panel with a returned edge and captive screws.
-            const rim = Math.min((left - 0.038) * 2.25, end - 0.056);
-            const seal = band(rim, 0, 0.012, edge),
-              flange = band(rim, 0.028, 0.01, edge);
-            tone -= 0.37 * seal + 0.1 * flange;
-            relief -= 0.22 * seal;
-            rough += 0.12 * seal;
-          } else if (kind === "hatch") {
-            const sill = cap((0.21 - v) * 5) * cap(1 - Math.abs(u - 0.5) * 2.6);
-            const scuff =
-              sill * cap((Math.sin(62 * v + 0.9 * Math.sin(8 * u)) + 0.16) * 2);
-            tone -= 0.1 * sill + 0.12 * scuff;
-            rough -= 0.24 * scuff;
-            metal += 0.42 * scuff;
+  function makeFinishAtlas(tier) {
+    const tile = { low: 64, mid: 96, high: 128 }[tier] ?? 96;
+    const width = 4 * tile,
+      height = 2 * tile,
+      gutter = 3;
+    const pigment = new Uint8Array(width * height * 4),
+      pbr = new Uint8Array(pigment.length);
+    for (let k = 0; k < finishes.length; k++) {
+      const kind = finishes[k];
+      for (let j = 0; j < tile; j++)
+        for (let i = 0; i < tile; i++) {
+          const u = cap((i - gutter) / (tile - 2 * gutter - 1));
+          const v = cap((j - gutter) / (tile - 2 * gutter - 1));
+          const edge = 0.54 / (tile - 2 * gutter);
+          const ix = Math.floor(u * 127),
+            iy = Math.floor(v * 127);
+          const seed = Math.imul(ix + 97, 2246822519) ^ Math.imul(iy + 59, 1597334677);
+          const grain = ((seed ^ (seed >>> 15)) >>> 0) / 4294967295 - 0.5;
+          const left = Math.min(u, 1 - u),
+            end = Math.min(v, 1 - v);
+          let tone = 0.98,
+            rough = 0.7,
+            metal = 0.08,
+            relief = 0.5,
+            warmth = 0;
+          if (kind === "shell" || kind === "cover" || kind === "hatch") {
+            // Quarter-turn retainers trap a dark ring around a dull metal head.
+            const cx = kind === "hatch" ? 0.112 : 0.089;
+            const cy = kind === "shell" ? 0.2 : 0.12;
+            const r = Math.hypot((left - cx) * (kind === "cover" ? 2.25 : 1), end - cy);
+            const radius = kind === "cover" ? 0.028 : kind === "shell" ? 0.023 : 0.018;
+            const seat = cap((radius + edge - r) / (2 * edge));
+            const head = cap((radius * 0.55 + edge - r) / (2 * edge));
+            const slot = head * band(left - cx - 0.4 * (end - cy), 0, 0.003, edge);
+            // Faint annular burnishing around the captive tool seat and a quiet
+            // change in lacquer gloss across the broad formed covers.
+            const collar = band(r, radius * 1.36, 0.008, edge);
+            const paint = (u * (1 - u) * 4 - 0.5) * (v * (1 - v) * 4);
+            rough += paint * 0.092 - collar * 0.15;
+            metal += collar * 0.075;
+            tone -= 0.39 * seat - 0.21 * head + 0.19 * slot;
+            rough -= 0.29 * head;
+            metal += 0.65 * head;
+            relief -= 0.19 * seat - 0.1 * head;
+            if (kind === "cover") {
+              // Recessed rectangular service panel with a returned edge and captive screws.
+              const rim = Math.min((left - 0.038) * 2.25, end - 0.056);
+              const seal = band(rim, 0, 0.012, edge),
+                flange = band(rim, 0.028, 0.01, edge);
+              tone -= 0.37 * seal + 0.1 * flange;
+              relief -= 0.22 * seal;
+              rough += 0.12 * seal;
+            } else if (kind === "hatch") {
+              const sill = cap((0.21 - v) * 5) * cap(1 - Math.abs(u - 0.5) * 2.6);
+              const scuff = sill * cap((Math.sin(62 * v + 0.9 * Math.sin(8 * u)) + 0.16) * 2);
+              tone -= 0.1 * sill + 0.12 * scuff;
+              rough -= 0.24 * scuff;
+              metal += 0.42 * scuff;
+            } else {
+              const returnEdge = band(left, 0.034, 0.01, edge);
+              tone -= 0.115 * returnEdge;
+              relief -= 0.08 * returnEdge;
+            }
+          } else if (kind === "tread") {
+            // Across each air-stair tread: pressed grip recesses and a worn front nosing.
+            const cell = Math.abs(((u * 8 + (v > 0.53 ? 0.5 : 0)) % 1) - 0.5);
+            const slot =
+              cap((0.31 - cell) * 6) * (band(v, 0.33, 0.085, edge) + band(v, 0.7, 0.085, edge));
+            const lip = band(v, 0.1, 0.04, edge);
+            tone = 0.78 - 0.41 * slot + 0.16 * lip;
+            rough = 0.71 - 0.34 * lip;
+            metal = 0.66;
+            relief -= 0.32 * slot;
+          } else if (kind === "deck") {
+            // Four actual load stations: rubbed longitudinal support strips and
+            // flush tie-down cups beside each pallet's envelope.
+            const x = (u - 0.5) * 30.7,
+              z = (0.5 - v) * 44.3;
+            const column = x < 4.9 ? 0 : 9.8,
+              dx = Math.abs(x - column);
+            const slotZ = z < 4 ? -7 : 10;
+            const station = Math.abs(z - slotZ) - (slotZ < 0 ? 8 : 2.3);
+            const strip = band(dx, 2.72, 0.4, 0.13) * band(station, 0, 2.15, 0.42);
+            const socket = Math.hypot(dx - 4.1, Math.abs(z - slotZ) - (slotZ < 0 ? 8 : 2.3));
+            const pocket = cap((0.57 - socket) / 0.18),
+              ring = band(socket, 0.59, 0.11, 0.11);
+            const joint = band(Math.abs(((z + 24.5) % 8.5) - 4.25), 4.24, 0.07, 0.08);
+            const edgeWalk = band(Math.abs(x), 13.7, 0.24, 0.1);
+            tone = 0.95 - 0.18 * strip - 0.38 * pocket - 0.19 * joint - 0.16 * edgeWalk;
+            warmth = edgeWalk * 0.19;
+            metal = 0.22 + 0.32 * strip + 0.3 * ring;
+            // Parallel rubs stay inside the two actual saddle travel lanes.
+            const rub = strip * (0.5 + 0.5 * Math.cos(dx * 37 + z * 0.12));
+            rough = 0.75 - 0.25 * strip - 0.16 * rub - 0.19 * ring;
+            relief -= 0.25 * pocket + 0.1 * joint;
+          } else if (kind === "sidewall") {
+            // Molded sidewalls have concentric bead rings around the metal hub.
+            const x = u - 0.5,
+              y = v - 0.5,
+              r = Math.hypot(x, y);
+            const rings = band(r, 0.38, 0.008, edge) + band(r, 0.435, 0.007, edge);
+            const rib = band(r, 0.412, 0.009, edge) * cap(Math.cos(20 * Math.atan2(y, x)) * 5);
+            tone = 0.86 + 0.12 * rings + 0.1 * rib;
+            rough = 0.9 - 0.13 * rings;
+            metal = 0;
+            relief += 0.15 * (rings + rib);
+            // A hub always masks the centre of the wheel. Store its turned rim
+            // there and give the metal end caps their own planar UVs on both faces.
+            if (r < 0.33) {
+              const h = r / 0.31;
+              const shoulder = band(h, 0.9, 0.037, edge * 2);
+              const groove = band(h, 0.56, 0.022, edge * 2) + band(h, 0.8, 0.014, edge * 2);
+              const turning = Math.sin(h * 126) * 0.024;
+              tone = 0.94 - 0.16 * shoulder - 0.19 * groove + turning;
+              rough = 0.54 + 0.16 * groove - 0.21 * shoulder + turning;
+              metal = 0.69;
+              relief = 0.49 - 0.16 * groove + 0.1 * shoulder;
+            }
+          } else if (kind === "shoe") {
+            // H2 titanium chevron: the crown is polished by ground contact, the
+            // bead-blasted shoulders and the groove stay matte.
+            const crown = cap((left - 0.07) * 13) * cap((end - 0.08) * 10);
+            const sipe = band(v + 0.24 * (u - 0.5), 0.53, 0.021, edge) * crown;
+            tone = 0.84 + 0.12 * crown - 0.22 * sipe;
+            rough = 0.62 - 0.2 * crown + 0.2 * sipe;
+            metal = 0.35;
+            relief -= 0.2 * sipe;
           } else {
-            const returnEdge = band(left, 0.034, 0.01, edge);
-            tone -= 0.115 * returnEdge;
-            relief -= 0.08 * returnEdge;
+            // Smooth contact face of an extending saddle; parallel drag marks
+            // stop at the edge of the pad.
+            const swept = cap((left - 0.04) * 9) * cap((end - 0.09) * 10);
+            const score = band((v * 5 + u * 0.03) % 1, 0.4, 0.036, edge) * swept;
+            tone = 0.77 + 0.2 * swept - 0.16 * score;
+            rough = 0.69 - 0.37 * swept + 0.17 * score;
+            metal = 0.79;
+            relief -= 0.12 * score;
           }
-        } else if (kind === "tread") {
-          // Across each air-stair tread: pressed grip recesses and a worn front nosing.
-          const cell = Math.abs(((u * 8 + (v > 0.53 ? 0.5 : 0)) % 1) - 0.5);
-          const slot =
-            cap((0.31 - cell) * 6) *
-            (band(v, 0.33, 0.085, edge) + band(v, 0.7, 0.085, edge));
-          const lip = band(v, 0.1, 0.04, edge);
-          tone = 0.78 - 0.41 * slot + 0.16 * lip;
-          rough = 0.71 - 0.34 * lip;
-          metal = 0.66;
-          relief -= 0.32 * slot;
-        } else if (kind === "deck") {
-          // Four actual load stations: rubbed longitudinal support strips and
-          // flush tie-down cups beside each pallet's envelope.
-          const x = (u - 0.5) * 30.7,
-            z = (0.5 - v) * 44.3;
-          const column = x < 4.9 ? 0 : 9.8,
-            dx = Math.abs(x - column);
-          const slotZ = z < 4 ? -7 : 10;
-          const station = Math.abs(z - slotZ) - (slotZ < 0 ? 8 : 2.3);
-          const strip =
-            band(dx, 2.72, 0.4, 0.13) * band(station, 0, 2.15, 0.42);
-          const socket = Math.hypot(
-            dx - 4.1,
-            Math.abs(z - slotZ) - (slotZ < 0 ? 8 : 2.3),
-          );
-          const pocket = cap((0.57 - socket) / 0.18),
-            ring = band(socket, 0.59, 0.11, 0.11);
-          const joint = band(
-            Math.abs(((z + 24.5) % 8.5) - 4.25),
-            4.24,
-            0.07,
-            0.08,
-          );
-          const edgeWalk = band(Math.abs(x), 13.7, 0.24, 0.1);
-          tone =
-            0.95 -
-            0.18 * strip -
-            0.38 * pocket -
-            0.19 * joint -
-            0.16 * edgeWalk;
-          warmth = edgeWalk * 0.19;
-          metal = 0.22 + 0.32 * strip + 0.3 * ring;
-          // Parallel rubs stay inside the two actual saddle travel lanes.
-          const rub = strip * (0.5 + 0.5 * Math.cos(dx * 37 + z * 0.12));
-          rough = 0.75 - 0.25 * strip - 0.16 * rub - 0.19 * ring;
-          relief -= 0.25 * pocket + 0.1 * joint;
-        } else if (kind === "sidewall") {
-          // Molded sidewalls have concentric bead rings around the metal hub.
-          const x = u - 0.5,
-            y = v - 0.5,
-            r = Math.hypot(x, y);
-          const rings =
-            band(r, 0.38, 0.008, edge) + band(r, 0.435, 0.007, edge);
-          const rib =
-            band(r, 0.412, 0.009, edge) *
-            cap(Math.cos(20 * Math.atan2(y, x)) * 5);
-          tone = 0.86 + 0.12 * rings + 0.1 * rib;
-          rough = 0.9 - 0.13 * rings;
-          metal = 0;
-          relief += 0.15 * (rings + rib);
-          // A hub always masks the centre of the wheel. Store its turned rim
-          // there and give the metal end caps their own planar UVs on both faces.
-          if (r < 0.33) {
-            const h = r / 0.31;
-            const shoulder = band(h, 0.9, 0.037, edge * 2);
-            const groove =
-              band(h, 0.56, 0.022, edge * 2) + band(h, 0.8, 0.014, edge * 2);
-            const turning = Math.sin(h * 126) * 0.024;
-            tone = 0.94 - 0.16 * shoulder - 0.19 * groove + turning;
-            rough = 0.54 + 0.16 * groove - 0.21 * shoulder + turning;
-            metal = 0.69;
-            relief = 0.49 - 0.16 * groove + 0.1 * shoulder;
-          }
-        } else if (kind === "shoe") {
-          // H2 titanium chevron: the crown is polished by ground contact, the
-          // bead-blasted shoulders and the groove stay matte.
-          const crown = cap((left - 0.07) * 13) * cap((end - 0.08) * 10);
-          const sipe = band(v + 0.24 * (u - 0.5), 0.53, 0.021, edge) * crown;
-          tone = 0.84 + 0.12 * crown - 0.22 * sipe;
-          rough = 0.62 - 0.2 * crown + 0.2 * sipe;
-          metal = 0.35;
-          relief -= 0.2 * sipe;
-        } else {
-          // Smooth contact face of an extending saddle; parallel drag marks
-          // stop at the edge of the pad.
-          const swept = cap((left - 0.04) * 9) * cap((end - 0.09) * 10);
-          const score = band((v * 5 + u * 0.03) % 1, 0.4, 0.036, edge) * swept;
-          tone = 0.77 + 0.2 * swept - 0.16 * score;
-          rough = 0.69 - 0.37 * swept + 0.17 * score;
-          metal = 0.79;
-          relief -= 0.12 * score;
+          const offset = 4 * ((j + (k >> 2) * tile) * width + i + (k % 4) * tile);
+          const value = tone + grain * (kind === "shoe" ? 0.05 : 0.018);
+          pigment[offset] = 255 * cap(value + warmth * 0.2);
+          pigment[offset + 1] = 255 * cap(value - warmth * 0.16);
+          pigment[offset + 2] = 255 * cap(value - warmth);
+          pigment[offset + 3] = pbr[offset + 3] = 255;
+          pbr[offset] = 255 * cap(relief + grain * 0.024);
+          pbr[offset + 1] = 255 * cap(rough + grain * 0.07);
+          pbr[offset + 2] = 255 * cap(metal);
         }
-        const offset = 4 * ((j + (k >> 2) * tile) * width + i + (k % 4) * tile);
-        const value = tone + grain * (kind === "shoe" ? 0.05 : 0.018);
-        pigment[offset] = 255 * cap(value + warmth * 0.2);
-        pigment[offset + 1] = 255 * cap(value - warmth * 0.16);
-        pigment[offset + 2] = 255 * cap(value - warmth);
-        pigment[offset + 3] = pbr[offset + 3] = 255;
-        pbr[offset] = 255 * cap(relief + grain * 0.024);
-        pbr[offset + 1] = 255 * cap(rough + grain * 0.07);
-        pbr[offset + 2] = 255 * cap(metal);
-      }
-  }
-  function texture(bytes, colorSpace) {
-    const result = new DataTexture(bytes, width, height);
-    result.colorSpace = colorSpace;
-    result.minFilter = LinearMipmapLinearFilter;
-    result.magFilter = LinearFilter;
-    result.generateMipmaps = true;
-    result.anisotropy = tier === "high" ? 4 : 2;
-    result.needsUpdate = true;
-    return result;
-  }
-  return {
-    pigment: texture(pigment, SRGBColorSpace),
-    pbr: texture(pbr, NoColorSpace),
-    tile,
-    gutter,
-  };
-}
-
-function finishAtlas(tier) {
-  if (!tiles.has(tier)) tiles.set(tier, makeFinishAtlas(tier));
-  return tiles.get(tier);
-}
-
-function settlementFinish(base, tier, bumpScale) {
-  const atlas = finishAtlas(tier),
-    material = base.clone();
-  material.map = atlas.pigment;
-  material.roughnessMap = material.metalnessMap = atlas.pbr;
-  material.roughness = material.metalness = 1;
-  if (tier !== "low") {
-    material.bumpMap = atlas.pbr;
-    material.bumpScale = bumpScale;
-  }
-  return material;
-}
-
-function settlementSurfaceUV(geometry, kind, tier, faces = "all") {
-  const tile = finishAtlas(tier),
-    cell = finishes.indexOf(kind);
-  const { position, normal, uv } = geometry.attributes;
-  const data = new Float32Array(position.count * 2);
-  const radius = Math.max(
-    geometry.parameters?.radiusTop || 0,
-    geometry.parameters?.radiusBottom || 0,
-  );
-  for (let i = 0; i < position.count; i++) {
-    let u = uv ? uv.getX(i) : 0.5,
-      v = uv ? uv.getY(i) : 0.5;
-    const nx = normal.getX(i),
-      ny = normal.getY(i);
-    if (
-      (faces === "upper" && ny < 0.8) ||
-      (faces === "cab" && Math.abs(nx) < 0.7 && ny < 0.7)
-    ) {
-      u = v = 0.002;
-    } else if (faces === "hub") {
-      u = Math.abs(nx) > 0.9 ? 0.5 + (0.31 * position.getZ(i)) / radius : 0.81;
-      v = Math.abs(nx) > 0.9 ? 0.5 + (0.31 * position.getY(i)) / radius : 0.5;
-    } else if (faces === "rim") {
-      if (Math.abs(nx) > 0.9) {
-        u = 0.5 + position.getZ(i) / 5.3;
-        v = 0.5 + position.getY(i) / 5.3;
-      } else u = v = 0.002;
     }
-    const ox = (cell % 4) * tile.tile,
-      oy = (cell >> 2) * tile.tile;
-    data[i * 2] =
-      (ox + tile.gutter + 0.5 + u * (tile.tile - tile.gutter * 2 - 1)) /
-      (4 * tile.tile);
-    data[i * 2 + 1] =
-      (oy + tile.gutter + 0.5 + v * (tile.tile - tile.gutter * 2 - 1)) /
-      (2 * tile.tile);
+    function texture(bytes, colorSpace) {
+      const result = new DataTexture(bytes, width, height);
+      result.colorSpace = colorSpace;
+      result.minFilter = LinearMipmapLinearFilter;
+      result.magFilter = LinearFilter;
+      result.generateMipmaps = true;
+      result.anisotropy = tier === "high" ? 4 : 2;
+      result.needsUpdate = true;
+      return result;
+    }
+    return {
+      pigment: texture(pigment, SRGBColorSpace),
+      pbr: texture(pbr, NoColorSpace),
+      tile,
+      gutter,
+    };
   }
-  geometry.setAttribute("uv", new Float32BufferAttribute(data, 2));
-  return geometry;
-}
 
-return {settlementFinish,settlementSurfaceUV};
+  function finishAtlas(tier) {
+    if (!tiles.has(tier)) tiles.set(tier, makeFinishAtlas(tier));
+    return tiles.get(tier);
+  }
+
+  function settlementFinish(base, tier, bumpScale) {
+    const atlas = finishAtlas(tier),
+      material = base.clone();
+    material.map = atlas.pigment;
+    material.roughnessMap = material.metalnessMap = atlas.pbr;
+    material.roughness = material.metalness = 1;
+    if (tier !== "low") {
+      material.bumpMap = atlas.pbr;
+      material.bumpScale = bumpScale;
+    }
+    return material;
+  }
+
+  function settlementSurfaceUV(geometry, kind, tier, faces = "all") {
+    const tile = finishAtlas(tier),
+      cell = finishes.indexOf(kind);
+    const { position, normal, uv } = geometry.attributes;
+    const data = new Float32Array(position.count * 2);
+    const radius = Math.max(
+      geometry.parameters?.radiusTop || 0,
+      geometry.parameters?.radiusBottom || 0,
+    );
+    for (let i = 0; i < position.count; i++) {
+      let u = uv ? uv.getX(i) : 0.5,
+        v = uv ? uv.getY(i) : 0.5;
+      const nx = normal.getX(i),
+        ny = normal.getY(i);
+      if ((faces === "upper" && ny < 0.8) || (faces === "cab" && Math.abs(nx) < 0.7 && ny < 0.7)) {
+        u = v = 0.002;
+      } else if (faces === "hub") {
+        u = Math.abs(nx) > 0.9 ? 0.5 + (0.31 * position.getZ(i)) / radius : 0.81;
+        v = Math.abs(nx) > 0.9 ? 0.5 + (0.31 * position.getY(i)) / radius : 0.5;
+      } else if (faces === "rim") {
+        if (Math.abs(nx) > 0.9) {
+          u = 0.5 + position.getZ(i) / 5.3;
+          v = 0.5 + position.getY(i) / 5.3;
+        } else u = v = 0.002;
+      }
+      const ox = (cell % 4) * tile.tile,
+        oy = (cell >> 2) * tile.tile;
+      data[i * 2] =
+        (ox + tile.gutter + 0.5 + u * (tile.tile - tile.gutter * 2 - 1)) / (4 * tile.tile);
+      data[i * 2 + 1] =
+        (oy + tile.gutter + 0.5 + v * (tile.tile - tile.gutter * 2 - 1)) / (2 * tile.tile);
+    }
+    geometry.setAttribute("uv", new Float32BufferAttribute(data, 2));
+    return geometry;
+  }
+
+  return { settlementFinish, settlementSurfaceUV };
 })();
 // Door and coupling transform about physical hinges; no animation allocations.
 const actuators = new WeakMap();
@@ -818,16 +814,19 @@ function setSurveyBayDeployment(bay, open, working = open) {
   if (!rig) return;
   // The work panel swings aside during the cart's first passage, then seats
   // against the door frame for power supply or manipulator loading.
-  const smooth = t => { t = Math.max(0, Math.min(1, t)); return t*t*(3-2*t); };
-  const rackOpen = rig.door ? smooth((open - .48) / .52) : open;
+  const smooth = (t) => {
+    t = Math.max(0, Math.min(1, t));
+    return t * t * (3 - 2 * t);
+  };
+  const rackOpen = rig.door ? smooth((open - 0.48) / 0.52) : open;
   rig.rack.rotation.y = -1.75 * rackOpen * (1 - working);
-  if (rig.door) rig.door.rotation.y = 1.96 * smooth(open / .48);
+  if (rig.door) rig.door.rotation.y = 1.96 * smooth(open / 0.48);
   if (rig.shoulder) {
     // Store both links on the front of the bulkhead and let the rack clear
     // its jamb before the long tool moves out into the work area.
-    const swing = smooth((working - .68) / .32);
-    rig.shoulder.rotation.x = 1.34 + (.36 - 1.34) * swing;
-    rig.elbow.rotation.x = -2.68 + (-.87 + 2.68) * swing;
+    const swing = smooth((working - 0.68) / 0.32);
+    rig.shoulder.rotation.x = 1.34 + (0.36 - 1.34) * swing;
+    rig.elbow.rotation.x = -2.68 + (-0.87 + 2.68) * swing;
   }
 }
 
@@ -906,8 +905,7 @@ function addSurveyWorkBay(T, hull, id, dock, ramp) {
     // Upper reel leaves the floor lane clear while the power cart rolls out.
     block(insert, frame, 0.19, 1.78, 0.57, 2.55, 1.8, 0.83);
     drum(insert, cable, 0.39, 1.76, 0.19, 0.58, 1.24, true);
-    for (const x of [-0.29, 1.07])
-      drum(insert, steel, x, 1.76, 0.19, 0.65, 0.09, true);
+    for (const x of [-0.29, 1.07]) drum(insert, steel, x, 1.76, 0.19, 0.65, 0.09, true);
     // Crown each sleeve around the underlying drum to model individual turns.
     const turn = new T.CylinderGeometry(0.625, 0.625, 0.105, 24, 6, true);
     const vertices = turn.attributes.position;
@@ -926,10 +924,7 @@ function addSurveyWorkBay(T, hull, id, dock, ramp) {
     const coils = new T.InstancedMesh(turn, cable, 12),
       matrix = new T.Matrix4();
     for (let i = 0; i < 12; i++)
-      coils.setMatrixAt(
-        i,
-        matrix.makeTranslation(-0.21 + i * 0.108, 1.76, 0.19),
-      );
+      coils.setMatrixAt(i, matrix.makeTranslation(-0.21 + i * 0.108, 1.76, 0.19));
     coils.castShadow = coils.receiveShadow = true;
     insert.add(coils);
     block(insert, steel, -0.92, 1.65, 0.03, 0.69, 1.29, 0.3);
@@ -958,13 +953,11 @@ function addSurveyWorkBay(T, hull, id, dock, ramp) {
     block(shoulder, body, 0, 0, -0.49, 0.52, 0.42, 0.98);
     const elbow = pivot(shoulder, 0, 0, -0.94);
     drum(elbow, frame, 0, 0, 0, 0.29, 0.58, true);
-    for (const x of [-0.302, 0.302])
-      drum(elbow, steel, x, 0, 0, 0.19, 0.04, true);
+    for (const x of [-0.302, 0.302]) drum(elbow, steel, x, 0, 0, 0.19, 0.04, true);
     block(elbow, body, 0, 0, -0.54, 0.4, 0.34, 0.99);
     drum(elbow, steel, 0, 0, -1.08, 0.3, 0.52);
     drum(elbow, cable, 0, 0, -1.363, 0.212, 0.075).name = "TR-Q3-manipulator-socket";
-    for (const x of [-0.235, 0.235])
-      drum(elbow, steel, x, 0, -1.48, 0.04, 0.38);
+    for (const x of [-0.235, 0.235]) drum(elbow, steel, x, 0, -1.48, 0.04, 0.38);
     actuators.set(bay, { shoulder, elbow, rack });
   }
   // A catalogue view uses the final working pose; the landing sequence
@@ -978,10 +971,12 @@ function createCarrierGround(heightAt, wheelRadius, halfTreadWidth) {
   const tiles = new Map();
   const terrainSeams = new Map();
   const tileWidth = 16;
-  let dx = 0, dz = 0;
+  let dx = 0,
+    dz = 0;
 
   function grid(x, z) {
-    const tx = Math.floor(x / tileWidth), tz = Math.floor(z / tileWidth);
+    const tx = Math.floor(x / tileWidth),
+      tz = Math.floor(z / tileWidth);
     const key = (tx + 32768) * 65536 + tz + 32768;
     let tile = tiles.get(key);
     if (!tile) {
@@ -994,15 +989,20 @@ function createCarrierGround(heightAt, wheelRadius, halfTreadWidth) {
   }
 
   function height(x, z) {
-    const ix = Math.floor(x), iz = Math.floor(z);
-    const u = x - ix, v = z - iz;
-    const a = grid(ix, iz), b = grid(ix + 1, iz);
-    const c = grid(ix, iz + 1), d = grid(ix + 1, iz + 1);
+    const ix = Math.floor(x),
+      iz = Math.floor(z);
+    const u = x - ix,
+      v = z - iz;
+    const a = grid(ix, iz),
+      b = grid(ix + 1, iz);
+    const c = grid(ix, iz + 1),
+      d = grid(ix + 1, iz + 1);
     const key = (ix + 32768) * 65536 + iz + 32768;
     let seam = terrainSeams.get(key);
     if (seam === undefined) {
       // A triangle edge can also cut straight across a cell, leaving no mixed slope.
-      seam = Math.abs((a + d) - (b + c)) > 0.001 ||
+      seam =
+        Math.abs(a + d - (b + c)) > 0.001 ||
         Math.abs(heightAt(ix + 0.5, iz + 0.5) - (a + b + c + d) / 4) > 0.001;
       terrainSeams.set(key, seam);
     }
@@ -1024,14 +1024,15 @@ function createCarrierGround(heightAt, wheelRadius, halfTreadWidth) {
     let centre = -Infinity;
     for (let i = -1; i <= 1; i++) {
       const axle = i * halfTreadWidth;
-      const sx = x + axle * cosYaw, sz = z - axle * sinYaw;
+      const sx = x + axle * cosYaw,
+        sz = z - axle * sinYaw;
       let level = height(sx, sz);
       centre = Math.max(centre, level + wheelRadius);
       let oldOffset = Infinity;
       for (let iteration = 0; iteration < 2; iteration++) {
         const grade = dx * sinYaw + dz * cosYaw;
         const normal = Math.sqrt(1 + grade * grade);
-        const offset = wheelRadius * grade / normal;
+        const offset = (wheelRadius * grade) / normal;
         if (Math.abs(offset - oldOffset) < 0.025) break;
         level = height(sx + offset * sinYaw, sz + offset * cosYaw);
         centre = Math.max(centre, level + wheelRadius / normal);
@@ -1055,34 +1056,40 @@ function createCarrierGround(heightAt, wheelRadius, halfTreadWidth) {
 // Local x, z, casting scale and exit elevation. The TR-Q packed bell opens
 // at 0.45, and its machined radius at that plane is 0.44 times its scale.
 const SURVEY_DESCENT_OUTLETS = [
-  [0, 0, 2, .45],
-  [-1.45, -1.25, .65, .45], [1.45, -1.25, .65, .45],
-  [-1.45, 1.25, .65, .45], [1.45, 1.25, .65, .45],
+  [0, 0, 2, 0.45],
+  [-1.45, -1.25, 0.65, 0.45],
+  [1.45, -1.25, 0.65, 0.45],
+  [-1.45, 1.25, 0.65, 0.45],
+  [1.45, 1.25, 0.65, 0.45],
 ];
 const FERRY_DESCENT_OUTLETS = [
-  [-1.54, -1.41, 1.08, .64], [1.54, -1.41, 1.08, .64],
-  [-1.54, 1.41, 1.08, .64], [1.54, 1.41, 1.08, .64],
+  [-1.54, -1.41, 1.08, 0.64],
+  [1.54, -1.41, 1.08, 0.64],
+  [-1.54, 1.41, 1.08, 0.64],
+  [1.54, 1.41, 1.08, 0.64],
 ];
 
 // The thin inward-facing walls live in the same packed steel batches as
 // the exterior. Grade their vertices in place without recolouring other fittings.
 function coatSurveyNozzles(g, BufferAttributeType) {
-  const position = g.attributes.position, normal = g.attributes.normal;
+  const position = g.attributes.position,
+    normal = g.attributes.normal;
   let pigment;
   for (let i = 0; i < position.count; i++) {
     const y = position.getY(i);
-    if (y < .449 || y > 1.142) continue;
+    if (y < 0.449 || y > 1.142) continue;
     for (const [x, z, width, exit] of SURVEY_DESCENT_OUTLETS) {
-      const dx = position.getX(i) - x, dz = position.getZ(i) - z;
+      const dx = position.getX(i) - x,
+        dz = position.getZ(i) - z;
       const r = Math.hypot(dx, dz);
-      if (r < .15 * width || r > .49 * width) continue;
+      if (r < 0.15 * width || r > 0.49 * width) continue;
       const facing = (dx * normal.getX(i) + dz * normal.getZ(i)) / r;
-      if (facing >= -.15) continue;
+      if (facing >= -0.15) continue;
       if (!pigment) pigment = new Uint8Array(position.count * 3).fill(255);
-      const recess = Math.max(0, Math.min(1, (y - exit) / .43));
-      pigment[i*3] = 162 - 90 * recess;
-      pigment[i*3+1] = 143 - 77 * recess;
-      pigment[i*3+2] = 126 - 61 * recess;
+      const recess = Math.max(0, Math.min(1, (y - exit) / 0.43));
+      pigment[i * 3] = 162 - 90 * recess;
+      pigment[i * 3 + 1] = 143 - 77 * recess;
+      pigment[i * 3 + 2] = 126 - 61 * recess;
       break;
     }
   }
@@ -1093,7 +1100,9 @@ function coatSurveyNozzles(g, BufferAttributeType) {
 // One transparent batch contains the gas columns, recessed chamber faces and
 // soil lifted by their impingement. Gas travels down; only soil travels outward.
 const descentFlowTiers = {
-  low: { strips: 5, soil: 28 }, mid: { strips: 8, soil: 40 }, high: { strips: 12, soil: 64 },
+  low: { strips: 5, soil: 28 },
+  mid: { strips: 8, soil: 40 },
+  high: { strips: 12, soil: 64 },
 };
 const descentFlowVertex = /* glsl */ `
   attribute vec4 flowOutlet;
@@ -1191,92 +1200,141 @@ const descentFlowFragment = /* glsl */ `
   }
 `;
 
-function createDescentGas(scene, landerGroup, heightAt, tier = "mid", outlets = SURVEY_DESCENT_OUTLETS, landingSite = null) {
+function createDescentGas(
+  scene,
+  landerGroup,
+  heightAt,
+  tier = "mid",
+  outlets = SURVEY_DESCENT_OUTLETS,
+  landingSite = null,
+) {
   const quality = descentFlowTiers[tier] ?? descentFlowTiers.mid;
   const gasCount = outlets.length * quality.strips;
   const count = gasCount + outlets.length + quality.soil;
-  const geometry = new PlaneGeometry(1,1);
-  const outletData = new Float32Array(count*4), particleData = new Float32Array(count*4);
-  const groundData = new Float32Array(count*3);
-  landerGroup.updateWorldMatrix(true,false);
+  const geometry = new PlaneGeometry(1, 1);
+  const outletData = new Float32Array(count * 4),
+    particleData = new Float32Array(count * 4);
+  const groundData = new Float32Array(count * 3);
+  landerGroup.updateWorldMatrix(true, false);
   const site = new Vector3().setFromMatrixPosition(landerGroup.matrixWorld);
-  if (landingSite) site.set(landingSite.x,landingSite.ground,landingSite.z);
-  else site.y = heightAt(site.x,site.z);
+  if (landingSite) site.set(landingSite.x, landingSite.ground, landingSite.z);
+  else site.y = heightAt(site.x, site.z);
   let cursor = 0;
   function record(outlet, kind, fraction, angle, width, near, mid, far) {
-    const [x,z,scale,y] = outlet;
-    outletData.set([x,y,z,scale],cursor*4);
-    particleData.set([kind,fraction,angle,width],cursor*4);
-    groundData.set([near,mid,far],cursor*3);
+    const [x, z, scale, y] = outlet;
+    outletData.set([x, y, z, scale], cursor * 4);
+    particleData.set([kind, fraction, angle, width], cursor * 4);
+    groundData.set([near, mid, far], cursor * 3);
     cursor++;
   }
   for (let i = 0; i < outlets.length; i++) {
-    const outlet = outlets[i], ground = heightAt(site.x+outlet[0],site.z+outlet[1]);
+    const outlet = outlets[i],
+      ground = heightAt(site.x + outlet[0], site.z + outlet[1]);
     for (let band = 0; band < quality.strips; band++)
-      record(outlet,0,band/quality.strips,i*2.4,1/quality.strips,ground,ground,ground);
-    record(outlet,1,0,0,0,ground,ground,ground);
+      record(outlet, 0, band / quality.strips, i * 2.4, 1 / quality.strips, ground, ground, ground);
+    record(outlet, 1, 0, 0, 0, ground, ground, ground);
   }
   for (let i = 0; i < quality.soil; i++) {
-    const outlet = outlets[i%outlets.length], angle = i*2.39996323, spread = (i*13%29)/29;
-    const dx = Math.cos(angle), dz = Math.sin(angle), reach = 6.4+3.4*spread;
-    const x = site.x+outlet[0], z = site.z+outlet[1];
-    record(outlet,2,i/quality.soil,angle,spread,heightAt(x,z),
-      heightAt(x+dx*3,z+dz*3),heightAt(x+dx*reach,z+dz*reach));
+    const outlet = outlets[i % outlets.length],
+      angle = i * 2.39996323,
+      spread = ((i * 13) % 29) / 29;
+    const dx = Math.cos(angle),
+      dz = Math.sin(angle),
+      reach = 6.4 + 3.4 * spread;
+    const x = site.x + outlet[0],
+      z = site.z + outlet[1];
+    record(
+      outlet,
+      2,
+      i / quality.soil,
+      angle,
+      spread,
+      heightAt(x, z),
+      heightAt(x + dx * 3, z + dz * 3),
+      heightAt(x + dx * reach, z + dz * reach),
+    );
   }
-  geometry.setAttribute("flowOutlet",new InstancedBufferAttribute(outletData,4));
-  geometry.setAttribute("flowParticle",new InstancedBufferAttribute(particleData,4));
-  geometry.setAttribute("flowGround",new InstancedBufferAttribute(groundData,3));
+  geometry.setAttribute("flowOutlet", new InstancedBufferAttribute(outletData, 4));
+  geometry.setAttribute("flowParticle", new InstancedBufferAttribute(particleData, 4));
+  geometry.setAttribute("flowGround", new InstancedBufferAttribute(groundData, 3));
   const uniforms = {
-    uClock:{value:0},uHull:{value:new Matrix4()},uSite:{value:site},
-    uGas:{value:0},uSoil:{value:0},uAfter:{value:0},uLength:{value:0},
-    uSoilWeight:{value:.31*64/quality.soil},uDustColor:{value:new Color(0xb6a493)},
+    uClock: { value: 0 },
+    uHull: { value: new Matrix4() },
+    uSite: { value: site },
+    uGas: { value: 0 },
+    uSoil: { value: 0 },
+    uAfter: { value: 0 },
+    uLength: { value: 0 },
+    uSoilWeight: { value: (0.31 * 64) / quality.soil },
+    uDustColor: { value: new Color(0xb6a493) },
   };
   const material = new ShaderMaterial({
-    uniforms,vertexShader:descentFlowVertex,fragmentShader:descentFlowFragment,
-    transparent:true,depthWrite:false,depthTest:true,side:DoubleSide,
+    uniforms,
+    vertexShader: descentFlowVertex,
+    fragmentShader: descentFlowFragment,
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    side: DoubleSide,
   });
   material.forceSinglePass = true;
-  const mesh = new InstancedMesh(geometry,material,count);
+  const mesh = new InstancedMesh(geometry, material, count);
   mesh.name = "candidate-descent-gas";
   mesh.frustumCulled = false;
   mesh.visible = false;
   mesh.renderOrder = 3;
   scene.add(mesh);
-  let currentPhase = "", currentAltitude = 0;
+  let currentPhase = "",
+    currentAltitude = 0;
   return {
-    update(seconds,phase,phaseTime,altitude) {
-      const time = Math.max(0,phaseTime || 0);
-      currentAltitude = Math.max(0,altitude || 0);
+    update(seconds, phase, phaseTime, altitude) {
+      const time = Math.max(0, phaseTime || 0);
+      currentAltitude = Math.max(0, altitude || 0);
       currentPhase = phase;
-      let gas = 0, soil = 0, after = 0;
+      let gas = 0,
+        soil = 0,
+        after = 0;
       if (phase === "landing") {
-        const upper = MathUtils.smoothstep(currentAltitude,0,6);
-        const braking = 1-MathUtils.smoothstep(currentAltitude,9,64);
-        const valve = 1-MathUtils.smoothstep(time,15.62,16);
-        gas = valve*(.34+.26*upper+.34*braking);
-        soil = Math.exp(-currentAltitude*.52)*(.72+.28*valve);
+        const upper = MathUtils.smoothstep(currentAltitude, 0, 6);
+        const braking = 1 - MathUtils.smoothstep(currentAltitude, 9, 64);
+        const valve = 1 - MathUtils.smoothstep(time, 15.62, 16);
+        gas = valve * (0.34 + 0.26 * upper + 0.34 * braking);
+        soil = Math.exp(-currentAltitude * 0.52) * (0.72 + 0.28 * valve);
       } else if (phase === "deploy" || phase === "egress") {
         after = time + (phase === "egress" ? 4 : 0);
-        soil = .72*Math.exp(-after*.63)*(1-MathUtils.smoothstep(after,2.1,4));
+        soil = 0.72 * Math.exp(-after * 0.63) * (1 - MathUtils.smoothstep(after, 2.1, 4));
       }
       uniforms.uClock.value = seconds;
       uniforms.uGas.value = gas;
       uniforms.uSoil.value = soil;
       uniforms.uAfter.value = after;
-      uniforms.uLength.value = 1.7+gas*7.6;
-      mesh.visible = gas > .001 || soil > .001;
+      uniforms.uLength.value = 1.7 + gas * 7.6;
+      mesh.visible = gas > 0.001 || soil > 0.001;
       if (mesh.visible) {
-        landerGroup.updateWorldMatrix(true,false);
+        landerGroup.updateWorldMatrix(true, false);
         uniforms.uHull.value.copy(landerGroup.matrixWorld);
       }
     },
     snapshot() {
-      return { phase:currentPhase,altitude:currentAltitude,visible:mesh.visible,
-        gasPower:uniforms.uGas.value,dustPower:uniforms.uSoil.value,
-        outlets:outlets.length,gasInstances:gasCount,dustInstances:quality.soil,
-        drawCalls:mesh.visible ? 1 : 0,site:site.toArray() };
+      return {
+        phase: currentPhase,
+        altitude: currentAltitude,
+        visible: mesh.visible,
+        gasPower: uniforms.uGas.value,
+        dustPower: uniforms.uSoil.value,
+        outlets: outlets.length,
+        gasInstances: gasCount,
+        dustInstances: quality.soil,
+        drawCalls: mesh.visible ? 1 : 0,
+        site: site.toArray(),
+      };
     },
-    dispose() { mesh.removeFromParent();mesh.dispose();geometry.dispose();material.dispose(); },
+    dispose() {
+      mesh.removeFromParent();
+      mesh.dispose();
+      geometry.dispose();
+      material.dispose();
+    },
   };
 }
 
@@ -1288,15 +1346,15 @@ function buildCrewFerry(T, group, tier, legs) {
   const material = (color, metalness, roughness) =>
     new T.MeshStandardMaterial({ color, metalness, roughness });
   const ceramic = material(0xd0d0d0, 0.16, 0.62);
-  const hullFinish = settlementFinish(ceramic,tier,0.006);
+  const hullFinish = settlementFinish(ceramic, tier, 0.006);
   hullFinish.vertexColors = true;
   const pearl = material(0xececec, 0.13, 0.55);
   const graphite = material(0x343b3b, 0.42, 0.58);
   const alloy = material(0xa8a8a8, 0.62, 0.45);
   const glass = material(0x263c48, 0.54, 0.24);
   const cells = material(0x283742, 0.44, 0.42);
-  const stairFinish = settlementFinish(alloy,tier,0.009);
-  const doorFinish = settlementFinish(pearl,tier,0.004);
+  const stairFinish = settlementFinish(alloy, tier, 0.009);
+  const doorFinish = settlementFinish(pearl, tier, 0.004);
   const seal = material(0x292c2c, 0.015, 0.88);
   const mark = material(0xac7749, 0.25, 0.64);
   const cabin = new T.Group();
@@ -1342,9 +1400,7 @@ function buildCrewFerry(T, group, tier, legs) {
       0,
       0,
       0,
-      dummy.quaternion
-        .clone()
-        .setFromUnitVectors(up, axis.divideScalar(length)),
+      dummy.quaternion.clone().setFromUnitVectors(up, axis.divideScalar(length)),
     );
   }
   const profile = [
@@ -1376,8 +1432,7 @@ function buildCrewFerry(T, group, tier, legs) {
     const geometry = new geometryPrototype.constructor();
     geometry.setAttribute("position", new PositionAttribute(pos, 3));
     geometry.setIndex(indices);
-    if (normals)
-      geometry.setAttribute("normal", new PositionAttribute(normals, 3));
+    if (normals) geometry.setAttribute("normal", new PositionAttribute(normals, 3));
     else geometry.computeVertexNormals();
     return geometry;
   }
@@ -1385,7 +1440,8 @@ function buildCrewFerry(T, group, tier, legs) {
     const pos = [],
       normals = [],
       indices = [],
-      colors = [], uv = [];
+      colors = [],
+      uv = [];
     const bands = inset
       ? [[0, 10]]
       : [
@@ -1408,13 +1464,10 @@ function buildCrewFerry(T, group, tier, legs) {
                 ? [0.82, 0.91, 0.76, 0.84][i % 4]
                 : [0.95, 0.99, 0.9, 1][i % 4];
         for (let j = first; j <= last; j++) {
-          const y =
-            profile[j][0] +
-            (inset ? 0 : j === first ? 0.006 : j === last ? -0.006 : 0);
+          const y = profile[j][0] + (inset ? 0 : j === first ? 0.006 : j === last ? -0.006 : 0);
           const r = section(y) - (inset ? 0.045 : 0);
           const slope =
-            (section(Math.min(4.87, y + 0.07)) -
-              section(Math.max(1.33, y - 0.07))) /
+            (section(Math.min(4.87, y + 0.07)) - section(Math.max(1.33, y - 0.07))) /
             (Math.min(4.87, y + 0.07) - Math.max(1.33, y - 0.07));
           for (let k = 0; k <= detail; k++) {
             const t =
@@ -1424,13 +1477,14 @@ function buildCrewFerry(T, group, tier, legs) {
               c = Math.cos(t),
               flat = r * c < -2.73;
             pos.push(r * s, y, Math.max(-2.73 + (inset ? 0.045 : 0), r * c));
-            const n = flat
-              ? new T.Vector3(0, 0, -1)
-              : new T.Vector3(s, -slope, c).normalize();
+            const n = flat ? new T.Vector3(0, 0, -1) : new T.Vector3(s, -slope, c).normalize();
             normals.push(n.x, n.y, n.z);
             colors.push(shade, shade, shade);
-            if (!inset) uv.push(i % 2 ? 1 - k / detail : k / detail,
-              (y - profile[first][0]) / (profile[last][0] - profile[first][0]));
+            if (!inset)
+              uv.push(
+                i % 2 ? 1 - k / detail : k / detail,
+                (y - profile[first][0]) / (profile[last][0] - profile[first][0]),
+              );
             // Leave the forward planar bay physically open on both skins.
             // The door surround and vestibule below meet the cut edges.
             if (k === detail || j === last || ((i === 7 || i === 8) && j >= 2 && j < 6)) continue;
@@ -1446,27 +1500,28 @@ function buildCrewFerry(T, group, tier, legs) {
     if (!inset) {
       geometry.setAttribute("color", new PositionAttribute(colors, 3));
       geometry.setAttribute("uv", new PositionAttribute(uv, 2));
-      settlementSurfaceUV(geometry,"shell",tier);
+      settlementSurfaceUV(geometry, "shell", tier);
     }
     return geometry;
   }
   mesh(cabin, "ferry-panel-seams", shellGeometry(true), graphite);
-  const hull = mesh(
-    cabin,
-    "ferry-pressure-hull",
-    shellGeometry(false),
-    hullFinish,
-  );
+  const hull = mesh(cabin, "ferry-pressure-hull", shellGeometry(false), hullFinish);
   // M4 water wall (2026-12-09): two quilted water rings wrap the crew cabin, one
   // under the window belt and one over the shoulder. The window belt and the
   // door face stay rigid. The ferry is filled in orbit and lands full.
   {
     const wallFinish = material(0xe1e1db, 0.04, 0.66);
     const per = { low: 3, mid: 4, high: 6 }[tier] ?? 4;
-    const rows = [[2.47, 2.85], [3.74, 4.1], [4.1, 4.46]];
-    const pos = [], indices = [];
+    const rows = [
+      [2.47, 2.85],
+      [3.74, 4.1],
+      [4.1, 4.46],
+    ];
+    const pos = [],
+      indices = [];
     const slopeAt = (y) => {
-      const a = Math.max(1.33, y - 0.05), b = Math.min(4.87, y + 0.05);
+      const a = Math.max(1.33, y - 0.05),
+        b = Math.min(4.87, y + 0.05);
       return (section(b) - section(a)) / (b - a);
     };
     for (let i = 0; i < sectors; i++) {
@@ -1475,16 +1530,19 @@ function buildCrewFerry(T, group, tier, legs) {
         const base = pos.length / 3;
         for (let b = 0; b <= per; b++)
           for (let a = 0; a <= per; a++) {
-            const u = a / per, v = b / per;
+            const u = a / per,
+              v = b / per;
             const t = ((i + 0.03 + 0.94 * u) * Math.PI * 2) / sectors;
-            const y = y0 + (y1 - y0) * (0.05 + 0.9 * v), r = section(y);
+            const y = y0 + (y1 - y0) * (0.05 + 0.9 * v),
+              r = section(y);
             const n = new T.Vector3(Math.sin(t), -slopeAt(y), Math.cos(t)).normalize();
             const lift = 0.012 + 0.085 * Math.sin(Math.PI * u) * Math.sin(Math.PI * v);
             pos.push(r * Math.sin(t) + n.x * lift, y + n.y * lift, r * Math.cos(t) + n.z * lift);
           }
         for (let b = 0; b < per; b++)
           for (let a = 0; a < per; a++) {
-            const q = base + b * (per + 1) + a, s = q + per + 1;
+            const q = base + b * (per + 1) + a,
+              s = q + per + 1;
             indices.push(q, q + 1, s + 1, q, s + 1, s);
           }
       }
@@ -1497,38 +1555,47 @@ function buildCrewFerry(T, group, tier, legs) {
   // A continuous section runs from the upper flange around the lip into
   // the blind throat, retaining a dark interior when the valves close.
   const bellSection = [
-    [.24,.66, .48,.47,.44], [.26,.54, .43,.43,.40],
-    [.24,.49, .53,.52,.47], [.31,.26, .40,.36,.31],
-    [.47,.035,.48,.44,.38], [.46,0, .55,.49,.42],
-    [.43,.007,.30,.23,.18], [.29,.238,.19,.14,.105],
-    [.166,.46,.095,.078,.066], [.13,.47,.070,.061,.055], [0,.47,.046,.040,.035],
+    [0.24, 0.66, 0.48, 0.47, 0.44],
+    [0.26, 0.54, 0.43, 0.43, 0.4],
+    [0.24, 0.49, 0.53, 0.52, 0.47],
+    [0.31, 0.26, 0.4, 0.36, 0.31],
+    [0.47, 0.035, 0.48, 0.44, 0.38],
+    [0.46, 0, 0.55, 0.49, 0.42],
+    [0.43, 0.007, 0.3, 0.23, 0.18],
+    [0.29, 0.238, 0.19, 0.14, 0.105],
+    [0.166, 0.46, 0.095, 0.078, 0.066],
+    [0.13, 0.47, 0.07, 0.061, 0.055],
+    [0, 0.47, 0.046, 0.04, 0.035],
   ];
-  const bellPositions = [], bellIndices = [], bellColors = [];
+  const bellPositions = [],
+    bellIndices = [],
+    bellColors = [];
   const sides = 6 + detail * 4;
   for (let ring = 0; ring < bellSection.length; ring++) {
-    const [r,y,red,green,blue] = bellSection[ring];
+    const [r, y, red, green, blue] = bellSection[ring];
     for (let j = 0; j < sides; j++) {
-      const angle = 2 * Math.PI * j / sides, n = ring * sides + j;
-      bellPositions.push(Math.sin(angle)*r, y, Math.cos(angle)*r);
-      bellColors.push(red,green,blue);
-      const next = ring*sides + (j+1)%sides;
-      if (ring+1 < bellSection.length)
-        bellIndices.push(n, n+sides, next, next, n+sides, next+sides);
+      const angle = (2 * Math.PI * j) / sides,
+        n = ring * sides + j;
+      bellPositions.push(Math.sin(angle) * r, y, Math.cos(angle) * r);
+      bellColors.push(red, green, blue);
+      const next = ring * sides + ((j + 1) % sides);
+      if (ring + 1 < bellSection.length)
+        bellIndices.push(n, n + sides, next, next, n + sides, next + sides);
     }
   }
-  const bellGeometry = surfaceGeometry(bellPositions,bellIndices);
-  bellGeometry.setAttribute("color",new PositionAttribute(bellColors,3));
-  const bellMetal = material(0xb8b6ac,.52,.62);
+  const bellGeometry = surfaceGeometry(bellPositions, bellIndices);
+  bellGeometry.setAttribute("color", new PositionAttribute(bellColors, 3));
+  const bellMetal = material(0xb8b6ac, 0.52, 0.62);
   bellMetal.vertexColors = true;
-  const bells = new T.InstancedMesh(bellGeometry,bellMetal,FERRY_DESCENT_OUTLETS.length);
+  const bells = new T.InstancedMesh(bellGeometry, bellMetal, FERRY_DESCENT_OUTLETS.length);
   bells.name = "ferry-descent-bells";
   bells.castShadow = bells.receiveShadow = true;
-  FERRY_DESCENT_OUTLETS.forEach(([x,z,w,y],i) => {
-    dummy.position.set(x,y,z);
-    dummy.rotation.set(0,0,0);
-    dummy.scale.set(w,1,w);
+  FERRY_DESCENT_OUTLETS.forEach(([x, z, w, y], i) => {
+    dummy.position.set(x, y, z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(w, 1, w);
     dummy.updateMatrix();
-    bells.setMatrixAt(i,dummy.matrix);
+    bells.setMatrixAt(i, dummy.matrix);
   });
   cabin.add(bells);
   part(disc, alloy, [0, 4.86, 0], [1.24, 0.1, 1.24]);
@@ -1552,9 +1619,7 @@ function buildCrewFerry(T, group, tier, legs) {
       rod(alloy, [side * 2.42, 4.32, z], [side * 2.63, 4.4, z], 0.07);
     }
     const centre = new T.Vector3(side * 2.89, 5.02, 0.48);
-    const rotation = dummy.quaternion
-      .clone()
-      .setFromAxisAngle(new T.Vector3(0, 0, 1), zAngle);
+    const rotation = dummy.quaternion.clone().setFromAxisAngle(new T.Vector3(0, 0, 1), zAngle);
     const place = (mat, dx, dy, dz, w, h, d) => {
       const p = new T.Vector3(dx, dy, dz).applyQuaternion(rotation).add(centre);
       part(box, mat, p.toArray(), [w, h, d], 0, 0, zAngle);
@@ -1562,8 +1627,7 @@ function buildCrewFerry(T, group, tier, legs) {
     place(alloy, 0, 0, 0, 1.53, 0.075, 1.22);
     for (const face of [-1, 1]) {
       place(cells, 0, face * 0.044, 0, 1.45, 0.023, 1.15);
-      for (let i = -2; i <= 2; i++)
-        place(alloy, 0, face * 0.058, i * 0.192, 1.45, 0.009, 0.009);
+      for (let i = -2; i <= 2; i++) place(alloy, 0, face * 0.058, i * 0.192, 1.45, 0.009, 0.009);
     }
   }
   // Narrow pressure windows sit proud of the ceramic skin in individual seals.
@@ -1606,25 +1670,33 @@ function buildCrewFerry(T, group, tier, legs) {
     const segments = detail + 2,
       count = (segments + 1) * 4;
     // Three concentric rings give the ceramic door a continuous radiused bevel.
-    const rings = [[x,h,r-.025,-.022],[x,h,r,0],[x,h,r,depth]];
-    if (opening) for (const plane of [depth,-.022])
-      rings.push([opening[0]/2,opening[1]/2,opening[2],plane]);
+    const rings = [
+      [x, h, r - 0.025, -0.022],
+      [x, h, r, 0],
+      [x, h, r, depth],
+    ];
+    if (opening)
+      for (const plane of [depth, -0.022])
+        rings.push([opening[0] / 2, opening[1] / 2, opening[2], plane]);
     for (const [xx, yy, rr, plane] of rings) {
-      const corners = [[1,-1,-.5],[1,1,0],[-1,1,.5],[-1,-1,1]];
+      const corners = [
+        [1, -1, -0.5],
+        [1, 1, 0],
+        [-1, 1, 0.5],
+        [-1, -1, 1],
+      ];
       for (const [sx, sy, start] of corners)
         for (let i = 0; i <= segments; i++) {
           const a = Math.PI * (start + (0.5 * i) / segments);
-          pos.push(
-            sx * (xx - rr) + rr * Math.cos(a),
-            sy * (yy - rr) + rr * Math.sin(a),
-            plane,
-          );
+          pos.push(sx * (xx - rr) + rr * Math.cos(a), sy * (yy - rr) + rr * Math.sin(a), plane);
         }
     }
     for (let i = 0; i < count; i++) {
       const next = (i + 1) % count;
-      for (let j = 0; j < (opening ? rings.length : rings.length-1); j++) {
-        const n = (j+1)%rings.length, a = i + j * count, b = next + j * count;
+      for (let j = 0; j < (opening ? rings.length : rings.length - 1); j++) {
+        const n = (j + 1) % rings.length,
+          a = i + j * count,
+          b = next + j * count;
         indices.push(a, b, next + n * count, a, next + n * count, i + n * count);
       }
       if (!opening && i > 0 && i < count - 1)
@@ -1633,57 +1705,51 @@ function buildCrewFerry(T, group, tier, legs) {
     const geometry = surfaceGeometry(pos, indices);
     if (mat === doorFinish) {
       const uv = [];
-      for (let i = 0; i < pos.length; i += 3) uv.push(0.5 + pos[i] / width, 0.5 + pos[i+1] / height);
-      geometry.setAttribute("uv",new PositionAttribute(uv,2));
-      settlementSurfaceUV(geometry,"hatch",tier);
+      for (let i = 0; i < pos.length; i += 3)
+        uv.push(0.5 + pos[i] / width, 0.5 + pos[i + 1] / height);
+      geometry.setAttribute("uv", new PositionAttribute(uv, 2));
+      settlementSurfaceUV(geometry, "hatch", tier);
     }
     const m = mesh(mount, name, geometry, mat);
     m.position.set(0, y, z);
     return m;
   }
-  hatch("ferry-airlock-coaming",1.72,2.17,.32,.26,2.72,-2.94,alloy,[1.46,1.99,.21]);
-  hatch("ferry-pressure-seal",1.51,2.04,.23,.09,2.72,-3.02,seal,[1.26,1.88,.16]);
+  hatch("ferry-airlock-coaming", 1.72, 2.17, 0.32, 0.26, 2.72, -2.94, alloy, [1.46, 1.99, 0.21]);
+  hatch("ferry-pressure-seal", 1.51, 2.04, 0.23, 0.09, 2.72, -3.02, seal, [1.26, 1.88, 0.16]);
   // Exterior leaf releases its seal, then travels sideways on an overhead rail.
   // The inner bulkhead stays shut throughout the outer-door cycle.
-  for (const side of [-1,1]) {
-    part(box,ceramic,[side*.94,2.69,-2.705],[.58,2.04,.07]);
-    part(box,alloy,[side*.665,2.70,-2.08],[.065,1.93,1.62]);
+  for (const side of [-1, 1]) {
+    part(box, ceramic, [side * 0.94, 2.69, -2.705], [0.58, 2.04, 0.07]);
+    part(box, alloy, [side * 0.665, 2.7, -2.08], [0.065, 1.93, 1.62]);
   }
-  part(box,graphite,[0,1.727,-2.20],[1.37,.086,1.86]);
-  part(box,graphite,[0,3.68,-2.12],[1.38,.10,1.68]);
-  part(box,graphite,[0,2.70,-1.29],[1.38,1.99,.10]);
-  hatch("ferry-inner-pressure-door",1.16,1.78,.16,.055,2.69,-1.365,alloy);
-  part(box,graphite,[0,3.07,-1.406],[.36,.15,.04]);
-  part(box,alloy,[.75,3.785,-3.10],[2.74,.085,.09]);
-  part(box,graphite,[1.62,3.78,-2.80],[.13,.12,.63]);
+  part(box, graphite, [0, 1.727, -2.2], [1.37, 0.086, 1.86]);
+  part(box, graphite, [0, 3.68, -2.12], [1.38, 0.1, 1.68]);
+  part(box, graphite, [0, 2.7, -1.29], [1.38, 1.99, 0.1]);
+  hatch("ferry-inner-pressure-door", 1.16, 1.78, 0.16, 0.055, 2.69, -1.365, alloy);
+  part(box, graphite, [0, 3.07, -1.406], [0.36, 0.15, 0.04]);
+  part(box, alloy, [0.75, 3.785, -3.1], [2.74, 0.085, 0.09]);
+  part(box, graphite, [1.62, 3.78, -2.8], [0.13, 0.12, 0.63]);
   part(box, alloy, [0, 3.84, -2.87], [1.98, 0.21, 0.62]);
   part(box, graphite, [0, 3.756, -3.1], [1.52, 0.09, 0.19]);
   for (const side of [-1, 1]) {
     part(box, alloy, [side * 0.87, 2.75, -2.81], [0.15, 1.94, 0.25]);
     part(box, graphite, [side * 0.82, 3.75, -3.18], [0.13, 0.15, 0.065]);
     for (const y of [2.05, 2.3, 2.99, 3.55])
-      part(
-        round,
-        graphite,
-        [side * 0.76, y, -2.98],
-        [0.037, 0.04, 0.037],
-        Math.PI / 2,
-      );
+      part(round, graphite, [side * 0.76, y, -2.98], [0.037, 0.04, 0.037], Math.PI / 2);
   }
   mount = leaf;
-  hatch("ferry-pressure-door",1.37,1.98,.20,.07,2.72,-3.095,doorFinish);
-  hatch("ferry-door-viewport",.36,.13,.055,.035,3.25,-3.14,glass);
+  hatch("ferry-pressure-door", 1.37, 1.98, 0.2, 0.07, 2.72, -3.095, doorFinish);
+  hatch("ferry-door-viewport", 0.36, 0.13, 0.055, 0.035, 3.25, -3.14, glass);
   part(round, alloy, [0, 2.65, -3.15], [0.15, 0.065, 0.15], Math.PI / 2);
   part(round, ceramic, [0, 2.65, -3.19], [0.09, 0.03, 0.09], Math.PI / 2);
   for (const side of [-1, 1]) {
     part(box, alloy, [side * 0.42, 2.65, -3.14], [0.5, 0.046, 0.05]);
   }
-  for (const y of [2.18, 3.05])
-    part(box, alloy, [-0.64, y, -3.12], [0.16, 0.19, 0.12]);
+  for (const y of [2.18, 3.05]) part(box, alloy, [-0.64, y, -3.12], [0.16, 0.19, 0.12]);
   part(box, graphite, [0.44, 2.59, -3.15], [0.1, 0.26, 0.09]);
   part(box, mark, [0.34, 2.6, -3.19], [0.26, 0.06, 0.06]);
   mount = cabin;
-  part(box, graphite, [0, 1.72, -3.08], [1.55, 0.10, 0.25]);
+  part(box, graphite, [0, 1.72, -3.08], [1.55, 0.1, 0.25]);
   for (const { g, mat, mount: parent, matrices } of staticParts.values()) {
     const batch = new T.InstancedMesh(g, mat, matrices.length);
     for (let i = 0; i < matrices.length; i++) batch.setMatrixAt(i, matrices[i]);
@@ -1746,7 +1812,7 @@ function buildCrewFerry(T, group, tier, legs) {
     }
   posts.castShadow = true;
   handrails.add(posts);
-  const treadPlate = settlementSurfaceUV(box.clone(),"tread",tier,"upper");
+  const treadPlate = settlementSurfaceUV(box.clone(), "tread", tier, "upper");
   const treads = new T.InstancedMesh(treadPlate, stairFinish, 9);
   treads.name = "ferry-nine-open-stair-treads";
   treads.castShadow = treads.receiveShadow = true;
@@ -1755,8 +1821,8 @@ function buildCrewFerry(T, group, tier, legs) {
   function poseStairs(open, rise, railOpen = open, hatchOpen = 0) {
     // The modeled sequence interlocks the outer hatch with the deployed stairs.
     const release = open === 1 && railOpen === 1 ? hatchOpen : 0;
-    const glide = Math.max(0, Math.min(1, (release - .12) / .88));
-    leaf.position.set(1.51 * glide, 0, -.065 * Math.min(1,release/.12));
+    const glide = Math.max(0, Math.min(1, (release - 0.12) / 0.88));
+    leaf.position.set(1.51 * glide, 0, -0.065 * Math.min(1, release / 0.12));
     const target = Math.atan2(rise, run);
     const angle = Math.PI / 2 + (target - Math.PI / 2) * open;
     const extension = 1 + (Math.hypot(rise, run) / nominalLength - 1) * open;
@@ -1765,8 +1831,7 @@ function buildCrewFerry(T, group, tier, legs) {
     handrails.scale.y = 0.04 + 0.96 * railOpen;
     // Rotate the tread axles independently of the extending stringers so their
     // upper surfaces are level when the stair is fully deployed on uneven ground.
-    const pitch =
-      -Math.atan2(extension * Math.sin(angle), Math.cos(angle)) * open;
+    const pitch = -Math.atan2(extension * Math.sin(angle), Math.cos(angle)) * open;
     if (Math.abs(lastPitch - pitch) < 1e-8) return;
     lastPitch = pitch;
     for (let i = 0; i < 9; i++) {
@@ -1789,15 +1854,27 @@ const addSettlementBay = addSurveyWorkBay;
 // works/first_dawn/installation.js
 var LEGACY_INSTALL_READY = 284;
 function validInstallation(s) {
-  return [1, 2].includes(s?.version) && typeof s.existing === "boolean" && [s.elapsed, s.clockOffset].every(
-    (v) => Number.isFinite(v) && v >= 0 && v < 1e8
-  ) && s.clockOffset <= s.elapsed;
+  return (
+    [1, 2].includes(s?.version) &&
+    typeof s.existing === "boolean" &&
+    [s.elapsed, s.clockOffset].every((v) => Number.isFinite(v) && v >= 0 && v < 1e8) &&
+    s.clockOffset <= s.elapsed
+  );
 }
 
 // Until the first supply ship approaches, a new site has no surface hardware.
 function stageInstallation(create, habitat, saved, inherited, elapsed) {
-  if (inherited || saved?.existing || saved?.clockOffset || Math.max(elapsed, saved?.elapsed || 0) >= 132) return create();
-  let active, model = habitat.model, clock = Math.max(elapsed, saved?.elapsed || 0), recordedClock = clock;
+  if (
+    inherited ||
+    saved?.existing ||
+    saved?.clockOffset ||
+    Math.max(elapsed, saved?.elapsed || 0) >= 132
+  )
+    return create();
+  let active,
+    model = habitat.model,
+    clock = Math.max(elapsed, saved?.elapsed || 0),
+    recordedClock = clock;
   const hidden = { visible: false };
   habitat.group.visible = false;
   function prepare() {
@@ -1808,12 +1885,24 @@ function stageInstallation(create, habitat, saved, inherited, elapsed) {
     return active;
   }
   return {
-    get root() { return active?.root ?? hidden; },
-    get crewLanded() { return active?.crewLanded ?? false; },
-    get crewAccessReady() { return active?.crewAccessReady ?? false; },
-    get serviceMoving() { return active?.serviceMoving ?? false; },
-    get serviceCutTime() { return active?.serviceCutTime ?? Infinity; },
-    get caption() { return active?.caption ?? ""; },
+    get root() {
+      return active?.root ?? hidden;
+    },
+    get crewLanded() {
+      return active?.crewLanded ?? false;
+    },
+    get crewAccessReady() {
+      return active?.crewAccessReady ?? false;
+    },
+    get serviceMoving() {
+      return active?.serviceMoving ?? false;
+    },
+    get serviceCutTime() {
+      return active?.serviceCutTime ?? Infinity;
+    },
+    get caption() {
+      return active?.caption ?? "";
+    },
     update(time, currentModel) {
       clock = Math.max(0, time);
       recordedClock = Math.max(clock, recordedClock);
@@ -1821,16 +1910,24 @@ function stageInstallation(create, habitat, saved, inherited, elapsed) {
       if (active) active.update(time, model);
       else if (clock >= 132) prepare();
     },
-    frame(camera) { active?.frame(camera); },
-    physicsTime(time, origin) { return active?.physicsTime(time, origin) ?? 0; },
-    departureAt() { return active?.departureAt() ?? Infinity; },
+    frame(camera) {
+      active?.frame(camera);
+    },
+    physicsTime(time, origin) {
+      return active?.physicsTime(time, origin) ?? 0;
+    },
+    departureAt() {
+      return active?.departureAt() ?? Infinity;
+    },
     save() {
       const saved = active?.save();
       return saved
         ? { ...saved, elapsed: Math.max(saved.elapsed, recordedClock) }
         : { version: 2, existing: false, elapsed: recordedClock, clockOffset: 0 };
     },
-    snapshot() { return prepare().snapshot(); }
+    snapshot() {
+      return prepare().snapshot();
+    },
   };
 }
 
@@ -1860,8 +1957,7 @@ function createInstallation(
   const phase = (t, a, b) => ease((t - a) / (b - a));
   const existing = validInstallation(saved) ? saved.existing : inherited;
   let clockOffset = validInstallation(saved)
-    ? saved.clockOffset +
-      (inherited && elapsed === 0 ? saved.elapsed - saved.clockOffset : 0)
+    ? saved.clockOffset + (inherited && elapsed === 0 ? saved.elapsed - saved.clockOffset : 0)
     : 0;
   let clock = validInstallation(saved) ? saved.elapsed : 0,
     recordedClock = clock,
@@ -1948,12 +2044,22 @@ function createInstallation(
       const g = rig?.group ?? surveyor.group.clone(true);
       // The crew ferry has its own aft structure: no TR-Q1 docking ring or transfer bells.
       if (registration === "H-01") g.getObjectByName("q1-hull-fittings")?.removeFromParent();
-      const ferry = registration === "H-01" ? buildCrewFerry(T, g, tier, rig?.landingSnapshot()) : null;
+      const ferry =
+        registration === "H-01" ? buildCrewFerry(T, g, tier, rig?.landingSnapshot()) : null;
       if (ferry) {
         const stencil = markingBatch(g, tier);
         for (const side of [-1, 1]) {
-          stencil.project("H-01", [ferry.hull], [side * 3, 2.79, 0],
-            [0, 0, -side], [0, 1, 0], 1.03, .29, true, .009);
+          stencil.project(
+            "H-01",
+            [ferry.hull],
+            [side * 3, 2.79, 0],
+            [0, 0, -side],
+            [0, 1, 0],
+            1.03,
+            0.29,
+            true,
+            0.009,
+          );
         }
         stencil.finish();
       } else registerLanderClone(g, registration);
@@ -1963,53 +2069,80 @@ function createInstallation(
       g.name = name;
       root.add(g);
       const dock = ferry?.dock ?? surveyor.site.dock;
-      const ramp = ferry?.ramp ?? g.children.find(
-        (o) =>
-          o.isGroup &&
-          Math.abs(o.position.y - dock.floorY) < 0.01 &&
-          Math.abs(o.position.z - dock.hatchZ) < 0.01,
-      );
+      const ramp =
+        ferry?.ramp ??
+        g.children.find(
+          (o) =>
+            o.isGroup &&
+            Math.abs(o.position.y - dock.floorY) < 0.01 &&
+            Math.abs(o.position.z - dock.hatchZ) < 0.01,
+        );
       if (!ferry) label(g, name, 0, 4.3, -3.62, 2.2);
       const missionBay = ferry ? null : addSettlementBay(T, g, registration, dock, ramp);
       if (registration === "TR-Q3") result.mobility = createQ3Mobility(T, g, rig, tier);
       const handrails = ferry?.handrails;
       if (missionBay && !existing) setSurveyBayDeployment(missionBay, 0);
       const run = dock.hatchZ - dock.entryZ;
-      const nominalLength = ferry?.nominalLength ?? run / (Math.cos(dock.openAngle) * dock.extension);
-      const toeHeight = Math.max(...[-dock.halfWidth, 0, dock.halfWidth].map(
-        offset => heightAt(x + offset, z + dock.entryZ)
-      ));
+      const nominalLength =
+        ferry?.nominalLength ?? run / (Math.cos(dock.openAngle) * dock.extension);
+      const toeHeight = Math.max(
+        ...[-dock.halfWidth, 0, dock.halfWidth].map((offset) =>
+          heightAt(x + offset, z + dock.entryZ),
+        ),
+      );
       // Two rigid wheel tracks share the last deck plate's upper edge. Each
       // reaches its own elevation on the cross-slope at the unloading site.
       const toeTracks = [];
       if (ramp && missionBay && rig?.rampHeight) {
-        const headZ = dock.entryZ + .12, span = 2.10;
+        const headZ = dock.entryZ + 0.12,
+          span = 2.1;
         const mainAngle = Math.atan2(toeHeight - ground - dock.floorY, run);
-        for (const lane of [-.65, .65]) {
+        for (const lane of [-0.65, 0.65]) {
           const headY = rig.rampHeight(lane, headZ, mainAngle, run, 0);
-          const tipY = heightAt(x + lane, z + headZ - span) - ground + .005;
+          const tipY = heightAt(x + lane, z + headZ - span) - ground + 0.005;
           const length = Math.hypot(span, tipY - headY);
           const pivot = new T.Group();
           pivot.name = "wheel-lane-toe-track";
           pivot.position.set(lane, headY, headZ);
           pivot.visible = false;
           g.add(pivot);
-          const plate = box(pivot, .8, .07, length, 0, 0, 0, metal);
-          plate.geometry.translate(0, -.035, -length / 2);
-          toeTracks.push({pivot, plate, length, headZ, headY, span, tipY,
-            angle: Math.atan2(tipY - headY, span), mainAngle});
+          const plate = box(pivot, 0.8, 0.07, length, 0, 0, 0, metal);
+          plate.geometry.translate(0, -0.035, -length / 2);
+          toeTracks.push({
+            pivot,
+            plate,
+            length,
+            headZ,
+            headY,
+            span,
+            tipY,
+            angle: Math.atan2(tipY - headY, span),
+            mainAngle,
+          });
         }
       }
       finishPlainParts(g, true);
-      Object.assign(result, { group: g, ramp, rig, handrails, missionBay, toeTracks, run, nominalLength, toeHeight,
-        floorY: dock.floorY, poseStairs: ferry?.poseStairs });
+      Object.assign(result, {
+        group: g,
+        ramp,
+        rig,
+        handrails,
+        missionBay,
+        toeTracks,
+        run,
+        nominalLength,
+        toeHeight,
+        floorY: dock.floorY,
+        poseStairs: ferry?.poseStairs,
+      });
     }
     return result;
   }
   const b = probe("TR-Q2", "POWER", -1422, 3160),
     c = probe("TR-Q3", "ASSEMBLY", -1360, 3170);
   const crew = probe("H-01", "CREW TRANSFER", -1360, 3442);
-  let maintenance = null, serviceTime = null;
+  let maintenance = null,
+    serviceTime = null;
   function poseMaintenance(time) {
     serviceTime = crewService ? time : null;
     if (serviceTime !== null && serviceTime >= MAINTENANCE_SHOT.begin && !maintenance) {
@@ -2025,11 +2158,11 @@ function createInstallation(
   const cx = -1362,
     cz = 3486,
     // Include the departing cab and suspension under the aft lip of the deck.
-    cy = 0.18 + Math.max(
-      ...[-11, 0, 11].flatMap((x) =>
-        [-19, 0, 19, 38].map((z) => heightAt(cx + x, cz + z)),
-      ),
-    );
+    cy =
+      0.18 +
+      Math.max(
+        ...[-11, 0, 11].flatMap((x) => [-19, 0, 19, 38].map((z) => heightAt(cx + x, cz + z))),
+      );
   const supportBoxes = new Map();
   function supportBox(parent, w, h, d, x, y, z, material) {
     const key = [w, h, d].join("/");
@@ -2044,10 +2177,10 @@ function createInstallation(
     roughness: 1,
     metalness: 1,
   });
-  const cladding = settlementFinish(ivory,tier,0.027);
-  const cargoContact = settlementFinish(metal,tier,0.024);
+  const cladding = settlementFinish(ivory, tier, 0.027);
+  const cargoContact = settlementFinish(metal, tier, 0.024);
   const moldedTyre = nitiTyreMaterial(T, { radius: 2.65, cells: 84, tier });
-  const treadFinish = settlementFinish(treadRubber,tier,0.022);
+  const treadFinish = settlementFinish(treadRubber, tier, 0.022);
   const glazing = new T.MeshStandardMaterial({ color: 0x223039, roughness: 0.24, metalness: 0.46 });
   const up = new T.Vector3(0, 1, 0);
   function member(parent, start, end, width, depth, material) {
@@ -2065,11 +2198,11 @@ function createInstallation(
     dark,
   ).name = "cradle-load-keels";
   supportBox(cargo, 20.0, 0.32, 44, 0, 6.33, 0, metal).name = "cradle-clearance-deck";
-  const deckPlate = settlementSurfaceUV(new T.BoxGeometry(30.7,0.42,44.3),"deck",tier,"upper");
-  box(cargo,30.7,0.42,44.3,0,6.55,0,cladding,deckPlate).name = "cradle-cargo-deck-plates";
+  const deckPlate = settlementSurfaceUV(new T.BoxGeometry(30.7, 0.42, 44.3), "deck", tier, "upper");
+  box(cargo, 30.7, 0.42, 44.3, 0, 6.55, 0, cladding, deckPlate).name = "cradle-cargo-deck-plates";
   repeated(
     cargo,
-    settlementSurfaceUV(new T.BoxGeometry(1.0,2.45,8.15),"cover",tier),
+    settlementSurfaceUV(new T.BoxGeometry(1.0, 2.45, 8.15), "cover", tier),
     [-15.1, 15.1].flatMap((x) => [-17.3, -8.65, 0, 8.65, 17.3].map((z) => [x, 5.29, z])),
     cladding,
   );
@@ -2081,7 +2214,8 @@ function createInstallation(
   );
   // The cylinder's bottom face sits on the local load-bearing plane. Sample the
   // whole perimeter so the bearing plate does not cut a neighboring triangle.
-  const bearingNormal = new T.Vector3(), bearingUp = new T.Vector3(0, 1, 0);
+  const bearingNormal = new T.Vector3(),
+    bearingUp = new T.Vector3(0, 1, 0);
   const platePose = new T.Group();
   function seatPlate(x, z, radius, thickness) {
     const h = heightAt(x, z);
@@ -2091,8 +2225,9 @@ function createInstallation(
     platePose.quaternion.setFromUnitVectors(bearingUp, bearingNormal);
     let intercept = h;
     for (let i = 0; i < 16; i++) {
-      const a = 2 * Math.PI * i / 16;
-      const ox = radius * Math.cos(a), oz = radius * Math.sin(a);
+      const a = (2 * Math.PI * i) / 16;
+      const ox = radius * Math.cos(a),
+        oz = radius * Math.sin(a);
       intercept = Math.max(intercept, heightAt(x + ox, z + oz) - dx * ox - dz * oz);
     }
     platePose.position.set(x - cx, intercept - cy + thickness / (2 * bearingNormal.y), z - cz);
@@ -2114,7 +2249,12 @@ function createInstallation(
       member(cargo, foot, foot.clone().lerp(mount, 0.29), 0.61, 1.18, ivory);
     }
   }
-  const landingPads = repeated(cargo, new T.CylinderGeometry(1.35, 2.13, 0.45, segments), feet, metal);
+  const landingPads = repeated(
+    cargo,
+    new T.CylinderGeometry(1.35, 2.13, 0.45, segments),
+    feet,
+    metal,
+  );
   landingPads.name = "cradle-landing-pads";
   for (let i = 0; i < feet.length; i++) {
     const [x, , z] = feet[i];
@@ -2128,26 +2268,57 @@ function createInstallation(
   // Trace a section from the outside of the throat, around the rolled lip,
   // then up the darker inner wall to its closed chamber.
   const bellProfile = [
-    [.78,4.82,.12], [.84,3.97,.14], [1.09,2.66,.17], [1.41,1.06,.19],
-    [1.47,.86,.28], [1.45,nozzleExitY,.30], [1.33,nozzleExitY,.21],
-    [1.31,.99,.12], [1.01,2.63,.075], [.70,3.98,.049], [.65,4.24,.045], [0,4.24,.024],
+    [0.78, 4.82, 0.12],
+    [0.84, 3.97, 0.14],
+    [1.09, 2.66, 0.17],
+    [1.41, 1.06, 0.19],
+    [1.47, 0.86, 0.28],
+    [1.45, nozzleExitY, 0.3],
+    [1.33, nozzleExitY, 0.21],
+    [1.31, 0.99, 0.12],
+    [1.01, 2.63, 0.075],
+    [0.7, 3.98, 0.049],
+    [0.65, 4.24, 0.045],
+    [0, 4.24, 0.024],
   ];
-  const bell = new T.CylinderGeometry(1, 1, 1, Math.max(12,segments), bellProfile.length-1, true);
-  const bellPositions = bell.getAttribute("position"), bellNormals = bell.getAttribute("normal");
-  const bellColors = bellNormals.clone(), bellUV = bell.getAttribute("uv");
-  for (let i=0; i<bellPositions.count; i++) {
-    const j=Math.round((1-bellUV.getY(i))*(bellProfile.length-1));
-    const [r,y,tone]=bellProfile[j];
-    const prev=bellProfile[Math.max(0,j-1)], next=bellProfile[Math.min(bellProfile.length-1,j+1)];
-    const dr=next[0]-prev[0], dy=next[1]-prev[1], span=Math.hypot(dr,dy);
-    const nx=bellPositions.getX(i), nz=bellPositions.getZ(i);
-    bellPositions.setXYZ(i,nx*r,y,nz*r);
-    bellNormals.setXYZ(i,-dy*nx/span,dr/span,-dy*nz/span);
-    bellColors.setXYZ(i,tone*1.035,tone,tone*.94);
+  const bell = new T.CylinderGeometry(
+    1,
+    1,
+    1,
+    Math.max(12, segments),
+    bellProfile.length - 1,
+    true,
+  );
+  const bellPositions = bell.getAttribute("position"),
+    bellNormals = bell.getAttribute("normal");
+  const bellColors = bellNormals.clone(),
+    bellUV = bell.getAttribute("uv");
+  for (let i = 0; i < bellPositions.count; i++) {
+    const j = Math.round((1 - bellUV.getY(i)) * (bellProfile.length - 1));
+    const [r, y, tone] = bellProfile[j];
+    const prev = bellProfile[Math.max(0, j - 1)],
+      next = bellProfile[Math.min(bellProfile.length - 1, j + 1)];
+    const dr = next[0] - prev[0],
+      dy = next[1] - prev[1],
+      span = Math.hypot(dr, dy);
+    const nx = bellPositions.getX(i),
+      nz = bellPositions.getZ(i);
+    bellPositions.setXYZ(i, nx * r, y, nz * r);
+    bellNormals.setXYZ(i, (-dy * nx) / span, dr / span, (-dy * nz) / span);
+    bellColors.setXYZ(i, tone * 1.035, tone, tone * 0.94);
   }
-  bell.setAttribute("color",bellColors);
-  const bellAlloy=new T.MeshStandardMaterial({vertexColors:true,metalness:.57,roughness:.59});
-  repeated(cargo,bell,descentPods.map(([x,z])=>[x,0,z]),bellAlloy).name="cradle-recessed-engine-bells";
+  bell.setAttribute("color", bellColors);
+  const bellAlloy = new T.MeshStandardMaterial({
+    vertexColors: true,
+    metalness: 0.57,
+    roughness: 0.59,
+  });
+  repeated(
+    cargo,
+    bell,
+    descentPods.map(([x, z]) => [x, 0, z]),
+    bellAlloy,
+  ).name = "cradle-recessed-engine-bells";
   repeated(
     cargo,
     new T.CylinderGeometry(1.5, 1.2, 3, segments),
@@ -2242,29 +2413,30 @@ function createInstallation(
   `;
   const exhaustShape = new T.PlaneGeometry(8, 1);
   const exhaustMaterial = new T.ShaderMaterial({
-      name: "cargo-descent-exhaust",
-      defines: tier === "low" ? {} : { FINE_FLOW: 1 },
-      uniforms: {
-        ...fogUniforms(),
-        uColor: { value: new T.Color(0x849197) },
-        uCore: { value: new T.Color(0xf0e5cf) },
-        uClock: { value: 0 },
-        uFreeLength: { value: 1 },
-        uStrength: { value: 0 },
-      },
-      vertexShader: plumeVertex,
-      fragmentShader: plumeFragment,
-      transparent: true,
-      depthWrite: false,
-      side: T.DoubleSide,
-      forceSinglePass: true,
-      fog: true,
+    name: "cargo-descent-exhaust",
+    defines: tier === "low" ? {} : { FINE_FLOW: 1 },
+    uniforms: {
+      ...fogUniforms(),
+      uColor: { value: new T.Color(0x849197) },
+      uCore: { value: new T.Color(0xf0e5cf) },
+      uClock: { value: 0 },
+      uFreeLength: { value: 1 },
+      uStrength: { value: 0 },
+    },
+    vertexShader: plumeVertex,
+    fragmentShader: plumeFragment,
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    forceSinglePass: true,
+    fog: true,
   });
-  const exhaust = new T.InstancedMesh(exhaustShape,exhaustMaterial,descentPods.length);
+  const exhaust = new T.InstancedMesh(exhaustShape, exhaustMaterial, descentPods.length);
   exhaust.name = "cargo-descent-plumes";
   exhaust.frustumCulled = false;
   exhaust.visible = false;
-  for (let i=0; i<descentPods.length; i++) exhaust.setColorAt(i,new T.Color().setRGB(i*2.83,0,0));
+  for (let i = 0; i < descentPods.length; i++)
+    exhaust.setColorAt(i, new T.Color().setRGB(i * 2.83, 0, 0));
   cargo.add(exhaust);
   // One draw for all four recessed emitters. Above the cargo deck only the
   // gas can be seen. Looking up, the bell occludes the warm chamber edge.
@@ -2398,18 +2570,15 @@ function createInstallation(
       const z = state.worldZ + p.z * distance;
       const sheet = (i - start) % 3 !== 0;
       const width = 2.2 + 7.4 * age;
-      const height = 0.50 + 1.22 * age;
+      const height = 0.5 + 1.22 * age;
       const ground = heightAt(x, z);
-      const y = ground + (sheet ? .16 + .13 * age : height * (.53 + .22 * age));
+      const y = ground + (sheet ? 0.16 + 0.13 * age : height * (0.53 + 0.22 * age));
       const opacity =
-        dustOpacity *
-        state.washStrength *
-        phase(age, 0, 0.14) *
-        (1 - phase(age, 0.35, 1));
+        dustOpacity * state.washStrength * phase(age, 0, 0.14) * (1 - phase(age, 0.35, 1));
       matrix.makeScale(width, height, 1);
       if (sheet) {
         matrix.elements[8] = p.x;
-        matrix.elements[9] = (heightAt(x + p.x * 2,z + p.z * 2) - ground) / 2;
+        matrix.elements[9] = (heightAt(x + p.x * 2, z + p.z * 2) - ground) / 2;
         matrix.elements[10] = p.z;
       }
       matrix.setPosition(x, y, z);
@@ -2443,8 +2612,7 @@ function createInstallation(
     // it does not infer vehicle mass, fuel flow, or an atmospheric solution.
     const descentTime = CARGO_TOUCHDOWN - 162;
     const u = clamp((t - 162) / descentTime);
-    const acceleration =
-      (-240 / (descentTime * descentTime)) * 60 * u * (1 - u) * (1 - 2 * u);
+    const acceleration = (-240 / (descentTime * descentTime)) * 60 * u * (1 - u) * (1 - 2 * u);
     const support = clamp(0.64 + 0.17 * acceleration);
     const ignition = phase(t, 162, 163.4);
     const shutdown = 1 - phase(t, CARGO_TOUCHDOWN, CARGO_TOUCHDOWN + 1.4);
@@ -2461,49 +2629,40 @@ function createInstallation(
         state.worldX = cargo.position.x + state.x;
         state.worldZ = cargo.position.z + state.z;
         state.groundHeight = heightAt(state.worldX, state.worldZ);
-        state.clearance = Math.max(
-          0,
-          cargo.position.y + nozzleExitY - state.groundHeight,
-        );
+        state.clearance = Math.max(0, cargo.position.y + nozzleExitY - state.groundHeight);
       }
       propulsionGroundFall = fall;
     }
     dust.visible = false;
     const nominalLength = 4 + 17 * support;
-    exhaust.visible = throttle > .001;
+    exhaust.visible = throttle > 0.001;
     if (exhaust.visible) {
       const uniforms = exhaustMaterial.uniforms;
-      uniforms.uClock.value = t-162;
+      uniforms.uClock.value = t - 162;
       uniforms.uStrength.value = throttle;
       uniforms.uFreeLength.value = nominalLength;
     }
     for (let i = 0; i < propulsion.pods.length; i++) {
       const state = propulsion.pods[i];
-      const length = Math.min(
-        nominalLength,
-        Math.max(0, state.clearance - 0.18),
-      );
+      const length = Math.min(nominalLength, Math.max(0, state.clearance - 0.18));
       state.strength = throttle;
       state.length = length * phase(throttle, 0, 0.12);
       if (exhaust.visible) {
-        matrix.makeScale(1,state.length,1);
-        matrix.setPosition(state.x,nozzleExitY,state.z);
-        exhaust.setMatrixAt(i,matrix);
+        matrix.makeScale(1, state.length, 1);
+        matrix.setPosition(state.x, nozzleExitY, state.z);
+        exhaust.setMatrixAt(i, matrix);
       }
 
       // Dust only lifts where the jet approaches the ground. It outlasts
       // the nozzle briefly and keeps dispersing after the platform stops.
-      const contact =
-        1 - phase(state.clearance, 0.54 * nominalLength, nominalLength + 2);
+      const contact = 1 - phase(state.clearance, 0.54 * nominalLength, nominalLength + 2);
       state.washStrength = support * ignition * aftermath * contact;
-      state.washRadius =
-        3 + 12 * contact + 3 * phase(t, CARGO_TOUCHDOWN, CARGO_TOUCHDOWN + 3);
+      state.washRadius = 3 + 12 * contact + 3 * phase(t, CARGO_TOUCHDOWN, CARGO_TOUCHDOWN + 3);
       if (state.washStrength > 0.001) dust.visible = true;
     }
     if (exhaust.visible) exhaust.instanceMatrix.needsUpdate = true;
     if (dust.visible) {
-      for (let i = 0; i < propulsion.pods.length; i++)
-        updateDust(i, propulsion.pods[i], t - 162);
+      for (let i = 0; i < propulsion.pods.length; i++) updateDust(i, propulsion.pods[i], t - 162);
       dust.instanceMatrix.needsUpdate = true;
       dust.instanceColor.needsUpdate = true;
     }
@@ -2518,22 +2677,19 @@ function createInstallation(
         b = new T.Vector3(x, 5.8, z);
       arm.position.copy(a).add(b).multiplyScalar(0.5);
       arm.scale.z = a.distanceTo(b);
-      arm.quaternion.setFromUnitVectors(
-        new T.Vector3(0, 0, 1),
-        b.sub(a).normalize(),
-      );
+      arm.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), b.sub(a).normalize());
     }
   // One longitudinal portal leaves both flanks open for a lateral handoff.
   const craneHeight = 25.8;
   const crane = new T.Group();
   crane.name = "cradle-single-portal";
   cargo.add(crane);
-  const portalCladding = settlementSurfaceUV(new T.BoxGeometry(0.92,14.2,1.76),"cover",tier);
+  const portalCladding = settlementSurfaceUV(new T.BoxGeometry(0.92, 14.2, 1.76), "cover", tier);
   for (const sign of [-1, 1]) {
     const z = sign * 21.1;
     supportBox(crane, 4.2, 0.7, 2.72, 0, 7.08, z, ivory);
     supportBox(crane, 1.82, 19.18, 1.65, 0, 16.8, z, metal);
-    box(crane,0.92,14.2,1.76,0,16.1,z,cladding,portalCladding);
+    box(crane, 0.92, 14.2, 1.76, 0, 16.1, z, cladding, portalCladding);
     for (const side of [-1, 1]) {
       member(
         crane,
@@ -2551,7 +2707,16 @@ function createInstallation(
   crane.add(carriage);
   supportBox(carriage, 3.1, 1.49, 3.1, 0, 26.67, 0, metal);
   const jib = Array.from({ length: 5 }, (_, i) =>
-    supportBox(carriage, 10.5, 1.03 - i * 0.13, 1.5 - i * 0.19, 0, craneHeight, 0, i % 2 ? metal : dark),
+    supportBox(
+      carriage,
+      10.5,
+      1.03 - i * 0.13,
+      1.5 - i * 0.19,
+      0,
+      craneHeight,
+      0,
+      i % 2 ? metal : dark,
+    ),
   );
   const gantry = new T.Group();
   gantry.name = "cradle-hoist-trolley";
@@ -2600,10 +2765,7 @@ function createInstallation(
       const length = cableDirection.length();
       piece.scale.y = Math.max(0.0001, length);
       if (length > 0.0001)
-        piece.quaternion.setFromUnitVectors(
-          cableAxis,
-          cableDirection.multiplyScalar(1 / length),
-        );
+        piece.quaternion.setFromUnitVectors(cableAxis, cableDirection.multiplyScalar(1 / length));
     }
   }
   const hoist = suspension(gantry, 0.16);
@@ -2617,8 +2779,7 @@ function createInstallation(
   }
   const stowLines = [];
   for (const x of [-5.5, 5.5])
-    for (const z of [-19.8, 5.8])
-      stowLines.push(supportBox(cargo, 0.07, 1, 0.07, x, 3, z, dark));
+    for (const z of [-19.8, 5.8]) stowLines.push(supportBox(cargo, 0.07, 1, 0.07, x, 3, z, dark));
   const carrier = new T.Group();
   carrier.name = "heavy-module-transporter";
   root.add(carrier);
@@ -2657,7 +2818,12 @@ function createInstallation(
   supportBox(chassis, 14.95, 1.65, 5.22, 0, 3.95, 15.18, ivory);
   supportBox(chassis, 14.77, 0.72, 0.74, 0, 3.63, 17.7, metal).name = "porter-front-bumper";
   const saddleShoes = [];
-  const saddleFace = settlementSurfaceUV(new T.BoxGeometry(1,0.44,1.31),"bearing",tier,"upper");
+  const saddleFace = settlementSurfaceUV(
+    new T.BoxGeometry(1, 0.44, 1.31),
+    "bearing",
+    tier,
+    "upper",
+  );
   for (const side of [-1, 1]) {
     for (const station of [-8, 8]) {
       const shoe = box(carrier, 1, 0.44, 1.31, side * 5.62, 4.2, station, cargoContact, saddleFace);
@@ -2681,13 +2847,17 @@ function createInstallation(
     );
   }
   cabGeo.computeVertexNormals();
-  settlementSurfaceUV(cabGeo,"cover",tier,"cab");
+  settlementSurfaceUV(cabGeo, "cover", tier, "cab");
   const cabinShell = new T.Mesh(cabGeo, cladding);
   cabinShell.castShadow = cabinShell.receiveShadow = true;
   cab.add(cabinShell);
   // H2: PORTER carries no crew. One sensor band (lidar and stereo pairs behind
   // sapphire) runs across the sloped nose and wraps both sides instead of windows.
-  const sensorGlass = new T.MeshStandardMaterial({ color: 0x0d1215, roughness: 0.14, metalness: 0.3 });
+  const sensorGlass = new T.MeshStandardMaterial({
+    color: 0x0d1215,
+    roughness: 0.14,
+    metalness: 0.3,
+  });
   const sensorBand = supportBox(cab, 10.4, 0.34, 0.11, 0, 0.62, 1.505, sensorGlass);
   sensorBand.rotation.x = -Math.atan2(1.42, 2.74);
   for (const side of [-1, 1]) {
@@ -2732,12 +2902,15 @@ function createInstallation(
   }
   // The longitudinal winch carriages travel between the two crossheads for
   // short equipment pallets, and park directly under them for habitat collars.
-  const slingRails = [], slingBlocks = [], slings = [];
+  const slingRails = [],
+    slingBlocks = [],
+    slings = [];
   for (const side of [-1, 1]) {
     const rail = new T.Group();
     portal.add(rail);
     slingRails.push(rail);
-    supportBox(rail, 0.45, 0.54, 16.65, 0, portalTravel - 0.33, 0, metal).name = "porter-winch-track";
+    supportBox(rail, 0.45, 0.54, 16.65, 0, portalTravel - 0.33, 0, metal).name =
+      "porter-winch-track";
     for (const station of [-1, 1]) {
       const block = supportBox(rail, 0.92, 0.63, 0.83, 0, portalTravel - 0.45, station * 8, dark);
       block.name = "porter-sling-carriage";
@@ -2764,9 +2937,9 @@ function createInstallation(
   }
   wheelGeo.rotateZ(Math.PI / 2);
   wheelGeo.computeVertexNormals();
-  settlementSurfaceUV(wheelGeo,"sidewall",tier,"rim");
+  settlementSurfaceUV(wheelGeo, "sidewall", tier, "rim");
   const treadTemplate = new T.InstancedMesh(
-    settlementSurfaceUV(new T.BoxGeometry(0.82,0.21,0.43),"shoe",tier,"upper"),
+    settlementSurfaceUV(new T.BoxGeometry(0.82, 0.21, 0.43), "shoe", tier, "upper"),
     treadFinish,
     treadCount * 2,
   );
@@ -2797,20 +2970,23 @@ function createInstallation(
   const wheelLinks = wheels.map((w) =>
     supportBox(carrier, 0.5, 1, 0.73, w.position.x, 3.15, w.position.z, metal),
   );
-  const endRing = (outer, inner, depth) => settlementSurfaceUV(
-    new T.CylinderGeometry(outer,inner,depth,Math.max(12,segments)).rotateZ(Math.PI / 2),
-    "sidewall",tier,"hub",
-  );
+  const endRing = (outer, inner, depth) =>
+    settlementSurfaceUV(
+      new T.CylinderGeometry(outer, inner, depth, Math.max(12, segments)).rotateZ(Math.PI / 2),
+      "sidewall",
+      tier,
+      "hub",
+    );
   const driveMotors = repeated(
     carrier,
-    endRing(1.54,1.54,0.32),
+    endRing(1.54, 1.54, 0.32),
     wheels.map((w) => [w.position.x, w.position.y, w.position.z]),
     cargoContact,
   );
   driveMotors.name = "independent-wheel-drive-motors";
   const innerRims = repeated(
     carrier,
-    endRing(1.42,1.46,0.22),
+    endRing(1.42, 1.46, 0.22),
     wheels.map((w) => [w.position.x, w.position.y, w.position.z]),
     cargoContact,
   );
@@ -2818,19 +2994,28 @@ function createInstallation(
   const hubCaps = repeated(
     carrier,
     new T.CylinderGeometry(0.74, 0.98, 0.24, Math.max(12, segments)).rotateZ(Math.PI / 2),
-    wheels.flatMap(w => [[w.position.x, w.position.y, w.position.z], [w.position.x, w.position.y, w.position.z]]),
+    wheels.flatMap((w) => [
+      [w.position.x, w.position.y, w.position.z],
+      [w.position.x, w.position.y, w.position.z],
+    ]),
     ivory,
   );
   hubCaps.name = "porter-two-sided-hubs";
   // Both exposed flanges carry the wheel bolts when a bogie turns to reverse.
   const flangeBolts = new T.InstancedMesh(
-    new T.CylinderGeometry(0.13,0.15,0.12,6).rotateZ(Math.PI / 2), dark, 12
+    new T.CylinderGeometry(0.13, 0.15, 0.12, 6).rotateZ(Math.PI / 2),
+    dark,
+    12,
   );
-  for (let i=0; i<6; i++) {
-    const angle = Math.PI*i/3;
-    for (let side=0; side<2; side++) {
-      matrix.makeTranslation((side ? 1 : -1)*1.04,1.17*Math.cos(angle),1.17*Math.sin(angle));
-      flangeBolts.setMatrixAt(2*i+side,matrix);
+  for (let i = 0; i < 6; i++) {
+    const angle = (Math.PI * i) / 3;
+    for (let side = 0; side < 2; side++) {
+      matrix.makeTranslation(
+        (side ? 1 : -1) * 1.04,
+        1.17 * Math.cos(angle),
+        1.17 * Math.sin(angle),
+      );
+      flangeBolts.setMatrixAt(2 * i + side, matrix);
     }
   }
   for (const wheel of wheels) wheel.add(flangeBolts.clone());
@@ -2838,7 +3023,11 @@ function createInstallation(
   const contactCentres = new Float64Array(8);
   // Include the raised lug corners, which project just beyond the nominal radius.
   const trackGround = createCarrierGround(heightAt, 2.846, 0.852);
-  let contactX, contactZ, contactYaw, supportHeight, bodyLevel = 0;
+  let contactX,
+    contactZ,
+    contactYaw,
+    supportHeight,
+    bodyLevel = 0;
   // Fit the body to the wheel footprint. The work portals stay level on four jacks.
   // B's folded package fits the existing rover bay. Deployed arrays stay attached.
   const power = new T.Group();
@@ -2851,18 +3040,18 @@ function createInstallation(
     const hinge = new T.Group();
     hinge.position.set(side * 0.58, 0.97, 0);
     power.add(hinge);
-    box(hinge, 1.1, 0.045, 1.8, side * .55, 0, 0, panels);
+    box(hinge, 1.1, 0.045, 1.8, side * 0.55, 0, 0, panels);
     const tip = new T.Group();
-    tip.position.set(side * 1.1, .035, 0);
+    tip.position.set(side * 1.1, 0.035, 0);
     hinge.add(tip);
-    box(tip, 1.1, .045, 1.8, side * .55, .035, 0, panels);
+    box(tip, 1.1, 0.045, 1.8, side * 0.55, 0.035, 0, panels);
     wings.push({ hinge, tip, side });
   }
   const antenna = new T.Group();
-  antenna.position.set(0, .95, .65);
+  antenna.position.set(0, 0.95, 0.65);
   power.add(antenna);
-  box(antenna, .035, 1.95, .035, 0, .975, 0);
-  const antennaHead = box(power, .5, .04, .5, 0, 2.9, .65);
+  box(antenna, 0.035, 1.95, 0.035, 0, 0.975, 0);
+  const antennaHead = box(power, 0.5, 0.04, 0.5, 0, 2.9, 0.65);
   const powerTyres = repeated(
     power,
     new T.CylinderGeometry(0.24, 0.24, 0.16, segments).rotateZ(Math.PI / 2),
@@ -2892,8 +3081,16 @@ function createInstallation(
   tool.add(coupling);
   coupling.position.set(0, 1.61, -1.2);
   box(coupling, 0.24, 0.19, 0.86, 0, 0, -0.39, metal);
-  repeated(coupling, new T.CylinderGeometry(0.18, 0.18, 0.22, segments).rotateX(Math.PI / 2), [[0, 0, -0.87]], dark);
-  repeated(coupling, new T.BoxGeometry(0.035, 0.035, 0.16), [[-0.095, 0, -1], [0.095, 0, -1]]);
+  repeated(
+    coupling,
+    new T.CylinderGeometry(0.18, 0.18, 0.22, segments).rotateX(Math.PI / 2),
+    [[0, 0, -0.87]],
+    dark,
+  );
+  repeated(coupling, new T.BoxGeometry(0.035, 0.035, 0.16), [
+    [-0.095, 0, -1],
+    [0.095, 0, -1],
+  ]);
   const actuator = box(tool, 0.15, 1, 0.18, 0, 1.5, -0.85, metal);
   // Park beyond the toe, leaving both ramp edges clear when the plate retracts.
   const rollOut = -surveyor.site.dock.entryZ + 3.25;
@@ -2920,14 +3117,8 @@ function createInstallation(
       const a = new T.Vector3(x, heightAt(x, z) + 0.23, z),
         v = new T.Vector3(nx, heightAt(nx, nz) + 0.23, nz),
         length = a.distanceTo(v);
-      const m = new T.Mesh(
-        new T.CylinderGeometry(0.11, 0.11, length, segments),
-        dark,
-      );
-      m.quaternion.setFromUnitVectors(
-        new T.Vector3(0, 1, 0),
-        v.clone().sub(a).normalize(),
-      );
+      const m = new T.Mesh(new T.CylinderGeometry(0.11, 0.11, length, segments), dark);
+      m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), v.clone().sub(a).normalize());
       root.add(m);
       cableSegments.push({ mesh: m, a, b: v, length, offset: cableLength });
       cableLength += length;
@@ -2940,9 +3131,16 @@ function createInstallation(
   }
   // Keep the pickup approach outside the port outriggers. The main transport
   // aisle passes west of the installed modules and the crew access area.
-  const stagingLaneX = cx - 52, transportLaneX = -1452, parkingZ = cz + 40;
+  const stagingLaneX = cx - 52,
+    transportLaneX = -1452,
+    parkingZ = cz + 40;
   // Saved commissioning cues use the travel times of the original four round trips.
-  const dispatchDistances = [[241, 241], [248, 265], [220, 220], [206, 218]];
+  const dispatchDistances = [
+    [241, 241],
+    [248, 265],
+    [220, 220],
+    [206, 218],
+  ];
   const cargoSlots = [
     [0, 10.9, -7],
     [10.0, 10.9, -7],
@@ -2952,11 +3150,7 @@ function createInstallation(
   const placements = parts.payloads.map((p, i) => ({
     ...p,
     index: i,
-    slot: new T.Vector3(
-      cx + cargoSlots[i][0],
-      cy + cargoSlots[i][1],
-      cz + cargoSlots[i][2],
-    ),
+    slot: new T.Vector3(cx + cargoSlots[i][0], cy + cargoSlots[i][1], cz + cargoSlots[i][2]),
     home: p.target.clone(),
   }));
   for (let i = 0; i < parts.foundations.length; i++) {
@@ -2988,9 +3182,13 @@ function createInstallation(
       metal,
     ).name = "porter-sling-hardpoints";
     // Captive jaws stay on this pallet until its own hoist is taut.
-    p.locks = [-1, 1].map(side => {
+    p.locks = [-1, 1].map((side) => {
       const jaw = new T.Group();
-      jaw.position.set(p.slot.x - cx + side * (p.bounds.max.x + 0.22), p.slot.y - cy + p.base + 0.28, p.slot.z - cz);
+      jaw.position.set(
+        p.slot.x - cx + side * (p.bounds.max.x + 0.22),
+        p.slot.y - cy + p.base + 0.28,
+        p.slot.z - cz,
+      );
       cargo.add(jaw);
       box(jaw, 0.28, 0.94, 1.4, 0, 0.44, 0, mark);
       return { jaw, side };
@@ -3009,12 +3207,8 @@ function createInstallation(
         highest = Math.max(
           highest,
           heightAt(
-            p.home.x +
-              p.bounds.min.x +
-              ((p.bounds.max.x - p.bounds.min.x) * i) / 4,
-            p.home.z +
-              p.bounds.min.z +
-              ((p.bounds.max.z - p.bounds.min.z) * j) / 8,
+            p.home.x + p.bounds.min.x + ((p.bounds.max.x - p.bounds.min.x) * i) / 4,
+            p.home.z + p.bounds.min.z + ((p.bounds.max.z - p.bounds.min.z) * j) / 8,
           ),
         );
     // H3: habitat modules ride an air gap over their thermosyphon piles.
@@ -3030,16 +3224,7 @@ function createInstallation(
         for (const z of [-wz, wz]) {
           const top = p.base + 0.1,
             bottom = heightAt(p.home.x + x, p.home.z + z) - p.home.y - 0.12;
-          const foot = box(
-            p.group,
-            0.5,
-            1,
-            0.5,
-            x,
-            (top + bottom) / 2,
-            z,
-            dark,
-          );
+          const foot = box(p.group, 0.5, 1, 0.5, x, (top + bottom) / 2, z, dark);
           foot.scale.y = top - bottom;
           p.levelFeet.push({ mesh: foot, top, length: top - bottom });
         }
@@ -3049,10 +3234,7 @@ function createInstallation(
       for (const leg of footing.children) {
         if (leg.userData.fixed || leg.geometry.parameters.width > 1) continue;
         const top = leg.userData.top ?? -2.3,
-          bottom =
-            heightAt(p.home.x + leg.position.x, p.home.z + leg.position.z) -
-            p.home.y -
-            0.25;
+          bottom = heightAt(p.home.x + leg.position.x, p.home.z + leg.position.z) - p.home.y - 0.25;
         leg.position.y = (top + bottom) / 2;
         leg.scale.y = (top - bottom) / leg.geometry.parameters.height;
       }
@@ -3060,9 +3242,7 @@ function createInstallation(
   for (const segment of parts.connections) {
     for (const point of [segment.a, segment.b]) {
       const p = placements.find(
-        (p) =>
-          Math.abs(point.x - p.home.x) < 0.01 &&
-          Math.abs(point.z - p.home.z) < 0.01,
+        (p) => Math.abs(point.x - p.home.x) < 0.01 && Math.abs(point.z - p.home.z) < 0.01,
       );
       if (p) point.y += p.raise;
     }
@@ -3118,30 +3298,23 @@ function createInstallation(
     if (dispatchDistance !== null) {
       // Allocate the original travel interval over the new route by distance.
       // Steering and wheel rotation continue to use the actual rounded track.
-      const travelTime = 1.875 * dispatchDistance / speed;
+      const travelTime = (1.875 * dispatchDistance) / speed;
       at = start;
       for (let i = 0; i < legs.length; i++) {
         const leg = legs[i];
         leg.steerAt = at;
         leg.start = i ? at : at + 0.8;
-        at += 0.8 + travelTime * leg.length / total;
+        at += 0.8 + (travelTime * leg.length) / total;
         leg.end = at;
       }
     }
     for (let i = 1; i < legs.length; i++) {
       const prev = legs[i - 1],
         next = legs[i];
-      prev.exit = next.enter = Math.min(
-        3,
-        prev.length * 0.2,
-        next.length * 0.2,
-      );
+      prev.exit = next.enter = Math.min(3, prev.length * 0.2, next.length * 0.2);
       prev.outSpeed = next.inSpeed =
         0.65 *
-        Math.min(
-          prev.length / (prev.end - prev.start),
-          next.length / (next.end - next.start),
-        );
+        Math.min(prev.length / (prev.end - prev.start), next.length / (next.end - next.start));
     }
     let arcTotal = 0;
     const previous = [0, 0],
@@ -3155,8 +3328,7 @@ function createInstallation(
       for (let i = 1; i <= samples; i++) {
         lanePoint(legs, index, (leg.length * i) / samples, current);
         leg.arc[i] =
-          leg.arc[i - 1] +
-          Math.hypot(current[0] - previous[0], current[1] - previous[1]);
+          leg.arc[i - 1] + Math.hypot(current[0] - previous[0], current[1] - previous[1]);
         previous[0] = current[0];
         previous[1] = current[1];
       }
@@ -3173,8 +3345,7 @@ function createInstallation(
     const before = entry ? legs[index - 1] : leg;
     const after = entry ? leg : legs[index + 1];
     const radius = before.exit;
-    const blend =
-      ((entry ? distance : distance - leg.length) + radius) / (2 * radius);
+    const blend = ((entry ? distance : distance - leg.length) + radius) / (2 * radius);
     const left = radius * (1 - blend) ** 2,
       right = radius * blend ** 2;
     point[0] = after.a[0] - before.dx * left + after.dx * right;
@@ -3188,30 +3359,29 @@ function createInstallation(
     const duration = leg.end - leg.start;
     const u = clamp((time - leg.start) / duration),
       u2 = u * u;
-    return clamp(
+    return (
+      clamp(
         u2 * (3 - 2 * u) +
-          (u *
-            (1 - u) *
-            duration *
-            ((1 - u) * leg.inSpeed - u * leg.outSpeed)) /
-            leg.length,
-      ) * leg.length;
+          (u * (1 - u) * duration * ((1 - u) * leg.inSpeed - u * leg.outSpeed)) / leg.length,
+      ) * leg.length
+    );
   }
-  function legAt(p,time) {
+  function legAt(p, time) {
     let index = 0;
     while (index < p.legs.length - 1 && time > p.legs[index].end) index++;
     return index;
   }
   function samplePath(p, time) {
-    const index = legAt(p,time), leg = p.legs[index], distance = distanceOnLeg(leg,time);
+    const index = legAt(p, time),
+      leg = p.legs[index],
+      distance = distanceOnLeg(leg, time);
     route.set(leg.a[0] + leg.dx * distance, 0, leg.a[1] + leg.dz * distance);
     routeYaw = leg.yaw;
     if (time < leg.start) {
       const delta = leg.yaw - leg.previousYaw;
       routeYaw =
         leg.previousYaw +
-        Math.atan2(Math.sin(delta), Math.cos(delta)) *
-          phase(time, leg.steerAt, leg.start);
+        Math.atan2(Math.sin(delta), Math.cos(delta)) * phase(time, leg.steerAt, leg.start);
     }
     const atEntry = distance < leg.enter;
     const atExit = distance > leg.length - leg.exit;
@@ -3239,14 +3409,13 @@ function createInstallation(
     const sample = (distance / leg.length) * (leg.arc.length - 1);
     const a = Math.min(leg.arc.length - 2, Math.floor(sample));
     routeDistance =
-      p.wheelOffset +
-      leg.arcStart +
-      leg.arc[a] +
-      (leg.arc[a + 1] - leg.arc[a]) * (sample - a);
+      p.wheelOffset + leg.arcStart + leg.arc[a] + (leg.arc[a + 1] - leg.arc[a]) * (sample - a);
   }
   function groundSupport(x, z) {
     if (contactX === x && contactZ === z) return supportHeight;
-    contactX = x; contactZ = z; contactYaw = undefined;
+    contactX = x;
+    contactZ = z;
+    contactYaw = undefined;
     supportHeight = -Infinity;
     for (let i = 0; i < wheels.length; i++) {
       const wheel = wheels[i].position;
@@ -3261,7 +3430,8 @@ function createInstallation(
     if (contact) {
       groundSupport(x, z);
       if (contactYaw !== routeYaw) {
-        const sinYaw = Math.sin(routeYaw), cosYaw = Math.cos(routeYaw);
+        const sinYaw = Math.sin(routeYaw),
+          cosYaw = Math.cos(routeYaw);
         for (let i = 0; i < wheels.length; i++) {
           const wheel = wheels[i].position;
           contactCentres[i] = trackGround.wheelCentre(x + wheel.x, z + wheel.z, sinYaw, cosYaw);
@@ -3291,16 +3461,20 @@ function createInstallation(
     // Keep the inner faces of the forks clear of a level pressure vessel.
     // Once the open stern clears the load the empty chassis can follow full roll.
     slopeX *= 1 - 0.94 * bodyLevel;
-    slopeZ *= 1 - 0.80 * bodyLevel;
+    slopeZ *= 1 - 0.8 * bodyLevel;
     // The suspension grows at the downhill wheels when the upper hull levels.
     // Preserve tire/fender space uphill and clearance beyond the front axle.
     if (contact) {
       for (let i = 0; i < wheels.length; i++) {
         const { x: wx, z: wz } = wheels[i].position;
-        mean = Math.max(mean, (contactCentres[i] - supportHeight - wheelRadius) * contact - slopeX * wx - slopeZ * wz);
+        mean = Math.max(
+          mean,
+          (contactCentres[i] - supportHeight - wheelRadius) * contact - slopeX * wx - slopeZ * wz,
+        );
       }
       for (const side of [-1, 1]) {
-        const wx = side * 7.5, wz = 18.1;
+        const wx = side * 7.5,
+          wz = 18.1;
         const ground = trackGround.height(x + wx, z + wz) - supportHeight;
         mean = Math.max(mean, (ground + 0.6 - 3.1) * contact - slopeX * wx - slopeZ * wz);
       }
@@ -3314,7 +3488,9 @@ function createInstallation(
     }
     for (let i = 0; i < wheels.length; i++) {
       const w = wheels[i];
-      w.position.y = contact ? wheelRadius + (contactCentres[i] - supportHeight - wheelRadius) * contact : wheelRadius;
+      w.position.y = contact
+        ? wheelRadius + (contactCentres[i] - supportHeight - wheelRadius) * contact
+        : wheelRadius;
       w.rotation.set(0, routeYaw, 0);
       w.rotateX(-routeDistance / wheelRadius);
       const link = wheelLinks[i];
@@ -3333,13 +3509,13 @@ function createInstallation(
       driveMotors.setMatrixAt(i, motorPivot.matrix);
       motorPivot.translateX(Math.sign(w.position.x) * 0.23);
       motorPivot.updateMatrix();
-      hubCaps.setMatrixAt(2*i, motorPivot.matrix);
-      motorPivot.translateX(-Math.sign(w.position.x) * (2*wheelHalfWidth + 0.23));
+      hubCaps.setMatrixAt(2 * i, motorPivot.matrix);
+      motorPivot.translateX(-Math.sign(w.position.x) * (2 * wheelHalfWidth + 0.23));
       motorPivot.updateMatrix();
       innerRims.setMatrixAt(i, motorPivot.matrix);
       motorPivot.translateX(-Math.sign(w.position.x) * 0.16);
       motorPivot.updateMatrix();
-      hubCaps.setMatrixAt(2*i+1, motorPivot.matrix);
+      hubCaps.setMatrixAt(2 * i + 1, motorPivot.matrix);
     }
     innerRims.instanceMatrix.needsUpdate = true;
     driveMotors.instanceMatrix.needsUpdate = true;
@@ -3393,17 +3569,14 @@ function createInstallation(
       ? placements[i - 1].returnPath.offset + placements[i - 1].returnPath.total
       : deploy.total;
     p.delivery.wheelOffset = i
-      ? placements[i - 1].returnPath.wheelOffset +
-        placements[i - 1].returnPath.arcTotal
+      ? placements[i - 1].returnPath.wheelOffset + placements[i - 1].returnPath.arcTotal
       : deploy.arcTotal;
     p.sway = createLoadResponse(
       p.unloadX - p.slot.x,
       p.lowerAt - p.slideAt,
       p.handoffAt - p.lowerAt,
     );
-    p.delivery.legs[0].previousYaw = (
-      i ? placements[i - 1].returnPath : deploy
-    ).legs.at(-1).yaw;
+    p.delivery.legs[0].previousYaw = (i ? placements[i - 1].returnPath : deploy).legs.at(-1).yaw;
     p.settleAt = p.delivery.end;
     p.groundAt = p.settleAt + 5;
     p.releaseAt = p.settleAt + 7;
@@ -3430,65 +3603,73 @@ function createInstallation(
     readyAt = connectionAt + 25;
   // Wheel ejecta stay at their emission site when the transporter turns or
   // stops. Reconstruct the recent rolling positions for seeks and saved runs.
-  const carrierPaths = [deploy,...placements.flatMap(p => [p.delivery,p.returnPath])];
-  const grainLife = .9;
-  const grainSteps = {high:16,mid:12,low:8}[tier];
+  const carrierPaths = [deploy, ...placements.flatMap((p) => [p.delivery, p.returnPath])];
+  const grainLife = 0.9;
+  const grainSteps = { high: 16, mid: 12, low: 8 }[tier];
   const grainInterval = grainLife / grainSteps;
-  const wheelDust = new T.InstancedMesh(dust.geometry,dustMaterial,grainSteps*2);
-  wheelDust.name="porter-wheel-soil";
-  wheelDust.frustumCulled=false;
-  wheelDust.visible=false;
+  const wheelDust = new T.InstancedMesh(dust.geometry, dustMaterial, grainSteps * 2);
+  wheelDust.name = "porter-wheel-soil";
+  wheelDust.frustumCulled = false;
+  wheelDust.visible = false;
   root.add(wheelDust);
-  const oldTrack = [0,0], releaseTrack = [0,0];
+  const oldTrack = [0, 0],
+    releaseTrack = [0, 0];
   let lastDustTime = NaN;
-  function wheelTrackAt(p,time,point) {
-    const i=legAt(p,time);
-    lanePoint(p.legs,i,distanceOnLeg(p.legs[i],time),point);
+  function wheelTrackAt(p, time, point) {
+    const i = legAt(p, time);
+    lanePoint(p.legs, i, distanceOnLeg(p.legs[i], time), point);
   }
   function updateWheelDust(time) {
-    if (time===lastDustTime) return;
-    lastDustTime=time;
-    wheelDust.visible=false;
+    if (time === lastDustTime) return;
+    lastDustTime = time;
+    wheelDust.visible = false;
     // There is a stationary interval between every pair of paths.
-    const path=carrierPaths.find(p => time>=p.legs[0].start && time<p.end+grainLife);
+    const path = carrierPaths.find((p) => time >= p.legs[0].start && time < p.end + grainLife);
     if (!path) return;
-    const epoch=path.legs[0].start, tick=Math.floor((time-epoch)/grainInterval);
-    let count=0;
-    for (let i=0; i<grainSteps && tick>=i; i++) {
-      const event=tick-i, birth=epoch+event*grainInterval;
-      if (birth>=path.end) continue;
-      wheelTrackAt(path,birth,releaseTrack);
-      const sample=Math.min(.08,birth-epoch);
-      if (sample<.001) continue;
-      wheelTrackAt(path,birth-sample,oldTrack);
-      const dx=releaseTrack[0]-oldTrack[0], dz=releaseTrack[1]-oldTrack[1];
-      const distance=Math.hypot(dx,dz), rolling=phase(distance/sample,.3,3.8);
-      if (rolling<.02) continue;
-      const age=clamp((time-birth)/grainLife), vx=dx/distance, vz=dz/distance;
-      const fade=phase(age,0,.11)*(1-phase(age,.39,1));
+    const epoch = path.legs[0].start,
+      tick = Math.floor((time - epoch) / grainInterval);
+    let count = 0;
+    for (let i = 0; i < grainSteps && tick >= i; i++) {
+      const event = tick - i,
+        birth = epoch + event * grainInterval;
+      if (birth >= path.end) continue;
+      wheelTrackAt(path, birth, releaseTrack);
+      const sample = Math.min(0.08, birth - epoch);
+      if (sample < 0.001) continue;
+      wheelTrackAt(path, birth - sample, oldTrack);
+      const dx = releaseTrack[0] - oldTrack[0],
+        dz = releaseTrack[1] - oldTrack[1];
+      const distance = Math.hypot(dx, dz),
+        rolling = phase(distance / sample, 0.3, 3.8);
+      if (rolling < 0.02) continue;
+      const age = clamp((time - birth) / grainLife),
+        vx = dx / distance,
+        vz = dz / distance;
+      const fade = phase(age, 0, 0.11) * (1 - phase(age, 0.39, 1));
       // Alternate axles. Each puff originates just behind an actual tire in
       // its rolling direction, including reverse and sideways approaches.
-      for (let side=0; side<2; side++) {
-        const wheel=wheels[4*side+(event+side*2)%4].position;
-        const seed=((event*43+side*31)%97)/97;
-        const outward=(side*2-1)*(.13+.48*age)*(.65+.5*seed);
-        const behind=.47+age*(.35+.95*rolling);
-        const x=releaseTrack[0]+wheel.x-vx*behind+vz*outward;
-        const z=releaseTrack[1]+wheel.z-vz*behind-vx*outward;
-        const radius=.32+.87*age, height=.19+.50*age;
-        const lift=4*age*(1-age)*(.13+.28*rolling);
-        matrix.makeScale(radius,height,1);
-        matrix.setPosition(x,heightAt(x,z)+height*.65+lift,z);
-        wheelDust.setMatrixAt(count,matrix);
-        dustColor.setRGB((.36+seed*.16)*rolling*fade,seed,0);
-        wheelDust.setColorAt(count++,dustColor);
+      for (let side = 0; side < 2; side++) {
+        const wheel = wheels[4 * side + ((event + side * 2) % 4)].position;
+        const seed = ((event * 43 + side * 31) % 97) / 97;
+        const outward = (side * 2 - 1) * (0.13 + 0.48 * age) * (0.65 + 0.5 * seed);
+        const behind = 0.47 + age * (0.35 + 0.95 * rolling);
+        const x = releaseTrack[0] + wheel.x - vx * behind + vz * outward;
+        const z = releaseTrack[1] + wheel.z - vz * behind - vx * outward;
+        const radius = 0.32 + 0.87 * age,
+          height = 0.19 + 0.5 * age;
+        const lift = 4 * age * (1 - age) * (0.13 + 0.28 * rolling);
+        matrix.makeScale(radius, height, 1);
+        matrix.setPosition(x, heightAt(x, z) + height * 0.65 + lift, z);
+        wheelDust.setMatrixAt(count, matrix);
+        dustColor.setRGB((0.36 + seed * 0.16) * rolling * fade, seed, 0);
+        wheelDust.setColorAt(count++, dustColor);
       }
     }
-    wheelDust.count=count;
-    wheelDust.visible=count>0;
+    wheelDust.count = count;
+    wheelDust.visible = count > 0;
     if (count) {
-      wheelDust.instanceMatrix.needsUpdate=true;
-      wheelDust.instanceColor.needsUpdate=true;
+      wheelDust.instanceMatrix.needsUpdate = true;
+      wheelDust.instanceColor.needsUpdate = true;
     }
   }
   const recovery = placements[2];
@@ -3502,8 +3683,12 @@ function createInstallation(
     c.mobility?.pose(0, 0);
   }
   box(recovery.group, 0.25, 0.56, 0.6, -4.57, 4.65, 0, dark);
-  repeated(recovery.group, new T.CylinderGeometry(0.21, 0.21, 0.18, segments).rotateZ(Math.PI / 2),
-    [[-4.68, 4.65, 0]], metal).name = "settlement-power-inlet";
+  repeated(
+    recovery.group,
+    new T.CylinderGeometry(0.21, 0.21, 0.18, segments).rotateZ(Math.PI / 2),
+    [[-4.68, 4.65, 0]],
+    metal,
+  ).name = "settlement-power-inlet";
   const terminalFoot = heightAt(-1434.77, 3294) + 0.23 - recovery.home.y;
   box(recovery.group, 0.11, 4.65 - terminalFoot, 0.11, -4.77, (4.65 + terminalFoot) / 2, 0, dark);
   const serviceLamp = new T.MeshStandardMaterial({
@@ -3512,16 +3697,7 @@ function createInstallation(
     emissiveIntensity: 0,
     roughness: 0.62,
   });
-  const statusLamp = box(
-    placements[2].group,
-    0.08,
-    0.28,
-    1.15,
-    -4.53,
-    4.4,
-    1.8,
-    serviceLamp,
-  );
+  const statusLamp = box(placements[2].group, 0.08, 0.28, 1.15, -4.53, 4.4, 1.8, serviceLamp);
   statusLamp.castShadow = false;
   const cableEnd = connectionAt + 1;
   const cableStart = cableEnd - 56;
@@ -3533,11 +3709,7 @@ function createInstallation(
     leg.end = cableTime + 53 * (leg.length / cableLength);
     cableTime = leg.end + 1.5;
   }
-  const cartToPower = path(
-    [[-1492, 3270], [-1492, powerParkZ], cablePoints[0]],
-    cartWait,
-    10,
-  );
+  const cartToPower = path([[-1492, 3270], [-1492, powerParkZ], cablePoints[0]], cartWait, 10);
   cartToPower.legs[0].previousYaw = Math.atan2(c.x + 1492, c.z - rollOut - 3270);
   const cartPark = path(
     [
@@ -3558,82 +3730,113 @@ function createInstallation(
         (sum, segment) =>
           sum +
           segment.length *
-            clamp(
-              (segment.b.x - Math.max(socketX, segment.a.x)) /
-                (segment.b.x - segment.a.x),
-            ),
+            clamp((segment.b.x - Math.max(socketX, segment.a.x)) / (segment.b.x - segment.a.x)),
         0,
       );
   function deckHeight(probe, x, z) {
     const dock = surveyor.site.dock;
     const local = z - probe.z;
-    if (!probe.missionBay || Math.abs(x - probe.x) > dock.halfWidth) return heightAt(x,z);
+    if (!probe.missionBay || Math.abs(x - probe.x) > dock.halfWidth) return heightAt(x, z);
     const track = probe.toeTracks?.[x < probe.x ? 0 : 1];
-    if (track && local < track.headZ && local >= track.headZ - track.span &&
-        Math.abs(x - probe.x - track.pivot.position.x) <= .4) {
-      const top = probe.group.position.y + track.headY +
-        (track.tipY - track.headY) * (track.headZ - local) / track.span;
-      if (local < dock.entryZ) return Math.max(heightAt(x,z), top);
+    if (
+      track &&
+      local < track.headZ &&
+      local >= track.headZ - track.span &&
+      Math.abs(x - probe.x - track.pivot.position.x) <= 0.4
+    ) {
+      const top =
+        probe.group.position.y +
+        track.headY +
+        ((track.tipY - track.headY) * (track.headZ - local)) / track.span;
+      if (local < dock.entryZ) return Math.max(heightAt(x, z), top);
       const angle = Math.atan2(probe.toeHeight - probe.group.position.y - dock.floorY, probe.run);
-      return Math.max(top, probe.group.position.y + probe.rig.rampHeight(x - probe.x, local, angle, probe.run, 0));
+      return Math.max(
+        top,
+        probe.group.position.y + probe.rig.rampHeight(x - probe.x, local, angle, probe.run, 0),
+      );
     }
-    if (local < dock.entryZ) return heightAt(x,z);
+    if (local < dock.entryZ) return heightAt(x, z);
     if (local >= dock.hatchZ) return probe.group.position.y + dock.floorY;
     const rise = probe.toeHeight - probe.group.position.y - dock.floorY;
-    const localHeight = probe.rig?.rampHeight?.(x - probe.x, local, Math.atan2(rise, probe.run), probe.run, 0)
-      ?? dock.floorY + rise * (dock.hatchZ - local) / probe.run;
+    const localHeight =
+      probe.rig?.rampHeight?.(x - probe.x, local, Math.atan2(rise, probe.run), probe.run, 0) ??
+      dock.floorY + (rise * (dock.hatchZ - local)) / probe.run;
     return probe.group.position.y + localHeight;
   }
   // Contact follows both axles as they cross the floor, the leaves and the toe.
   let lastPowerZ = NaN;
   const contactPoint = new T.Vector3();
   const tyreRigs = new Map();
-  for (const [cart, tyres] of [[power, powerTyres], [tool, toolTyres]]) {
-    const rim = [], vertices = tyres.geometry.attributes.position;
-    for (let i=0; i<vertices.count; i++) {
+  for (const [cart, tyres] of [
+    [power, powerTyres],
+    [tool, toolTyres],
+  ]) {
+    const rim = [],
+      vertices = tyres.geometry.attributes.position;
+    for (let i = 0; i < vertices.count; i++) {
       const p = new T.Vector3().fromBufferAttribute(vertices, i);
-      if (p.y >= -.04 || rim.some(q=>q.distanceToSquared(p)<1e-7)) continue;
+      if (p.y >= -0.04 || rim.some((q) => q.distanceToSquared(p) < 1e-7)) continue;
       rim.push(p);
     }
     const centres = [];
-    for (let i=0; i<tyres.count; i++) {
+    for (let i = 0; i < tyres.count; i++) {
       tyres.getMatrixAt(i, matrix);
       centres.push(new T.Vector3().setFromMatrixPosition(matrix));
     }
-    tyreRigs.set(cart, {tyres,rim,centres});
+    tyreRigs.set(cart, { tyres, rim, centres });
   }
   function fitTransferCart(probe, cart, wheelOffset, amount = 1) {
     const yaw = cart.rotation.y;
     cart.rotation.set(0, yaw, 0, "YXZ");
-    const contact = (x,z) => {
-      contactPoint.set(x,-wheelOffset,z).applyQuaternion(cart.quaternion);
-      return deckHeight(probe, cart.position.x + contactPoint.x, cart.position.z + contactPoint.z) - contactPoint.y;
+    const contact = (x, z) => {
+      contactPoint.set(x, -wheelOffset, z).applyQuaternion(cart.quaternion);
+      return (
+        deckHeight(probe, cart.position.x + contactPoint.x, cart.position.z + contactPoint.z) -
+        contactPoint.y
+      );
     };
     // Pitch changes each axle's horizontal location near the toe. Re-sample
     // after tilting; the last supporting tyre sets the body's minimum height.
-    for (let pass=0; pass<3; pass++) {
-      const fl = contact(-.65,-.7), fr = contact(.65,-.7), rl = contact(-.65,.7), rr = contact(.65,.7);
-      cart.rotation.x = Math.max(-.55, Math.min(.55, cart.rotation.x + Math.atan((fl+fr-rl-rr)/2.8)));
-      cart.rotation.z = Math.max(-.40, Math.min(.40, cart.rotation.z + Math.atan((fr+rr-fl-rl)/2.6)));
+    for (let pass = 0; pass < 3; pass++) {
+      const fl = contact(-0.65, -0.7),
+        fr = contact(0.65, -0.7),
+        rl = contact(-0.65, 0.7),
+        rr = contact(0.65, 0.7);
+      cart.rotation.x = Math.max(
+        -0.55,
+        Math.min(0.55, cart.rotation.x + Math.atan((fl + fr - rl - rr) / 2.8)),
+      );
+      cart.rotation.z = Math.max(
+        -0.4,
+        Math.min(0.4, cart.rotation.z + Math.atan((fr + rr - fl - rl) / 2.6)),
+      );
     }
     cart.rotation.x *= amount;
     cart.rotation.z *= amount;
-    const supported = Math.max(contact(-.65,-.7),contact(.65,-.7),contact(-.65,.7),contact(.65,.7));
+    const supported = Math.max(
+      contact(-0.65, -0.7),
+      contact(0.65, -0.7),
+      contact(-0.65, 0.7),
+      contact(0.65, 0.7),
+    );
     cart.position.y += (supported - cart.position.y) * amount;
     // A rigid cart cannot follow a twisted surface with four fixed hubs. Seat
     // each existing wheel on its own rim through the short suspension travel.
-    const {tyres,rim,centres} = tyreRigs.get(cart);
-    const vertical = contactPoint.set(0,1,0).applyQuaternion(cart.quaternion).y;
-    for (let i=0; i<centres.length; i++) {
+    const { tyres, rim, centres } = tyreRigs.get(cart);
+    const vertical = contactPoint.set(0, 1, 0).applyQuaternion(cart.quaternion).y;
+    for (let i = 0; i < centres.length; i++) {
       const hub = centres[i];
       let travel = 0;
-      for (let pass=0; pass<2; pass++) {
+      for (let pass = 0; pass < 2; pass++) {
         let correction = -Infinity;
         for (const point of rim) {
           contactPoint.copy(point).add(hub);
           contactPoint.y += travel;
           contactPoint.applyQuaternion(cart.quaternion).add(cart.position);
-          correction = Math.max(correction, deckHeight(probe,contactPoint.x, contactPoint.z) - contactPoint.y);
+          correction = Math.max(
+            correction,
+            deckHeight(probe, contactPoint.x, contactPoint.z) - contactPoint.y,
+          );
         }
         travel += correction / vertical;
       }
@@ -3642,8 +3845,8 @@ function createInstallation(
     tyres.instanceMatrix.needsUpdate = true;
   }
   function placeTool(x, z, yaw) {
-    tool.position.set(x, heightAt(x, z) - .02, z);
-    tool.rotation.set(0,yaw,0,"YXZ");
+    tool.position.set(x, heightAt(x, z) - 0.02, z);
+    tool.rotation.set(0, yaw, 0, "YXZ");
   }
   function cablePayout(t) {
     const index = cableLegs.findIndex((leg) => t <= leg.end + 1.5);
@@ -3658,7 +3861,7 @@ function createInstallation(
         c.z - rollOut * phase(t, 167, 174) + (3270 - (c.z - rollOut)) * travel,
         cartToPower.legs[0].previousYaw * phase(t, 173, 175),
       );
-      if (t < 178 && c.missionBay) fitTransferCart(c, tool, -.02, 1 - phase(t, 174, 178));
+      if (t < 178 && c.missionBay) fitTransferCart(c, tool, -0.02, 1 - phase(t, 174, 178));
     } else if (t < cableStart) {
       samplePath(cartToPower, t);
       const turn = phase(t, cartToPower.end, cableStart);
@@ -3668,9 +3871,8 @@ function createInstallation(
       // the socket without moving the cart through the equipment.
       const distance = Math.min(paidOut, socketDistance);
       const section =
-        cableSegments.find(
-          (segment) => distance <= segment.offset + segment.length,
-        ) ?? cableSegments.at(-1);
+        cableSegments.find((segment) => distance <= segment.offset + segment.length) ??
+        cableSegments.at(-1);
       const p = clamp((distance - section.offset) / section.length);
       const index = cableLegs.findIndex((leg) => t <= leg.end + 1.5);
       const leg = cableLegs.at(index);
@@ -3688,8 +3890,7 @@ function createInstallation(
   // Upgrade old checkpoints without replaying finished work or rolling the resource model back.
   if (validInstallation(saved) && saved.version === 1 && !existing) {
     let mapped = saved.elapsed;
-    if (mapped >= LEGACY_INSTALL_READY)
-      mapped = readyAt + mapped - LEGACY_INSTALL_READY;
+    if (mapped >= LEGACY_INSTALL_READY) mapped = readyAt + mapped - LEGACY_INSTALL_READY;
     else if (mapped >= 270) mapped = connectionAt + ((mapped - 270) / 14) * 25;
     else if (mapped >= 190) {
       const i = Math.min(3, Math.floor((mapped - 190) / 20)),
@@ -3723,8 +3924,7 @@ function createInstallation(
       );
       // The roof attachment stays beneath the hook while the suspended mass
       // lags lateral acceleration. Seating absorbs the response completely.
-      p.loadAngle =
-        p.sway(t - p.slideAt) * (1 - phase(t, p.lowerAt, p.handoffAt));
+      p.loadAngle = p.sway(t - p.slideAt) * (1 - phase(t, p.lowerAt, p.handoffAt));
       p.group.rotation.z = p.loadAngle;
       p.group.position.x += Math.sin(p.loadAngle) * p.roof;
       p.group.position.y += (1 - Math.cos(p.loadAngle)) * p.roof;
@@ -3738,7 +3938,8 @@ function createInstallation(
       );
     }
   }
-  let lastAssemblyTime = -Infinity, lastActive = null;
+  let lastAssemblyTime = -Infinity,
+    lastActive = null;
   function assembly(t) {
     t = Math.min(t, placements.at(-1).end);
     if (t === lastAssemblyTime) return lastActive;
@@ -3753,19 +3954,13 @@ function createInstallation(
     for (const p of placements) {
       p.group.rotation.z = 0;
       p.loadAngle = 0;
-      if (descending)
-        p.group.position.set(
-          p.slot.x,
-          p.slot.y + 240 * fall,
-          p.slot.z + 30 * fall,
-        );
+      if (descending) p.group.position.set(p.slot.x, p.slot.y + 240 * fall, p.slot.z + 30 * fall);
       else movePayload(p, t);
     }
     for (let i = 0; i < parts.foundations.length; i++) {
       const p = placements[i];
       parts.foundations[i].visible = t >= 162;
-      parts.foundations[i].scale.y =
-        0.12 + 0.88 * phase(t, p.settleAt, p.groundAt);
+      parts.foundations[i].scale.y = 0.12 + 0.88 * phase(t, p.settleAt, p.groundAt);
     }
     for (const p of placements)
       for (const f of p.levelFeet) {
@@ -3774,25 +3969,20 @@ function createInstallation(
         f.mesh.position.y = f.top - (f.length * extension) / 2;
       }
     carrier.visible = t >= 162;
-    bodyLevel = active ? phase(t, active.start, active.liftAt) *
-      (1 - phase(t, active.returnPath.legs[0].end, active.returnPath.legs[0].end + 3)) : 0;
+    bodyLevel = active
+      ? phase(t, active.start, active.liftAt) *
+        (1 - phase(t, active.returnPath.legs[0].end, active.returnPath.legs[0].end + 3))
+      : 0;
     if (t < CARRIER_RELEASE) {
       const q = phase(t, CARGO_TOUCHDOWN + 1.6, CARRIER_RELEASE),
         base = groundSupport(cx, cz - 7);
       routeYaw = deploy.legs[0].previousYaw;
       routeDistance = 0;
-      poseCarrier(
-        cx,
-        cz - 7 + 30 * fall,
-        cy + 240 * fall + (base - cy) * q,
-        q,
-      );
+      poseCarrier(cx, cz - 7 + 30 * fall, cy + 240 * fall + (base - cy) * q, q);
     } else if (t < placements[0].start) driveCarrier(deploy, t);
     else if (active) {
       if (t < active.haulAt) {
-        const approach = active.index
-          ? placements[active.index - 1].returnPath
-          : deploy;
+        const approach = active.index ? placements[active.index - 1].returnPath : deploy;
         routeYaw = approach.legs.at(-1).yaw;
         routeDistance = approach.wheelOffset + approach.arcTotal;
         poseCarrier(active.unloadX, active.slot.z);
@@ -3885,21 +4075,15 @@ function createInstallation(
     const next = placements[p.index + 1];
     if (t < p.start) {
       const initial = !p.index;
-      const x = initial
-        ? cx + (p.slot.x - cx) * phase(t, CARRIER_RELEASE, p.start)
-        : p.slot.x;
-      const z = initial
-        ? (p.slot.z - cz) * phase(t, CARRIER_RELEASE, p.start)
-        : p.slot.z - cz;
+      const x = initial ? cx + (p.slot.x - cx) * phase(t, CARRIER_RELEASE, p.start) : p.slot.x;
+      const z = initial ? (p.slot.z - cz) * phase(t, CARRIER_RELEASE, p.start) : p.slot.z - cz;
       gantry.position.x = x - cx;
-      setHoist(craneHeight-1.12, z);
+      setHoist(craneHeight - 1.12, z);
     } else if (t < p.unhookAt) {
-      gantry.position.x =
-        p.group.position.x - Math.sin(p.loadAngle) * p.roof - cx;
-      const roof =
-        p.group.position.y - cargo.position.y + Math.cos(p.loadAngle) * p.roof;
+      gantry.position.x = p.group.position.x - Math.sin(p.loadAngle) * p.roof - cx;
+      const roof = p.group.position.y - cargo.position.y + Math.cos(p.loadAngle) * p.roof;
       setHoist(
-        craneHeight-1.12 + (roof + 0.36 - (craneHeight-1.12)) * phase(t, p.start, p.hookAt),
+        craneHeight - 1.12 + (roof + 0.36 - (craneHeight - 1.12)) * phase(t, p.start, p.hookAt),
         p.slot.z - cz,
         0.26 * phase(t, p.handoffAt, p.unhookAt),
       );
@@ -3908,10 +4092,9 @@ function createInstallation(
       const roof = p.carryY - cy + p.roof;
       const retract = phase(t, p.unhookAt, p.haulAt);
       const u = phase(t, p.haulAt + 1, p.end);
-      gantry.position.x =
-        p.unloadX - cx + ((next?.slot.x ?? cx) - p.unloadX) * u;
+      gantry.position.x = p.unloadX - cx + ((next?.slot.x ?? cx) - p.unloadX) * u;
       setHoist(
-        roof + 0.36 + (craneHeight-1.12 - roof - 0.36) * retract,
+        roof + 0.36 + (craneHeight - 1.12 - roof - 0.36) * retract,
         p.slot.z - cz + ((next?.slot.z ?? p.slot.z) - p.slot.z) * u,
         0.26 * (1 - retract),
       );
@@ -3927,18 +4110,14 @@ function createInstallation(
         carrying = active && t >= active.handoffAt && t < active.releaseAt + 3;
       sling.group.visible = !!carrying;
       if (!carrying) continue;
-      const top =
-        active.group.position.y - carrier.position.y + active.liftAnchor;
+      const top = active.group.position.y - carrier.position.y + active.liftAnchor;
       const engaged =
         phase(t, active.handoffAt, active.unhookAt) *
         (1 - phase(t, active.releaseAt, active.releaseAt + 3));
       const winchTop = portalBase + block.position.y * portal.scale.y - 0.315 * portal.scale.y;
       const bottom = winchTop + (top - winchTop) * engaged;
       const grounded = phase(t, active.groundAt - 0.8, active.groundAt + 1);
-      const slack =
-        0.32 *
-        grounded *
-        (1 - phase(t, active.releaseAt, active.releaseAt + 3));
+      const slack = 0.32 * grounded * (1 - phase(t, active.releaseAt, active.releaseAt + 3));
       shapeSuspension(
         sling,
         block.parent.position.x,
@@ -3972,7 +4151,12 @@ function createInstallation(
       p.flow = createDescentGas(root, p.group, heightAt, tier, outlets, p);
     }
     const airborne = elapsed < 16;
-    p.flow.update(time, airborne ? "landing" : "deploy", airborne ? elapsed : elapsed - 16, altitude);
+    p.flow.update(
+      time,
+      airborne ? "landing" : "deploy",
+      airborne ? elapsed : elapsed - 16,
+      altitude,
+    );
     p.flowActive = true;
   }
   function landProbe(p, time, start, inspect = false) {
@@ -3984,10 +4168,7 @@ function createInstallation(
     p.prepare();
     const f = phase(time, start, start + 16);
     const altitude = 110 * (1 - f);
-    const settle =
-      time < start + 16
-        ? null
-        : Math.min(1100, (time - start - 16) * 1000);
+    const settle = time < start + 16 ? null : Math.min(1100, (time - start - 16) * 1000);
     const drop = p.rig?.setLandingContact(altitude, settle) ?? 0;
     p.group.position.set(p.x, p.ground + altitude - drop, p.z + 20 * (1 - f));
     p.group.visible = time >= start;
@@ -3996,24 +4177,31 @@ function createInstallation(
       const open = phase(time, start + 17.5, start + 20);
       const rise = p.toeHeight - p.group.position.y - p.floorY;
       if (p.poseStairs) {
-        p.poseStairs(open, rise, phase(time, start + 18.6, start + 20), phase(time, start + 21, start + 24));
+        p.poseStairs(
+          open,
+          rise,
+          phase(time, start + 18.6, start + 20),
+          phase(time, start + 21, start + 24),
+        );
         return;
       }
       if (p.missionBay) {
         // The transfer deck emerges horizontally under the door. Park it below
         // the floor again before returning the heavy work rack to its frame.
         const door = phase(time, start + 16.8, start + 18.5);
-        const unload = phase(time, start + 18.5, start + 19.35) *
-          (1 - phase(time, start + 34, start + 36));
+        const unload =
+          phase(time, start + 18.5, start + 19.35) * (1 - phase(time, start + 34, start + 36));
         const working = phase(time, start + 36, start + 39);
         setSurveyBayDeployment(p.missionBay, door, working);
-        const toes = phase(time, start + 19.35, start + 20) * (1 - phase(time, start + 33, start + 34));
+        const toes =
+          phase(time, start + 19.35, start + 20) * (1 - phase(time, start + 33, start + 34));
         for (const track of p.toeTracks) {
           track.pivot.visible = toes > 0;
           if (!track.pivot.visible) continue;
-          const slide = phase(toes, 0, .64), tilt = phase(toes, .64, 1);
+          const slide = phase(toes, 0, 0.64),
+            tilt = phase(toes, 0.64, 1);
           track.pivot.rotation.x = track.mainAngle + (track.angle - track.mainAngle) * tilt;
-          track.plate.position.set(0, -.085 * (1 - tilt), track.length * (1 - slide));
+          track.plate.position.set(0, -0.085 * (1 - tilt), track.length * (1 - slide));
         }
         p.ramp.visible = unload > 0;
         if (unload > 0) p.rig?.setRamp(unload, Math.atan2(rise, p.run), p.run, 0, true);
@@ -4042,8 +4230,7 @@ function createInstallation(
       for (const c of parts.connections) extend(c, 1);
       ready = true;
       serviceLamp.emissiveIntensity =
-        0.32 *
-        phase(model.state.time, COMMISSIONING_START, COMMISSIONING_START + 2);
+        0.32 * phase(model.state.time, COMMISSIONING_START, COMMISSIONING_START + 2);
       root.visible = false;
       habitat.group.visible = true;
       crewLanded = true;
@@ -4067,43 +4254,40 @@ function createInstallation(
     }
     power.visible = t >= 162;
     const unfold = phase(t, 169, 177);
-    antenna.scale.y = .26 + .74 * unfold;
+    antenna.scale.y = 0.26 + 0.74 * unfold;
     antennaHead.position.y = antenna.position.y + 1.95 * antenna.scale.y;
     for (const w of wings) {
       w.hinge.rotation.z = w.side * (Math.PI / 2) * (1 - unfold);
       w.tip.rotation.z = -w.side * Math.PI * (1 - unfold);
     }
     tool.visible = t >= 167;
-    const allPlaced = placements.every(
-      (p) => p.group.position.distanceTo(p.home) < 0.001,
-    );
+    const allPlaced = placements.every((p) => p.group.position.distanceTo(p.home) < 0.001);
     for (let i = 0; i < parts.connections.length; i++) {
       const segment = parts.connections[i];
-      extend(
-        segment,
-        allPlaced ? phase(t, connectionAt + i, connectionAt + 6 + i) : 0,
-      );
+      extend(segment, allPlaced ? phase(t, connectionAt + i, connectionAt + 6 + i) : 0);
     }
     const paidOut = cablePayout(t);
     for (const segment of cableSegments)
-      extend(
-        segment,
-        t >= cableEnd ? 1 : clamp((paidOut - segment.offset) / segment.length),
-      );
+      extend(segment, t >= cableEnd ? 1 : clamp((paidOut - segment.offset) / segment.length));
     positionTool(t, paidOut);
     // The cart aligns, advances axially to mate, then leaves the cable connected.
-    const insertion = phase(t, connectionAt + 1, connectionAt + 6) *
+    const insertion =
+      phase(t, connectionAt + 1, connectionAt + 6) *
       (1 - phase(t, connectionAt + 11, connectionAt + 15));
-    const alignment = phase(t, connectionAt - 4, connectionAt + 1) *
+    const alignment =
+      phase(t, connectionAt - 4, connectionAt + 1) *
       (1 - phase(t, connectionAt + 12, connectionAt + 16));
     coupling.position.y = 1.61 + alignment * (recovery.home.y + 4.65 - tool.position.y - 1.61);
     coupling.position.z = -0.85 - insertion * 0.38;
     const stroke = Math.max(0.08, coupling.position.y - 1.2);
     actuator.scale.y = stroke;
     actuator.position.y = 1.2 + stroke * 0.5;
-    checks.power = allPlaced && t >= connectionAt + 8 &&
-      cableSegments.every(segment => segment.mesh.scale.y === 1);
-    const connected = checks.power && parts.connections.every(segment => segment.mesh.scale.y === 1);
+    checks.power =
+      allPlaced &&
+      t >= connectionAt + 8 &&
+      cableSegments.every((segment) => segment.mesh.scale.y === 1);
+    const connected =
+      checks.power && parts.connections.every((segment) => segment.mesh.scale.y === 1);
     // Authored acceptance sequence: pressure-difference hold and fan run-up.
     // Both clocks are relative to final coupling; checkpoint seeks are deterministic.
     const hold = Math.max(0, Math.min(6, t - connectionAt - 15));
@@ -4113,12 +4297,13 @@ function createInstallation(
     const airFlow = 1 - Math.exp(-fanTime / 0.85);
     checks.ventilation = checks.seal && airFlow >= 0.98;
     ready = checks.ventilation && t >= readyAt;
-    serviceLamp.emissiveIntensity = checks.power ? 0.6 * phase(t, connectionAt + 8, connectionAt + 11) : 0;
-    crewAt = ready && model.state.eventAt !== null
-      ? Math.max(
-        readyAt,
-        readyAt + model.state.eventAt - COMMISSIONING_START,
-      ) : null;
+    serviceLamp.emissiveIntensity = checks.power
+      ? 0.6 * phase(t, connectionAt + 8, connectionAt + 11)
+      : 0;
+    crewAt =
+      ready && model.state.eventAt !== null
+        ? Math.max(readyAt, readyAt + model.state.eventAt - COMMISSIONING_START)
+        : null;
     crew.group.visible = crewAt !== null && t >= crewAt;
     crewLanded = false;
     hatchOpen = 0;
@@ -4143,20 +4328,19 @@ function createInstallation(
       caption = t < CARRIER_RELEASE ? "" : "운반차 전개";
     } else if (t < connectionAt) {
       stage = "placement";
-      caption = q3Run.framing(t) >= .5 ? q3Run.caption(t) : [
-        "거주 모듈 01 운반",
-        "거주 모듈 02 운반",
-        "자원 회수 설비 배치",
-        "저수조 배치",
-      ][
-        active
-          ? active.index
-          : Math.min(3, placements.filter((p) => t >= p.end).length)
-      ];
+      caption =
+        q3Run.framing(t) >= 0.5
+          ? q3Run.caption(t)
+          : ["거주 모듈 01 운반", "거주 모듈 02 운반", "자원 회수 설비 배치", "저수조 배치"][
+              active ? active.index : Math.min(3, placements.filter((p) => t >= p.end).length)
+            ];
     } else if (!ready) {
       stage = "connection";
-      caption = !checks.power ? "배관과 전력선 연결" :
-        !checks.seal ? "거주 모듈 전원 공급 · 기밀 시험" : "생명유지장치 환기 시험";
+      caption = !checks.power
+        ? "배관과 전력선 연결"
+        : !checks.seal
+          ? "거주 모듈 전원 공급 · 기밀 시험"
+          : "생명유지장치 환기 시험";
     } else if (crewAt === null || t < crewAt) {
       stage = "commissioning";
       caption = model.state.stored > 0 ? "무인 시험 가동 · 물 회수 중" : "무인 시험 가동";
@@ -4168,7 +4352,10 @@ function createInstallation(
       caption = "H-01 · 승하선 계단 고정 및 외부 기밀문 개방";
     } else if (serviceTime >= MAINTENANCE_SHOT.begin && serviceTime < MAINTENANCE_SHOT.end) {
       stage = "crew-maintenance";
-      caption = serviceTime < MAINTENANCE_SHOT.parked ? "TR-W01 · TR-W02 · 거주 모듈로 이동" : "TR-W01 · TR-W02 · 외부 연결부 점검";
+      caption =
+        serviceTime < MAINTENANCE_SHOT.parked
+          ? "TR-W01 · TR-W02 · 거주 모듈로 이동"
+          : "TR-W01 · TR-W02 · 외부 연결부 점검";
     } else {
       stage = "operating";
       caption = "";
@@ -4182,9 +4369,9 @@ function createInstallation(
     ferryCloseup = new T.Vector3(crew.x - 9, crew.ground + 5.5, crew.z - 15);
   // Soft min(max(x, 0), span): exact outside +-h of each stop, C1 inside.
   const railStops = (x, span, h) => {
-    const low = x <= -h ? 0 : x >= h ? x : (x + h) * (x + h) / (4 * h);
+    const low = x <= -h ? 0 : x >= h ? x : ((x + h) * (x + h)) / (4 * h);
     const room = span - low;
-    return room >= h ? low : room <= -h ? span : span - (room + h) * (room + h) / (4 * h);
+    return room >= h ? low : room <= -h ? span : span - ((room + h) * (room + h)) / (4 * h);
   };
   function frame(camera) {
     if (existing || clock < 142) return;
@@ -4263,9 +4450,12 @@ function createInstallation(
         // Cut from open airlock to the crew at the habitat apron. The unseen
         // transfer takes place between shots, rather than as a fast camera flight.
         // Hard cuts both ways; the way out meets the habitat view (departure - 5.5).
-        const inspection = serviceTime >= MAINTENANCE_SHOT.cut && serviceTime < MAINTENANCE_SHOT.departure - 5.5 ? 1 : 0;
+        const inspection =
+          serviceTime >= MAINTENANCE_SHOT.cut && serviceTime < MAINTENANCE_SHOT.departure - 5.5
+            ? 1
+            : 0;
         const car = maintenance.position;
-        detailAim.set(car.x + .85, car.y + 1.32, car.z);
+        detailAim.set(car.x + 0.85, car.y + 1.32, car.z);
         detailPos.set(car.x - 6.3, car.y + 3.45, car.z - 8.6);
         aim.lerp(detailAim, inspection);
         pos.lerp(detailPos, inspection);
@@ -4287,15 +4477,26 @@ function createInstallation(
   }
   return {
     root,
-    get b() { if (existing) b.prepare(); else landProbe(b, clock, 142, true); return b; },
-    get c() { if (existing) c.prepare(); else poseQ3(clock, true); return c; },
+    get b() {
+      if (existing) b.prepare();
+      else landProbe(b, clock, 142, true);
+      return b;
+    },
+    get c() {
+      if (existing) c.prepare();
+      else poseQ3(clock, true);
+      return c;
+    },
     cargo,
     carrier,
     power,
     tool,
     get crew() {
       if (crewAt !== null && !existing) landProbe(crew, clock, crewAt, true);
-      else { crew.prepare(); crew.group.visible = false; }
+      else {
+        crew.prepare();
+        crew.group.visible = false;
+      }
       return crew;
     },
     placements,
@@ -4307,7 +4508,9 @@ function createInstallation(
     get crewLanded() {
       return crewLanded;
     },
-    get crewAccessReady() { return existing || hatchOpen === 1; },
+    get crewAccessReady() {
+      return existing || hatchOpen === 1;
+    },
     get serviceMoving() {
       return serviceTime >= MAINTENANCE_SHOT.begin && serviceTime <= MAINTENANCE_SHOT.coupled;
     },
@@ -4322,14 +4525,13 @@ function createInstallation(
     },
     physicsTime(elapsed, origin = 0) {
       if (existing) return origin + elapsed;
-      return clock >= readyAt && ready
-        ? COMMISSIONING_START + clock - readyAt
-        : 0;
+      return clock >= readyAt && ready ? COMMISSIONING_START + clock - readyAt : 0;
     },
     departureAt() {
       return crewAt === null
         ? Infinity
-        : Math.max(crewAt + (existing ? 32 : MAINTENANCE_SHOT.departure), clockOffset) - clockOffset;
+        : Math.max(crewAt + (existing ? 32 : MAINTENANCE_SHOT.departure), clockOffset) -
+            clockOffset;
     },
     save() {
       return { version: 2, existing, elapsed: recordedClock, clockOffset };
@@ -4389,9 +4591,7 @@ function createInstallation(
         siteSurveyors: 3,
         totalSurveyors: 4,
         largeCargoSeparate: true,
-        installed: placements.filter(
-          (p) => p.group.position.distanceTo(p.home) < 0.001,
-        ).length,
+        installed: placements.filter((p) => p.group.position.distanceTo(p.home) < 0.001).length,
       };
     },
   };
@@ -4403,19 +4603,31 @@ function createInstallation(
 // occluder-to-ground distance D is read directly: penumbra width = D x apparent solar diameter
 // (contact hardening). A faint aureole (forward scattering in the haze) is the same light spread
 // over a wider cone; it lightens and spreads the shadows of small or high occluders.
-var PENUMBRA_SUN = { radius: 0.45 * Math.PI / 180, aureole: 4 * Math.PI / 180, aureoleShare: 0.25 };
+var PENUMBRA_SUN = {
+  radius: (0.45 * Math.PI) / 180,
+  aureole: (4 * Math.PI) / 180,
+  aureoleShare: 0.25,
+};
 var PENUMBRA_TAPS = { high: [16, 24, 20], mid: [12, 20, 16], low: [8, 8, 6] };
 function installPenumbraShadows(tier2) {
-  const [search, core, halo] = PENUMBRA_TAPS[tier2] || PENUMBRA_TAPS.low, bilinear = tier2 !== "low";
+  const [search, core, halo] = PENUMBRA_TAPS[tier2] || PENUMBRA_TAPS.low,
+    bilinear = tier2 !== "low";
   const struct = /(struct DirectionalLightShadow \{[^}]*?vec2 shadowMapSize;)/;
-  const call = "getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] )";
-  const frag = ShaderChunk.shadowmap_pars_fragment, vert = ShaderChunk.shadowmap_pars_vertex, lit = ShaderChunk.lights_fragment_begin;
+  const call =
+    "getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] )";
+  const frag = ShaderChunk.shadowmap_pars_fragment,
+    vert = ShaderChunk.shadowmap_pars_vertex,
+    lit = ShaderChunk.lights_fragment_begin;
   if (!struct.test(frag) || !struct.test(vert) || !lit.includes(call)) return false;
   const field = "$1\n\t\t\tvec4 shadowPenumbra;";
-  const args = "sampler2D shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 penumbra, vec4 shadowCoord";
-  const pass = "{ return getShadow( shadowMap, shadowMapSize, shadowIntensity, shadowBias, shadowRadius, shadowCoord ); }";
+  const args =
+    "sampler2D shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 penumbra, vec4 shadowCoord";
+  const pass =
+    "{ return getShadow( shadowMap, shadowMapSize, shadowIntensity, shadowBias, shadowRadius, shadowCoord ); }";
   ShaderChunk.shadowmap_pars_vertex = vert.replace(struct, field);
-  ShaderChunk.shadowmap_pars_fragment = frag.replace(struct, field) + `
+  ShaderChunk.shadowmap_pars_fragment =
+    frag.replace(struct, field) +
+    `
 #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
 #if defined( SHADOWMAP_TYPE_BASIC )
 float penumbraNoise( vec2 p ) { return fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) ); }
@@ -4482,23 +4694,42 @@ float getShadowPenumbra( ${args.replace("sampler2D", "sampler2DShadow")} ) ${pas
 float getShadowPenumbra( ${args} ) ${pass}
 #endif
 #endif`;
-  ShaderChunk.lights_fragment_begin = lit.replace(call, call.replace("getShadow(", "getShadowPenumbra(").replace("directionalLightShadow.shadowRadius,", "directionalLightShadow.shadowRadius, directionalLightShadow.shadowPenumbra,"));
+  ShaderChunk.lights_fragment_begin = lit.replace(
+    call,
+    call
+      .replace("getShadow(", "getShadowPenumbra(")
+      .replace(
+        "directionalLightShadow.shadowRadius,",
+        "directionalLightShadow.shadowRadius, directionalLightShadow.shadowPenumbra,",
+      ),
+  );
   return true;
 }
 // reach: largest occluder-to-ground distance (m, along the sunlight) the scene needs; 0 = old filter.
 function updatePenumbraShadow(light, reach) {
-  const shadow = light.shadow, cam = shadow.camera;
+  const shadow = light.shadow,
+    cam = shadow.camera;
   const p = shadow.penumbra || (shadow.penumbra = new Vector4());
   if (!(reach > 0)) {
     p.set(0, 0, 0, 0);
     return;
   }
-  const width = (cam.right - cam.left) / cam.zoom, height = (cam.top - cam.bottom) / cam.zoom, depth = cam.far - cam.near;
-  p.set(Math.tan(PENUMBRA_SUN.radius) * depth / width, width / height, Math.min(1, reach / depth), Math.tan(PENUMBRA_SUN.aureole) / Math.tan(PENUMBRA_SUN.radius));
+  const width = (cam.right - cam.left) / cam.zoom,
+    height = (cam.top - cam.bottom) / cam.zoom,
+    depth = cam.far - cam.near;
+  p.set(
+    (Math.tan(PENUMBRA_SUN.radius) * depth) / width,
+    width / height,
+    Math.min(1, reach / depth),
+    Math.tan(PENUMBRA_SUN.aureole) / Math.tan(PENUMBRA_SUN.radius),
+  );
 }
 
 function createShadowBudget(renderer2, tier2) {
-  let last = -Infinity, lastKey = null, updates = 0, reuses = 0;
+  let last = -Infinity,
+    lastKey = null,
+    updates = 0,
+    reuses = 0;
   return {
     update(seconds2, key2, { moving = true, close = false } = {}) {
       if (tier2 !== "low") return;
@@ -4515,11 +4746,12 @@ function createShadowBudget(renderer2, tier2) {
     snapshot: () => ({
       mode: tier2 === "low" ? "scheduled" : "authored",
       updates,
-      reuses
-    })
+      reuses,
+    }),
   };
 }
 
+// ────── [외부 라이브러리] three.js r185 ────── 원본 그대로 둔 구역 (정리·수정하지 않음)
 // node_modules/three/build/three.core.js
 var REVISION = "185";
 var CullFaceNone = 0;
@@ -36159,25 +36391,34 @@ function mergeAttributes(attributes) {
   return result;
 }
 
+// ────── [전시 코드] ────── 이 작품을 위해 쓴 코드
 // works/first_dawn/fleet-lod.js
 function createFleetLOD(fleet, tier) {
   const threshold = { low: 200, mid: 140, high: 100 }[tier];
   // The cylinder/clevis diameter and service strokes fall below one pixel at
   // the far cutoff. Keep both wing skins, the full spine and the bearing mounts.
-  const smallHardware = new Set(["wing-actuator-barrels", "wing-actuator-rods",
-    "wing-moving-knuckles-and-clevises", "wing-actuator-fixed-clevises", "wing-access-seams"]);
+  const smallHardware = new Set([
+    "wing-actuator-barrels",
+    "wing-actuator-rods",
+    "wing-moving-knuckles-and-clevises",
+    "wing-actuator-fixed-clevises",
+    "wing-access-seams",
+  ]);
   const data = fleet.map((ship) => {
-    const radius = new Box3()
-      .setFromObject(ship)
-      .getBoundingSphere(new Sphere()).radius;
+    const radius = new Box3().setFromObject(ship).getBoundingSphere(new Sphere()).radius;
     const owners = [],
       near = [],
       far = [],
       fine = new Set();
     ship.traverse((object) => {
       if (object.isGroup) owners.push(object);
-      if (object.visible && (object.isMesh || object.isLineSegments) &&
-          (object.userData.distantOmit || object.userData.vehicleMarking || smallHardware.has(object.name))) {
+      if (
+        object.visible &&
+        (object.isMesh || object.isLineSegments) &&
+        (object.userData.distantOmit ||
+          object.userData.vehicleMarking ||
+          smallHardware.has(object.name))
+      ) {
         fine.add(object);
       }
     });
@@ -36200,8 +36441,10 @@ function createFleetLOD(fleet, tier) {
               `${name}/${attribute.itemSize}/${attribute.normalized}/${attribute.array.constructor.name}`,
           )
           .join(",");
-        const key =
-          [[mesh.material.uuid, mesh.castShadow, mesh.receiveShadow, !!mesh.geometry.index], attributes].join(":");
+        const key = [
+          [mesh.material.uuid, mesh.castShadow, mesh.receiveShadow, !!mesh.geometry.index],
+          attributes,
+        ].join(":");
         if (!batches.has(key)) batches.set(key, []);
         batches.get(key).push(mesh);
       }
@@ -36237,10 +36480,7 @@ function createFleetLOD(fleet, tier) {
         ship.getWorldPosition(position);
         const scale = Math.max(ship.scale.x, ship.scale.y, ship.scale.z);
         const pixels =
-          (entry.radius *
-            scale *
-            camera.projectionMatrix.elements[5] *
-            height) /
+          (entry.radius * scale * camera.projectionMatrix.elements[5] * height) /
           Math.max(1, position.distanceTo(camera.position));
         // A returning close-up takes full detail immediately; ordinary distance
         // transitions have a dead band so small camera movements cannot flicker.
@@ -36269,19 +36509,24 @@ function createFleetLOD(fleet, tier) {
 }
 
 // works/shared/performance-policy.js
-function performanceTier(params2 = new URLSearchParams(globalThis.location?.search || ""), device = globalThis.navigator || {}, viewport = globalThis) {
+function performanceTier(
+  params2 = new URLSearchParams(globalThis.location?.search || ""),
+  device = globalThis.navigator || {},
+  viewport = globalThis,
+) {
   const forced = params2.get("quality");
   if (["high", "mid", "low"].includes(forced)) return forced;
   if (params2.has("terminal") || forced === "critical") return "low";
   if (params2.has("full")) return "high";
   const coarse = viewport.matchMedia?.("(any-pointer: coarse)").matches;
-  const mobile = /Android|iPhone|iPad|iPod/i.test(device.userAgent || "") || device.maxTouchPoints > 0 && coarse;
+  const mobile =
+    /Android|iPhone|iPad|iPod/i.test(device.userAgent || "") ||
+    (device.maxTouchPoints > 0 && coarse);
   if (mobile || (viewport.innerWidth || 1024) < 700) return "low";
   return (device.hardwareConcurrency || 4) >= 8 && (device.deviceMemory ?? 8) >= 8 ? "high" : "mid";
 }
 var FramePacer = class {
-  constructor(tier2, dpr, onResolution = () => {
-  }, { minimum = tier2 === "low" ? 0.6 : 0.8 } = {}) {
+  constructor(tier2, dpr, onResolution = () => {}, { minimum = tier2 === "low" ? 0.6 : 0.8 } = {}) {
     this.fps = tier2 === "low" ? 30 : 60;
     this.interval = 1e3 / this.fps;
     this.dpr = dpr;
@@ -36312,10 +36557,7 @@ var FramePacer = class {
       const mean = this.samples.reduce((sum, value) => sum + value, 0) / this.samples.length;
       this.p95 = this.samples[Math.floor(this.samples.length * 0.95)];
       if (now3 >= this.cooldown && mean > this.interval * 1.22 && this.dpr > this.minimum) {
-        this.dpr = Math.max(
-          this.minimum,
-          Math.round((this.dpr - 0.1) * 100) / 100
-        );
+        this.dpr = Math.max(this.minimum, Math.round((this.dpr - 0.1) * 100) / 100);
         this.onResolution(this.dpr);
         this.changes++;
         this.cooldown = now3 + 1e4;
@@ -36330,7 +36572,7 @@ var FramePacer = class {
       renderedFrames: this.frames,
       dpr: this.dpr,
       p95: this.p95,
-      resolutionChanges: this.changes
+      resolutionChanges: this.changes,
     };
   }
 };
@@ -36340,45 +36582,45 @@ var SCENE_MODEL_ASSETS = Object.freeze({
   "opening": {
     "high": {
       "file": "high-fb03bbc38bbf2952.json",
-      "bytes": 1487644
+      "bytes": 1487644,
     },
     "mid": {
       "file": "mid-3cb1aee1b6cc90da.json",
-      "bytes": 1487643
+      "bytes": 1487643,
     },
     "low": {
       "file": "low-85a72f4cb9683d69.json",
-      "bytes": 996479
-    }
+      "bytes": 996479,
+    },
   },
   "transit": {
     "high": {
       "file": "high-c0b534690ef3749e.json",
-      "bytes": 862769
+      "bytes": 862769,
     },
     "mid": {
       "file": "mid-579b068ec9ea19d9.json",
-      "bytes": 652959
+      "bytes": 652959,
     },
     "low": {
       "file": "low-951a91503295e463.json",
-      "bytes": 404990
-    }
+      "bytes": 404990,
+    },
   },
   "arrival": {
     "high": {
       "file": "high-038cabd0fe405029.json",
-      "bytes": 908168
+      "bytes": 908168,
     },
     "mid": {
       "file": "mid-3de8906ba8d11b5f.json",
-      "bytes": 693159
+      "bytes": 693159,
     },
     "low": {
       "file": "low-23954d0d953ab84a.json",
-      "bytes": 441729
-    }
-  }
+      "bytes": 441729,
+    },
+  },
 });
 
 // works/shared/model-payload.js
@@ -36424,7 +36666,7 @@ function localModelRequest(url) {
       } catch (error2) {
         finish(error2);
       }
-    }
+    },
   };
   pendingModels.set(url.href, entry);
   return entry;
@@ -36437,7 +36679,7 @@ async function readModelPayload(url, { signal, cache: cache2 } = {}) {
     if (!response2.ok) throw new Error(`Model request failed: ${response2.status}`);
     return response2.json();
   }
-  const registry = globalThis[registryKey] ??= /* @__PURE__ */ new Map();
+  const registry = (globalThis[registryKey] ??= /* @__PURE__ */ new Map());
   if (cache2 === "reload") registry.delete(url.href);
   else if (registry.has(url.href)) return registry.get(url.href);
   let entry = pendingModels.get(url.href);
@@ -36465,7 +36707,7 @@ async function readModelPayload(url, { signal, cache: cache2 } = {}) {
       },
       (error2) => {
         if (cleanup()) reject(error2);
-      }
+      },
     );
     if (start2) entry.start();
   });
@@ -36475,22 +36717,36 @@ async function readModelPayload(url, { signal, cache: cache2 } = {}) {
 async function loadSceneModel(kind, tier2, { reload = false } = {}) {
   const asset = SCENE_MODEL_ASSETS[kind]?.[tier2];
   if (!asset) throw new Error(`Unknown model: ${kind}/${tier2}`);
-  const base = false ? new URL("../../assets/", document.baseURI) : new URL("./assets/", document.baseURI);
-  const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 45e3);
+  const base = false
+    ? new URL("../../assets/", document.baseURI)
+    : new URL("./assets/", document.baseURI);
+  const controller = new AbortController(),
+    timeout = setTimeout(() => controller.abort(), 45e3);
   try {
     const payload = await readModelPayload(new URL(`${kind}/${asset.file}`, base), {
       signal: controller.signal,
-      cache: reload ? "reload" : "force-cache"
+      cache: reload ? "reload" : "force-cache",
     });
     if (payload.version !== 1 || payload.kind !== kind || payload.tier !== tier2 || !payload.data)
       throw new Error("Model payload does not match requested tier");
-    if (kind === "transit" && (!Array.isArray(payload.data) || !payload.data.length || !payload.data.every((part) => part.p && part.n)))
+    if (
+      kind === "transit" &&
+      (!Array.isArray(payload.data) ||
+        !payload.data.length ||
+        !payload.data.every((part) => part.p && part.n))
+    )
       throw new Error("Incomplete transit model");
     if (kind === "arrival" && (!payload.data.site || !payload.data.lander?.length))
       throw new Error("Incomplete arrival model");
-    if (kind === "opening" && !["rover", "lander", "ship"].every(
-      (key2) => payload.data[key2]?.indices && payload.data[key2]?.positions && payload.data[key2]?.segmentParts
-    ))
+    if (
+      kind === "opening" &&
+      !["rover", "lander", "ship"].every(
+        (key2) =>
+          payload.data[key2]?.indices &&
+          payload.data[key2]?.positions &&
+          payload.data[key2]?.segmentParts,
+      )
+    )
       throw new Error("Incomplete blueprint model");
     return { data: payload.data, info: { kind, tier: tier2, ...asset } };
   } finally {
@@ -36499,16 +36755,19 @@ async function loadSceneModel(kind, tier2, { reload = false } = {}) {
 }
 async function prepareSceneModel(kind, tier2, { errorId = "error", loadingId = "loading" } = {}) {
   let reload = false;
-  for (; ; ) {
+  for (;;) {
     try {
       return await loadSceneModel(kind, tier2, { reload });
     } catch {
-      const error2 = document.getElementById(errorId), loading2 = document.getElementById(loadingId);
+      const error2 = document.getElementById(errorId),
+        loading2 = document.getElementById(loadingId);
       if (loading2) loading2.hidden = true;
       error2.hidden = false;
       error2.setAttribute("role", "alert");
-      const message = document.createElement("p"), retry = document.createElement("button");
-      message.textContent = "\uAE30\uCCB4 \uC790\uB8CC\uB97C \uBD88\uB7EC\uC624\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. \uC5F0\uACB0\uC744 \uD655\uC778\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.";
+      const message = document.createElement("p"),
+        retry = document.createElement("button");
+      message.textContent =
+        "\uAE30\uCCB4 \uC790\uB8CC\uB97C \uBD88\uB7EC\uC624\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. \uC5F0\uACB0\uC744 \uD655\uC778\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.";
       retry.type = "button";
       retry.textContent = "\uB2E4\uC2DC \uC2DC\uB3C4";
       Object.assign(retry.style, {
@@ -36520,12 +36779,10 @@ async function prepareSceneModel(kind, tier2, { errorId = "error", loadingId = "
         minHeight: "44px",
         cursor: "pointer",
         textDecoration: "underline",
-        textUnderlineOffset: "5px"
+        textUnderlineOffset: "5px",
       });
       error2.replaceChildren(message, retry);
-      await new Promise(
-        (resolve) => retry.addEventListener("click", resolve, { once: true })
-      );
+      await new Promise((resolve) => retry.addEventListener("click", resolve, { once: true }));
       error2.hidden = true;
       if (loading2) loading2.hidden = false;
       reload = true;
@@ -36540,25 +36797,20 @@ function fitLink(mesh, a, b) {
   direction.subVectors(b, a);
   const length = direction.length();
   mesh.position.copy(a).add(b).multiplyScalar(0.5);
-  if (length > 1e-8)
-    mesh.quaternion.setFromUnitVectors(
-      axis,
-      direction.multiplyScalar(1 / length)
-    );
+  if (length > 1e-8) mesh.quaternion.setFromUnitVectors(axis, direction.multiplyScalar(1 / length));
   mesh.scale.y = length / mesh.userData.baseLength;
 }
 function solveSuspension(rig, wheelY) {
   const { anchor, hub, elbow, linkLength, side } = rig;
   hub.y = wheelY;
-  const dx2 = hub.x - anchor.x, dy = hub.y - anchor.y;
+  const dx2 = hub.x - anchor.x,
+    dy = hub.y - anchor.y;
   const distance = Math.hypot(dx2, dy);
-  const rise = Math.sqrt(
-    Math.max(0, linkLength * linkLength - distance * distance * 0.25)
-  );
+  const rise = Math.sqrt(Math.max(0, linkLength * linkLength - distance * distance * 0.25));
   elbow.set(
-    (anchor.x + hub.x) * 0.5 - side * dy / distance * rise,
-    (anchor.y + hub.y) * 0.5 + side * dx2 / distance * rise,
-    anchor.z
+    (anchor.x + hub.x) * 0.5 - ((side * dy) / distance) * rise,
+    (anchor.y + hub.y) * 0.5 + ((side * dx2) / distance) * rise,
+    anchor.z,
   );
   fitLink(rig.upper, anchor, elbow);
   fitLink(rig.lower, elbow, hub);
@@ -36578,44 +36830,58 @@ var LANDING_MECHANICS = Object.freeze({
   minimumLength: 1.65,
   reachMargin: 0.015,
   actuatorLength: 0.85,
-  forkOffset: 0.16
+  forkOffset: 0.16,
 });
 function poseLandingLeg(leg, foot, compression = 0, fold = 0) {
   const angle = Math.atan2(leg.shoulder[2], leg.shoulder[0]);
-  const cx = Math.cos(angle), cz = Math.sin(angle);
+  const cx = Math.cos(angle),
+    cz = Math.sin(angle);
   const r0 = Math.hypot(leg.shoulder[0], leg.shoulder[2]);
   const r1 = Math.hypot(foot[0], foot[2]);
-  const dx2 = r1 - r0, dy = foot[1] - leg.shoulder[1];
+  const dx2 = r1 - r0,
+    dy = foot[1] - leg.shoulder[1];
   const distance = Math.max(1e-6, Math.hypot(dx2, dy));
   const upper = leg.upperLength;
   const lower = Math.max(
     LANDING_MECHANICS.minimumLength,
     leg.lowerRest - compression,
-    Math.abs(distance - upper) + LANDING_MECHANICS.reachMargin
+    Math.abs(distance - upper) + LANDING_MECHANICS.reachMargin,
   );
   leg.lowerExtension = lower;
   const along = (upper * upper - lower * lower + distance * distance) / (2 * distance);
   const height = Math.sqrt(Math.max(0, upper * upper - along * along));
-  const radius = r0 + dx2 / distance * along - dy / distance * height;
-  const y = leg.shoulder[1] + dy / distance * along + dx2 / distance * height;
+  const radius = r0 + (dx2 / distance) * along - (dy / distance) * height;
+  const y = leg.shoulder[1] + (dy / distance) * along + (dx2 / distance) * height;
   leg.a.set(...leg.shoulder);
   leg.b.set(cx * radius, y, cz * radius);
   leg.c.set(...foot);
   renderLandingLeg(leg, fold);
 }
 function renderLandingLeg(leg, fold = 0) {
-  const angle = Math.atan2(leg.shoulder[2], leg.shoulder[0]), cx = Math.cos(angle), cz = Math.sin(angle), lower = leg.lowerExtension;
+  const angle = Math.atan2(leg.shoulder[2], leg.shoulder[0]),
+    cx = Math.cos(angle),
+    cz = Math.sin(angle),
+    lower = leg.lowerExtension;
   fitLink(leg.upper, leg.a, leg.b);
   fitLink(leg.lowerCore, leg.b, leg.c);
-  leg.braceA.copy(leg.b).sub(leg.c).normalize().multiplyScalar(LANDING_MECHANICS.sleeveLength).add(leg.c);
+  leg.braceA
+    .copy(leg.b)
+    .sub(leg.c)
+    .normalize()
+    .multiplyScalar(LANDING_MECHANICS.sleeveLength)
+    .add(leg.c);
   fitLink(leg.lower, leg.braceA, leg.c);
-  leg.sleeveEnd.copy(leg.c).sub(leg.b).normalize().multiplyScalar(LANDING_MECHANICS.sleeveLength).add(leg.b);
+  leg.sleeveEnd
+    .copy(leg.c)
+    .sub(leg.b)
+    .normalize()
+    .multiplyScalar(LANDING_MECHANICS.sleeveLength)
+    .add(leg.b);
   fitLink(leg.sleeve, leg.b, leg.sleeveEnd);
   leg.braceA.copy(leg.c).sub(leg.b).normalize();
-  leg.braceB.copy(leg.b).addScaledVector(
-    leg.braceA,
-    (lower - LANDING_MECHANICS.sleeveLength) * 0.5
-  );
+  leg.braceB
+    .copy(leg.b)
+    .addScaledVector(leg.braceA, (lower - LANDING_MECHANICS.sleeveLength) * 0.5);
   leg.sleeveEnd.copy(leg.braceB).addScaledVector(leg.braceA, LANDING_MECHANICS.sleeveLength);
   fitLink(leg.middle, leg.braceB, leg.sleeveEnd);
   leg.braceA.copy(leg.a);
@@ -36639,8 +36905,12 @@ function renderLandingLeg(leg, fold = 0) {
   leg.actuatorTip.x -= cz * 0.28 * leg.tangentSide;
   leg.actuatorTip.z += cx * 0.28 * leg.tangentSide;
   leg.braceA.subVectors(leg.actuatorTip, leg.actuatorAnchor).normalize();
-  leg.actuatorEnd.copy(leg.actuatorAnchor).addScaledVector(leg.braceA, LANDING_MECHANICS.actuatorLength);
-  leg.actuatorStart.copy(leg.actuatorTip).addScaledVector(leg.braceA, -LANDING_MECHANICS.actuatorLength);
+  leg.actuatorEnd
+    .copy(leg.actuatorAnchor)
+    .addScaledVector(leg.braceA, LANDING_MECHANICS.actuatorLength);
+  leg.actuatorStart
+    .copy(leg.actuatorTip)
+    .addScaledVector(leg.braceA, -LANDING_MECHANICS.actuatorLength);
   fitLink(leg.actuatorBarrel, leg.actuatorAnchor, leg.actuatorEnd);
   fitLink(leg.actuatorRod, leg.actuatorStart, leg.actuatorTip);
   leg.actuatorExtension = leg.actuatorAnchor.distanceTo(leg.actuatorTip);
@@ -36656,9 +36926,9 @@ function poseLandingContact(legs, altitude = 0, settleMilliseconds = null, strok
   for (const leg of legs) {
     const delay = Math.min(90, (highest - leg.deployedFoot[1]) * 180);
     const t = settling ? Math.max(0, settleMilliseconds - delay) : 0;
-    const q = settling ? t < 160 ? ease(t / 160) : 1 - ease((t - 160) / (940 - delay)) : 0;
+    const q = settling ? (t < 160 ? ease(t / 160) : 1 - ease((t - 160) / (940 - delay))) : 0;
     leg.contactCompression = q;
-    drop += q * stroke / legs.length;
+    drop += (q * stroke) / legs.length;
   }
   for (const leg of legs) {
     const foot = leg.poseFoot;
@@ -36671,7 +36941,7 @@ function poseLandingContact(legs, altitude = 0, settleMilliseconds = null, strok
       const free = MathUtils.lerp(
         leg.foot[1],
         Math.min(leg.foot[1], leg.deployedFoot[1]),
-        ease(1 - Math.max(0, altitude) / 0.65)
+        ease(1 - Math.max(0, altitude) / 0.65),
       );
       const constrained = leg.deployedFoot[1] - Math.max(0, altitude);
       foot[1] = Math.max(free, constrained);
@@ -36697,7 +36967,10 @@ var AEROSPACE_FINISH = Object.freeze({
   foil: { color: 11967064, roughness: 0.48, metalness: 0.86, bump: 9e-3 },
   thermal: { color: 2435888, roughness: 0.92, metalness: 0.03, bump: 3e-3 },
   rubber: { color: 2106151, roughness: 0.96, metalness: 0, bump: 18e-4 },
-  radiator: { color: 12897482, roughness: 0.68, metalness: 0.18, bump: 1e-3 }, cmc: { color: 2895406, roughness: 0.82, metalness: 0.06, bump: 0.0032 }, aerogel: { color: 13225425, roughness: 0.95, metalness: 0, bump: 0.0038 }, mesh: { color: 10986654, roughness: 0.55, metalness: 0.72, bump: 0.0012 }
+  radiator: { color: 12897482, roughness: 0.68, metalness: 0.18, bump: 1e-3 },
+  cmc: { color: 2895406, roughness: 0.82, metalness: 0.06, bump: 0.0032 },
+  aerogel: { color: 13225425, roughness: 0.95, metalness: 0, bump: 0.0038 },
+  mesh: { color: 10986654, roughness: 0.55, metalness: 0.72, bump: 0.0012 },
 });
 var fract = (x) => x - Math.floor(x);
 var hash = (x, y) => fract(Math.sin(x * 127.1 + y * 311.7) * 43758.5453);
@@ -36715,12 +36988,17 @@ function getFinishLattice() {
   return finishLattice;
 }
 function surfaceFinishNoise(field, u, v, cells) {
-  const x = u * cells, y = v * cells;
-  const ix = Math.floor(x), iy = Math.floor(y);
-  const fx = x - ix, fy = y - iy;
-  const a = fx * fx * (3 - 2 * fx), b = fy * fy * (3 - 2 * fy);
+  const x = u * cells,
+    y = v * cells;
+  const ix = Math.floor(x),
+    iy = Math.floor(y);
+  const fx = x - ix,
+    fy = y - iy;
+  const a = fx * fx * (3 - 2 * fx),
+    b = fy * fy * (3 - 2 * fy);
   const nextX = ix + 1 === cells ? 0 : ix + 1;
-  const row = iy * 128, nextRow = iy + 1 === cells ? 0 : row + 128;
+  const row = iy * 128,
+    nextRow = iy + 1 === cells ? 0 : row + 128;
   const top = field[row + ix] * (1 - a) + field[row + nextX] * a;
   const bottom = field[nextRow + ix] * (1 - a) + field[nextRow + nextX] * a;
   return (top + (bottom - top) * b) / 65535;
@@ -36729,7 +37007,8 @@ function aerospaceTextures(kind, tier2 = "mid") {
   const key2 = kind + ":" + tier2;
   if (cache.has(key2)) return cache.get(key2);
   const size = { high: 512, mid: 256, low: 128 }[tier2] ?? 256;
-  const color = new Uint8Array(size * size * 4), data = new Uint8Array(size * size * 4);
+  const color = new Uint8Array(size * size * 4),
+    data = new Uint8Array(size * size * 4);
   const lattice = getFinishLattice();
   for (let y = 0; y < size; y++)
     for (let x = 0; x < size; x++) {
@@ -36752,12 +37031,7 @@ function aerospaceTextures(kind, tier2 = "mid") {
         const crease = Math.exp(-Math.abs(fold) * 15),
           crinkle = Math.exp(-Math.abs(cross) * 12);
         height = clamp2(
-          0.5 +
-            fold * 0.19 +
-            cross * 0.065 -
-            crease * 0.2 -
-            crinkle * 0.065 +
-            (fine - 0.5) * 0.05,
+          0.5 + fold * 0.19 + cross * 0.065 - crease * 0.2 - crinkle * 0.065 + (fine - 0.5) * 0.05,
         );
         tone = 0.956 + (broad - 0.5) * 0.03;
         rough = clamp2(
@@ -36767,7 +37041,7 @@ function aerospaceTextures(kind, tier2 = "mid") {
       } else if (
         kind === "aluminum" ||
         kind === "steel" ||
-          kind === "ship-steel" ||
+        kind === "ship-steel" ||
         kind === "ship-titanium"
       ) {
         // Brushing is carried mainly by relief and roughness, not painted highlights.
@@ -36779,12 +37053,7 @@ function aerospaceTextures(kind, tier2 = "mid") {
           Math.pow(Math.max(0, Math.sin(2 * Math.PI * (v * 23 + u))), 42) *
           Math.max(0, broad - 0.57);
         tone = 0.962 + (broad - 0.5) * 0.04 - scratch * 0.06;
-        height =
-          0.5 +
-          brush * 0.033 +
-          machining * 0.02 +
-          (fine - 0.5) * 0.01 -
-          scratch * 0.08;
+        height = 0.5 + brush * 0.033 + machining * 0.02 + (fine - 0.5) * 0.01 - scratch * 0.08;
         rough = clamp2(
           (kind.endsWith("steel") ? 0.82 : 0.9) +
             brush * 0.32 +
@@ -36796,26 +37065,42 @@ function aerospaceTextures(kind, tier2 = "mid") {
         // H1 material system: bead-blasted Ti-6Al-4V (and drawn NiTi wire) scatter
         // isotropically. Micro-craters replace machining passes; no brushing direction.
         const pit = Math.max(0, (n - 0.64) / 0.36);
-        tone = (kind === "mesh" ? 0.975 : 0.958) + (broad - 0.5) * 0.03 + (fine - 0.5) * 0.024 - pit * 0.035;
+        tone =
+          (kind === "mesh" ? 0.975 : 0.958) +
+          (broad - 0.5) * 0.03 +
+          (fine - 0.5) * 0.024 -
+          pit * 0.035;
         height = 0.5 + (fine - 0.5) * 0.05 + (n - 0.5) * 0.024 - pit * 0.05;
         rough = clamp2(0.86 + (finishField - 0.5) * 0.1 + (n - 0.5) * 0.05 + pit * 0.04);
         tint = (broad - 0.5) * 0.01;
       } else if (kind === "cmc") {
         // SiC/SiC ceramic-matrix composite, 2x2 twill: each tow passes over two and
         // under two crossing tows, one place further per row, so the ribs run diagonally.
-        const tows = 32, cu = u * tows, cv = v * tows;
-        const iu = Math.floor(cu), iv = Math.floor(cv), fu = cu - iu, fv = cv - iv;
+        const tows = 32,
+          cu = u * tows,
+          cv = v * tows;
+        const iu = Math.floor(cu),
+          iv = Math.floor(cv),
+          fu = cu - iu,
+          fv = cv - iv;
         const warp = ((iu + iv) & 3) < 2;
-        const across = warp ? fu : fv, along = warp ? fv : fu;
+        const across = warp ? fu : fv,
+          along = warp ? fv : fu;
         const crown = Math.sin(Math.PI * across);
         const gap = Math.exp(-Math.min(across, 1 - across) * 22);
         tone = 0.9 + crown * 0.07 + (warp ? 0.018 : -0.018) + (broad - 0.5) * 0.05 - gap * 0.1;
-        height = 0.5 + crown * 0.14 + (warp ? 0.05 : -0.05) - gap * 0.08 + Math.sin(Math.PI * along) * 0.02;
+        height =
+          0.5 +
+          crown * 0.14 +
+          (warp ? 0.05 : -0.05) -
+          gap * 0.08 +
+          Math.sin(Math.PI * along) * 0.02;
         rough = clamp2(0.84 - crown * 0.08 + (finishField - 0.5) * 0.12 + gap * 0.06);
       } else if (kind === "aerogel") {
         // Fibre-reinforced silica aerogel blanket stitched in quilted cells. The faint
         // cool cast is Rayleigh scattering in the silica network.
-        const qu = Math.abs(fract(u * 6) - 0.5), qv = Math.abs(fract(v * 6) - 0.5);
+        const qu = Math.abs(fract(u * 6) - 0.5),
+          qv = Math.abs(fract(v * 6) - 0.5);
         const seam = Math.exp(-(0.5 - Math.max(qu, qv)) * 45);
         const pillow = Math.cos(Math.PI * qu) * Math.cos(Math.PI * qv);
         tone = 0.95 + (broad - 0.5) * 0.03 + (fine - 0.5) * 0.03 - seam * 0.09;
@@ -36875,7 +37160,8 @@ function aerospaceTextures(kind, tier2 = "mid") {
   return result;
 }
 function aerospaceMaterial(kind, tier2, options = {}) {
-  const finish = AEROSPACE_FINISH[kind], maps = aerospaceTextures(kind, tier2);
+  const finish = AEROSPACE_FINISH[kind],
+    maps = aerospaceTextures(kind, tier2);
   const properties = {
     color: finish.color,
     roughness: finish.roughness,
@@ -36884,22 +37170,28 @@ function aerospaceMaterial(kind, tier2, options = {}) {
     roughnessMap: maps.data,
     bumpMap: tier2 === "low" ? null : maps.data,
     bumpScale: finish.bump,
-    ...options
+    ...options,
   };
   const brushed = tier2 !== "low" && kind === "steel";
-  const material = brushed ? new MeshPhysicalMaterial({
-    ...properties,
-    anisotropy: kind === "steel" ? 0.42 : 0.23,
-    anisotropyRotation: Math.PI / 2
-  }) : new MeshStandardMaterial(properties);
+  const material = brushed
+    ? new MeshPhysicalMaterial({
+        ...properties,
+        anisotropy: kind === "steel" ? 0.42 : 0.23,
+        anisotropyRotation: Math.PI / 2,
+      })
+    : new MeshStandardMaterial(properties);
   material.name = "aerospace-" + kind;
   material.userData.aerospace = { kind, resolution: maps.size };
   return material;
 }
 function aerospaceUV(geometry, scale = 1) {
-  const p = geometry.attributes.position, n = geometry.attributes.normal, uv = new Float32Array(p.count * 2);
+  const p = geometry.attributes.position,
+    n = geometry.attributes.normal,
+    uv = new Float32Array(p.count * 2);
   for (let i = 0; i < p.count; i++) {
-    const x = Math.abs(n.getX(i)), y = Math.abs(n.getY(i)), z = Math.abs(n.getZ(i));
+    const x = Math.abs(n.getX(i)),
+      y = Math.abs(n.getY(i)),
+      z = Math.abs(n.getZ(i));
     uv[i * 2] = (x > y && x > z ? p.getZ(i) : p.getX(i)) * scale;
     uv[i * 2 + 1] = (y > x && y > z ? p.getZ(i) : p.getY(i)) * scale;
   }
@@ -36916,59 +37208,64 @@ function flightMaterial(rgb, kind, tier2 = "mid", profile = null) {
     graphite: [0.9, 0.04],
     foil: [0.56, 0.86],
     glass: [0.18, 0],
-    dark: [0.87, 0.05]
+    dark: [0.87, 0.05],
   };
   const [roughness, metalness] = properties[kind];
   const options = {
     color: new Color(...rgb),
     roughness,
     metalness,
-    envMapIntensity: kind === "glass" ? 0.65 : kind === "metal" ? 0.68 : kind === "foil" ? 0.55 : 0.45,
-    side: DoubleSide
+    envMapIntensity:
+      kind === "glass" ? 0.65 : kind === "metal" ? 0.68 : kind === "foil" ? 0.55 : 0.45,
+    side: DoubleSide,
   };
-  profile ??= {
-    ceramic: "white",
-    metal: "titanium",
-    graphite: "thermal",
-    foil: "foil",
-    dark: "rubber"
-  }[kind] ?? null;
-  const material = profile ? aerospaceMaterial(profile, tier2, options) : kind === "glass" ? new MeshPhysicalMaterial({
-    ...options,
-    ior: 1.46,
-    clearcoat: tier2 === "low" ? 0 : 0.8,
-    clearcoatRoughness: 0.12
-  }) : new MeshStandardMaterial(options);
+  profile ??=
+    {
+      ceramic: "white",
+      metal: "titanium",
+      graphite: "thermal",
+      foil: "foil",
+      dark: "rubber",
+    }[kind] ?? null;
+  const material = profile
+    ? aerospaceMaterial(profile, tier2, options)
+    : kind === "glass"
+      ? new MeshPhysicalMaterial({
+          ...options,
+          ior: 1.46,
+          clearcoat: tier2 === "low" ? 0 : 0.8,
+          clearcoatRoughness: 0.12,
+        })
+      : new MeshStandardMaterial(options);
   material.name = `flight-${kind}`;
   const exposure = { value: 0 };
   material.userData.exposure = exposure;
   material.onBeforeCompile = function (shader) {
     shader.uniforms.flightExposure = this.userData.exposure;
-    shader.vertexShader = shader.vertexShader.replace(
-      "#include <common>",
-      "#include <common>\nvarying vec3 vHullPosition;"
-    ).replace(
-      "#include <begin_vertex>",
-      "#include <begin_vertex>\nvHullPosition=position;"
-    );
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <common>",
-      `#include <common>
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vHullPosition;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvHullPosition=position;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
       varying vec3 vHullPosition;
       uniform float flightExposure;
       float hullGrain(vec3 p){return sin(p.x*139.+p.z*91.+sin(p.y*31.))*sin(p.y*157.-p.z*69.+sin(p.x*43.));}
-    `
-    ).replace(
-      "#include <color_fragment>",
-      `#include <color_fragment>
+    `,
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
       float grain=hullGrain(vHullPosition);
       float resolved=1.-smoothstep(.02,.12,length(fwidth(vHullPosition)));
       diffuseColor.rgb*=1.+grain*resolved*.006;
       ${kind === "metal" && !profile ? "diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.225,.24,.255),smoothstep(2.8,3.4,vHullPosition.y)*.7);" : ""}
-    `
-    ).replace(
-      "#include <roughnessmap_fragment>",
-      `#include <roughnessmap_fragment>
+    `,
+      )
+      .replace(
+        "#include <roughnessmap_fragment>",
+        `#include <roughnessmap_fragment>
       roughnessFactor=clamp(roughnessFactor+grain*resolved*.012,.12,.95);
       // Very faint returned exhaust film around the paired attitude outlets.
       // Read the coverage from the existing roughness lookup, once per fragment.
@@ -36983,23 +37280,25 @@ function flightMaterial(rgb, kind, tier2 = "mid", profile = null) {
       roughnessFactor = min(.98, roughnessFactor+deposit*.20);
       #endif
       ${kind === "metal" && !profile ? "roughnessFactor=mix(roughnessFactor,.53,smoothstep(2.8,3.4,vHullPosition.y));" : ""}
-    `
-    ).replace(
-      "#include <metalnessmap_fragment>",
-      `#include <metalnessmap_fragment>
+    `,
+      )
+      .replace(
+        "#include <metalnessmap_fragment>",
+        `#include <metalnessmap_fragment>
       ${kind === "metal" && !profile ? "metalnessFactor=mix(metalnessFactor,.28,smoothstep(2.8,3.4,vHullPosition.y));" : ""}
-    `
-    ).replace(
-      "#include <normal_fragment_maps>",
-      `#include <normal_fragment_maps>
+    `,
+      )
+      .replace(
+        "#include <normal_fragment_maps>",
+        `#include <normal_fragment_maps>
       // Derivative surface gradient in view space; detail disappears when unresolved.
       float relief=resolved*${kind === "foil" ? "0.00035" : "0.000025"}*grain;
       vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
       vec3 rx=cross(dy,normal),ry=cross(normal,dx);
       float det=dot(dx,rx);
       normal=normalize(abs(det)*normal-sign(det)*(dFdx(relief)*rx+dFdy(relief)*ry));
-    `
-    );
+    `,
+      );
   };
   material.customProgramCacheKey = () => `flight-surface-v7-${kind}-${profile ?? "plain"}`;
   return material;
@@ -37016,7 +37315,7 @@ const H1_TUNE = {
   titanium: { roughness: 0.62, metalness: 0.62 },
   mesh: { roughness: 0.5, metalness: 0.72 },
   cmc: { roughness: 0.9, metalness: 0.05 },
-  aerogel: { roughness: 0.95, metalness: 0, envMapIntensity: 0.3 }
+  aerogel: { roughness: 0.95, metalness: 0, envMapIntensity: 0.3 },
 };
 function h1Tune(material, profile) {
   if (H1_TUNE[profile]) Object.assign(material, H1_TUNE[profile]);
@@ -37025,16 +37324,28 @@ function h1Tune(material, profile) {
 function h1SurveyBatch(b, vehicle) {
   if (b.part === 100) return b;
   const r = b.rgb[0];
-  let profile = b.profile, rgb = b.rgb;
+  let profile = b.profile,
+    rgb = b.rgb;
   if (profile === "white") rgb = h1Neutral(rgb);
-  else if (profile === "foil") { profile = "aerogel"; rgb = [0.71, 0.725, 0.74]; }
-  else if (vehicle === "lander") {
+  else if (profile === "foil") {
+    profile = "aerogel";
+    rgb = [0.71, 0.725, 0.74];
+  } else if (vehicle === "lander") {
     const leg = b.part >= 1000;
-    if (profile === "steel" && r > 0.2) { profile = "titanium"; rgb = [0.42, 0.405, 0.385]; }
-    else if (profile === "steel" || profile === "thermal") { profile = "cmc"; rgb = [0.07, 0.07, 0.072]; }
-    else if (!profile && r > 0.008 && r < 0.05 && !(b.rgb[1] > 0.025 && r < 0.02)) {
-      if (leg && r > 0.03) { profile = "titanium"; rgb = [0.25, 0.245, 0.236]; }
-      else { profile = "cmc"; rgb = r > 0.03 ? [0.062, 0.062, 0.064] : [0.034, 0.034, 0.036]; }
+    if (profile === "steel" && r > 0.2) {
+      profile = "titanium";
+      rgb = [0.42, 0.405, 0.385];
+    } else if (profile === "steel" || profile === "thermal") {
+      profile = "cmc";
+      rgb = [0.07, 0.07, 0.072];
+    } else if (!profile && r > 0.008 && r < 0.05 && !(b.rgb[1] > 0.025 && r < 0.02)) {
+      if (leg && r > 0.03) {
+        profile = "titanium";
+        rgb = [0.25, 0.245, 0.236];
+      } else {
+        profile = "cmc";
+        rgb = r > 0.03 ? [0.062, 0.062, 0.064] : [0.034, 0.034, 0.036];
+      }
     }
   } else if (vehicle === "rover") {
     // No elastomer survives the cold or the vacuum: black parts are hard-coated metal.
@@ -37068,28 +37379,50 @@ float nitiWeave(vec3 q, float R0, float pitch, float halfW, bool cut) {
 // to the sky, so the nose becomes a closed white cover with a sapphire sensor
 // band, and the deck vents become a sky-facing white louvre radiator.
 const H2_DROP = {
-  titanium: [[-0.275, -0.1, -1.245, 0.275, 0.09, -1.205], [-0.39, -0.135, -1.235, -0.33, -0.075, -1.2], [0.33, -0.135, -1.235, 0.39, -0.075, -1.2]],
-  rubber: [[-0.33, -0.12, -1.226, 0.33, 0.105, -1.172], [-0.19, 0.2, -0.6, 0.19, 0.226, -0.22]]
+  titanium: [
+    [-0.275, -0.1, -1.245, 0.275, 0.09, -1.205],
+    [-0.39, -0.135, -1.235, -0.33, -0.075, -1.2],
+    [0.33, -0.135, -1.235, 0.39, -0.075, -1.2],
+  ],
+  rubber: [
+    [-0.33, -0.12, -1.226, 0.33, 0.105, -1.172],
+    [-0.19, 0.2, -0.6, 0.19, 0.226, -0.22],
+  ],
 };
 function h2DropRoverGrille(g, b) {
   const boxes = b.part === -1 && H2_DROP[b.profile];
   if (!boxes) return g;
-  const p = g.attributes.position.array, n = g.attributes.normal.array, keep = [];
+  const p = g.attributes.position.array,
+    n = g.attributes.normal.array,
+    keep = [];
   for (let t = 0; t < p.length; t += 9) {
-    const x = (p[t] + p[t + 3] + p[t + 6]) / 3, y = (p[t + 1] + p[t + 4] + p[t + 7]) / 3, z = (p[t + 2] + p[t + 5] + p[t + 8]) / 3;
-    if (!boxes.some((q) => x >= q[0] && y >= q[1] && z >= q[2] && x <= q[3] && y <= q[4] && z <= q[5])) keep.push(t);
+    const x = (p[t] + p[t + 3] + p[t + 6]) / 3,
+      y = (p[t + 1] + p[t + 4] + p[t + 7]) / 3,
+      z = (p[t + 2] + p[t + 5] + p[t + 8]) / 3;
+    if (
+      !boxes.some((q) => x >= q[0] && y >= q[1] && z >= q[2] && x <= q[3] && y <= q[4] && z <= q[5])
+    )
+      keep.push(t);
   }
   if (keep.length * 9 === p.length) return g;
-  const pos = new Float32Array(keep.length * 9), nor = new Float32Array(keep.length * 9);
-  keep.forEach((t, i) => { pos.set(p.subarray(t, t + 9), i * 9); nor.set(n.subarray(t, t + 9), i * 9); });
+  const pos = new Float32Array(keep.length * 9),
+    nor = new Float32Array(keep.length * 9);
+  keep.forEach((t, i) => {
+    pos.set(p.subarray(t, t + 9), i * 9);
+    nor.set(n.subarray(t, t + 9), i * 9);
+  });
   g.setAttribute("position", new BufferAttribute(pos, 3));
   g.setAttribute("normal", new BufferAttribute(nor, 3));
   return g;
 }
 function h2RoverFront(group, meshes, tier2) {
-  const white = sourceMaterial({ rgb: [0.738, 0.738, 0.738], profile: "white", roughness: 0.7, metalness: 0.2 }, tier2);
+  const white = sourceMaterial(
+    { rgb: [0.738, 0.738, 0.738], profile: "white", roughness: 0.7, metalness: 0.2 },
+    tier2,
+  );
   const sapphire = flightMaterial([0.01, 0.035, 0.052], "glass", tier2);
-  const W = 1.24, LEN = 1.96;
+  const W = 1.24,
+    LEN = 1.96;
   const part = (geometry, material, x, y, z, rx = 0) => {
     geometry.rotateX(rx);
     geometry.translate(x, y, z);
@@ -37102,25 +37435,45 @@ function h2RoverFront(group, meshes, tier2) {
   part(new BoxGeometry(W * 0.52, 0.213, 0.03), white, 0, -0.006, -LEN * 0.606);
   part(new BoxGeometry(W * 0.34, 0.034, 0.008), sapphire, 0, 0.03, -LEN * 0.606 - 0.019);
   for (const x of [-W * 0.2, W * 0.2])
-    part(new CylinderGeometry(0.018, 0.018, 0.01, 16), sapphire, x, -0.045, -LEN * 0.606 - 0.018, Math.PI / 2);
+    part(
+      new CylinderGeometry(0.018, 0.018, 0.01, 16),
+      sapphire,
+      x,
+      -0.045,
+      -LEN * 0.606 - 0.018,
+      Math.PI / 2,
+    );
   part(new BoxGeometry(W * 0.34, 0.008, LEN * 0.2), white, 0, 0.205, -LEN * 0.205);
   for (let i = 0; i < 7; i++)
     part(new BoxGeometry(W * 0.32, 0.004, 0.05), white, 0, 0.221, -LEN * (0.12 + i * 0.029), -0.45);
 }
 // Lathe profile of the survey wheel carcass (radius / R, axle / width).
-const H2_CARCASS = [[0.64, 0.48], [0.73, 0.54], [0.83, 0.57], [0.89, 0.5], [0.91, 0.41]];
+const H2_CARCASS = [
+  [0.64, 0.48],
+  [0.73, 0.54],
+  [0.83, 0.57],
+  [0.89, 0.5],
+  [0.91, 0.41],
+];
 function h2NiTiTread(mesh, R, tier2) {
-  const W = 0.285, g = mesh.geometry, p = g.attributes.position.array;
+  const W = 0.285,
+    g = mesh.geometry,
+    p = g.attributes.position.array;
   const on = (i) => {
-    const r = Math.hypot(p[i + 1], p[i + 2]) / R, x = Math.abs(p[i]) / W;
+    const r = Math.hypot(p[i + 1], p[i + 2]) / R,
+      x = Math.abs(p[i]) / W;
     return H2_CARCASS.some(([pr, px]) => Math.abs(pr - r) < 0.006 && Math.abs(px - x) < 0.008);
   };
-  const carcass = [], cleats = [];
-  for (let t = 0; t < p.length; t += 9) (on(t) && on(t + 3) && on(t + 6) ? carcass : cleats).push(t);
+  const carcass = [],
+    cleats = [];
+  for (let t = 0; t < p.length; t += 9)
+    (on(t) && on(t + 3) && on(t + 6) ? carcass : cleats).push(t);
   const split = (list) => {
     const out = new BufferGeometry();
     for (const name of Object.keys(g.attributes)) {
-      const a = g.attributes[name], k = a.itemSize, src = a.array;
+      const a = g.attributes[name],
+        k = a.itemSize,
+        src = a.array;
       const dst = new src.constructor(list.length * 3 * k);
       list.forEach((t, i) => dst.set(src.subarray((t / 3) * k, (t / 3 + 3) * k), i * 3 * k));
       out.setAttribute(name, new BufferAttribute(dst, k, a.normalized));
@@ -37128,13 +37481,20 @@ function h2NiTiTread(mesh, R, tier2) {
     return out;
   };
   const niti = h1Tune(flightMaterial([0.52, 0.51, 0.49], "metal", tier2, "mesh"), "mesh");
-  const base = niti.onBeforeCompile, cut = tier2 !== "low", R0 = 0.91 * R, pitch = 2 * Math.PI * R0 / 40;
+  const base = niti.onBeforeCompile,
+    cut = tier2 !== "low",
+    R0 = 0.91 * R,
+    pitch = (2 * Math.PI * R0) / 40;
   niti.vertexColors = true;
   niti.onBeforeCompile = function (shader, renderer2) {
     base.call(this, shader, renderer2);
-    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\n" + NITI_GLSL)
-      .replace("#include <alphatest_fragment>", `#include <alphatest_fragment>
-      diffuseColor.rgb *= nitiWeave(vHullPosition, ${R0.toFixed(5)}, ${pitch.toFixed(5)}, .2, ${cut});`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\n" + NITI_GLSL)
+      .replace(
+        "#include <alphatest_fragment>",
+        `#include <alphatest_fragment>
+      diffuseColor.rgb *= nitiWeave(vHullPosition, ${R0.toFixed(5)}, ${pitch.toFixed(5)}, .2, ${cut});`,
+      );
   };
   niti.customProgramCacheKey = () => `flight-niti-v1-${cut}`;
   niti.name = "niti-woven-tyre";
@@ -37152,53 +37512,64 @@ function h2NiTiTread(mesh, R, tier2) {
 
 function sourceMaterial(batch, tier2 = "mid") {
   const [r, g, b] = batch.rgb;
-  const kind = {
-    white: "ceramic",
-    aluminum: "metal",
-    steel: "metal",
-    titanium: "metal",
-    foil: "foil",
-    thermal: "graphite",
-    cmc: "graphite",
-    aerogel: "ceramic",
-    mesh: "metal"
-  }[batch.profile] ?? (r > 0.26 && g < 0.2 ? "foil" : g > 0.025 && r < 0.02 ? "glass" : r > 0.25 ? "ceramic" : batch.metalness > 0.4 ? "metal" : r > 0.035 ? "graphite" : "dark");
+  const kind =
+    {
+      white: "ceramic",
+      aluminum: "metal",
+      steel: "metal",
+      titanium: "metal",
+      foil: "foil",
+      thermal: "graphite",
+      cmc: "graphite",
+      aerogel: "ceramic",
+      mesh: "metal",
+    }[batch.profile] ??
+    (r > 0.26 && g < 0.2
+      ? "foil"
+      : g > 0.025 && r < 0.02
+        ? "glass"
+        : r > 0.25
+          ? "ceramic"
+          : batch.metalness > 0.4
+            ? "metal"
+            : r > 0.035
+              ? "graphite"
+              : "dark");
   return h1Tune(flightMaterial(batch.rgb, kind, tier2, batch.profile), batch.profile);
 }
 function createFlightEnvironment(renderer2, tier2, passage, directions = {}) {
-  const width = tier2 === "high" ? 512 : 256, height = width / 2, data = new Float32Array(width * height * 4);
+  const width = tier2 === "high" ? 512 : 256,
+    height = width / 2,
+    data = new Float32Array(width * height * 4);
   const sun = (directions.sun?.clone() ?? flightSun(passage)).normalize();
-  const planet = (directions.planet?.clone() ?? new Vector3(passage === 2 ? -1650 : 1450, -250, -5700)).normalize();
-  const direction2 = new Vector3(), planetColor = directions.planetColor ?? (passage === 2 ? [0.095, 0.12, 0.14] : [0.13, 0.095, 0.06]), sunColor = directions.sunColor ?? (passage === 2 ? [0.91, 0.96, 1] : [1, 0.91, 0.77]);
+  const planet = (
+    directions.planet?.clone() ?? new Vector3(passage === 2 ? -1650 : 1450, -250, -5700)
+  ).normalize();
+  const direction2 = new Vector3(),
+    planetColor =
+      directions.planetColor ?? (passage === 2 ? [0.095, 0.12, 0.14] : [0.13, 0.095, 0.06]),
+    sunColor = directions.sunColor ?? (passage === 2 ? [0.91, 0.96, 1] : [1, 0.91, 0.77]);
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
-      const theta = Math.PI * (y + 0.5) / height, phi = 2 * Math.PI * (x + 0.5) / width;
+      const theta = (Math.PI * (y + 0.5)) / height,
+        phi = (2 * Math.PI * (x + 0.5)) / width;
       direction2.set(
         -Math.cos(phi) * Math.sin(theta),
         Math.cos(theta),
-        Math.sin(phi) * Math.sin(theta)
+        Math.sin(phi) * Math.sin(theta),
       );
       const solar = Math.exp((direction2.dot(sun) - 1) * 1800) * 12;
-      const bounce = MathUtils.smoothstep(
-        direction2.dot(planet),
-        0.65,
-        0.95
-      );
+      const bounce = MathUtils.smoothstep(direction2.dot(planet), 0.65, 0.95);
       const i = (y * width + x) * 4;
       for (let c = 0; c < 3; c++)
         data[i + c] = 15e-4 + solar * sunColor[c] + bounce * planetColor[c];
       data[i + 3] = 1;
     }
-  const texture = new DataTexture(
-    data,
-    width,
-    height,
-    RGBAFormat,
-    FloatType
-  );
+  const texture = new DataTexture(data, width, height, RGBAFormat, FloatType);
   texture.mapping = EquirectangularReflectionMapping;
   texture.needsUpdate = true;
-  const generator = new PMREMGenerator(renderer2), environment2 = generator.fromEquirectangular(texture);
+  const generator = new PMREMGenerator(renderer2),
+    environment2 = generator.fromEquirectangular(texture);
   generator.dispose();
   texture.dispose();
   return environment2;
@@ -37241,7 +37612,7 @@ var words = [
   "HABITAT / SERVICE",
   "TR-Q2",
   "TR-Q3",
-  "H-01"
+  "H-01",
 ];
 var ROW = 28;
 var ATLAS_HEIGHT = 2048;
@@ -37251,21 +37622,23 @@ function paint(tier2) {
   if (typeof document === "undefined") {
     const material2 = new MeshStandardMaterial({
       roughness: 0.86,
-      metalness: 0
+      metalness: 0,
     });
     material2.name = "mission-stencil-paint";
     material2.userData = { vehicleMarking: true, geometryOnly: true };
     atlases.set(tier2, material2);
     return material2;
   }
-  const canvas = document.createElement("canvas"), scale = tier2 === "high" ? 2 : 1;
+  const canvas = document.createElement("canvas"),
+    scale = tier2 === "high" ? 2 : 1;
   canvas.width = 512 * scale;
   canvas.height = 2048 * scale;
   const c = canvas.getContext("2d");
   c.scale(scale, scale);
   for (let ink = 0; ink < 2; ink++)
     words.forEach((word, i) => {
-      const row = ink * words.length + i, y = row * ROW;
+      const row = ink * words.length + i,
+        y = row * ROW;
       c.fillStyle = ink ? "#20282d" : "#d9dfdf";
       c.textAlign = "center";
       c.textBaseline = "middle";
@@ -37278,12 +37651,7 @@ function paint(tier2) {
       c.save();
       c.globalCompositeOperation = "destination-out";
       for (let j = 0; j < 7; j++)
-        c.fillRect(
-          24 + (i * 37 + j * 71) % 465,
-          y + 6 + j * 7 % 20,
-          0.6,
-          1.3
-        );
+        c.fillRect(24 + ((i * 37 + j * 71) % 465), y + 6 + ((j * 7) % 20), 0.6, 1.3);
       c.restore();
     });
   const map = new CanvasTexture(canvas);
@@ -37298,7 +37666,7 @@ function paint(tier2) {
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1
+    polygonOffsetUnits: -1,
   });
   material.name = "mission-stencil-paint";
   material.userData.vehicleMarking = true;
@@ -37312,65 +37680,139 @@ function markingBatch(parent, tier2 = "mid") {
   // and part of it lies at s <= reach; the test is exact under affine maps and padded.
   const frames = new WeakMap();
   function parentFrame(mesh, pos, toParent) {
-    const key = mesh.matrixWorld.elements.join() + "|" + parent.matrixWorld.elements.join() + "|" + pos.version + "|" + pos.count;
+    const key =
+      mesh.matrixWorld.elements.join() +
+      "|" +
+      parent.matrixWorld.elements.join() +
+      "|" +
+      pos.version +
+      "|" +
+      pos.count;
     let f = frames.get(mesh);
     if (f && f.key === key) return f;
-    const m = toParent.clone().multiply(mesh.matrixWorld), count = pos.count, xyz = new Float64Array(count * 3);
-    const e = m.elements, a = pos.array;
+    const m = toParent.clone().multiply(mesh.matrixWorld),
+      count = pos.count,
+      xyz = new Float64Array(count * 3);
+    const e = m.elements,
+      a = pos.array;
     if (e[3] !== 0 || e[7] !== 0 || e[11] !== 0 || e[15] !== 1) return null;
     for (let i = 0; i < count; i++) {
-      const x = a[i * 3], y = a[i * 3 + 1], z = a[i * 3 + 2];
+      const x = a[i * 3],
+        y = a[i * 3 + 1],
+        z = a[i * 3 + 2];
       xyz[i * 3] = e[0] * x + e[4] * y + e[8] * z + e[12];
       xyz[i * 3 + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
       xyz[i * 3 + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
     }
-    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-    for (let i = 0; i < count * 3; i++) { const k = i % 3; if (xyz[i] < lo[k]) lo[k] = xyz[i]; if (xyz[i] > hi[k]) hi[k] = xyz[i]; }
+    const lo = [Infinity, Infinity, Infinity],
+      hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < count * 3; i++) {
+      const k = i % 3;
+      if (xyz[i] < lo[k]) lo[k] = xyz[i];
+      if (xyz[i] > hi[k]) hi[k] = xyz[i];
+    }
     f = { key, xyz, lo, hi };
     frames.set(mesh, f);
     return f;
   }
   function markCandidates(targets, origin, u, v, n, width, height, reach) {
-    if (Math.abs(u.lengthSq() - 1) > 1e-9 || Math.abs(v.lengthSq() - 1) > 1e-9 || Math.abs(u.dot(v)) > 1e-9) return targets;
-    const hu = width / 2, hv = height / 2, pad = 0.01 * Math.max(width, height) + 1e-3;
-    const toParent = parent.matrixWorld.clone().invert(), out = [];
-    const ox = origin.x, oy = origin.y, oz = origin.z;
+    if (
+      Math.abs(u.lengthSq() - 1) > 1e-9 ||
+      Math.abs(v.lengthSq() - 1) > 1e-9 ||
+      Math.abs(u.dot(v)) > 1e-9
+    )
+      return targets;
+    const hu = width / 2,
+      hv = height / 2,
+      pad = 0.01 * Math.max(width, height) + 1e-3;
+    const toParent = parent.matrixWorld.clone().invert(),
+      out = [];
+    const ox = origin.x,
+      oy = origin.y,
+      oz = origin.z;
     const span = (lo, hi, d) => {
-      const c = (lo[0] + hi[0]) / 2 - ox, cy = (lo[1] + hi[1]) / 2 - oy, cz = (lo[2] + hi[2]) / 2 - oz;
+      const c = (lo[0] + hi[0]) / 2 - ox,
+        cy = (lo[1] + hi[1]) / 2 - oy,
+        cz = (lo[2] + hi[2]) / 2 - oz;
       const mid = c * d.x + cy * d.y + cz * d.z;
-      const r = Math.abs(d.x) * (hi[0] - lo[0]) / 2 + Math.abs(d.y) * (hi[1] - lo[1]) / 2 + Math.abs(d.z) * (hi[2] - lo[2]) / 2;
+      const r =
+        (Math.abs(d.x) * (hi[0] - lo[0])) / 2 +
+        (Math.abs(d.y) * (hi[1] - lo[1])) / 2 +
+        (Math.abs(d.z) * (hi[2] - lo[2])) / 2;
       return [mid - r, mid + r];
     };
     for (const mesh of targets) {
-      const g = mesh.geometry, pos = g && g.attributes && g.attributes.position;
-      if (!mesh.isMesh || mesh.isInstancedMesh || mesh.isSkinnedMesh || mesh.isBatchedMesh || Array.isArray(mesh.material) || !pos ||
-          pos.isInterleavedBufferAttribute || pos.normalized || !(pos.array instanceof Float32Array) || pos.itemSize !== 3 ||
-          (g.morphAttributes && g.morphAttributes.position && mesh.morphTargetInfluences)) { out.push(mesh); continue; }
-      const f = parentFrame(mesh, pos, toParent);
-      if (!f) { out.push(mesh); continue; }
-      const P = f.xyz;
-      const su = span(f.lo, f.hi, u), sv = span(f.lo, f.hi, v), sn = span(f.lo, f.hi, n);
-      if (su[1] < -hu - pad || su[0] > hu + pad || sv[1] < -hv - pad || sv[0] > hv + pad || sn[0] > reach + pad) continue;
-      const count = pos.count, cu = new Float64Array(count), cv = new Float64Array(count), cn = new Float64Array(count);
-      for (let i = 0; i < count; i++) {
-        const x = P[i * 3] - ox, y = P[i * 3 + 1] - oy, z = P[i * 3 + 2] - oz;
-        cu[i] = x * u.x + y * u.y + z * u.z; cv[i] = x * v.x + y * v.y + z * v.z; cn[i] = x * n.x + y * n.y + z * n.z;
+      const g = mesh.geometry,
+        pos = g && g.attributes && g.attributes.position;
+      if (
+        !mesh.isMesh ||
+        mesh.isInstancedMesh ||
+        mesh.isSkinnedMesh ||
+        mesh.isBatchedMesh ||
+        Array.isArray(mesh.material) ||
+        !pos ||
+        pos.isInterleavedBufferAttribute ||
+        pos.normalized ||
+        !(pos.array instanceof Float32Array) ||
+        pos.itemSize !== 3 ||
+        (g.morphAttributes && g.morphAttributes.position && mesh.morphTargetInfluences)
+      ) {
+        out.push(mesh);
+        continue;
       }
-      const index = g.index, range = g.drawRange;
-      const start = Math.max(0, range.start), end = Math.min(index ? index.count : count, range.start + range.count);
+      const f = parentFrame(mesh, pos, toParent);
+      if (!f) {
+        out.push(mesh);
+        continue;
+      }
+      const P = f.xyz;
+      const su = span(f.lo, f.hi, u),
+        sv = span(f.lo, f.hi, v),
+        sn = span(f.lo, f.hi, n);
+      if (
+        su[1] < -hu - pad ||
+        su[0] > hu + pad ||
+        sv[1] < -hv - pad ||
+        sv[0] > hv + pad ||
+        sn[0] > reach + pad
+      )
+        continue;
+      const count = pos.count,
+        cu = new Float64Array(count),
+        cv = new Float64Array(count),
+        cn = new Float64Array(count);
+      for (let i = 0; i < count; i++) {
+        const x = P[i * 3] - ox,
+          y = P[i * 3 + 1] - oy,
+          z = P[i * 3 + 2] - oz;
+        cu[i] = x * u.x + y * u.y + z * u.z;
+        cv[i] = x * v.x + y * v.y + z * v.z;
+        cn[i] = x * n.x + y * n.y + z * n.z;
+      }
+      const index = g.index,
+        range = g.drawRange;
+      const start = Math.max(0, range.start),
+        end = Math.min(index ? index.count : count, range.start + range.count);
       const keep = [];
       for (let i = start; i < end; i += 3) {
-        const a = index ? index.getX(i) : i, b = index ? index.getX(i + 1) : i + 1, c = index ? index.getX(i + 2) : i + 2;
-        if (Math.max(cu[a], cu[b], cu[c]) < -hu - pad || Math.min(cu[a], cu[b], cu[c]) > hu + pad) continue;
-        if (Math.max(cv[a], cv[b], cv[c]) < -hv - pad || Math.min(cv[a], cv[b], cv[c]) > hv + pad) continue;
+        const a = index ? index.getX(i) : i,
+          b = index ? index.getX(i + 1) : i + 1,
+          c = index ? index.getX(i + 2) : i + 2;
+        if (Math.max(cu[a], cu[b], cu[c]) < -hu - pad || Math.min(cu[a], cu[b], cu[c]) > hu + pad)
+          continue;
+        if (Math.max(cv[a], cv[b], cv[c]) < -hv - pad || Math.min(cv[a], cv[b], cv[c]) > hv + pad)
+          continue;
         if (Math.min(cn[a], cn[b], cn[c]) > reach + pad) continue;
         keep.push(a, b, c);
       }
       if (!keep.length) continue;
-      const src = pos.array, flat = new Float32Array(keep.length * 3);
+      const src = pos.array,
+        flat = new Float32Array(keep.length * 3);
       for (let k = 0; k < keep.length; k++) {
         const o = keep[k] * 3;
-        flat[k * 3] = src[o]; flat[k * 3 + 1] = src[o + 1]; flat[k * 3 + 2] = src[o + 2];
+        flat[k * 3] = src[o];
+        flat[k * 3 + 1] = src[o + 1];
+        flat[k * 3 + 2] = src[o + 2];
       }
       if (g.boundingSphere === null) g.computeBoundingSphere();
       const pg = new BufferGeometry();
@@ -37385,32 +37827,55 @@ function markingBatch(parent, tier2 = "mid") {
     return out;
   }
 
-  const positions = [], normals = [], uvs = [], labels = [];
-  const ray = new Raycaster(), normalMatrix = new Matrix3();
+  const positions = [],
+    normals = [],
+    uvs = [],
+    labels = [];
+  const ray = new Raycaster(),
+    normalMatrix = new Matrix3();
   return {
     project(text, targets, centre, right, up, width, height, dark = false, offset = 0.08) {
       parent.updateWorldMatrix(true, true);
-      const origin = new Vector3(...centre), u = new Vector3(...right), v = new Vector3(...up);
-      const n = new Vector3().crossVectors(u, v).normalize(), inverse = parent.matrixWorld.clone().invert();
-      const steps = tier2 === "low" ? 8 : 16, rows = 4, points = [];
+      const origin = new Vector3(...centre),
+        u = new Vector3(...right),
+        v = new Vector3(...up);
+      const n = new Vector3().crossVectors(u, v).normalize(),
+        inverse = parent.matrixWorld.clone().invert();
+      const steps = tier2 === "low" ? 8 : 16,
+        rows = 4,
+        points = [];
       const row = words.indexOf(text) + (dark ? words.length : 0);
-      if (words.indexOf(text) < 0)
-        throw Error("Unknown vehicle marking: " + text);
-      const candidates = markCandidates(targets, origin, u, v, n, width, height, Math.max(width, height) * 4 + 10);
+      if (words.indexOf(text) < 0) throw Error("Unknown vehicle marking: " + text);
+      const candidates = markCandidates(
+        targets,
+        origin,
+        u,
+        v,
+        n,
+        width,
+        height,
+        Math.max(width, height) * 4 + 10,
+      );
       for (let y = 0; y <= rows; y++)
         for (let x = 0; x <= steps; x++) {
-          const p = origin.clone().addScaledVector(u, (x / steps - 0.5) * width).addScaledVector(v, (y / rows - 0.5) * height);
-          const start2 = p.clone().addScaledVector(n, Math.max(width, height) * 4 + 10).applyMatrix4(parent.matrixWorld);
-          ray.set(
-            start2,
-            n.clone().negate().transformDirection(parent.matrixWorld)
-          );
+          const p = origin
+            .clone()
+            .addScaledVector(u, (x / steps - 0.5) * width)
+            .addScaledVector(v, (y / rows - 0.5) * height);
+          const start2 = p
+            .clone()
+            .addScaledVector(n, Math.max(width, height) * 4 + 10)
+            .applyMatrix4(parent.matrixWorld);
+          ray.set(start2, n.clone().negate().transformDirection(parent.matrixWorld));
           const hit = ray.intersectObjects(candidates, false)[0];
           if (!hit) {
             points.push(null);
             continue;
           }
-          const face = hit.face.normal.clone().applyMatrix3(normalMatrix.getNormalMatrix(hit.object.matrixWorld)).normalize();
+          const face = hit.face.normal
+            .clone()
+            .applyMatrix3(normalMatrix.getNormalMatrix(hit.object.matrixWorld))
+            .normalize();
           if (face.dot(ray.ray.direction) > -0.15) {
             points.push(null);
             continue;
@@ -37419,19 +37884,19 @@ function markingBatch(parent, tier2 = "mid") {
           points.push({
             p: local,
             n: face.transformDirection(inverse),
-            uv: [
-              x / steps,
-              1 - (row * ROW + (1 - y / rows) * ROW) / ATLAS_HEIGHT
-            ]
+            uv: [x / steps, 1 - (row * ROW + (1 - y / rows) * ROW) / ATLAS_HEIGHT],
           });
         }
       const before = positions.length;
       for (let y = 0; y < rows; y++)
         for (let x = 0; x < steps; x++) {
-          const a = y * (steps + 1) + x, b = a + 1, d = a + steps + 1, e = d + 1;
+          const a = y * (steps + 1) + x,
+            b = a + 1,
+            d = a + steps + 1,
+            e = d + 1;
           for (const tri of [
             [a, b, e],
-            [a, e, d]
+            [a, e, d],
           ])
             if (tri.every((i) => points[i]))
               for (const i of tri) {
@@ -37446,10 +37911,7 @@ function markingBatch(parent, tier2 = "mid") {
     finish() {
       if (!positions.length) return null;
       const g = new BufferGeometry();
-      g.setAttribute(
-        "position",
-        new Float32BufferAttribute(positions, 3)
-      );
+      g.setAttribute("position", new Float32BufferAttribute(positions, 3));
       g.setAttribute("normal", new Float32BufferAttribute(normals, 3));
       g.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
       g.computeBoundingSphere();
@@ -37460,19 +37922,19 @@ function markingBatch(parent, tier2 = "mid") {
         vehicleMarking: true,
         blueprintOmit: true,
         flightHardware: true,
-        labels
+        labels,
       };
       parent.add(mesh);
       return mesh;
-    }
+    },
   };
 }
 function markFleet(root, tier2, index) {
-  const id = `TR-X${String(index + 1).padStart(2, "0")}`, ark = index === 5;
+  const id = `TR-X${String(index + 1).padStart(2, "0")}`,
+    ark = index === 5;
   const hull = [];
   root.traverse((o) => {
-    if (o.isMesh && !o.userData.vehicleMarking && !o.name.includes("nozzle"))
-      hull.push(o);
+    if (o.isMesh && !o.userData.vehicleMarking && !o.name.includes("nozzle")) hull.push(o);
   });
   const b = markingBatch(root, tier2);
   b.project(
@@ -37483,7 +37945,7 @@ function markFleet(root, tier2, index) {
     [0, 0, -1],
     ark ? 47 : 85,
     ark ? 17 : 28,
-    true
+    true,
   );
   b.project(
     "HABITAT / SERVICE",
@@ -37493,7 +37955,7 @@ function markFleet(root, tier2, index) {
     [0, 0, -1],
     ark ? 36 : 54,
     ark ? 8 : 9,
-    true
+    true,
   );
   for (const side of [-1, 1]) {
     b.project(
@@ -37504,7 +37966,7 @@ function markFleet(root, tier2, index) {
       [0, 1, 0],
       ark ? 30 : 110,
       ark ? 10 : 16,
-      true
+      true,
     );
     b.project(
       "TERRAFORMING_PROJECT",
@@ -37514,7 +37976,7 @@ function markFleet(root, tier2, index) {
       [0, 1, 0],
       ark ? 34 : 175,
       ark ? 4 : 9,
-      true
+      true,
     );
   }
   if (ark)
@@ -37527,7 +37989,7 @@ function markFleet(root, tier2, index) {
         [0, 0, -1],
         34,
         13,
-        true
+        true,
       );
     }
   if (!ark)
@@ -37539,7 +38001,7 @@ function markFleet(root, tier2, index) {
       [0, 0, -1],
       43,
       13,
-      true
+      true,
     );
   for (const side of [-1, 1]) {
     b.project(
@@ -37550,7 +38012,7 @@ function markFleet(root, tier2, index) {
       [0, 1, 0],
       ark ? 26 : 55,
       ark ? 5 : 7,
-      true
+      true,
     );
     b.project(
       "RCS / KEEP CLEAR",
@@ -37560,14 +38022,15 @@ function markFleet(root, tier2, index) {
       [0, 1, 0],
       ark ? 34 : 80,
       ark ? 4 : 6,
-      true
+      true,
     );
   }
   b.finish();
   let engine2 = 0;
   root.traverse((o) => {
     if (o.name === "engine-nozzle") {
-      const m = markingBatch(o, tier2), { radius: r, length: l } = o.parent.userData.outlet;
+      const m = markingBatch(o, tier2),
+        { radius: r, length: l } = o.parent.userData.outlet;
       const text = ["I77", "I62", "I63", "I81"][(engine2++ + index) % 4];
       for (const side of [-1, 1])
         m.project(
@@ -37579,7 +38042,7 @@ function markFleet(root, tier2, index) {
           l * 0.25,
           r * 0.5,
           false,
-          0.045
+          0.045,
         );
       m.project(
         text,
@@ -37590,7 +38053,7 @@ function markFleet(root, tier2, index) {
         r * 0.75,
         l * 0.23,
         false,
-        0.045
+        0.045,
       );
       m.finish();
     }
@@ -37598,29 +38061,9 @@ function markFleet(root, tier2, index) {
 }
 function markSurveyor(parent, targets, tier2 = "mid") {
   const b = markingBatch(parent, tier2);
-  b.project(
-    "TR-Q1",
-    targets,
-    [-2.2, 4.79, 0],
-    [-1, 0, 0],
-    [0, 1, 0],
-    1.25,
-    0.28,
-    true,
-    6e-3
-  );
+  b.project("TR-Q1", targets, [-2.2, 4.79, 0], [-1, 0, 0], [0, 1, 0], 1.25, 0.28, true, 6e-3);
   for (const side of [-1, 1]) {
-    b.project(
-      "TR-Q1",
-      targets,
-      [0, 4.18, 1.5],
-      [0, 0, -side],
-      [0, 1, 0],
-      0.7,
-      0.19,
-      true,
-      6e-3
-    );
+    b.project("TR-Q1", targets, [0, 4.18, 1.5], [0, 0, -side], [0, 1, 0], 0.7, 0.19, true, 6e-3);
     b.project(
       "TERRAFORMING_PROJECT",
       targets,
@@ -37630,7 +38073,7 @@ function markSurveyor(parent, targets, tier2 = "mid") {
       0.7,
       0.07,
       true,
-      6e-3
+      6e-3,
     );
   }
   for (const side of [-1, 1])
@@ -37643,41 +38086,33 @@ function markSurveyor(parent, targets, tier2 = "mid") {
       0.6,
       0.065,
       true,
-      6e-3
+      6e-3,
     );
   return b.finish();
 }
 function registerLanderClone(group, registration) {
   const original = "TR-Q1";
-  const marking = group.children.find(child => child.userData.labels?.includes(original));
+  const marking = group.children.find((child) => child.userData.labels?.includes(original));
   if (!marking) return;
   const sourceRow = words.length + words.indexOf(original);
-  const shift = (words.indexOf(registration) - words.indexOf(original)) * ROW / ATLAS_HEIGHT;
+  const shift = ((words.indexOf(registration) - words.indexOf(original)) * ROW) / ATLAS_HEIGHT;
   const geometry = marking.geometry.clone();
   const uv = geometry.attributes.uv;
   for (let i = 0; i < uv.count; i += 3) {
     // All three vertices belong to one stencil. Use the centre to exclude shared row edges.
     const centreY = (uv.getY(i) + uv.getY(i + 1) + uv.getY(i + 2)) / 3;
-    if (Math.floor((1 - centreY) * ATLAS_HEIGHT / ROW) !== sourceRow) continue;
+    if (Math.floor(((1 - centreY) * ATLAS_HEIGHT) / ROW) !== sourceRow) continue;
     for (let j = i; j < i + 3; j++) uv.setY(j, uv.getY(j) - shift);
   }
   marking.geometry = geometry;
-  marking.userData.labels = marking.userData.labels.map(text => text === original ? registration : text);
+  marking.userData.labels = marking.userData.labels.map((text) =>
+    text === original ? registration : text,
+  );
 }
 function markSurveyorEngine(parent, targets, tier2 = "mid") {
   const b = markingBatch(parent, tier2);
   for (const side of [-1, 1])
-    b.project(
-      "I77",
-      targets,
-      [0, 0.69, 0],
-      [side, 0, 0],
-      [0, 1, 0],
-      0.58,
-      0.18,
-      false,
-      4e-3
-    );
+    b.project("I77", targets, [0, 0.69, 0], [side, 0, 0], [0, 1, 0], 0.58, 0.18, false, 4e-3);
   return b.finish();
 }
 function markRover(chassis, targets, tier2, width, length) {
@@ -37692,7 +38127,7 @@ function markRover(chassis, targets, tier2, width, length) {
       length * 0.3,
       0.105,
       true,
-      2e-3
+      2e-3,
     );
     b.project(
       "OBSERVE / SAMPLE",
@@ -37703,7 +38138,7 @@ function markRover(chassis, targets, tier2, width, length) {
       length * 0.3,
       0.048,
       true,
-      2e-3
+      2e-3,
     );
   }
   b.project(
@@ -37715,7 +38150,7 @@ function markRover(chassis, targets, tier2, width, length) {
     width * 0.32,
     0.075,
     true,
-    2e-3
+    2e-3,
   );
   return b.finish();
 }
@@ -37736,108 +38171,171 @@ function unpackModelValues(packed, divisor) {
   return values;
 }
 const createSurveyRamp = (() => {
-// Each manufactured plate nests below the preceding one, including its curbs.
-const PLATE = 2.74, TRAVEL = 2.4, STEP = .018;
-const ease = (value) => {
-  const t = Math.max(0, Math.min(1, value));
-  return t * t * (3 - 2 * t);
-};
+  // Each manufactured plate nests below the preceding one, including its curbs.
+  const PLATE = 2.74,
+    TRAVEL = 2.4,
+    STEP = 0.018;
+  const ease = (value) => {
+    const t = Math.max(0, Math.min(1, value));
+    return t * t * (3 - 2 * t);
+  };
 
-function createSurveyRamp(pivot, dock) {
-  if (!pivot) return null;
-  let sections = pivot.children.filter(child => child.name === "survey-ramp-section");
-  if (!sections.length) {
-    const original = new Group();
-    original.name = "survey-ramp-section";
-    for (const mesh of [...pivot.children]) {
-      if (!dock.rampPlateLength) {
-        // Previous files baked all extended leaves into each material batch,
-        // with the root plate first. Retain its complete triangles and UVs.
-        const old = mesh.geometry, position = old.attributes.position;
-        let count = 0;
-        while (count < position.count && Math.min(position.getZ(count), position.getZ(count + 1), position.getZ(count + 2)) >= -PLATE - .001)
-          count += 3;
-        if (count > 0 && count < position.count) {
-          const compact = new BufferGeometry();
-          for (const [name, attribute] of Object.entries(old.attributes)) {
-            compact.setAttribute(name, new BufferAttribute(attribute.array.slice(0, count * attribute.itemSize), attribute.itemSize, attribute.normalized));
+  function createSurveyRamp(pivot, dock) {
+    if (!pivot) return null;
+    let sections = pivot.children.filter((child) => child.name === "survey-ramp-section");
+    if (!sections.length) {
+      const original = new Group();
+      original.name = "survey-ramp-section";
+      for (const mesh of [...pivot.children]) {
+        if (!dock.rampPlateLength) {
+          // Previous files baked all extended leaves into each material batch,
+          // with the root plate first. Retain its complete triangles and UVs.
+          const old = mesh.geometry,
+            position = old.attributes.position;
+          let count = 0;
+          while (
+            count < position.count &&
+            Math.min(position.getZ(count), position.getZ(count + 1), position.getZ(count + 2)) >=
+              -PLATE - 0.001
+          )
+            count += 3;
+          if (count > 0 && count < position.count) {
+            const compact = new BufferGeometry();
+            for (const [name, attribute] of Object.entries(old.attributes)) {
+              compact.setAttribute(
+                name,
+                new BufferAttribute(
+                  attribute.array.slice(0, count * attribute.itemSize),
+                  attribute.itemSize,
+                  attribute.normalized,
+                ),
+              );
+            }
+            mesh.geometry = compact;
+            old.dispose();
           }
-          mesh.geometry = compact;
-          old.dispose();
         }
+        original.add(mesh);
       }
-      original.add(mesh);
+      pivot.add(original);
+      sections = [original];
     }
-    pivot.add(original);
-    sections = [original];
+
+    const nominalRun = dock.hatchZ - dock.entryZ;
+    let lastProgress, lastAngle, lastRun, lastRoll, lastDrawer;
+    function pose(
+      progress,
+      angle = dock.openAngle,
+      run = nominalRun,
+      roll = dock.crossRoll ?? 0,
+      drawer = false,
+    ) {
+      const p = Math.max(0, Math.min(1, progress));
+      if (
+        p === lastProgress &&
+        angle === lastAngle &&
+        run === lastRun &&
+        roll === lastRoll &&
+        drawer === lastDrawer
+      )
+        return;
+      lastProgress = p;
+      lastAngle = angle;
+      lastRun = run;
+      lastRoll = roll;
+      lastDrawer = drawer;
+      const fold = drawer ? ease((p - 0.36) / 0.28) : ease(p / 0.48);
+      const slide = drawer ? ease((p - 0.64) / 0.36) : ease((p - 0.52) / 0.48);
+      const first = drawer ? PLATE * (1 - ease(p / 0.36)) : 0;
+      const raise = drawer ? -0.16 * (1 - fold) : 0;
+      const targetLength = run / Math.cos(angle);
+      const count = Math.max(1, Math.ceil((targetLength - PLATE) / TRAVEL));
+      while (sections.length <= count) {
+        const plate = sections[0].clone();
+        pivot.add(plate);
+        sections.push(plate);
+      }
+      const step = Math.max(0, targetLength - PLATE) / count;
+      // A global Z rotation cross-levels the toe after the X pitch rotates.
+      pivot.rotation.set(
+        (drawer ? 0 : Math.PI / 2) * (1 - fold) + angle * fold,
+        0,
+        roll * fold,
+        "ZXY",
+      );
+      for (let i = 0; i < sections.length; i++) {
+        sections[i].visible = i <= count;
+        sections[i].position.set(0, raise - STEP * i, first - i * step * slide);
+      }
+    }
+
+    function height(x, z, angle = dock.openAngle, run = nominalRun, roll = dock.crossRoll ?? 0) {
+      const length = run / Math.cos(angle);
+      const count = Math.max(1, Math.ceil((length - PLATE) / TRAVEL));
+      const step = Math.max(0, length - PLATE) / count;
+      const d = dock.hatchZ - z;
+      let plate = 0;
+      while (
+        plate < count &&
+        d > (PLATE + step * plate) * Math.cos(angle) + STEP * plate * Math.sin(angle)
+      )
+        plate++;
+      return (
+        dock.floorY +
+        x * Math.tan(roll) +
+        (d * Math.tan(angle) - (STEP * plate) / Math.cos(angle)) / Math.cos(roll)
+      );
+    }
+
+    return { pose, height };
   }
 
-  const nominalRun = dock.hatchZ - dock.entryZ;
-  let lastProgress, lastAngle, lastRun, lastRoll, lastDrawer;
-  function pose(progress, angle = dock.openAngle, run = nominalRun, roll = dock.crossRoll ?? 0, drawer = false) {
-    const p = Math.max(0, Math.min(1, progress));
-    if (p === lastProgress && angle === lastAngle && run === lastRun && roll === lastRoll && drawer === lastDrawer) return;
-    lastProgress = p; lastAngle = angle; lastRun = run; lastRoll = roll; lastDrawer = drawer;
-    const fold = drawer ? ease((p - .36) / .28) : ease(p / .48);
-    const slide = drawer ? ease((p - .64) / .36) : ease((p - .52) / .48);
-    const first = drawer ? PLATE * (1 - ease(p / .36)) : 0;
-    const raise = drawer ? -.16 * (1 - fold) : 0;
-    const targetLength = run / Math.cos(angle);
-    const count = Math.max(1, Math.ceil((targetLength - PLATE) / TRAVEL));
-    while (sections.length <= count) {
-      const plate = sections[0].clone();
-      pivot.add(plate);
-      sections.push(plate);
-    }
-    const step = Math.max(0, targetLength - PLATE) / count;
-    // A global Z rotation cross-levels the toe after the X pitch rotates.
-    pivot.rotation.set((drawer ? 0 : Math.PI / 2) * (1 - fold) + angle * fold, 0, roll * fold, "ZXY");
-    for (let i = 0; i < sections.length; i++) {
-      sections[i].visible = i <= count;
-      sections[i].position.set(0, raise - STEP * i, first - i * step * slide);
-    }
-  }
-
-  function height(x, z, angle = dock.openAngle, run = nominalRun, roll = dock.crossRoll ?? 0) {
-    const length = run / Math.cos(angle);
-    const count = Math.max(1, Math.ceil((length - PLATE) / TRAVEL));
-    const step = Math.max(0, length - PLATE) / count;
-    const d = dock.hatchZ - z;
-    let plate = 0;
-    while (plate < count && d > (PLATE + step * plate) * Math.cos(angle) + STEP * plate * Math.sin(angle)) plate++;
-    return dock.floorY + x * Math.tan(roll) + (d * Math.tan(angle) - STEP * plate / Math.cos(angle)) / Math.cos(roll);
-  }
-
-  return { pose, height };
-}
-
-return createSurveyRamp;
+  return createSurveyRamp;
 })();
 
 // Packed survey geometry keeps the two end faces of each folded cassette
 // together. Identify them by their opposite winding and the formed edge,
 // so the coating stops at the actual joint, including on older model files.
 function coatSurveyPanels(geometry) {
-  const p = geometry.attributes.position, n = geometry.attributes.normal;
+  const p = geometry.attributes.position,
+    n = geometry.attributes.normal;
   if (geometry.index || !p || !n) return false;
-  const xyz = p.array, nx = n.array;
-  const same = (a, b) => xyz[a] === xyz[b] && xyz[a + 1] === xyz[b + 1] && xyz[a + 2] === xyz[b + 2];
-  let values, tiles = 0;
+  const xyz = p.array,
+    nx = n.array;
+  const same = (a, b) =>
+    xyz[a] === xyz[b] && xyz[a + 1] === xyz[b + 1] && xyz[a + 2] === xyz[b + 2];
+  let values,
+    tiles = 0;
   for (let i = 0; i + 179 < xyz.length; i += 9) {
-    if (xyz[i + 1] < 4.1 || !same(i, i + 9) || !same(i + 3, i + 15) ||
-        !same(i + 18, i + 27) || !same(i + 24, i + 30)) continue;
-    const depth = Math.hypot(xyz[i] - xyz[i + 18], xyz[i + 1] - xyz[i + 19], xyz[i + 2] - xyz[i + 20]);
+    if (
+      xyz[i + 1] < 4.1 ||
+      !same(i, i + 9) ||
+      !same(i + 3, i + 15) ||
+      !same(i + 18, i + 27) ||
+      !same(i + 24, i + 30)
+    )
+      continue;
+    const depth = Math.hypot(
+      xyz[i] - xyz[i + 18],
+      xyz[i + 1] - xyz[i + 19],
+      xyz[i + 2] - xyz[i + 20],
+    );
     const opposed = nx[i] * nx[i + 18] + nx[i + 1] * nx[i + 19] + nx[i + 2] * nx[i + 20];
-    if (depth < .003 || depth > .11 || opposed > -.93) continue;
+    if (depth < 0.003 || depth > 0.11 || opposed > -0.93) continue;
     if (!values) values = new Uint8Array(xyz.length).fill(255);
-    const x = (xyz[i + 18] + xyz[i + 24]) * .5, y = (xyz[i + 19] + xyz[i + 25]) * .5;
-    const z = (xyz[i + 20] + xyz[i + 26]) * .5;
-    const lot = Math.abs(Math.round(x * 7) * 17 + Math.round(y * 6) * 11 + Math.round(z * 9) * 13) % 17;
+    const x = (xyz[i + 18] + xyz[i + 24]) * 0.5,
+      y = (xyz[i + 19] + xyz[i + 25]) * 0.5;
+    const z = (xyz[i + 20] + xyz[i + 26]) * 0.5;
+    const lot =
+      Math.abs(Math.round(x * 7) * 17 + Math.round(y * 6) * 11 + Math.round(z * 9) * 13) % 17;
     // H1: neutral matte white coat. A few replacement covers come from a greyer
     // coating lot. The recessed return collects more fines than the face.
-    const face = lot < 3 ? [.88, .885, .89] : [.975 - lot * .006, .975 - lot * .006, .975 - lot * .006];
+    const face =
+      lot < 3
+        ? [0.88, 0.885, 0.89]
+        : [0.975 - lot * 0.006, 0.975 - lot * 0.006, 0.975 - lot * 0.006];
     for (let j = 0; j < 60; j++) {
-      const edge = j < 6 || (j >= 12 && j < 36) ? .73 : j >= 36 ? .92 : 1;
+      const edge = j < 6 || (j >= 12 && j < 36) ? 0.73 : j >= 36 ? 0.92 : 1;
       for (let c = 0; c < 3; c++) values[i + j * 3 + c] = Math.round(255 * face[c] * edge);
     }
     tiles++;
@@ -37854,21 +38352,33 @@ function coatSurveyPanels(geometry) {
 function coatRoverCovers(geometry) {
   const p = geometry.attributes.position;
   let pigment;
-  for (let i=0; i<p.count; i++) {
-    const x=p.getX(i), y=p.getY(i), z=p.getZ(i), ax=Math.abs(x);
-    const lid = Math.abs(y-.215)<.018 && Math.abs(ax-.273)<.191 && Math.abs(z-.059)<.241;
-    const side = Math.abs(ax-.637)<.047 && Math.abs(y-.025)<.115 && Math.min(Math.abs(z+.255),Math.abs(z-.608))<.176;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i),
+      y = p.getY(i),
+      z = p.getZ(i),
+      ax = Math.abs(x);
+    const lid =
+      Math.abs(y - 0.215) < 0.018 && Math.abs(ax - 0.273) < 0.191 && Math.abs(z - 0.059) < 0.241;
+    const side =
+      Math.abs(ax - 0.637) < 0.047 &&
+      Math.abs(y - 0.025) < 0.115 &&
+      Math.min(Math.abs(z + 0.255), Math.abs(z - 0.608)) < 0.176;
     if (!lid && !side) continue;
     if (!pigment) pigment = new Uint8Array(p.count * 3).fill(255);
-    const rim = lid ? Math.max(Math.abs(ax-.273)/.186,Math.abs(z-.059)/.235) :
-      Math.max(Math.min(Math.abs(z+.255),Math.abs(z-.608))/.170,Math.abs(y-.025)/.108);
-    const burnish = Math.min(1,Math.max(0,(rim-.74)/.24));
-    const cool = lid ? x<0 : z>0;
-    const face = cool ? [.86,.865,.87] : [.97,.97,.965];
-    for (let c=0;c<3;c++) pigment[3*i+c]=255*(face[c]*(1-burnish)+[.62,.62,.62][c]*burnish);
+    const rim = lid
+      ? Math.max(Math.abs(ax - 0.273) / 0.186, Math.abs(z - 0.059) / 0.235)
+      : Math.max(
+          Math.min(Math.abs(z + 0.255), Math.abs(z - 0.608)) / 0.17,
+          Math.abs(y - 0.025) / 0.108,
+        );
+    const burnish = Math.min(1, Math.max(0, (rim - 0.74) / 0.24));
+    const cool = lid ? x < 0 : z > 0;
+    const face = cool ? [0.86, 0.865, 0.87] : [0.97, 0.97, 0.965];
+    for (let c = 0; c < 3; c++)
+      pigment[3 * i + c] = 255 * (face[c] * (1 - burnish) + [0.62, 0.62, 0.62][c] * burnish);
   }
   if (!pigment) return false;
-  geometry.setAttribute("color", new BufferAttribute(pigment,3,true));
+  geometry.setAttribute("color", new BufferAttribute(pigment, 3, true));
   return true;
 }
 
@@ -37876,105 +38386,129 @@ const rampFinishes = new Map();
 function surveyRampFinish(tier = "mid") {
   if (rampFinishes.has(tier)) return rampFinishes.get(tier);
   const size = tier === "low" ? 64 : tier === "high" ? 256 : 128;
-  const color = new Uint8Array(size * size * 4), surface = new Uint8Array(color.length);
-  const ease = (a,b,v) => { const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t); };
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const u = (x + .5) / size, v = (y + .5) / size;
-    const across = (u - .5) * 3.14, along = v * 2.74;
-    // The 0.285 m wheels follow two 0.69 m half-track paths. Exposed
-    // anti-slip teeth polish across the direction of travel; the valleys stay dark.
-    const lane = 1 - ease(.092, .165, Math.abs(Math.abs(across) - .69));
-    const roll = Math.sin(2*Math.PI*(along/0.124 + .24*Math.abs(across)));
-    const tooth = ease(.10,.78,roll);
-    const grain = .5 + .5 * Math.sin(291*across + 3*Math.sin(11*along));
-    const pass = .74 + .26*Math.sin(7*along + 2*Math.sin(14*across));
-    const wear = lane * pass * (.35 + .65*tooth);
-    const zone = ease(.018,.13,along) * (1-ease(2.60,2.735,along));
-    const grip = (1-ease(1.21,1.43,Math.abs(across))) * zone;
-    const tone = .44 + grip * (.05*tooth + wear*(.29 + .13*grain));
-    const i = (y*size+x)*4;
-    color[i]=255*tone; color[i+1]=255*(tone+.017*wear*zone);color[i+2]=255*(tone+.023*wear*zone);color[i+3]=255;
-    surface[i]=255*(.42 + grip*(.20*tooth-.06*wear));surface[i+1]=255*(.96-grip*wear*.48);surface[i+2]=0;surface[i+3]=255;
-  }
-  const tex = (bytes) => {
-    const map = new DataTexture(bytes,size,size);map.magFilter=LinearFilter;
-    map.minFilter=LinearMipmapLinearFilter;map.generateMipmaps=true;map.needsUpdate=true;
-    map.anisotropy=tier==="high"?4:2;return map;
+  const color = new Uint8Array(size * size * 4),
+    surface = new Uint8Array(color.length);
+  const ease = (a, b, v) => {
+    const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
+    return t * t * (3 - 2 * t);
   };
-  const maps={color:tex(color),surface:tex(surface)};rampFinishes.set(tier,maps);return maps;
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const u = (x + 0.5) / size,
+        v = (y + 0.5) / size;
+      const across = (u - 0.5) * 3.14,
+        along = v * 2.74;
+      // The 0.285 m wheels follow two 0.69 m half-track paths. Exposed
+      // anti-slip teeth polish across the direction of travel; the valleys stay dark.
+      const lane = 1 - ease(0.092, 0.165, Math.abs(Math.abs(across) - 0.69));
+      const roll = Math.sin(2 * Math.PI * (along / 0.124 + 0.24 * Math.abs(across)));
+      const tooth = ease(0.1, 0.78, roll);
+      const grain = 0.5 + 0.5 * Math.sin(291 * across + 3 * Math.sin(11 * along));
+      const pass = 0.74 + 0.26 * Math.sin(7 * along + 2 * Math.sin(14 * across));
+      const wear = lane * pass * (0.35 + 0.65 * tooth);
+      const zone = ease(0.018, 0.13, along) * (1 - ease(2.6, 2.735, along));
+      const grip = (1 - ease(1.21, 1.43, Math.abs(across))) * zone;
+      const tone = 0.44 + grip * (0.05 * tooth + wear * (0.29 + 0.13 * grain));
+      const i = (y * size + x) * 4;
+      color[i] = 255 * tone;
+      color[i + 1] = 255 * (tone + 0.017 * wear * zone);
+      color[i + 2] = 255 * (tone + 0.023 * wear * zone);
+      color[i + 3] = 255;
+      surface[i] = 255 * (0.42 + grip * (0.2 * tooth - 0.06 * wear));
+      surface[i + 1] = 255 * (0.96 - grip * wear * 0.48);
+      surface[i + 2] = 0;
+      surface[i + 3] = 255;
+    }
+  const tex = (bytes) => {
+    const map = new DataTexture(bytes, size, size);
+    map.magFilter = LinearFilter;
+    map.minFilter = LinearMipmapLinearFilter;
+    map.generateMipmaps = true;
+    map.needsUpdate = true;
+    map.anisotropy = tier === "high" ? 4 : 2;
+    return map;
+  };
+  const maps = { color: tex(color), surface: tex(surface) };
+  rampFinishes.set(tier, maps);
+  return maps;
 }
 
 // Only the upward rolling surface is worked. The underside and the curb
 // sample a quiet corner even when the complete ramp rotates into its hatch.
 function surveyRampUV(geometry) {
-  const p=geometry.attributes.position,n=geometry.attributes.normal,uv=new Float32Array(p.count*2);
-  for(let i=0;i<p.count;i++) if(n.getY(i)>.80){
-    uv[2*i]=.5+p.getX(i)/3.14;uv[2*i+1]=-p.getZ(i)/2.74;
-  }
-  geometry.setAttribute("uv",new BufferAttribute(uv,2));
+  const p = geometry.attributes.position,
+    n = geometry.attributes.normal,
+    uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++)
+    if (n.getY(i) > 0.8) {
+      uv[2 * i] = 0.5 + p.getX(i) / 3.14;
+      uv[2 * i + 1] = -p.getZ(i) / 2.74;
+    }
+  geometry.setAttribute("uv", new BufferAttribute(uv, 2));
   return geometry;
 }
 
 function finishPackedRamp(mesh, tier) {
-  const m=mesh.material, maps=surveyRampFinish(tier);
+  const m = mesh.material,
+    maps = surveyRampFinish(tier);
   surveyRampUV(mesh.geometry);
-  m.map=maps.color; m.color.multiplyScalar(1/.44);m.roughness=.84;m.roughnessMap=maps.surface;
-  m.bumpMap=tier==="low"?null:maps.surface;m.bumpScale=.0022;
-  m.userData.rollingSurface=true;
+  m.map = maps.color;
+  m.color.multiplyScalar(1 / 0.44);
+  m.roughness = 0.84;
+  m.roughnessMap = maps.surface;
+  m.bumpMap = tier === "low" ? null : maps.surface;
+  m.bumpScale = 0.0022;
+  m.userData.rollingSurface = true;
 }
 
 // The wheel casting rotates around local X. Fines collect in the recess,
- // while crown contact and machining bands remain fixed to the hardware.
+// while crown contact and machining bands remain fixed to the hardware.
 function coatSurveyWheel(mesh, wheelRadius, front, rim) {
   const p = mesh.geometry.getAttribute("position");
   const pigment = new Uint8Array(p.count * 3);
   for (let i = 0; i < p.count; i++) {
     const radius = Math.hypot(p.getY(i), p.getZ(i)) / wheelRadius;
-    const drum = MathUtils.smoothstep(radius, .76, .88);
-    const crown = MathUtils.smoothstep(radius, .92, .995);
-    const fines = drum * (1 - crown) * (front ? 1 : .78);
-    const turn = rim ? Math.sin(radius * 95) * .025 : 0;
-    const metal = .90 + .10*crown + turn;
-    pigment[i*3] = 255*Math.min(1,metal - fines*.14);
-    pigment[i*3+1] = 255*Math.min(1,metal - fines*.25);
-    pigment[i*3+2] = 255*Math.min(1,metal - fines*.35);
+    const drum = MathUtils.smoothstep(radius, 0.76, 0.88);
+    const crown = MathUtils.smoothstep(radius, 0.92, 0.995);
+    const fines = drum * (1 - crown) * (front ? 1 : 0.78);
+    const turn = rim ? Math.sin(radius * 95) * 0.025 : 0;
+    const metal = 0.9 + 0.1 * crown + turn;
+    pigment[i * 3] = 255 * Math.min(1, metal - fines * 0.14);
+    pigment[i * 3 + 1] = 255 * Math.min(1, metal - fines * 0.25);
+    pigment[i * 3 + 2] = 255 * Math.min(1, metal - fines * 0.35);
   }
   mesh.geometry.setAttribute("color", new BufferAttribute(pigment, 3, true));
   mesh.material.vertexColors = true;
-  mesh.material.roughness = Math.max(.38, mesh.material.roughness * (rim ? .86 : .94));
+  mesh.material.roughness = Math.max(0.38, mesh.material.roughness * (rim ? 0.86 : 0.94));
 }
-
 
 function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
   const site = models[tier2].site;
-  const group = new Group(), wheels = /* @__PURE__ */ new Map(), jointParts = /* @__PURE__ */ new Map(), jointBatches = /* @__PURE__ */ new Map(), meshes = [];
+  const group = new Group(),
+    wheels = /* @__PURE__ */ new Map(),
+    jointParts = /* @__PURE__ */ new Map(),
+    jointBatches = /* @__PURE__ */ new Map(),
+    meshes = [];
   const rigSpec = kind === "rover" ? models[tier2].roverRig : null;
   const wheelRadius = rigSpec?.wheelRadius ?? 0.29;
   // New settlement vehicles share all geometry. Only the flown probe has a residue film.
   const cleanShellMaterials = new Map();
   const wheelRest = [];
-  let lastDistance = 0, lastHeading = null;
+  let lastDistance = 0,
+    lastHeading = null;
   for (const b of models[tier2][kind]) {
-    const p = new Int16Array(decodeModelBytes(b.p).buffer), n = new Int8Array(decodeModelBytes(b.n).buffer);
+    const p = new Int16Array(decodeModelBytes(b.p).buffer),
+      n = new Int8Array(decodeModelBytes(b.n).buffer);
     const g = new BufferGeometry();
-    g.setAttribute(
-      "position",
-      new BufferAttribute(unpackModelValues(p, 2e3), 3)
-    );
-    g.setAttribute(
-      "normal",
-      new BufferAttribute(unpackModelValues(n, 127), 3)
-    );
+    g.setAttribute("position", new BufferAttribute(unpackModelValues(p, 2e3), 3));
+    g.setAttribute("normal", new BufferAttribute(unpackModelValues(n, 127), 3));
     if (kind === "rover") h2DropRoverGrille(g, b);
-    const m = new Mesh(
-      aerospaceUV(g, 0.85),
-      sourceMaterial(h1SurveyBatch(b, kind), tier2)
-    );
+    const m = new Mesh(aerospaceUV(g, 0.85), sourceMaterial(h1SurveyBatch(b, kind), tier2));
     if (kind === "rover" && b.part >= 0 && b.part < 6 && b.profile === "aluminum")
-      coatSurveyWheel(m, wheelRadius, b.part < 2, b.rgb[0] > .20);
-    if (kind === "rover" && b.part >= 0 && b.part < 6 && b.profile === "aluminum" && b.rgb[0] < .2)
+      coatSurveyWheel(m, wheelRadius, b.part < 2, b.rgb[0] > 0.2);
+    if (kind === "rover" && b.part >= 0 && b.part < 6 && b.profile === "aluminum" && b.rgb[0] < 0.2)
       h2NiTiTread(m, wheelRadius, tier2);
-    if (kind === "rover" && b.part === -1 && b.profile === "white" && b.rgb[0] > .7)
+    if (kind === "rover" && b.part === -1 && b.profile === "white" && b.rgb[0] > 0.7)
       m.material.vertexColors = coatRoverCovers(g);
     if (kind === "lander" && b.part === -1 && b.profile === "steel")
       m.material.vertexColors = coatSurveyNozzles(g, BufferAttribute);
@@ -37987,7 +38521,9 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
     if (b.part >= 200 && b.jointMatrix) {
       if (!jointParts.has(b.part)) {
         const pivot = new Group();
-        new Matrix4().fromArray(b.jointMatrix).decompose(pivot.position, pivot.quaternion, pivot.scale);
+        new Matrix4()
+          .fromArray(b.jointMatrix)
+          .decompose(pivot.position, pivot.quaternion, pivot.scale);
         jointParts.set(b.part, pivot);
       }
       const key2 = JSON.stringify([b.rgb, b.profile, b.p, b.n]);
@@ -37995,7 +38531,7 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
         jointBatches.set(key2, {
           geometry: m.geometry,
           material: m.material,
-          entries: []
+          entries: [],
         });
       else {
         m.geometry.dispose();
@@ -38013,7 +38549,10 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
         group.add(pivot);
       }
       wheels.get(b.part).add(m);
-      if (m.userData.h2Cleats) { wheels.get(b.part).add(m.userData.h2Cleats); meshes.push(m.userData.h2Cleats); }
+      if (m.userData.h2Cleats) {
+        wheels.get(b.part).add(m.userData.h2Cleats);
+        meshes.push(m.userData.h2Cleats);
+      }
     } else group.add(m);
   }
   const suspensions = (rigSpec?.suspensions ?? []).map((spec) => {
@@ -38027,7 +38566,7 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
       barrelEnd: new Vector3(),
       rodStart: new Vector3(),
       linkLength: spec.linkLength,
-      side: spec.side
+      side: spec.side,
     };
     for (const [role, id] of Object.entries(spec.parts)) {
       rig[role] = jointParts.get(id);
@@ -38036,7 +38575,7 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
     }
     return rig;
   });
-  const landingLegs = (kind === "lander" ? models[tier2].landerRig ?? [] : []).map((spec) => {
+  const landingLegs = (kind === "lander" ? (models[tier2].landerRig ?? []) : []).map((spec) => {
     const leg = {
       shoulder: spec.shoulder,
       foot: spec.foot,
@@ -38047,7 +38586,7 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
       padRotation: new Quaternion().fromArray(spec.padRotation),
       stowPadRotation: new Quaternion().fromArray(spec.stowPadRotation),
       actuatorAnchor: new Vector3().fromArray(spec.actuatorAnchor),
-      poseFoot: [0, 0, 0]
+      poseFoot: [0, 0, 0],
     };
     for (const name of [
       "a",
@@ -38058,7 +38597,7 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
       "braceB",
       "actuatorTip",
       "actuatorEnd",
-      "actuatorStart"
+      "actuatorStart",
     ])
       leg[name] = new Vector3();
     for (const [role, id] of Object.entries(spec.parts)) {
@@ -38068,17 +38607,15 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
     }
     return leg;
   });
-  let landingAltitude = NaN, landingMilliseconds = NaN, landingDrop = 0;
+  let landingAltitude = NaN,
+    landingMilliseconds = NaN,
+    landingDrop = 0;
   for (const [id, wheel] of wheels) {
     if (id >= 100) continue;
     wheelRest[id] = wheel.position.clone();
   }
   for (const batch of jointBatches.values()) {
-    batch.instance = new InstancedMesh(
-      batch.geometry,
-      batch.material,
-      batch.entries.length
-    );
+    batch.instance = new InstancedMesh(batch.geometry, batch.material, batch.entries.length);
     batch.instance.name = "articulated-suspension-members";
     batch.instance.castShadow = batch.instance.receiveShadow = true;
     batch.instance.frustumCulled = false;
@@ -38122,23 +38659,27 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
         }
         mesh.material = cleanShellMaterials.get(flownMaterial);
       }
-      const copyRamp = createSurveyRamp(copy.children[group.children.indexOf(rampPivot)], site.dock);
-      const parts = new Map(
-        Array.from(jointParts.values(), (part) => [part, part.clone()])
+      const copyRamp = createSurveyRamp(
+        copy.children[group.children.indexOf(rampPivot)],
+        site.dock,
       );
-      const legs = landingLegs.map(
-        (leg) => Object.fromEntries(
+      const parts = new Map(Array.from(jointParts.values(), (part) => [part, part.clone()]));
+      const legs = landingLegs.map((leg) =>
+        Object.fromEntries(
           Object.entries(leg).map(([key2, value]) => [
             key2,
-            parts.get(value) ?? (Array.isArray(value) ? value.slice() : value?.clone ? value.clone() : value)
-          ])
-        )
+            parts.get(value) ??
+              (Array.isArray(value) ? value.slice() : value?.clone ? value.clone() : value),
+          ]),
+        ),
       );
       const batches = Array.from(jointBatches.values(), (batch) => ({
         instance: copy.children[group.children.indexOf(batch.instance)],
-        entries: batch.entries.map((part) => parts.get(part))
+        entries: batch.entries.map((part) => parts.get(part)),
       }));
-      const up = new Vector3(0, 1, 0), normal = new Vector3(), padRotation = new Quaternion();
+      const up = new Vector3(0, 1, 0),
+        normal = new Vector3(),
+        padRotation = new Quaternion();
       let bodyDropLimit = 0.11;
       for (const mesh of copy.children) {
         if (!mesh.isMesh || mesh.isInstancedMesh) continue;
@@ -38149,19 +38690,23 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
           normal.fromBufferAttribute(positions, i).applyMatrix4(mesh.matrix);
           bodyDropLimit = Math.min(
             bodyDropLimit,
-            ground + normal.y - heightAt(x + normal.x, z + normal.z) - 5e-3
+            ground + normal.y - heightAt(x + normal.x, z + normal.z) - 5e-3,
           );
         }
       }
       bodyDropLimit = Math.max(0, bodyDropLimit);
       for (const leg of legs) {
-        const wx = x + leg.deployedFoot[0], wz = z + leg.deployedFoot[2], sample = 0.35;
+        const wx = x + leg.deployedFoot[0],
+          wz = z + leg.deployedFoot[2],
+          sample = 0.35;
         leg.deployedFoot[1] = heightAt(wx, wz) - ground + 0.16;
-        normal.set(
-          (heightAt(wx - sample, wz) - heightAt(wx + sample, wz)) / (2 * sample),
-          1,
-          (heightAt(wx, wz - sample) - heightAt(wx, wz + sample)) / (2 * sample)
-        ).normalize();
+        normal
+          .set(
+            (heightAt(wx - sample, wz) - heightAt(wx + sample, wz)) / (2 * sample),
+            1,
+            (heightAt(wx, wz - sample) - heightAt(wx, wz + sample)) / (2 * sample),
+          )
+          .normalize();
         const tilt = Math.acos(MathUtils.clamp(normal.y, -1, 1));
         padRotation.setFromUnitVectors(up, normal);
         leg.padRotation.identity().slerp(padRotation, tilt > 0.28 ? 0.28 / tilt : 1);
@@ -38184,7 +38729,9 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
         group: copy,
         setRamp: copyRamp?.pose,
         rampHeight: copyRamp?.height,
-        get legRevision() { return legRevision; },
+        get legRevision() {
+          return legRevision;
+        },
         // A mobile clone keeps its packed links but can choose new foot heights
         // as it crosses terrain. Landing normals at its original site are retained.
         setMobileFeet(heights, normals) {
@@ -38203,15 +38750,10 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
         },
         setLandingContact(altitude = 0, milliseconds = null) {
           if (!legs.length) return 0;
-          if (altitude === lastAltitude && milliseconds === lastMilliseconds)
-            return lastDrop;
+          if (altitude === lastAltitude && milliseconds === lastMilliseconds) return lastDrop;
           lastAltitude = altitude;
           lastMilliseconds = milliseconds;
-          const unconstrainedDrop = poseLandingContact(
-            legs,
-            altitude,
-            milliseconds,
-          );
+          const unconstrainedDrop = poseLandingContact(legs, altitude, milliseconds);
           lastDrop = Math.min(bodyDropLimit, unconstrainedDrop);
           if (unconstrainedDrop > lastDrop) {
             // The joints can take a small load without moving a low hull into
@@ -38225,45 +38767,44 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
           return lastDrop;
         },
         bodyDropLimit,
-        landingSnapshot: () => legs.map((leg) => ({
-          contact: !!leg.terrainContact,
-          compression: leg.contactCompression ?? 0,
-          foot: leg.c.toArray(),
-          target: leg.deployedFoot.slice(),
-          upperLength: leg.a.distanceTo(leg.b),
-          expectedUpperLength: leg.upperLength
-        }))
+        landingSnapshot: () =>
+          legs.map((leg) => ({
+            contact: !!leg.terrainContact,
+            compression: leg.contactCompression ?? 0,
+            foot: leg.c.toArray(),
+            target: leg.deployedFoot.slice(),
+            upperLength: leg.a.distanceTo(leg.b),
+            expectedUpperLength: leg.upperLength,
+          })),
       };
     },
     kinematicsSnapshot: () => ({
-      suspensionInstances: Array.from(jointBatches.values()).map(
-        (batch) => batch.entries.length
-      ),
+      suspensionInstances: Array.from(jointBatches.values()).map((batch) => batch.entries.length),
       suspensionLinks: suspensions.map((rig) => ({
         upper: rig.anchor.distanceTo(rig.elbow),
         lower: rig.elbow.distanceTo(rig.hub),
-        expected: rig.linkLength
+        expected: rig.linkLength,
       })),
       landingLinks: landingLegs.map((leg) => ({
         upper: leg.a.distanceTo(leg.b),
-        expected: leg.upperLength
-      }))
+        expected: leg.upperLength,
+      })),
     }),
     setLandingContact(altitude = 0, milliseconds = null) {
       if (!landingLegs.length) return 0;
-      if (altitude === landingAltitude && milliseconds === landingMilliseconds)
-        return landingDrop;
+      if (altitude === landingAltitude && milliseconds === landingMilliseconds) return landingDrop;
       landingAltitude = altitude;
       landingMilliseconds = milliseconds;
       landingDrop = poseLandingContact(landingLegs, altitude, milliseconds);
       updateJoints();
       return landingDrop;
     },
-    landingSnapshot: () => landingLegs.map((leg) => ({
-      contact: !!leg.terrainContact,
-      compression: leg.contactCompression ?? 0,
-      foot: leg.c.toArray()
-    })),
+    landingSnapshot: () =>
+      landingLegs.map((leg) => ({
+        contact: !!leg.terrainContact,
+        compression: leg.contactCompression ?? 0,
+        foot: leg.c.toArray(),
+      })),
     wheelTravel: rigSpec?.travel ?? 0.24,
     wheelRest,
     setWheelOffsets(offsets) {
@@ -38272,20 +38813,20 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
         const wheel = wheels.get(i);
         wheel.position.y = wheelRest[i].y + offsets[i];
       }
-      for (const rig of suspensions)
-        solveSuspension(rig, wheels.get(rig.wheel).position.y);
+      for (const rig of suspensions) solveSuspension(rig, wheels.get(rig.wheel).position.y);
       updateJoints();
     },
-    wheelSnapshot: () => wheelRest.map((rest, id) => ({
-      position: wheels.get(id).position.toArray(),
-      rotation: wheels.get(id).rotation.x,
-      offset: wheels.get(id).position.y - rest.y
-    })),
+    wheelSnapshot: () =>
+      wheelRest.map((rest, id) => ({
+        position: wheels.get(id).position.toArray(),
+        rotation: wheels.get(id).rotation.x,
+        offset: wheels.get(id).position.y - rest.y,
+      })),
     spin(distance, heading = 0, reset = false) {
-      const yaw = lastHeading === null || reset ? 0 : Math.atan2(
-        Math.sin(heading - lastHeading),
-        Math.cos(heading - lastHeading)
-      );
+      const yaw =
+        lastHeading === null || reset
+          ? 0
+          : Math.atan2(Math.sin(heading - lastHeading), Math.cos(heading - lastHeading));
       const travelled = reset ? 0 : distance - lastDistance;
       for (const [id, w] of wheels) {
         if (id >= 100) continue;
@@ -38293,7 +38834,7 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
       }
       lastDistance = distance;
       lastHeading = heading;
-    }
+    },
   };
 }
 
@@ -38304,7 +38845,7 @@ function createUplink(lander) {
   const anchor = lander.localToWorld(new Vector3(0, 0, -0.3));
   const ray = new Raycaster(
     new Vector3(anchor.x, bounds.max.y + 1, anchor.z),
-    new Vector3(0, -1, 0)
+    new Vector3(0, -1, 0),
   );
   const contact = ray.intersectObject(lander, true).find((hit) => hit.object.isMesh);
   if (!contact) throw new Error("Uplink mounting surface is missing");
@@ -38317,23 +38858,17 @@ function createUplink(lander) {
   const metal = new MeshStandardMaterial({
     color: 9213594,
     roughness: 0.6,
-    metalness: 0.75
+    metalness: 0.75,
   });
   const dark = new MeshStandardMaterial({
     color: 2370352,
     roughness: 0.8,
-    metalness: 0.3
+    metalness: 0.3,
   });
-  const flange = new Mesh(
-    new CylinderGeometry(0.34, 0.38, 0.1, 16),
-    metal
-  );
+  const flange = new Mesh(new CylinderGeometry(0.34, 0.38, 0.1, 16), metal);
   flange.position.y = 0.04;
   root.add(flange);
-  const pedestal = new Mesh(
-    new CylinderGeometry(0.16, 0.23, 0.5, 12),
-    dark
-  );
+  const pedestal = new Mesh(new CylinderGeometry(0.16, 0.23, 0.5, 12), dark);
   pedestal.position.y = 0.25;
   root.add(pedestal);
   const gimbal = new Group();
@@ -38343,22 +38878,16 @@ function createUplink(lander) {
   root.add(bearing);
   root.add(gimbal);
   const profile = Array.from({ length: 13 }, (_, i) => {
-    const r = i / 12 * 0.66;
+    const r = (i / 12) * 0.66;
     return new Vector2(r, 0.34 * r * r);
   });
   const dish = new Mesh(new LatheGeometry(profile, 32), metal);
   dish.material.side = DoubleSide;
   gimbal.add(dish);
-  const feed = new Mesh(
-    new CylinderGeometry(0.025, 0.025, 0.53, 8),
-    dark
-  );
+  const feed = new Mesh(new CylinderGeometry(0.025, 0.025, 0.53, 8), dark);
   feed.position.y = 0.265;
   gimbal.add(feed);
-  const receiver = new Mesh(
-    new CylinderGeometry(0.065, 0.08, 0.1, 12),
-    metal
-  );
+  const receiver = new Mesh(new CylinderGeometry(0.065, 0.08, 0.1, 12), metal);
   receiver.position.y = 0.54;
   gimbal.add(receiver);
   root.traverse((o) => {
@@ -38371,7 +38900,7 @@ function createUplink(lander) {
       gimbal.rotation.x = -0.24 * p;
     },
     root,
-    mountingPoint: mount.toArray()
+    mountingPoint: mount.toArray(),
   };
 }
 
@@ -38387,11 +38916,9 @@ function copyFrame(source, width = 480, maxHeight = 640) {
 }
 function backgroundTurn() {
   if (globalThis.scheduler?.postTask)
-    return scheduler.postTask(() => {
-    }, { priority: "background" });
+    return scheduler.postTask(() => {}, { priority: "background" });
   return new Promise((resolve) => {
-    if (globalThis.requestIdleCallback)
-      requestIdleCallback(resolve, { timeout: 700 });
+    if (globalThis.requestIdleCallback) requestIdleCallback(resolve, { timeout: 700 });
     else setTimeout(resolve, 0);
   });
 }
@@ -38399,9 +38926,9 @@ async function encodeFrame(canvas, quality2 = 0.7) {
   await backgroundTurn();
   const blob = await new Promise((resolve, reject) => {
     canvas.toBlob(
-      (value) => value ? resolve(value) : reject(new Error("Capture encoding failed")),
+      (value) => (value ? resolve(value) : reject(new Error("Capture encoding failed"))),
       "image/jpeg",
-      quality2
+      quality2,
     );
   });
   return new Promise((resolve, reject) => {
@@ -38418,963 +38945,1203 @@ async function encodeFrame(canvas, quality2 = 0.7) {
 var placeRecordBindings;
 function placeRecordsForScene() {
   if (!placeRecordBindings) {
-    const placeDependencies = { WebGLRenderTarget, Scene, Color, FogExp2, HemisphereLight, DirectionalLight, Vector3, SRGBColorSpace, PerspectiveCamera, validInstallation, POST_PHASES, SITE, GRID, createBasinModel, createEastRidgeObservation, groundHeight };
-var bundledPlaceRecords = (() => {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-
-  // <stdin>
-  var stdin_exports = {};
-  __export(stdin_exports, {
-    createPlaceRecorder: () => createPlaceRecorder,
-    createRecordStatus: () => createRecordStatus,
-    inheritPlace: () => inheritPlace,
-    openExhibition: () => openExhibition,
-    placeRenderTier: () => placeRenderTier,
-    readExhibition: () => readExhibition,
-    readPlaceBaseline: () => readPlaceBaseline,
-    readPlaceBaselineContext: () => readPlaceBaselineContext,
-    readSurfacePair: () => readSurfacePair,
-    recordQuality: () => recordQuality,
-    writeExhibitionRecord: () => writeExhibitionRecord,
-    writeSurfaceExposure: () => writeSurfaceExposure,
-    writeWorld: () => writeWorld
-  });
-
-  // works/shared/surface-exposure.js
-  function isSurfaceMoisture(stage, liquid, ice) {
-    if (!Number.isFinite(liquid) || !Number.isFinite(ice) || liquid < 0 || ice < 0) return false;
-    if (stage === "surface-wet") return liquid >= 0.065 && ice <= 0.012;
-    if (stage === "surface-dry") return liquid <= 3e-3 && liquid + ice <= 0.012;
-    return false;
-  }
-  function exactView(record) {
-    const c = record.camera, site = record.site;
-    if (!site || !(c?.aspect > 0) || !(c.fov > 0 && c.fov < 180) || !Array.isArray(c.position) || c.position.length !== 3 || !Array.isArray(c.quaternion) || c.quaternion.length !== 4) return null;
-    const values = [...c.position, ...c.quaternion, c.fov, c.aspect, site.x, site.z, site.size];
-    return values.every(Number.isFinite) ? values.join("/") : null;
-  }
-  function matchingSurfaceObservation(records) {
-    const observed = (r, stage) => r?.stage === stage && r.id === stage && r.viewpoint === "equipment-ground-v1" && Number.isFinite(r.seconds) && r.seconds >= 64 && Number.isFinite(r.surface?.x) && Number.isFinite(r.surface?.z) && isSurfaceMoisture(stage, r.surface.liquid, r.surface.ice);
-    const wet = records.find((r) => observed(r, "surface-wet"));
-    const lens = wet && exactView(wet);
-    if (!lens) return [];
-    const dry = records.find((r) => observed(r, "surface-dry") && typeof wet.capturedAt === "string" && Number.isFinite(Date.parse(wet.capturedAt)) && r.surface.wetCapturedAt === wet.capturedAt && r.surface.wetAt === wet.seconds && r.seconds > wet.seconds && r.surface.x === wet.surface.x && r.surface.z === wet.surface.z && exactView(r) === lens);
-    return dry ? [wet, dry] : [wet];
-  }
-
-  // works/shared/exhibition-store.js
-  var EXHIBITION_DB = "beyond-known-place-v1";
-  var META = "record-meta";
-  var AFTERMATH_INDEX = "stage-seconds";
-  var connection;
-  var blocked = false;
-  function isRecordImage(image) {
-    return typeof Blob !== "undefined" && image instanceof Blob && image.type === "image/jpeg" && image.size > 0 || typeof image === "string" && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(image);
-  }
-  function recordMetadata(collection, record) {
-    const { image, ...fields } = record;
-    return {
-      collection,
-      id: record.id,
-      revision: crypto.randomUUID?.() ?? String(Math.random()),
-      data: { ...fields, hasImage: isRecordImage(image) }
+    const placeDependencies = {
+      WebGLRenderTarget,
+      Scene,
+      Color,
+      FogExp2,
+      HemisphereLight,
+      DirectionalLight,
+      Vector3,
+      SRGBColorSpace,
+      PerspectiveCamera,
+      validInstallation,
+      POST_PHASES,
+      SITE,
+      GRID,
+      createBasinModel,
+      createEastRidgeObservation,
+      groundHeight,
     };
-  }
-  function openExhibition() {
-    if (blocked) return Promise.reject(new Error("Installation storage is blocked by an older tab"));
-    if (connection) return connection;
-    let request;
-    try {
-      request = indexedDB.open(EXHIBITION_DB, 2);
-    } catch (error) {
-      return Promise.reject(error);
-    }
-    connection = new Promise((resolve, reject) => {
-      request.onupgradeneeded = () => {
-        const db = request.result;
-        const tx = request.transaction;
-        for (const name of ["world", "frames", "vehicles"]) {
-          if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: "id" });
+    var bundledPlaceRecords = (() => {
+      var __defProp = Object.defineProperty;
+      var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+      var __getOwnPropNames = Object.getOwnPropertyNames;
+      var __hasOwnProp = Object.prototype.hasOwnProperty;
+      var __export = (target, all) => {
+        for (var name in all) __defProp(target, name, { get: all[name], enumerable: true });
+      };
+      var __copyProps = (to, from, except, desc) => {
+        if ((from && typeof from === "object") || typeof from === "function") {
+          for (let key of __getOwnPropNames(from))
+            if (!__hasOwnProp.call(to, key) && key !== except)
+              __defProp(to, key, {
+                get: () => from[key],
+                enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable,
+              });
         }
-        tx.objectStore("frames").createIndex(AFTERMATH_INDEX, ["stage", "seconds"]);
-        const meta = db.createObjectStore(META, { keyPath: ["collection", "id"] });
-        for (const name of ["frames", "vehicles"]) {
-          const scan = tx.objectStore(name).openCursor();
-          scan.onsuccess = () => {
-            const cursor = scan.result;
-            if (!cursor) return;
-            meta.put(recordMetadata(name, cursor.value));
-            cursor.continue();
+        return to;
+      };
+      var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+      // <stdin>
+      var stdin_exports = {};
+      __export(stdin_exports, {
+        createPlaceRecorder: () => createPlaceRecorder,
+        createRecordStatus: () => createRecordStatus,
+        inheritPlace: () => inheritPlace,
+        openExhibition: () => openExhibition,
+        placeRenderTier: () => placeRenderTier,
+        readExhibition: () => readExhibition,
+        readPlaceBaseline: () => readPlaceBaseline,
+        readPlaceBaselineContext: () => readPlaceBaselineContext,
+        readSurfacePair: () => readSurfacePair,
+        recordQuality: () => recordQuality,
+        writeExhibitionRecord: () => writeExhibitionRecord,
+        writeSurfaceExposure: () => writeSurfaceExposure,
+        writeWorld: () => writeWorld,
+      });
+
+      // works/shared/surface-exposure.js
+      function isSurfaceMoisture(stage, liquid, ice) {
+        if (!Number.isFinite(liquid) || !Number.isFinite(ice) || liquid < 0 || ice < 0)
+          return false;
+        if (stage === "surface-wet") return liquid >= 0.065 && ice <= 0.012;
+        if (stage === "surface-dry") return liquid <= 3e-3 && liquid + ice <= 0.012;
+        return false;
+      }
+      function exactView(record) {
+        const c = record.camera,
+          site = record.site;
+        if (
+          !site ||
+          !(c?.aspect > 0) ||
+          !(c.fov > 0 && c.fov < 180) ||
+          !Array.isArray(c.position) ||
+          c.position.length !== 3 ||
+          !Array.isArray(c.quaternion) ||
+          c.quaternion.length !== 4
+        )
+          return null;
+        const values = [...c.position, ...c.quaternion, c.fov, c.aspect, site.x, site.z, site.size];
+        return values.every(Number.isFinite) ? values.join("/") : null;
+      }
+      function matchingSurfaceObservation(records) {
+        const observed = (r, stage) =>
+          r?.stage === stage &&
+          r.id === stage &&
+          r.viewpoint === "equipment-ground-v1" &&
+          Number.isFinite(r.seconds) &&
+          r.seconds >= 64 &&
+          Number.isFinite(r.surface?.x) &&
+          Number.isFinite(r.surface?.z) &&
+          isSurfaceMoisture(stage, r.surface.liquid, r.surface.ice);
+        const wet = records.find((r) => observed(r, "surface-wet"));
+        const lens = wet && exactView(wet);
+        if (!lens) return [];
+        const dry = records.find(
+          (r) =>
+            observed(r, "surface-dry") &&
+            typeof wet.capturedAt === "string" &&
+            Number.isFinite(Date.parse(wet.capturedAt)) &&
+            r.surface.wetCapturedAt === wet.capturedAt &&
+            r.surface.wetAt === wet.seconds &&
+            r.seconds > wet.seconds &&
+            r.surface.x === wet.surface.x &&
+            r.surface.z === wet.surface.z &&
+            exactView(r) === lens,
+        );
+        return dry ? [wet, dry] : [wet];
+      }
+
+      // works/shared/exhibition-store.js
+      var EXHIBITION_DB = "beyond-known-place-v1";
+      var META = "record-meta";
+      var AFTERMATH_INDEX = "stage-seconds";
+      var connection;
+      var blocked = false;
+      function isRecordImage(image) {
+        return (
+          (typeof Blob !== "undefined" &&
+            image instanceof Blob &&
+            image.type === "image/jpeg" &&
+            image.size > 0) ||
+          (typeof image === "string" &&
+            /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(image))
+        );
+      }
+      function recordMetadata(collection, record) {
+        const { image, ...fields } = record;
+        return {
+          collection,
+          id: record.id,
+          revision: crypto.randomUUID?.() ?? String(Math.random()),
+          data: { ...fields, hasImage: isRecordImage(image) },
+        };
+      }
+      function openExhibition() {
+        if (blocked)
+          return Promise.reject(new Error("Installation storage is blocked by an older tab"));
+        if (connection) return connection;
+        let request;
+        try {
+          request = indexedDB.open(EXHIBITION_DB, 2);
+        } catch (error) {
+          return Promise.reject(error);
+        }
+        connection = new Promise((resolve, reject) => {
+          request.onupgradeneeded = () => {
+            const db = request.result;
+            const tx = request.transaction;
+            for (const name of ["world", "frames", "vehicles"]) {
+              if (!db.objectStoreNames.contains(name))
+                db.createObjectStore(name, { keyPath: "id" });
+            }
+            tx.objectStore("frames").createIndex(AFTERMATH_INDEX, ["stage", "seconds"]);
+            const meta = db.createObjectStore(META, { keyPath: ["collection", "id"] });
+            for (const name of ["frames", "vehicles"]) {
+              const scan = tx.objectStore(name).openCursor();
+              scan.onsuccess = () => {
+                const cursor = scan.result;
+                if (!cursor) return;
+                meta.put(recordMetadata(name, cursor.value));
+                cursor.continue();
+              };
+            }
+          };
+          request.onblocked = () => {
+            blocked = true;
+            reject(new Error("Installation storage is blocked by an older tab"));
+          };
+          request.onsuccess = () => {
+            const db = request.result;
+            blocked = false;
+            connection = Promise.resolve(db);
+            const release = () => {
+              db.close();
+              connection = void 0;
+            };
+            db.onversionchange = release;
+            db.onclose = () => {
+              connection = void 0;
+            };
+            resolve(db);
+          };
+          request.onerror = () => {
+            blocked = false;
+            connection = void 0;
+            reject(request.error);
+          };
+        });
+        return connection;
+      }
+      function complete(tx, result) {
+        return new Promise((resolve, reject) => {
+          tx.oncomplete = () => resolve(result());
+          tx.onabort = () => reject(tx.error || new Error("Storage transaction aborted"));
+        });
+      }
+      function portableImage(image) {
+        if (typeof Blob === "undefined" || !(image instanceof Blob)) return image;
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(reader.error);
+          reader.onabort = () => reject(new Error("Photograph read interrupted"));
+          reader.readAsDataURL(image);
+        });
+      }
+      async function readWorld() {
+        const db = await openExhibition();
+        const tx = db.transaction("world");
+        const request = tx.objectStore("world").get("basin");
+        return complete(tx, () => request.result ?? null);
+      }
+      async function readPlaceBaselineContext({ metadataOnly = false } = {}) {
+        const db = await openExhibition();
+        const collection = metadataOnly ? META : "frames";
+        const tx = db.transaction(metadataOnly ? [META, "frames", "world"] : ["frames", "world"]);
+        const before = tx
+          .objectStore(collection)
+          .get(metadataOnly ? ["frames", "before"] : "before");
+        const world = tx.objectStore("world").getKey("basin");
+        const ids = metadataOnly ? tx.objectStore("frames").getAllKeys() : null;
+        return complete(tx, () => ({
+          frame: metadataOnly ? before.result?.data : before.result,
+          hasWorld: world.result !== void 0,
+          ...(ids ? { frameIds: ids.result } : {}),
+        }));
+      }
+      async function readPlaceBaseline() {
+        return (await readPlaceBaselineContext()).frame ?? null;
+      }
+      async function readSurfacePair() {
+        const db = await openExhibition();
+        const tx = db.transaction(META),
+          meta = tx.objectStore(META);
+        const wet = meta.get(["frames", "surface-wet"]);
+        const dry = meta.getKey(["frames", "surface-dry"]);
+        return complete(tx, () => ({ wet: wet.result?.data, dry: dry.result !== void 0 }));
+      }
+      async function readExhibition() {
+        const db = await openExhibition();
+        const tx = db.transaction(["world", "frames", "vehicles"]);
+        const world = tx.objectStore("world").get("basin");
+        const frames = tx.objectStore("frames").getAll();
+        const vehicles = tx.objectStore("vehicles").getAll();
+        const snapshot = await complete(tx, () => ({
+          version: 1,
+          scope: "this-browser-and-address",
+          world: world.result ?? null,
+          frames: frames.result,
+          vehicles: vehicles.result,
+        }));
+        for (const records of [snapshot.frames, snapshot.vehicles]) {
+          for (const record of records) {
+            if (record.image instanceof Blob) record.image = await portableImage(record.image);
+          }
+        }
+        return snapshot;
+      }
+      function comparePlaceProgress(a, b) {
+        const clock = (value) => (Number.isFinite(value) ? value : -1);
+        return (
+          clock(a?.basin?.state?.time) - clock(b?.basin?.state?.time) ||
+          clock(a?.installation?.elapsed) - clock(b?.installation?.elapsed)
+        );
+      }
+      function worldRecord(state) {
+        return {
+          id: "basin",
+          version: 1,
+          basin: state.basin,
+          ...(state.installation ? { installation: { ...state.installation } } : {}),
+          seed: state.seed,
+          evidence: state.evidence,
+          updatedAt: /* @__PURE__ */ new Date().toISOString(),
+        };
+      }
+      async function writeWorld(state) {
+        if (!state?.basin?.equipment || !Number.isFinite(state.basin.state?.time)) return false;
+        const db = await openExhibition();
+        const tx = db.transaction("world", "readwrite"),
+          store = tx.objectStore("world");
+        const req = store.get("basin");
+        let written = false;
+        req.onsuccess = () => {
+          if (comparePlaceProgress(state, req.result) < 0) return;
+          store.put(worldRecord(state));
+          written = true;
+        };
+        return complete(tx, () => written);
+      }
+      function trimAftermath(frames, meta) {
+        const range = IDBKeyRange.bound(["aftermath", 0], ["aftermath", Infinity]);
+        const request = frames.index(AFTERMATH_INDEX).openKeyCursor(range, "prev");
+        let count = 0;
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (!cursor) return;
+          if (++count > 32) {
+            frames.delete(cursor.primaryKey);
+            meta.delete(["frames", cursor.primaryKey]);
+          }
+          cursor.continue();
+        };
+      }
+      function writeCapture(record, kind, checkpoint, surface) {
+        if (!record || typeof record.id !== "string" || !record.id || !isRecordImage(record.image))
+          throw new Error("Invalid recorded photograph");
+        if (kind === "frames" && (!Number.isFinite(record.seconds) || record.seconds < 0))
+          throw new Error("Invalid exposure time");
+        if (
+          checkpoint &&
+          (!checkpoint.basin?.equipment || !Number.isFinite(checkpoint.basin.state?.time))
+        )
+          throw new Error("Invalid capture checkpoint");
+        return openExhibition().then((db) => {
+          const withWorld = checkpoint || (kind === "frames" && record.id === "before");
+          const tx = db.transaction(withWorld ? [kind, META, "world"] : [kind, META], "readwrite");
+          const collection = tx.objectStore(kind),
+            meta = tx.objectStore(META);
+          const existing = collection.getKey(record.id);
+          const wet = surface ? meta.get(["frames", "surface-wet"]) : null;
+          const dry = surface ? meta.getKey(["frames", "surface-dry"]) : null;
+          const world = withWorld ? tx.objectStore("world").get("basin") : null;
+          const lastRequest = world || dry || existing;
+          let result = true;
+          lastRequest.onsuccess = () => {
+            if (surface) result = { wet: wet.result?.data, dry: dry.result !== void 0 };
+            if (kind === "frames" && existing.result !== void 0) return;
+            if (record.id === "before" && world?.result) {
+              result = false;
+              return;
+            }
+            if (surface) {
+              const wetStage = record.id === "surface-wet";
+              const pair = matchingSurfaceObservation(wetStage ? [record] : [result.wet, record]);
+              if (result.dry || pair.length !== (wetStage ? 1 : 2)) return;
+            }
+            if (kind === "frames") collection.add(record);
+            else collection.put(record);
+            const row = recordMetadata(kind, record);
+            meta.put(row);
+            if (checkpoint && comparePlaceProgress(checkpoint, world.result) >= 0)
+              tx.objectStore("world").put(worldRecord(checkpoint));
+            if (kind === "frames" && record.stage === "aftermath") trimAftermath(collection, meta);
+            if (surface) {
+              if (record.id === "surface-wet") result.wet = row.data;
+              else result.dry = true;
+            }
+          };
+          return complete(tx, () => result);
+        });
+      }
+      async function writeSurfaceExposure(record, checkpoint) {
+        if (!["surface-wet", "surface-dry"].includes(record?.id) || record.stage !== record.id)
+          throw new Error("Unknown surface exposure");
+        return writeCapture(record, "frames", checkpoint, true);
+      }
+      async function writeExhibitionRecord(record, kind = "frames", checkpoint) {
+        if (kind !== "frames" && kind !== "vehicles") throw new Error("Unknown record store");
+        if (kind === "frames" && (record?.id === "surface-wet" || record?.id === "surface-dry"))
+          throw new Error("Use the linked surface exposure writer");
+        return writeCapture(record, kind, checkpoint, false);
+      }
+
+      // current-scene:../installation.js
+      var validInstallation = placeDependencies.validInstallation;
+
+      // current-scene:../../shared/post-mission-state.js
+      var POST_PHASES = placeDependencies.POST_PHASES;
+
+      // works/shared/frame-capture.js
+      function backgroundTurn() {
+        if (globalThis.scheduler?.postTask)
+          return scheduler.postTask(() => {}, { priority: "background" });
+        return new Promise((resolve) => {
+          if (globalThis.requestIdleCallback) requestIdleCallback(resolve, { timeout: 700 });
+          else setTimeout(resolve, 0);
+        });
+      }
+      async function encodeFrame(canvas, quality = 0.7) {
+        await backgroundTurn();
+        const blob = await new Promise((resolve, reject) => {
+          canvas.toBlob(
+            (value) => (value ? resolve(value) : reject(new Error("Capture encoding failed"))),
+            "image/jpeg",
+            quality,
+          );
+        });
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(blob);
+        });
+      }
+
+      // current-scene:three
+      var WebGLRenderTarget = placeDependencies.WebGLRenderTarget;
+      var Scene = placeDependencies.Scene;
+      var Color = placeDependencies.Color;
+      var FogExp2 = placeDependencies.FogExp2;
+      var HemisphereLight = placeDependencies.HemisphereLight;
+      var DirectionalLight = placeDependencies.DirectionalLight;
+      var Vector3 = placeDependencies.Vector3;
+      var SRGBColorSpace = placeDependencies.SRGBColorSpace;
+      var PerspectiveCamera = placeDependencies.PerspectiveCamera;
+
+      // current-scene:./model.js
+      var SITE = placeDependencies.SITE;
+      var GRID = placeDependencies.GRID;
+      var createBasinModel = placeDependencies.createBasinModel;
+
+      // current-scene:./observation.js
+      var createEastRidgeObservation = placeDependencies.createEastRidgeObservation;
+
+      // works/first_dawn/habitat/capture-queue.js
+      function createCaptureQueue() {
+        let tail = Promise.resolve(),
+          count = 0;
+        return {
+          run(task) {
+            count++;
+            const result = tail.then(task).finally(() => {
+              count--;
+            });
+            tail = result.catch(() => {});
+            return result;
+          },
+          get busy() {
+            return count > 0;
+          },
+          flush() {
+            return tail;
+          },
+        };
+      }
+
+      // current-scene:../surface.js
+      var groundHeight = placeDependencies.groundHeight;
+
+      // works/first_dawn/habitat/surface-observation.js
+      var groundColumn = 31;
+      var groundRow = 33;
+      var groundCell = groundRow * GRID + groundColumn;
+      var SURFACE_SPOT = Object.freeze({
+        x: SITE.x + (groundColumn / (GRID - 1) - 0.5) * SITE.size,
+        z: SITE.z + (groundRow / (GRID - 1) - 0.5) * SITE.size,
+      });
+      var groundViewpoint = "equipment-ground-v1";
+      function surfaceStage(model, wet) {
+        if (!model.equipped || model.state.time < 64) return null;
+        const liquid = model.liquid[groundCell],
+          total = model.fields.water[groundCell];
+        if (!Number.isFinite(liquid) || !Number.isFinite(total)) return null;
+        const ice = Math.max(0, total - liquid);
+        if (!wet) return isSurfaceMoisture("surface-wet", liquid, ice) ? "surface-wet" : null;
+        if (
+          wet.stage !== "surface-wet" ||
+          !Number.isFinite(wet.seconds) ||
+          !isSurfaceMoisture("surface-wet", wet.surface?.liquid, wet.surface?.ice) ||
+          !Number.isFinite(Date.parse(wet.capturedAt)) ||
+          wet.viewpoint !== groundViewpoint ||
+          wet.surface.x !== SURFACE_SPOT.x ||
+          wet.surface?.z !== SURFACE_SPOT.z ||
+          model.state.time <= wet.seconds ||
+          model.wetHistory[groundCell] + 1e-8 < wet.surface.liquid
+        )
+          return null;
+        return isSurfaceMoisture("surface-dry", liquid, ice) ? "surface-dry" : null;
+      }
+      function groundCamera(lens) {
+        const { x, z } = SURFACE_SPOT;
+        const camera = new PerspectiveCamera(47, 1.6, 0.5, 8e4);
+        if (lens) {
+          camera.position.fromArray(lens.position);
+          camera.quaternion.fromArray(lens.quaternion);
+          camera.fov = lens.fov;
+          camera.aspect = lens.aspect;
+          camera.updateProjectionMatrix();
+          return camera;
+        }
+        camera.position.set(x + 14, groundHeight(x + 14, z + 14) + 21, z + 14);
+        camera.lookAt(x - 1, groundHeight(x - 1, z) + 1, z);
+        return camera;
+      }
+      function createSurfaceObserver(model, prepare, report) {
+        let pair,
+          savedObservation,
+          pending = null,
+          lastStep = -1,
+          retryAt = 0,
+          available = true;
+        function retry(error) {
+          available = false;
+          report(error);
+          retryAt = performance.now() + 1e4;
+          lastStep = -1;
+        }
+        function commit(result) {
+          pair = result;
+          available = true;
+          savedObservation = null;
+          report(null);
+        }
+        function update() {
+          if (pending || pair?.dry || performance.now() < retryAt) return;
+          if (!pair) {
+            pending = readSurfacePair()
+              .then(commit)
+              .catch(retry)
+              .finally(() => {
+                pending = null;
+              });
+            return;
+          }
+          if (!savedObservation) {
+            if (model.state.steps === lastStep) return;
+            lastStep = model.state.steps;
+            const stage = surfaceStage(model, pair.wet);
+            if (!stage) return;
+            if (pair.wet && !matchingSurfaceObservation([pair.wet]).length) return;
+            const surface = {
+              ...SURFACE_SPOT,
+              liquid: model.liquid[groundCell],
+              ice: Math.max(0, model.fields.water[groundCell] - model.liquid[groundCell]),
+              ...(pair.wet ? { wetAt: pair.wet.seconds, wetCapturedAt: pair.wet.capturedAt } : {}),
+            };
+            try {
+              const camera = groundCamera(pair.wet?.camera);
+              savedObservation = prepare(stage, stage, {
+                camera,
+                viewpoint: groundViewpoint,
+                surface,
+              });
+            } catch (error) {
+              retry(error);
+              return;
+            }
+          }
+          pending = savedObservation()
+            .then(commit)
+            .catch(retry)
+            .finally(() => {
+              pending = null;
+            });
+        }
+        update();
+        return {
+          update,
+          async flush() {
+            await pending;
+            update();
+            await pending;
+          },
+          snapshot: () => ({ available, wet: !!pair?.wet, dry: !!pair?.dry, busy: !!pending }),
+        };
+      }
+
+      // works/first_dawn/habitat/record.js
+      async function inheritPlace(state, phase, loadWorld = readWorld) {
+        let available = true,
+          recovered = !!state.baselineClosed && !state.basin;
+        function valid(checkpoint) {
+          if (!checkpoint?.basin) return false;
+          try {
+            if (checkpoint.installation != null && !validInstallation(checkpoint.installation)) {
+              throw new Error("Invalid installation checkpoint");
+            }
+            createBasinModel(groundHeight, checkpoint.basin);
+            return true;
+          } catch {
+            recovered = true;
+            return false;
+          }
+        }
+        let durable;
+        try {
+          durable = await loadWorld();
+        } catch {
+          available = false;
+        }
+        const tabValid = valid(state);
+        const preferDurable =
+          durable &&
+          (!tabValid || !state.basin.equipment || comparePlaceProgress(durable, state) > 0);
+        const useDurable = preferDurable && valid(durable) && durable.basin.equipment;
+        if (state.basin || durable || state.elapsed > 0 || !available) state.baselineClosed = true;
+        if (!useDurable && tabValid) {
+          if (phase === "ending" && state.endingOrigin == null) {
+            state.endingOrigin = Math.max(0, state.basin.state.time - state.elapsed);
+          }
+          if (phase === "terraform" && state.installation && !state.installation.existing) {
+            const assemblyElapsed = state.installation.elapsed - state.installation.clockOffset;
+            state.elapsed = Math.max(state.elapsed, assemblyElapsed - POST_PHASES.arrival.duration);
+          }
+          return { source: "session", inherited: false, available, recovered };
+        }
+        if (!tabValid && state.basin) {
+          delete state.basin;
+          delete state.installation;
+          delete state.basinOrigin;
+          delete state.basinSceneElapsed;
+          delete state.endingOrigin;
+          delete state.placeInherited;
+          state.elapsed = 0;
+          state.outcome = null;
+        }
+        if (!useDurable) return { source: "none", inherited: false, available, recovered };
+        const time = durable.basin.state.time;
+        const tabTime = tabValid ? state.basin.state.time : 0;
+        const elapsed = state.elapsed;
+        state.basin = durable.basin;
+        state.installation = durable.installation;
+        state.placeInherited = true;
+        state.outcome = null;
+        if (phase === "ending" || tabValid || !state.evidence) {
+          state.seed = durable.seed ?? null;
+          state.evidence = durable.evidence ?? null;
+        }
+        if (phase === "ending") {
+          const origin = tabValid
+            ? Math.min(time, state.endingOrigin ?? Math.max(0, tabTime - elapsed))
+            : time;
+          state.endingOrigin = origin;
+          state.elapsed = time - origin;
+        } else {
+          const survey = POST_PHASES.arrival.duration;
+          const installed = durable.installation;
+          const assemblyElapsed = installed ? installed.elapsed - installed.clockOffset : 0;
+          if (phase === "terraform" && installed && !installed.existing) {
+            state.elapsed = Math.max(0, assemblyElapsed - survey);
+          } else if (phase === "arrival" && (tabValid || POST_PHASES.arrival.openEnded)) {
+            const sceneEnd = POST_PHASES.arrival.openEnded ? Infinity : survey;
+            state.elapsed = Math.min(sceneEnd, Math.max(elapsed, assemblyElapsed));
+          }
+          state.basinOrigin = time;
+          state.basinSceneElapsed = (phase === "terraform" ? survey : 0) + state.elapsed;
+        }
+        return { source: "world", inherited: true, available, recovered: recovered || tabValid };
+      }
+      function regions(model) {
+        return [-1, 0, 1].map((zone) => {
+          let ice = 0,
+            liquid = 0,
+            trace = 0,
+            deposited = 0,
+            eroded = 0,
+            count = 0;
+          for (let j = 0; j < GRID; j++)
+            for (let i = 0; i < GRID; i++) {
+              if (Math.floor(i / (GRID / 3)) - 1 !== zone) continue;
+              const k = j * GRID + i;
+              ice += model.fields.water[k] - model.liquid[k];
+              liquid += model.liquid[k];
+              trace += model.fields.trace[k];
+              const delta = model.fields.sediment[k] - model.sedimentOrigin[k];
+              deposited += Math.max(0, delta);
+              eroded += Math.max(0, -delta);
+              count++;
+            }
+          return {
+            zone: zone === 0 ? "회수 설비 주변" : "설치 구역 주변의 경계 지역",
+            side: zone,
+            ice: ice / count,
+            liquid: liquid / count,
+            trace: trace / count,
+            deposited: deposited / count,
+            eroded: eroded / count,
+          };
+        });
+      }
+      function createPlaceRecorder(
+        renderer,
+        scene,
+        surface,
+        habitat,
+        tier,
+        state,
+        { recordTier = tier, onStatus } = {},
+      ) {
+        const completed = /* @__PURE__ */ new Set(),
+          failed = /* @__PURE__ */ new Map(),
+          queue = createCaptureQueue();
+        const camera = createEastRidgeObservation();
+        const width = recordTier === "low" ? 960 : recordTier === "high" ? 1920 : 1440;
+        const height = (width * 5) / 8;
+        const params = new URLSearchParams(globalThis.location?.search);
+        const measure = params.has("test") || params.has("recordMetrics");
+        let viewpoint = "east-ridge-v1",
+          baselineRead,
+          status,
+          latestTiming = null;
+        let wideJob,
+          pendingWide,
+          retryAt = 0,
+          beforeUnavailable = false;
+        function report(part, error) {
+          if (!error) failed.delete(part);
+          else {
+            const code =
+              error.name === "QuotaExceededError"
+                ? "quota"
+                : error.name === "WebGLContextLostError"
+                  ? "context"
+                  : error.name === "PlaceCaptureError"
+                    ? "capture"
+                    : "storage";
+            failed.set(part, code);
+          }
+          const next =
+            ["context", "quota", "storage", "capture"].find((code) =>
+              [...failed.values()].includes(code),
+            ) ?? null;
+          if (next !== status) {
+            status = next;
+            onStatus?.(status);
+          }
+        }
+        function readLens() {
+          if (baselineRead) return baselineRead;
+          baselineRead = readPlaceBaselineContext({ metadataOnly: true })
+            .then(({ frame, hasWorld, frameIds }) => {
+              for (const id of frameIds) {
+                if (id === "intervention" || /^aftermath:\d+$/.test(id)) completed.add(id);
+              }
+              const saved = frame?.camera;
+              if (
+                frame?.id === "before" &&
+                frame.stage === "before" &&
+                (!frame.site ||
+                  (frame.site.x === SITE.x &&
+                    frame.site.z === SITE.z &&
+                    frame.site.size === SITE.size)) &&
+                saved?.aspect === camera.aspect &&
+                saved.fov > 0 &&
+                saved.fov < 179 &&
+                Array.isArray(saved.position) &&
+                saved.position.length === 3 &&
+                Array.isArray(saved.quaternion) &&
+                saved.quaternion.length === 4 &&
+                [...saved.position, ...saved.quaternion].every(Number.isFinite) &&
+                Math.abs(Math.hypot(...saved.quaternion) - 1) <= 1e-5
+              ) {
+                viewpoint = frame.viewpoint === "east-ridge-v1" ? frame.viewpoint : null;
+                camera.position.fromArray(saved.position);
+                camera.quaternion.fromArray(saved.quaternion);
+                camera.fov = saved.fov;
+                camera.updateProjectionMatrix();
+              }
+              return { present: frame?.hasImage === true, locked: !!frame || hasWorld };
+            })
+            .catch((error) => {
+              baselineRead = null;
+              throw error;
+            });
+          return baselineRead;
+        }
+        function checkpoint() {
+          if (!habitat.model.equipped) return null;
+          return {
+            seed: state.seed,
+            evidence: state.evidence,
+            basin: habitat.save(),
+            ...(state.installation ? { installation: { ...state.installation } } : {}),
           };
         }
-      };
-      request.onblocked = () => {
-        blocked = true;
-        reject(new Error("Installation storage is blocked by an older tab"));
-      };
-      request.onsuccess = () => {
-        const db = request.result;
-        blocked = false;
-        connection = Promise.resolve(db);
-        const release = () => {
-          db.close();
-          connection = void 0;
-        };
-        db.onversionchange = release;
-        db.onclose = () => {
-          connection = void 0;
-        };
-        resolve(db);
-      };
-      request.onerror = () => {
-        blocked = false;
-        connection = void 0;
-        reject(request.error);
-      };
-    });
-    return connection;
-  }
-  function complete(tx, result) {
-    return new Promise((resolve, reject) => {
-      tx.oncomplete = () => resolve(result());
-      tx.onabort = () => reject(tx.error || new Error("Storage transaction aborted"));
-    });
-  }
-  function portableImage(image) {
-    if (typeof Blob === "undefined" || !(image instanceof Blob)) return image;
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(reader.error);
-      reader.onabort = () => reject(new Error("Photograph read interrupted"));
-      reader.readAsDataURL(image);
-    });
-  }
-  async function readWorld() {
-    const db = await openExhibition();
-    const tx = db.transaction("world");
-    const request = tx.objectStore("world").get("basin");
-    return complete(tx, () => request.result ?? null);
-  }
-  async function readPlaceBaselineContext({ metadataOnly = false } = {}) {
-    const db = await openExhibition();
-    const collection = metadataOnly ? META : "frames";
-    const tx = db.transaction(metadataOnly ? [META, "frames", "world"] : ["frames", "world"]);
-    const before = tx.objectStore(collection).get(metadataOnly ? ["frames", "before"] : "before");
-    const world = tx.objectStore("world").getKey("basin");
-    const ids = metadataOnly ? tx.objectStore("frames").getAllKeys() : null;
-    return complete(tx, () => ({
-      frame: metadataOnly ? before.result?.data : before.result,
-      hasWorld: world.result !== void 0,
-      ...ids ? { frameIds: ids.result } : {}
-    }));
-  }
-  async function readPlaceBaseline() {
-    return (await readPlaceBaselineContext()).frame ?? null;
-  }
-  async function readSurfacePair() {
-    const db = await openExhibition();
-    const tx = db.transaction(META), meta = tx.objectStore(META);
-    const wet = meta.get(["frames", "surface-wet"]);
-    const dry = meta.getKey(["frames", "surface-dry"]);
-    return complete(tx, () => ({ wet: wet.result?.data, dry: dry.result !== void 0 }));
-  }
-  async function readExhibition() {
-    const db = await openExhibition();
-    const tx = db.transaction(["world", "frames", "vehicles"]);
-    const world = tx.objectStore("world").get("basin");
-    const frames = tx.objectStore("frames").getAll();
-    const vehicles = tx.objectStore("vehicles").getAll();
-    const snapshot = await complete(tx, () => ({
-      version: 1,
-      scope: "this-browser-and-address",
-      world: world.result ?? null,
-      frames: frames.result,
-      vehicles: vehicles.result
-    }));
-    for (const records of [snapshot.frames, snapshot.vehicles]) {
-      for (const record of records) {
-        if (record.image instanceof Blob) record.image = await portableImage(record.image);
-      }
-    }
-    return snapshot;
-  }
-  function comparePlaceProgress(a, b) {
-    const clock = (value) => Number.isFinite(value) ? value : -1;
-    return clock(a?.basin?.state?.time) - clock(b?.basin?.state?.time) || clock(a?.installation?.elapsed) - clock(b?.installation?.elapsed);
-  }
-  function worldRecord(state) {
-    return {
-      id: "basin",
-      version: 1,
-      basin: state.basin,
-      ...state.installation ? { installation: { ...state.installation } } : {},
-      seed: state.seed,
-      evidence: state.evidence,
-      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-  }
-  async function writeWorld(state) {
-    if (!state?.basin?.equipment || !Number.isFinite(state.basin.state?.time)) return false;
-    const db = await openExhibition();
-    const tx = db.transaction("world", "readwrite"), store = tx.objectStore("world");
-    const req = store.get("basin");
-    let written = false;
-    req.onsuccess = () => {
-      if (comparePlaceProgress(state, req.result) < 0) return;
-      store.put(worldRecord(state));
-      written = true;
-    };
-    return complete(tx, () => written);
-  }
-  function trimAftermath(frames, meta) {
-    const range = IDBKeyRange.bound(["aftermath", 0], ["aftermath", Infinity]);
-    const request = frames.index(AFTERMATH_INDEX).openKeyCursor(range, "prev");
-    let count = 0;
-    request.onsuccess = () => {
-      const cursor = request.result;
-      if (!cursor) return;
-      if (++count > 32) {
-        frames.delete(cursor.primaryKey);
-        meta.delete(["frames", cursor.primaryKey]);
-      }
-      cursor.continue();
-    };
-  }
-  function writeCapture(record, kind, checkpoint, surface) {
-    if (!record || typeof record.id !== "string" || !record.id || !isRecordImage(record.image))
-      throw new Error("Invalid recorded photograph");
-    if (kind === "frames" && (!Number.isFinite(record.seconds) || record.seconds < 0))
-      throw new Error("Invalid exposure time");
-    if (checkpoint && (!checkpoint.basin?.equipment || !Number.isFinite(checkpoint.basin.state?.time)))
-      throw new Error("Invalid capture checkpoint");
-    return openExhibition().then((db) => {
-      const withWorld = checkpoint || kind === "frames" && record.id === "before";
-      const tx = db.transaction(withWorld ? [kind, META, "world"] : [kind, META], "readwrite");
-      const collection = tx.objectStore(kind), meta = tx.objectStore(META);
-      const existing = collection.getKey(record.id);
-      const wet = surface ? meta.get(["frames", "surface-wet"]) : null;
-      const dry = surface ? meta.getKey(["frames", "surface-dry"]) : null;
-      const world = withWorld ? tx.objectStore("world").get("basin") : null;
-      const lastRequest = world || dry || existing;
-      let result = true;
-      lastRequest.onsuccess = () => {
-        if (surface) result = { wet: wet.result?.data, dry: dry.result !== void 0 };
-        if (kind === "frames" && existing.result !== void 0) return;
-        if (record.id === "before" && world?.result) {
-          result = false;
-          return;
+        async function durable() {
+          try {
+            if (wideJob?.id === "before" && pendingWide) await pendingWide;
+            const saved = checkpoint();
+            if (!saved) return false;
+            const written = await writeWorld(saved);
+            report("world", null);
+            return written;
+          } catch (error) {
+            report("world", error);
+            return false;
+          }
         }
-        if (surface) {
-          const wetStage = record.id === "surface-wet";
-          const pair = matchingSurfaceObservation(wetStage ? [record] : [result.wet, record]);
-          if (result.dry || pair.length !== (wetStage ? 1 : 2)) return;
+        function checkContext() {
+          if (renderer.getContext().isContextLost())
+            throw new DOMException(
+              "GPU context lost during place exposure",
+              "WebGLContextLostError",
+            );
         }
-        if (kind === "frames") collection.add(record);
-        else collection.put(record);
-        const row = recordMetadata(kind, record);
-        meta.put(row);
-        if (checkpoint && comparePlaceProgress(checkpoint, world.result) >= 0)
-          tx.objectStore("world").put(worldRecord(checkpoint));
-        if (kind === "frames" && record.stage === "aftermath") trimAftermath(collection, meta);
-        if (surface) {
-          if (record.id === "surface-wet") result.wet = row.data;
-          else result.dry = true;
+        async function expose(stage, id, observation, sample) {
+          checkContext();
+          const lens = observation?.camera ?? camera;
+          const lensName = observation?.viewpoint ?? viewpoint;
+          const { s, capturedAt, capturedRegions, terrain, equipment } = sample;
+          const target = new WebGLRenderTarget(width, height);
+          target.texture.colorSpace = SRGBColorSpace;
+          const frame = new Scene();
+          frame.background = new Color(197895);
+          frame.environment = sample.environment;
+          frame.environmentIntensity = 0.55;
+          frame.fog = new FogExp2(7489080, 75e-6);
+          frame.add(terrain, equipment, new HemisphereLight(12111079, 4278871, 0.16));
+          const light = new DirectionalLight(14806271, 2.45);
+          light.target.position.set(SITE.x, surface.heightAt(SITE.x, SITE.z), SITE.z);
+          light.position.copy(light.target.position).add(new Vector3(-1400, 2600, 1700));
+          light.castShadow = true;
+          light.shadow.mapSize.setScalar(tier === "low" ? 256 : 1024);
+          Object.assign(light.shadow.camera, {
+            left: -1e3,
+            right: 1e3,
+            top: 1e3,
+            bottom: -1e3,
+            near: 100,
+            far: 9e3,
+          });
+          const shadowTexel = 2e3 / light.shadow.mapSize.x;
+          light.shadow.bias = (-shadowTexel * 1.2) / 8900;
+          light.shadow.normalBias = shadowTexel * 1.5;
+          const fill = new DirectionalLight(10337247, 0.22);
+          fill.position.set(1800, -600, -2200);
+          frame.add(light, light.target, fill);
+          const previous = renderer.getRenderTarget(),
+            auto = renderer.shadowMap.autoUpdate,
+            previousShadowUpdate = renderer.shadowMap.needsUpdate;
+          const buffer = new Uint8Array(width * height * 4);
+          try {
+            let readback;
+            try {
+              renderer.shadowMap.autoUpdate = true;
+              renderer.setRenderTarget(target);
+              sample.drawSurface(() => renderer.render(frame, lens));
+              readback = renderer.readRenderTargetPixelsAsync(target, 0, 0, width, height, buffer);
+            } finally {
+              renderer.setRenderTarget(previous);
+              renderer.shadowMap.autoUpdate = auto;
+              renderer.shadowMap.needsUpdate = previousShadowUpdate;
+            }
+            await readback;
+            checkContext();
+            const stride = width * 4,
+              row = new Uint8Array(stride);
+            for (let y = 0; y < height / 2; y++) {
+              const first = y * stride,
+                last = (height - 1 - y) * stride;
+              row.set(buffer.subarray(first, first + stride));
+              buffer.copyWithin(first, last, last + stride);
+              buffer.set(row, last);
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext("2d");
+            ctx.putImageData(
+              new ImageData(new Uint8ClampedArray(buffer.buffer), width, height),
+              0,
+              0,
+            );
+            let imageURL;
+            try {
+              imageURL = await encodeFrame(canvas, 0.91);
+            } finally {
+              canvas.width = canvas.height = 0;
+            }
+            return {
+              id,
+              stage,
+              seconds: s.time,
+              image: imageURL,
+              width,
+              height,
+              tier: recordTier,
+              capturedAt,
+              site: { ...SITE },
+              ...(lensName ? { viewpoint: lensName } : {}),
+              ...(observation ? { surface: observation.surface } : {}),
+              camera: {
+                position: lens.position.toArray(),
+                quaternion: lens.quaternion.toArray(),
+                fov: lens.fov,
+                aspect: lens.aspect,
+              },
+              status: observation
+                ? stage === "surface-wet"
+                  ? "물기가 생긴 지표"
+                  : "마른 지표"
+                : stage === "before"
+                  ? "개입 이전"
+                  : !s.heatPower && !s.pumpPower
+                    ? "설비 대기"
+                    : s.eventAt === null
+                      ? "초기 가동"
+                      : "안정 운전",
+              resources: {
+                stored: s.storedKilograms,
+                reserve: s.reserve,
+                heatPower: s.heatPower,
+                pumpPower: s.pumpPower,
+                eventAt: s.eventAt,
+                changed: s.changed,
+                operation: s.operation,
+                surfaceChange: s.surfaceChange,
+              },
+              regions: capturedRegions,
+            };
+          } finally {
+            target.dispose();
+            light.shadow.dispose();
+            frame.traverse((node) => {
+              if (node.isInstancedMesh) node.dispose();
+            });
+          }
         }
-      };
-      return complete(tx, () => result);
-    });
-  }
-  async function writeSurfaceExposure(record, checkpoint) {
-    if (!["surface-wet", "surface-dry"].includes(record?.id) || record.stage !== record.id)
-      throw new Error("Unknown surface exposure");
-    return writeCapture(record, "frames", checkpoint, true);
-  }
-  async function writeExhibitionRecord(record, kind = "frames", checkpoint) {
-    if (kind !== "frames" && kind !== "vehicles") throw new Error("Unknown record store");
-    if (kind === "frames" && (record?.id === "surface-wet" || record?.id === "surface-dry"))
-      throw new Error("Use the linked surface exposure writer");
-    return writeCapture(record, kind, checkpoint, false);
-  }
-
-  // current-scene:../installation.js
-  var validInstallation = placeDependencies.validInstallation;
-
-  // current-scene:../../shared/post-mission-state.js
-  var POST_PHASES = placeDependencies.POST_PHASES;
-
-  // works/shared/frame-capture.js
-  function backgroundTurn() {
-    if (globalThis.scheduler?.postTask)
-      return scheduler.postTask(() => {
-      }, { priority: "background" });
-    return new Promise((resolve) => {
-      if (globalThis.requestIdleCallback)
-        requestIdleCallback(resolve, { timeout: 700 });
-      else setTimeout(resolve, 0);
-    });
-  }
-  async function encodeFrame(canvas, quality = 0.7) {
-    await backgroundTurn();
-    const blob = await new Promise((resolve, reject) => {
-      canvas.toBlob(
-        (value) => value ? resolve(value) : reject(new Error("Capture encoding failed")),
-        "image/jpeg",
-        quality
-      );
-    });
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(blob);
-    });
-  }
-
-  // current-scene:three
-  var WebGLRenderTarget = placeDependencies.WebGLRenderTarget;
-  var Scene = placeDependencies.Scene;
-  var Color = placeDependencies.Color;
-  var FogExp2 = placeDependencies.FogExp2;
-  var HemisphereLight = placeDependencies.HemisphereLight;
-  var DirectionalLight = placeDependencies.DirectionalLight;
-  var Vector3 = placeDependencies.Vector3;
-  var SRGBColorSpace = placeDependencies.SRGBColorSpace;
-  var PerspectiveCamera = placeDependencies.PerspectiveCamera;
-
-  // current-scene:./model.js
-  var SITE = placeDependencies.SITE;
-  var GRID = placeDependencies.GRID;
-  var createBasinModel = placeDependencies.createBasinModel;
-
-  // current-scene:./observation.js
-  var createEastRidgeObservation = placeDependencies.createEastRidgeObservation;
-
-  // works/first_dawn/habitat/capture-queue.js
-  function createCaptureQueue() {
-    let tail = Promise.resolve(), count = 0;
-    return {
-      run(task) {
-        count++;
-        const result = tail.then(task).finally(() => {
-          count--;
-        });
-        tail = result.catch(() => {
-        });
-        return result;
-      },
-      get busy() {
-        return count > 0;
-      },
-      flush() {
-        return tail;
-      }
-    };
-  }
-
-  // current-scene:../surface.js
-  var groundHeight = placeDependencies.groundHeight;
-
-  // works/first_dawn/habitat/surface-observation.js
-  var groundColumn = 31;
-  var groundRow = 33;
-  var groundCell = groundRow * GRID + groundColumn;
-  var SURFACE_SPOT = Object.freeze({
-    x: SITE.x + (groundColumn / (GRID - 1) - 0.5) * SITE.size,
-    z: SITE.z + (groundRow / (GRID - 1) - 0.5) * SITE.size
-  });
-  var groundViewpoint = "equipment-ground-v1";
-  function surfaceStage(model, wet) {
-    if (!model.equipped || model.state.time < 64) return null;
-    const liquid = model.liquid[groundCell], total = model.fields.water[groundCell];
-    if (!Number.isFinite(liquid) || !Number.isFinite(total)) return null;
-    const ice = Math.max(0, total - liquid);
-    if (!wet) return isSurfaceMoisture("surface-wet", liquid, ice) ? "surface-wet" : null;
-    if (wet.stage !== "surface-wet" || !Number.isFinite(wet.seconds) || !isSurfaceMoisture("surface-wet", wet.surface?.liquid, wet.surface?.ice) || !Number.isFinite(Date.parse(wet.capturedAt)) || wet.viewpoint !== groundViewpoint || wet.surface.x !== SURFACE_SPOT.x || wet.surface?.z !== SURFACE_SPOT.z || model.state.time <= wet.seconds || model.wetHistory[groundCell] + 1e-8 < wet.surface.liquid) return null;
-    return isSurfaceMoisture("surface-dry", liquid, ice) ? "surface-dry" : null;
-  }
-  function groundCamera(lens) {
-    const { x, z } = SURFACE_SPOT;
-    const camera = new PerspectiveCamera(47, 1.6, 0.5, 8e4);
-    if (lens) {
-      camera.position.fromArray(lens.position);
-      camera.quaternion.fromArray(lens.quaternion);
-      camera.fov = lens.fov;
-      camera.aspect = lens.aspect;
-      camera.updateProjectionMatrix();
-      return camera;
-    }
-    camera.position.set(x + 14, groundHeight(x + 14, z + 14) + 21, z + 14);
-    camera.lookAt(x - 1, groundHeight(x - 1, z) + 1, z);
-    return camera;
-  }
-  function createSurfaceObserver(model, prepare, report) {
-    let pair, savedObservation, pending = null, lastStep = -1, retryAt = 0, available = true;
-    function retry(error) {
-      available = false;
-      report(error);
-      retryAt = performance.now() + 1e4;
-      lastStep = -1;
-    }
-    function commit(result) {
-      pair = result;
-      available = true;
-      savedObservation = null;
-      report(null);
-    }
-    function update() {
-      if (pending || pair?.dry || performance.now() < retryAt) return;
-      if (!pair) {
-        pending = readSurfacePair().then(commit).catch(retry).finally(() => {
-          pending = null;
-        });
-        return;
-      }
-      if (!savedObservation) {
-        if (model.state.steps === lastStep) return;
-        lastStep = model.state.steps;
-        const stage = surfaceStage(model, pair.wet);
-        if (!stage) return;
-        if (pair.wet && !matchingSurfaceObservation([pair.wet]).length) return;
-        const surface = {
-          ...SURFACE_SPOT,
-          liquid: model.liquid[groundCell],
-          ice: Math.max(0, model.fields.water[groundCell] - model.liquid[groundCell]),
-          ...pair.wet ? { wetAt: pair.wet.seconds, wetCapturedAt: pair.wet.capturedAt } : {}
-        };
-        try {
-          const camera = groundCamera(pair.wet?.camera);
-          savedObservation = prepare(stage, stage, { camera, viewpoint: groundViewpoint, surface });
-        } catch (error) {
-          retry(error);
-          return;
+        function prepare(stage, id, observation) {
+          const world = checkpoint();
+          let sample = {
+            s: habitat.snapshot(),
+            capturedAt: /* @__PURE__ */ new Date().toISOString(),
+            capturedRegions: regions(habitat.model),
+            environment: scene.environment,
+            terrain: surface.group.clone(true),
+            equipment: habitat.group.clone(true),
+            drawSurface: habitat.freezeObservedSurface(),
+          };
+          sample.terrain.visible = true;
+          sample.equipment.visible = stage !== "before" && habitat.model.equipped;
+          let record, captureMs;
+          return () =>
+            queue.run(async () => {
+              if (!observation) {
+                const baseline = await readLens();
+                if (stage === "before" && baseline.locked) return baseline.present;
+                if (completed.has(id)) return true;
+              }
+              if (!record) {
+                const start2 = performance.now();
+                try {
+                  record = await expose(stage, id, observation, sample);
+                } catch (error) {
+                  checkContext();
+                  throw Object.assign(new Error("Place image capture failed", { cause: error }), {
+                    name: "PlaceCaptureError",
+                  });
+                }
+                captureMs = performance.now() - start2;
+                sample = null;
+              }
+              const start = performance.now();
+              const result = observation
+                ? await writeSurfaceExposure(record, world)
+                : await writeExhibitionRecord(record, "frames", world);
+              latestTiming = { stage, captureMs, writeMs: performance.now() - start };
+              if (measure)
+                window.dispatchEvent(
+                  new CustomEvent("place-record-saved", { detail: latestTiming }),
+                );
+              return result;
+            });
         }
-      }
-      pending = savedObservation().then(commit).catch(retry).finally(() => {
-        pending = null;
-      });
-    }
-    update();
-    return {
-      update,
-      async flush() {
-        await pending;
-        update();
-        await pending;
-      },
-      snapshot: () => ({ available, wet: !!pair?.wet, dry: !!pair?.dry, busy: !!pending })
-    };
-  }
-
-  // works/first_dawn/habitat/record.js
-  async function inheritPlace(state, phase, loadWorld = readWorld) {
-    let available = true, recovered = !!state.baselineClosed && !state.basin;
-    function valid(checkpoint) {
-      if (!checkpoint?.basin) return false;
-      try {
-        if (checkpoint.installation != null && !validInstallation(checkpoint.installation)) {
-          throw new Error("Invalid installation checkpoint");
+        const observer =
+          habitat.model.equipped && ["arrival", "terraform", "ending"].includes(state.phase)
+            ? createSurfaceObserver(habitat.model, prepare, (error) => report("surface", error))
+            : null;
+        function writeWide(stage, id) {
+          if (pendingWide) return pendingWide;
+          try {
+            wideJob ??= { id, run: prepare(stage, id) };
+          } catch (error) {
+            report("wide", error);
+            retryAt = performance.now() + 1e4;
+            return Promise.resolve(false);
+          }
+          const job = wideJob;
+          pendingWide = job
+            .run()
+            .then((result) => {
+              if (job.id === "before" && !result) beforeUnavailable = true;
+              else completed.add(job.id);
+              wideJob = null;
+              retryAt = 0;
+              report("wide", null);
+              return !!result;
+            })
+            .catch((error) => {
+              report("wide", error);
+              retryAt = performance.now() + 1e4;
+              return false;
+            })
+            .finally(() => {
+              pendingWide = null;
+            });
+          return pendingWide;
         }
-        createBasinModel(groundHeight, checkpoint.basin);
-        return true;
-      } catch {
-        recovered = true;
-        return false;
-      }
-    }
-    let durable;
-    try {
-      durable = await loadWorld();
-    } catch {
-      available = false;
-    }
-    const tabValid = valid(state);
-    const preferDurable = durable && (!tabValid || !state.basin.equipment || comparePlaceProgress(durable, state) > 0);
-    const useDurable = preferDurable && valid(durable) && durable.basin.equipment;
-    if (state.basin || durable || state.elapsed > 0 || !available) state.baselineClosed = true;
-    if (!useDurable && tabValid) {
-      if (phase === "ending" && state.endingOrigin == null) {
-        state.endingOrigin = Math.max(0, state.basin.state.time - state.elapsed);
-      }
-      if (phase === "terraform" && state.installation && !state.installation.existing) {
-        const assemblyElapsed = state.installation.elapsed - state.installation.clockOffset;
-        state.elapsed = Math.max(state.elapsed, assemblyElapsed - POST_PHASES.arrival.duration);
-      }
-      return { source: "session", inherited: false, available, recovered };
-    }
-    if (!tabValid && state.basin) {
-      delete state.basin;
-      delete state.installation;
-      delete state.basinOrigin;
-      delete state.basinSceneElapsed;
-      delete state.endingOrigin;
-      delete state.placeInherited;
-      state.elapsed = 0;
-      state.outcome = null;
-    }
-    if (!useDurable) return { source: "none", inherited: false, available, recovered };
-    const time = durable.basin.state.time;
-    const tabTime = tabValid ? state.basin.state.time : 0;
-    const elapsed = state.elapsed;
-    state.basin = durable.basin;
-    state.installation = durable.installation;
-    state.placeInherited = true;
-    state.outcome = null;
-    if (phase === "ending" || tabValid || !state.evidence) {
-      state.seed = durable.seed ?? null;
-      state.evidence = durable.evidence ?? null;
-    }
-    if (phase === "ending") {
-      const origin = tabValid ? Math.min(time, state.endingOrigin ?? Math.max(0, tabTime - elapsed)) : time;
-      state.endingOrigin = origin;
-      state.elapsed = time - origin;
-    } else {
-      const survey = POST_PHASES.arrival.duration;
-      const installed = durable.installation;
-      const assemblyElapsed = installed ? installed.elapsed - installed.clockOffset : 0;
-      if (phase === "terraform" && installed && !installed.existing) {
-        state.elapsed = Math.max(0, assemblyElapsed - survey);
-      } else if (phase === "arrival" && (tabValid || POST_PHASES.arrival.openEnded)) {
-        const sceneEnd = POST_PHASES.arrival.openEnded ? Infinity : survey;
-        state.elapsed = Math.min(sceneEnd, Math.max(elapsed, assemblyElapsed));
-      }
-      state.basinOrigin = time;
-      state.basinSceneElapsed = (phase === "terraform" ? survey : 0) + state.elapsed;
-    }
-    return { source: "world", inherited: true, available, recovered: recovered || tabValid };
-  }
-  function regions(model) {
-    return [-1, 0, 1].map((zone) => {
-      let ice = 0, liquid = 0, trace = 0, deposited = 0, eroded = 0, count = 0;
-      for (let j = 0; j < GRID; j++)
-        for (let i = 0; i < GRID; i++) {
-          if (Math.floor(i / (GRID / 3)) - 1 !== zone) continue;
-          const k = j * GRID + i;
-          ice += model.fields.water[k] - model.liquid[k];
-          liquid += model.liquid[k];
-          trace += model.fields.trace[k];
-          const delta = model.fields.sediment[k] - model.sedimentOrigin[k];
-          deposited += Math.max(0, delta);
-          eroded += Math.max(0, -delta);
-          count++;
+        function pristine() {
+          return (
+            habitat.model.state.time === 0 &&
+            !state.baselineClosed &&
+            !state.placeInherited &&
+            !state.installation?.existing &&
+            !(state.installation?.elapsed >= 142)
+          );
         }
-      return {
-        zone: zone === 0 ? "회수 설비 주변" : "설치 구역 주변의 경계 지역",
-        side: zone,
-        ice: ice / count,
-        liquid: liquid / count,
-        trace: trace / count,
-        deposited: deposited / count,
-        eroded: eroded / count
-      };
-    });
-  }
-  function createPlaceRecorder(renderer, scene, surface, habitat, tier, state, { recordTier = tier, onStatus } = {}) {
-    const completed = /* @__PURE__ */ new Set(), failed = /* @__PURE__ */ new Map(), queue = createCaptureQueue();
-    const camera = createEastRidgeObservation();
-    const width = recordTier === "low" ? 960 : recordTier === "high" ? 1920 : 1440;
-    const height = width * 5 / 8;
-    const params = new URLSearchParams(globalThis.location?.search);
-    const measure = params.has("test") || params.has("recordMetrics");
-    let viewpoint = "east-ridge-v1", baselineRead, status, latestTiming = null;
-    let wideJob, pendingWide, retryAt = 0, beforeUnavailable = false;
-    function report(part, error) {
-      if (!error) failed.delete(part);
-      else {
-        const code = error.name === "QuotaExceededError" ? "quota" : error.name === "WebGLContextLostError" ? "context" : error.name === "PlaceCaptureError" ? "capture" : "storage";
-        failed.set(part, code);
-      }
-      const next = ["context", "quota", "storage", "capture"].find((code) => [...failed.values()].includes(code)) ?? null;
-      if (next !== status) {
-        status = next;
-        onStatus?.(status);
-      }
-    }
-    function readLens() {
-      if (baselineRead) return baselineRead;
-      baselineRead = readPlaceBaselineContext({ metadataOnly: true }).then(({ frame, hasWorld, frameIds }) => {
-        for (const id of frameIds) {
-          if (id === "intervention" || /^aftermath:\d+$/.test(id)) completed.add(id);
-        }
-        const saved = frame?.camera;
-        if (frame?.id === "before" && frame.stage === "before" && (!frame.site || frame.site.x === SITE.x && frame.site.z === SITE.z && frame.site.size === SITE.size) && saved?.aspect === camera.aspect && saved.fov > 0 && saved.fov < 179 && Array.isArray(saved.position) && saved.position.length === 3 && Array.isArray(saved.quaternion) && saved.quaternion.length === 4 && [...saved.position, ...saved.quaternion].every(Number.isFinite) && Math.abs(Math.hypot(...saved.quaternion) - 1) <= 1e-5) {
-          viewpoint = frame.viewpoint === "east-ridge-v1" ? frame.viewpoint : null;
-          camera.position.fromArray(saved.position);
-          camera.quaternion.fromArray(saved.quaternion);
-          camera.fov = saved.fov;
-          camera.updateProjectionMatrix();
-        }
-        return { present: frame?.hasImage === true, locked: !!frame || hasWorld };
-      }).catch((error) => {
-        baselineRead = null;
-        throw error;
-      });
-      return baselineRead;
-    }
-    function checkpoint() {
-      if (!habitat.model.equipped) return null;
-      return {
-        seed: state.seed,
-        evidence: state.evidence,
-        basin: habitat.save(),
-        ...state.installation ? { installation: { ...state.installation } } : {}
-      };
-    }
-    async function durable() {
-      try {
-        if (wideJob?.id === "before" && pendingWide) await pendingWide;
-        const saved = checkpoint();
-        if (!saved) return false;
-        const written = await writeWorld(saved);
-        report("world", null);
-        return written;
-      } catch (error) {
-        report("world", error);
-        return false;
-      }
-    }
-    function checkContext() {
-      if (renderer.getContext().isContextLost())
-        throw new DOMException("GPU context lost during place exposure", "WebGLContextLostError");
-    }
-    async function expose(stage, id, observation, sample) {
-      checkContext();
-      const lens = observation?.camera ?? camera;
-      const lensName = observation?.viewpoint ?? viewpoint;
-      const { s, capturedAt, capturedRegions, terrain, equipment } = sample;
-      const target = new WebGLRenderTarget(width, height);
-      target.texture.colorSpace = SRGBColorSpace;
-      const frame = new Scene();
-      frame.background = new Color(197895);
-      frame.environment = sample.environment;
-      frame.environmentIntensity = 0.55;
-      frame.fog = new FogExp2(7489080, 75e-6);
-      frame.add(
-        terrain,
-        equipment,
-        new HemisphereLight(12111079, 4278871, 0.16)
-      );
-      const light = new DirectionalLight(14806271, 2.45);
-      light.target.position.set(SITE.x, surface.heightAt(SITE.x, SITE.z), SITE.z);
-      light.position.copy(light.target.position).add(new Vector3(-1400, 2600, 1700));
-      light.castShadow = true;
-      light.shadow.mapSize.setScalar(tier === "low" ? 256 : 1024);
-      Object.assign(light.shadow.camera, {
-        left: -1e3,
-        right: 1e3,
-        top: 1e3,
-        bottom: -1e3,
-        near: 100,
-        far: 9e3
-      });
-      const shadowTexel = 2e3 / light.shadow.mapSize.x;
-      light.shadow.bias = -shadowTexel * 1.2 / 8900;
-      light.shadow.normalBias = shadowTexel * 1.5;
-      const fill = new DirectionalLight(10337247, 0.22);
-      fill.position.set(1800, -600, -2200);
-      frame.add(light, light.target, fill);
-      const previous = renderer.getRenderTarget(), auto = renderer.shadowMap.autoUpdate, previousShadowUpdate = renderer.shadowMap.needsUpdate;
-      const buffer = new Uint8Array(width * height * 4);
-      try {
-        let readback;
-        try {
-          renderer.shadowMap.autoUpdate = true;
-          renderer.setRenderTarget(target);
-          sample.drawSurface(() => renderer.render(frame, lens));
-          readback = renderer.readRenderTargetPixelsAsync(target, 0, 0, width, height, buffer);
-        } finally {
-          renderer.setRenderTarget(previous);
-          renderer.shadowMap.autoUpdate = auto;
-          renderer.shadowMap.needsUpdate = previousShadowUpdate;
-        }
-        await readback;
-        checkContext();
-        const stride = width * 4, row = new Uint8Array(stride);
-        for (let y = 0; y < height / 2; y++) {
-          const first = y * stride, last = (height - 1 - y) * stride;
-          row.set(buffer.subarray(first, first + stride));
-          buffer.copyWithin(first, last, last + stride);
-          buffer.set(row, last);
-        }
-        const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext("2d");
-        ctx.putImageData(new ImageData(new Uint8ClampedArray(buffer.buffer), width, height), 0, 0);
-        let imageURL;
-        try {
-          imageURL = await encodeFrame(canvas, 0.91);
-        } finally {
-          canvas.width = canvas.height = 0;
+        function update() {
+          observer?.update();
+          if (pendingWide || performance.now() < retryAt || !habitat.model.equipped) return;
+          if (wideJob) {
+            writeWide();
+            return;
+          }
+          const s = habitat.model.state;
+          const stage =
+            s.time < 64
+              ? "before"
+              : s.eventAt !== null && s.time >= s.eventAt + 60
+                ? "aftermath"
+                : "intervention";
+          if (stage === "before" && (beforeUnavailable || state.phase !== "arrival" || !pristine()))
+            return;
+          if (stage === "intervention" && s.time < 64.2) return;
+          const id =
+            stage === "aftermath"
+              ? `aftermath:${Math.floor((s.time - s.eventAt - 60) / 300)}`
+              : stage;
+          if (!completed.has(id)) writeWide(stage, id);
         }
         return {
-          id,
-          stage,
-          seconds: s.time,
-          image: imageURL,
-          width,
-          height,
-          tier: recordTier,
-          capturedAt,
-          site: { ...SITE },
-          ...lensName ? { viewpoint: lensName } : {},
-          ...observation ? { surface: observation.surface } : {},
-          camera: {
-            position: lens.position.toArray(),
-            quaternion: lens.quaternion.toArray(),
-            fov: lens.fov,
-            aspect: lens.aspect
+          update,
+          async captureBefore() {
+            if (completed.has("before")) return true;
+            if (beforeUnavailable || !pristine() || performance.now() < retryAt) return false;
+            return writeWide("before", "before");
           },
-          status: observation ? stage === "surface-wet" ? "물기가 생긴 지표" : "마른 지표" : stage === "before" ? "개입 이전" : !s.heatPower && !s.pumpPower ? "설비 대기" : s.eventAt === null ? "초기 가동" : "안정 운전",
-          resources: {
-            stored: s.storedKilograms,
-            reserve: s.reserve,
-            heatPower: s.heatPower,
-            pumpPower: s.pumpPower,
-            eventAt: s.eventAt,
-            changed: s.changed,
-            operation: s.operation,
-            surfaceChange: s.surfaceChange
+          persist: durable,
+          async flush() {
+            await Promise.all([pendingWide, observer?.flush()]);
+            await queue.flush();
+            return durable();
           },
-          regions: capturedRegions
+          snapshot: () => ({
+            available: status == null,
+            status: status ?? null,
+            completed: [...completed],
+            busy: !!pendingWide || queue.busy,
+            latestTiming,
+            recordTier,
+            ...(observer ? { surface: observer.snapshot() } : {}),
+          }),
         };
-      } finally {
-        target.dispose();
-        light.shadow.dispose();
-        frame.traverse((node) => {
-          if (node.isInstancedMesh) node.dispose();
-        });
       }
-    }
-    function prepare(stage, id, observation) {
-      const world = checkpoint();
-      let sample = {
-        s: habitat.snapshot(),
-        capturedAt: (/* @__PURE__ */ new Date()).toISOString(),
-        capturedRegions: regions(habitat.model),
-        environment: scene.environment,
-        terrain: surface.group.clone(true),
-        equipment: habitat.group.clone(true),
-        drawSurface: habitat.freezeObservedSurface()
+
+      // works/shared/performance-policy.js
+      function performanceTier(
+        params = new URLSearchParams(globalThis.location?.search || ""),
+        device = globalThis.navigator || {},
+        viewport = globalThis,
+      ) {
+        const forced = params.get("quality");
+        if (["high", "mid", "low"].includes(forced)) return forced;
+        if (params.has("terminal") || forced === "critical") return "low";
+        if (params.has("full")) return "high";
+        const coarse = viewport.matchMedia?.("(any-pointer: coarse)").matches;
+        const mobile =
+          /Android|iPhone|iPad|iPod/i.test(device.userAgent || "") ||
+          (device.maxTouchPoints > 0 && coarse);
+        if (mobile || (viewport.innerWidth || 1024) < 700) return "low";
+        return (device.hardwareConcurrency || 4) >= 8 && (device.deviceMemory ?? 8) >= 8
+          ? "high"
+          : "mid";
+      }
+      function placeRenderTier(
+        params = new URLSearchParams(globalThis.location?.search || ""),
+        device = globalThis.navigator || {},
+        viewport = globalThis,
+      ) {
+        const requested = params.get("quality");
+        if (["low", "mid", "high"].includes(requested)) return requested;
+        if (/Macintosh/i.test(device.userAgent || "") && device.maxTouchPoints > 1) return "low";
+        const automatic = new URLSearchParams(params);
+        automatic.delete("full");
+        return performanceTier(automatic, device, viewport) === "low" ? "low" : "mid";
+      }
+      function recordQuality(sceneTier, params) {
+        const requested = params.get("recordQuality");
+        return ["low", "mid", "high"].includes(requested) ? requested : sceneTier;
+      }
+
+      // works/first_dawn/habitat/record-status.js
+      var notices = {
+        quota:
+          "저장 공간이 부족해 새 기록을 보관하지 못했습니다. 기존 기록을 내보낸 뒤 기기의 여유 공간을 확인해 주세요.",
+        storage:
+          "장소 기록을 저장할 수 없습니다. 브라우저의 저장 권한과 여유 공간을 확인해 주세요.",
+        capture: "현장 사진을 저장하지 못했습니다. 관측 조건이 맞으면 촬영을 다시 시도합니다.",
+        context: "그래픽 연결이 끊겨 현장 촬영을 일시 중지했습니다.",
+        session:
+          "이 탭의 진행 위치를 저장하지 못했습니다. 브라우저의 저장 권한과 여유 공간을 확인해 주세요.",
+        world: "장기 저장소의 체크포인트에서 관측을 재개했습니다.",
+        tab: "이 탭에 남은 체크포인트에서 관측을 재개했습니다.",
+        reset: "이전 진행 위치를 복구할 수 없어 현재 장면을 처음부터 엽니다.",
       };
-      sample.terrain.visible = true;
-      sample.equipment.visible = stage !== "before" && habitat.model.equipped;
-      let record, captureMs;
-      return () => queue.run(async () => {
-        if (!observation) {
-          const baseline = await readLens();
-          if (stage === "before" && baseline.locked) return baseline.present;
-          if (completed.has(id)) return true;
-        }
-        if (!record) {
-          const start2 = performance.now();
-          try {
-            record = await expose(stage, id, observation, sample);
-          } catch (error) {
-            checkContext();
-            throw Object.assign(new Error("Place image capture failed", { cause: error }), { name: "PlaceCaptureError" });
+      function createRecordStatus(recovery) {
+        let capture = recovery.available ? null : "storage",
+          session = null;
+        let resume = recovery.recovered
+          ? recovery.source === "world"
+            ? "world"
+            : recovery.source === "session"
+              ? "tab"
+              : "reset"
+          : null;
+        let node;
+        function display() {
+          const code = capture || session || resume;
+          if (!code) {
+            if (node) node.hidden = true;
+            return;
           }
-          captureMs = performance.now() - start2;
-          sample = null;
+          if (!node) {
+            node = document.createElement("p");
+            node.id = "place-record-status";
+            node.setAttribute("role", "status");
+            node.style.cssText =
+              "position:fixed;z-index:12;left:max(18px,env(safe-area-inset-left));bottom:calc(68px + env(safe-area-inset-bottom));max-width:min(38ch,82vw);margin:0;padding:8px 12px;background:rgba(3,9,12,.85);color:#e4eeee;font:13px/1.6 system-ui;pointer-events:none";
+            document.body.append(node);
+          }
+          if (node.dataset.status !== code) {
+            node.dataset.status = code;
+            node.textContent = notices[code];
+          }
+          node.hidden = false;
         }
-        const start = performance.now();
-        const result = observation ? await writeSurfaceExposure(record, world) : await writeExhibitionRecord(record, "frames", world);
-        latestTiming = { stage, captureMs, writeMs: performance.now() - start };
-        if (measure) window.dispatchEvent(new CustomEvent("place-record-saved", { detail: latestTiming }));
-        return result;
-      });
-    }
-    const observer = habitat.model.equipped && ["arrival", "terraform", "ending"].includes(state.phase) ? createSurfaceObserver(habitat.model, prepare, (error) => report("surface", error)) : null;
-    function writeWide(stage, id) {
-      if (pendingWide) return pendingWide;
-      try {
-        wideJob ??= { id, run: prepare(stage, id) };
-      } catch (error) {
-        report("wide", error);
-        retryAt = performance.now() + 1e4;
-        return Promise.resolve(false);
-      }
-      const job = wideJob;
-      pendingWide = job.run().then((result) => {
-        if (job.id === "before" && !result) beforeUnavailable = true;
-        else completed.add(job.id);
-        wideJob = null;
-        retryAt = 0;
-        report("wide", null);
-        return !!result;
-      }).catch((error) => {
-        report("wide", error);
-        retryAt = performance.now() + 1e4;
-        return false;
-      }).finally(() => {
-        pendingWide = null;
-      });
-      return pendingWide;
-    }
-    function pristine() {
-      return habitat.model.state.time === 0 && !state.baselineClosed && !state.placeInherited && !state.installation?.existing && !(state.installation?.elapsed >= 142);
-    }
-    function update() {
-      observer?.update();
-      if (pendingWide || performance.now() < retryAt || !habitat.model.equipped) return;
-      if (wideJob) {
-        writeWide();
-        return;
-      }
-      const s = habitat.model.state;
-      const stage = s.time < 64 ? "before" : s.eventAt !== null && s.time >= s.eventAt + 60 ? "aftermath" : "intervention";
-      if (stage === "before" && (beforeUnavailable || state.phase !== "arrival" || !pristine())) return;
-      if (stage === "intervention" && s.time < 64.2) return;
-      const id = stage === "aftermath" ? `aftermath:${Math.floor((s.time - s.eventAt - 60) / 300)}` : stage;
-      if (!completed.has(id)) writeWide(stage, id);
-    }
-    return {
-      update,
-      async captureBefore() {
-        if (completed.has("before")) return true;
-        if (beforeUnavailable || !pristine() || performance.now() < retryAt) return false;
-        return writeWide("before", "before");
-      },
-      persist: durable,
-      async flush() {
-        await Promise.all([pendingWide, observer?.flush()]);
-        await queue.flush();
-        return durable();
-      },
-      snapshot: () => ({
-        available: status == null,
-        status: status ?? null,
-        completed: [...completed],
-        busy: !!pendingWide || queue.busy,
-        latestTiming,
-        recordTier,
-        ...observer ? { surface: observer.snapshot() } : {}
-      })
-    };
-  }
-
-  // works/shared/performance-policy.js
-  function performanceTier(params = new URLSearchParams(globalThis.location?.search || ""), device = globalThis.navigator || {}, viewport = globalThis) {
-    const forced = params.get("quality");
-    if (["high", "mid", "low"].includes(forced)) return forced;
-    if (params.has("terminal") || forced === "critical") return "low";
-    if (params.has("full")) return "high";
-    const coarse = viewport.matchMedia?.("(any-pointer: coarse)").matches;
-    const mobile = /Android|iPhone|iPad|iPod/i.test(device.userAgent || "") || device.maxTouchPoints > 0 && coarse;
-    if (mobile || (viewport.innerWidth || 1024) < 700) return "low";
-    return (device.hardwareConcurrency || 4) >= 8 && (device.deviceMemory ?? 8) >= 8 ? "high" : "mid";
-  }
-  function placeRenderTier(params = new URLSearchParams(globalThis.location?.search || ""), device = globalThis.navigator || {}, viewport = globalThis) {
-    const requested = params.get("quality");
-    if (["low", "mid", "high"].includes(requested)) return requested;
-    if (/Macintosh/i.test(device.userAgent || "") && device.maxTouchPoints > 1) return "low";
-    const automatic = new URLSearchParams(params);
-    automatic.delete("full");
-    return performanceTier(automatic, device, viewport) === "low" ? "low" : "mid";
-  }
-  function recordQuality(sceneTier, params) {
-    const requested = params.get("recordQuality");
-    return ["low", "mid", "high"].includes(requested) ? requested : sceneTier;
-  }
-
-  // works/first_dawn/habitat/record-status.js
-  var notices = {
-    quota: "저장 공간이 부족해 새 기록을 보관하지 못했습니다. 기존 기록을 내보낸 뒤 기기의 여유 공간을 확인해 주세요.",
-    storage: "장소 기록을 저장할 수 없습니다. 브라우저의 저장 권한과 여유 공간을 확인해 주세요.",
-    capture: "현장 사진을 저장하지 못했습니다. 관측 조건이 맞으면 촬영을 다시 시도합니다.",
-    context: "그래픽 연결이 끊겨 현장 촬영을 일시 중지했습니다.",
-    session: "이 탭의 진행 위치를 저장하지 못했습니다. 브라우저의 저장 권한과 여유 공간을 확인해 주세요.",
-    world: "장기 저장소의 체크포인트에서 관측을 재개했습니다.",
-    tab: "이 탭에 남은 체크포인트에서 관측을 재개했습니다.",
-    reset: "이전 진행 위치를 복구할 수 없어 현재 장면을 처음부터 엽니다."
-  };
-  function createRecordStatus(recovery) {
-    let capture = recovery.available ? null : "storage", session = null;
-    let resume = recovery.recovered ? recovery.source === "world" ? "world" : recovery.source === "session" ? "tab" : "reset" : null;
-    let node;
-    function display() {
-      const code = capture || session || resume;
-      if (!code) {
-        if (node) node.hidden = true;
-        return;
-      }
-      if (!node) {
-        node = document.createElement("p");
-        node.id = "place-record-status";
-        node.setAttribute("role", "status");
-        node.style.cssText = "position:fixed;z-index:12;left:max(18px,env(safe-area-inset-left));bottom:calc(68px + env(safe-area-inset-bottom));max-width:min(38ch,82vw);margin:0;padding:8px 12px;background:rgba(3,9,12,.85);color:#e4eeee;font:13px/1.6 system-ui;pointer-events:none";
-        document.body.append(node);
-      }
-      if (node.dataset.status !== code) {
-        node.dataset.status = code;
-        node.textContent = notices[code];
-      }
-      node.hidden = false;
-    }
-    display();
-    if (resume) setTimeout(() => {
-      resume = null;
-      display();
-    }, 7e3);
-    return {
-      recorder(code) {
-        capture = code;
         display();
-      },
-      session(saved) {
-        session = saved ? null : "session";
-        display();
+        if (resume)
+          setTimeout(() => {
+            resume = null;
+            display();
+          }, 7e3);
+        return {
+          recorder(code) {
+            capture = code;
+            display();
+          },
+          session(saved) {
+            session = saved ? null : "session";
+            display();
+          },
+        };
       }
-    };
-  }
-  return __toCommonJS(stdin_exports);
-})();
+      return __toCommonJS(stdin_exports);
+    })();
 
     placeRecordBindings = bundledPlaceRecords;
   }
   return placeRecordBindings;
 }
-function openExhibition(...args) {return placeRecordsForScene().openExhibition(...args);}
-function readExhibition(...args) {return placeRecordsForScene().readExhibition(...args);}
-function readPlaceBaselineContext(...args) {return placeRecordsForScene().readPlaceBaselineContext(...args);}
-function readPlaceBaseline(...args) {return placeRecordsForScene().readPlaceBaseline(...args);}
-function readSurfacePair(...args) {return placeRecordsForScene().readSurfacePair(...args);}
-function writeSurfaceExposure(...args) {return placeRecordsForScene().writeSurfaceExposure(...args);}
-function writeWorld(...args) {return placeRecordsForScene().writeWorld(...args);}
-function writeExhibitionRecord(...args) {return placeRecordsForScene().writeExhibitionRecord(...args);}
-function inheritPlace(...args) {return placeRecordsForScene().inheritPlace(...args);}
-function createPlaceRecorder(...args) {return placeRecordsForScene().createPlaceRecorder(...args);}
-function placeRenderTier(...args) {return placeRecordsForScene().placeRenderTier(...args);}
-function recordQuality(...args) {return placeRecordsForScene().recordQuality(...args);}
-function createRecordStatus(...args) {return placeRecordsForScene().createRecordStatus(...args);}
-
-
-
-
-
+function openExhibition(...args) {
+  return placeRecordsForScene().openExhibition(...args);
+}
+function readExhibition(...args) {
+  return placeRecordsForScene().readExhibition(...args);
+}
+function readPlaceBaselineContext(...args) {
+  return placeRecordsForScene().readPlaceBaselineContext(...args);
+}
+function readPlaceBaseline(...args) {
+  return placeRecordsForScene().readPlaceBaseline(...args);
+}
+function readSurfacePair(...args) {
+  return placeRecordsForScene().readSurfacePair(...args);
+}
+function writeSurfaceExposure(...args) {
+  return placeRecordsForScene().writeSurfaceExposure(...args);
+}
+function writeWorld(...args) {
+  return placeRecordsForScene().writeWorld(...args);
+}
+function writeExhibitionRecord(...args) {
+  return placeRecordsForScene().writeExhibitionRecord(...args);
+}
+function inheritPlace(...args) {
+  return placeRecordsForScene().inheritPlace(...args);
+}
+function createPlaceRecorder(...args) {
+  return placeRecordsForScene().createPlaceRecorder(...args);
+}
+function placeRenderTier(...args) {
+  return placeRecordsForScene().placeRenderTier(...args);
+}
+function recordQuality(...args) {
+  return placeRecordsForScene().recordQuality(...args);
+}
+function createRecordStatus(...args) {
+  return placeRecordsForScene().createRecordStatus(...args);
+}
 
 // works/shared/candidate-survey.js
 var CANDIDATE_SITE = Object.freeze({
   x: -1400,
   z: 3300,
   size: 640,
-  planet: "candidate"
+  planet: "candidate",
 });
 var CANDIDATE_NAVIGATION = Object.freeze({
   frame: "TF-NAV-01",
@@ -39383,7 +40150,7 @@ var CANDIDATE_NAVIGATION = Object.freeze({
   x: 1.2846,
   y: -0.0821,
   z: 0.4368,
-  fictional: true
+  fictional: true,
 });
 var LIFE_ELEMENTS = Object.freeze(["H", "O", "C", "N", "P", "S"]);
 var PRESERVE_X = -1310;
@@ -39391,7 +40158,7 @@ var INTERVENTION = Object.freeze({
   minX: -1475,
   maxX: -1325,
   minZ: 3120,
-  maxZ: 3480
+  maxZ: 3480,
 });
 var CANDIDATE_STATIONS = Object.freeze([
   {
@@ -39413,8 +40180,8 @@ var CANDIDATE_STATIONS = Object.freeze([
       viewpoint: "ROVER FOLLOW / BOUNDARY",
       aspect: 1.6,
       zoom: 1,
-      projection: "rectilinear"
-    }
+      projection: "rectilinear",
+    },
   },
   {
     id: "P04-002",
@@ -39435,8 +40202,8 @@ var CANDIDATE_STATIONS = Object.freeze([
       viewpoint: "ROVER FOLLOW / FOOTPRINT",
       aspect: 1.6,
       zoom: 1,
-      projection: "rectilinear"
-    }
+      projection: "rectilinear",
+    },
   },
   {
     id: "P04-003",
@@ -39457,26 +40224,33 @@ var CANDIDATE_STATIONS = Object.freeze([
       viewpoint: "ROVER FOLLOW / REFERENCE",
       aspect: 1.6,
       zoom: 1,
-      projection: "rectilinear"
-    }
-  }
+      projection: "rectilinear",
+    },
+  },
 ]);
 function validDecision(d) {
-  return d?.version === 1 && d.planet === "candidate" && d.status === "limited-settlement" && d.preserveX === PRESERVE_X && Object.keys(INTERVENTION).every(
-    (k) => d.intervention?.[k] === INTERVENTION[k]
-  ) && Array.isArray(d.observations) && d.observations.length === 3 && CANDIDATE_STATIONS.every((s) => d.observations.includes(s.id));
+  return (
+    d?.version === 1 &&
+    d.planet === "candidate" &&
+    d.status === "limited-settlement" &&
+    d.preserveX === PRESERVE_X &&
+    Object.keys(INTERVENTION).every((k) => d.intervention?.[k] === INTERVENTION[k]) &&
+    Array.isArray(d.observations) &&
+    d.observations.length === 3 &&
+    CANDIDATE_STATIONS.every((s) => d.observations.includes(s.id))
+  );
 }
 
 // works/first_dawn/habitat/conditions.js
 function validSurvey(s) {
-  return s?.version === 1 && s.sampleCount === 6 && s.siteCount === 3 && [
-    "insulation",
-    "conduction",
-    "thermalDemand",
-    "fines",
-    "correlation",
-    "substrate"
-  ].every((k) => Number.isFinite(s[k]) && s[k] >= 0 && s[k] <= 1);
+  return (
+    s?.version === 1 &&
+    s.sampleCount === 6 &&
+    s.siteCount === 3 &&
+    ["insulation", "conduction", "thermalDemand", "fines", "correlation", "substrate"].every(
+      (k) => Number.isFinite(s[k]) && s[k] >= 0 && s[k] <= 1,
+    )
+  );
 }
 var BASE_OPERATION = Object.freeze({
   version: 1,
@@ -39485,7 +40259,7 @@ var BASE_OPERATION = Object.freeze({
   pumpCost: 1,
   heatTransfer: 1,
   recoveryRate: 1,
-  stableSeconds: 10
+  stableSeconds: 10,
 });
 function operationFromSurvey(s) {
   if (!validSurvey(s)) return { ...BASE_OPERATION };
@@ -39496,15 +40270,22 @@ function operationFromSurvey(s) {
     pumpCost: 0.92 + 0.28 * s.fines + 0.18 * s.substrate,
     heatTransfer: 1.06 + 0.08 * s.conduction - 0.02 * s.thermalDemand,
     recoveryRate: 1.18 - 0.16 * s.fines - 0.08 * s.substrate,
-    stableSeconds: 10 + 3 * (1 - s.correlation)
+    stableSeconds: 10 + 3 * (1 - s.correlation),
   };
 }
 function restoreOperation(saved, survey) {
   if (!saved) return operationFromSurvey(survey);
   const p = saved.operation ?? BASE_OPERATION;
-  if (p.version !== 1 || !["baseline", "mission-record"].includes(p.source) || !["heatCost", "pumpCost", "heatTransfer", "recoveryRate"].every(
-    (k) => Number.isFinite(p[k]) && p[k] >= 0.7 && p[k] <= 1.6
-  ) || !Number.isFinite(p.stableSeconds) || p.stableSeconds < 10 || p.stableSeconds > 13)
+  if (
+    p.version !== 1 ||
+    !["baseline", "mission-record"].includes(p.source) ||
+    !["heatCost", "pumpCost", "heatTransfer", "recoveryRate"].every(
+      (k) => Number.isFinite(p[k]) && p[k] >= 0.7 && p[k] <= 1.6,
+    ) ||
+    !Number.isFinite(p.stableSeconds) ||
+    p.stableSeconds < 10 ||
+    p.stableSeconds > 13
+  )
     throw Error("Invalid basin operating conditions");
   return { ...p };
 }
@@ -39520,43 +40301,54 @@ var LV = 25e5;
 var CP = 4200;
 var SOIL = 3e4;
 var clamp3 = (x, a, b) => Math.max(a, Math.min(b, x));
-function createBasinModel(heightAt, saved = null, { equipment = true, survey = null, decision = null } = {}) {
+function createBasinModel(
+  heightAt,
+  saved = null,
+  { equipment = true, survey = null, decision = null } = {},
+) {
   const equipped = saved?.equipment ?? equipment;
-  const policy = validDecision(decision) ? decision : validDecision(saved?.decision) ? saved.decision : null;
+  const policy = validDecision(decision)
+    ? decision
+    : validDecision(saved?.decision)
+      ? saved.decision
+      : null;
   const operation = Object.freeze(restoreOperation(saved, survey));
   const fields = {};
-  for (const name of [
-    "water",
-    "enthalpy",
-    "vapor",
-    "vaporHeat",
-    "sediment",
-    "trace"
-  ])
+  for (const name of ["water", "enthalpy", "vapor", "vaporHeat", "sediment", "trace"])
     fields[name] = new Float64Array(COUNT);
   const { water, enthalpy, vapor, vaporHeat, sediment, trace } = fields;
-  const height = new Float64Array(COUNT), sedimentOrigin = new Float64Array(COUNT), wetHistory = new Float64Array(COUNT), shelter = new Float64Array(COUNT), heater = new Float64Array(COUNT);
-  const liquid = new Float64Array(COUNT), temperature = new Float64Array(COUNT);
-  let initialWater = 0, initialSediment = 0, initialHeat = 0;
+  const height = new Float64Array(COUNT),
+    sedimentOrigin = new Float64Array(COUNT),
+    wetHistory = new Float64Array(COUNT),
+    shelter = new Float64Array(COUNT),
+    heater = new Float64Array(COUNT);
+  const liquid = new Float64Array(COUNT),
+    temperature = new Float64Array(COUNT);
+  let initialWater = 0,
+    initialSediment = 0,
+    initialHeat = 0;
   for (let j = 0; j < GRID; j++)
     for (let i = 0; i < GRID; i++) {
-      const k = j * GRID + i, x = SITE.x + (i / (GRID - 1) - 0.5) * SITE.size, z = SITE.z + (j / (GRID - 1) - 0.5) * SITE.size;
+      const k = j * GRID + i,
+        x = SITE.x + (i / (GRID - 1) - 0.5) * SITE.size,
+        z = SITE.z + (j / (GRID - 1) - 0.5) * SITE.size;
       height[k] = heightAt(x, z);
       shelter[k] = clamp3((heightAt(x - 110, z + 80) - height[k]) / 65, 0, 1);
-      const valley = Math.exp(
-        -Math.pow((x - SITE.x - 70 * Math.sin(j * 0.055)) / 200, 2)
-      );
-      water[k] = (0.03 + 0.85 * valley * (0.35 + 0.65 * shelter[k])) * Math.pow(
-        Math.sin(Math.PI * i / (GRID - 1)) * Math.sin(Math.PI * j / (GRID - 1)),
-        2
-      );
+      const valley = Math.exp(-Math.pow((x - SITE.x - 70 * Math.sin(j * 0.055)) / 200, 2));
+      water[k] =
+        (0.03 + 0.85 * valley * (0.35 + 0.65 * shelter[k])) *
+        Math.pow(Math.sin((Math.PI * i) / (GRID - 1)) * Math.sin((Math.PI * j) / (GRID - 1)), 2);
       enthalpy[k] = (-3 - shelter[k] * 4) * (SOIL + water[k] * CP);
       sediment[k] = 0.2 + 0.1 * shelter[k];
       sedimentOrigin[k] = sediment[k];
-      heater[k] = Math.exp(
-        -Math.pow((i - 32) / 8, 2) - Math.pow((j - 30) / 21, 4)
-      );
-      if (policy && (x < policy.intervention.minX || x > policy.intervention.maxX || z < policy.intervention.minZ || z > policy.intervention.maxZ))
+      heater[k] = Math.exp(-Math.pow((i - 32) / 8, 2) - Math.pow((j - 30) / 21, 4));
+      if (
+        policy &&
+        (x < policy.intervention.minX ||
+          x > policy.intervention.maxX ||
+          z < policy.intervention.minZ ||
+          z > policy.intervention.maxZ)
+      )
         heater[k] = 0;
       initialHeat += enthalpy[k];
       initialWater += water[k];
@@ -39585,34 +40377,57 @@ function createBasinModel(heightAt, saved = null, { equipment = true, survey = n
     flow: 0,
     pumpPower: 0,
     heatPower: 0,
-    storageWarning: false
+    storageWarning: false,
   };
   if (saved) {
-    if (saved.version !== 1 || typeof saved.equipment !== "boolean" || !saved.state || !Number.isInteger(saved.state.steps) || saved.state.steps < 0 || !Object.values(saved.state).every(
-      (v) => typeof v !== "number" || Number.isFinite(v)
-    ) || Object.keys(fields).some(
-      (name) => !Array.isArray(saved[name]) || saved[name].length !== COUNT || saved[name].some(
-        (v) => !Number.isFinite(v) || name !== "enthalpy" && v < 0
+    if (
+      saved.version !== 1 ||
+      typeof saved.equipment !== "boolean" ||
+      !saved.state ||
+      !Number.isInteger(saved.state.steps) ||
+      saved.state.steps < 0 ||
+      !Object.values(saved.state).every((v) => typeof v !== "number" || Number.isFinite(v)) ||
+      Object.keys(fields).some(
+        (name) =>
+          !Array.isArray(saved[name]) ||
+          saved[name].length !== COUNT ||
+          saved[name].some((v) => !Number.isFinite(v) || (name !== "enthalpy" && v < 0)),
       )
-    ))
+    )
       throw new Error("Invalid local basin checkpoint");
     for (const [key2, value] of Object.entries(state2)) {
       const restored = saved.state[key2];
       if (key2 === "pumped" && restored === void 0) continue;
       if (key2 === "eventAt") {
-        if (restored !== null && (!Number.isFinite(restored) || restored < 0 || restored > saved.state.time))
+        if (
+          restored !== null &&
+          (!Number.isFinite(restored) || restored < 0 || restored > saved.state.time)
+        )
           throw new Error("Invalid basin event clock");
-      } else if (typeof restored !== typeof value || typeof value === "number" && !Number.isFinite(restored))
+      } else if (
+        typeof restored !== typeof value ||
+        (typeof value === "number" && !Number.isFinite(restored))
+      )
         throw new Error("Invalid basin scalar: " + key2);
     }
-    if (saved.state.reserve < 0 || saved.state.reserve > 1 || saved.state.stored < 0 || saved.state.waterOut < 0 || Math.abs(saved.state.time - saved.state.steps * STEP) > 1e-6)
+    if (
+      saved.state.reserve < 0 ||
+      saved.state.reserve > 1 ||
+      saved.state.stored < 0 ||
+      saved.state.waterOut < 0 ||
+      Math.abs(saved.state.time - saved.state.steps * STEP) > 1e-6
+    )
       throw new Error("Invalid basin resource balance");
     Object.assign(state2, saved.state);
     for (const name of Object.keys(fields)) fields[name].set(saved[name]);
     if (saved.surfaceHistory) {
       for (const key2 of ["sedimentOrigin", "wetHistory"]) {
         const values = saved.surfaceHistory[key2];
-        if (!Array.isArray(values) || values.length !== COUNT || values.some((v) => !Number.isFinite(v) || v < 0))
+        if (
+          !Array.isArray(values) ||
+          values.length !== COUNT ||
+          values.some((v) => !Number.isFinite(v) || v < 0)
+        )
           throw Error("Invalid basin surface history");
       }
       sedimentOrigin.set(saved.surfaceHistory.sedimentOrigin);
@@ -39640,15 +40455,16 @@ function createBasinModel(heightAt, saved = null, { equipment = true, survey = n
   }
   function phases() {
     for (let k = 0; k < COUNT; k++) {
-      const latent = water[k] * L, e = enthalpy[k];
+      const latent = water[k] * L,
+        e = enthalpy[k];
       liquid[k] = e < 0 ? 0 : e < latent ? e / L : water[k];
-      temperature[k] = e < 0 ? e / (SOIL + water[k] * CP) : e > latent ? (e - latent) / (SOIL + water[k] * CP) : 0;
+      temperature[k] =
+        e < 0 ? e / (SOIL + water[k] * CP) : e > latent ? (e - latent) / (SOIL + water[k] * CP) : 0;
     }
   }
   phases();
   function recordWetSurface() {
-    for (let k = 0; k < COUNT; k++)
-      wetHistory[k] = Math.max(wetHistory[k], liquid[k]);
+    for (let k = 0; k < COUNT; k++) wetHistory[k] = Math.max(wetHistory[k], liquid[k]);
   }
   function move(a, b, amount) {
     amount = Math.min(amount, liquid[a]);
@@ -39668,7 +40484,8 @@ function createBasinModel(heightAt, saved = null, { equipment = true, survey = n
     state2.flow += amount;
   }
   function step() {
-    const dt = STEP * TIME_SCALE, t = state2.steps * STEP;
+    const dt = STEP * TIME_SCALE,
+      t = state2.steps * STEP;
     const active = equipped && t >= 64;
     state2.wind = 2.7 + 1.2 * Math.sin(t / 89) + 0.4 * Math.sin(t / 31);
     const sunlight = 145 + 30 * Math.sin(t / 310);
@@ -39690,24 +40507,34 @@ function createBasinModel(heightAt, saved = null, { equipment = true, survey = n
     const maintenance = state2.eventAt !== null;
     const pumpRate = maintenance ? 0.38 : 1;
     const heatRate = maintenance ? 0.65 : 1;
-    const demand = active ? 6e-4 + (state2.heating ? 48e-4 * heatRate * operation.heatCost : 0) + (state2.pumping ? 11e-4 * pumpRate * operation.pumpCost : 0) : 0;
-    const used = Math.min(state2.reserve, demand * STEP), power = demand ? used / (demand * STEP) : 0;
+    const demand = active
+      ? 6e-4 +
+        (state2.heating ? 48e-4 * heatRate * operation.heatCost : 0) +
+        (state2.pumping ? 11e-4 * pumpRate * operation.pumpCost : 0)
+      : 0;
+    const used = Math.min(state2.reserve, demand * STEP),
+      power = demand ? used / (demand * STEP) : 0;
     state2.reserve -= used;
     state2.consumed += used;
     state2.heatPower = state2.heating ? power * heatRate : 0;
     state2.pumpPower = state2.pumping ? power * pumpRate : 0;
     state2.flow = 0;
     for (let k = 0; k < COUNT; k++) {
-      const ice = water[k] - liquid[k], albedo = 0.19 + 0.49 * clamp3(ice / 0.32, 0, 1);
+      const ice = water[k] - liquid[k],
+        albedo = 0.19 + 0.49 * clamp3(ice / 0.32, 0, 1);
       const kelvin = temperature[k] + 273.15;
       const loss = 0.92 * 5670374419e-17 * (kelvin ** 4 - 250 ** 4) + 1.6 * (kelvin - 263);
-      const q = (sunlight * (1 - albedo) * (1 - 0.48 * shelter[k]) - loss + 250 * heater[k] * state2.heatPower * operation.heatTransfer) * dt;
+      const q =
+        (sunlight * (1 - albedo) * (1 - 0.48 * shelter[k]) -
+          loss +
+          250 * heater[k] * state2.heatPower * operation.heatTransfer) *
+        dt;
       enthalpy[k] += q;
       state2.heatBoundary += q;
       const evaporation = Math.min(
         liquid[k],
         Math.max(0, enthalpy[k]) / (L + LV + CP * Math.max(0, temperature[k])),
-        liquid[k] * 25e-6 * dt
+        liquid[k] * 25e-6 * dt,
       );
       water[k] -= evaporation;
       vapor[k] += evaporation;
@@ -39730,7 +40557,7 @@ function createBasinModel(heightAt, saved = null, { equipment = true, survey = n
         const take = Math.min(
           Math.max(0, liquid[k] - evaporation),
           water[k],
-          35e-5 * dt * state2.pumpPower * heater[k] * operation.recoveryRate
+          35e-5 * dt * state2.pumpPower * heater[k] * operation.recoveryRate,
         );
         const heat = take * (L + CP * Math.max(0, temperature[k]));
         water[k] -= take;
@@ -39743,7 +40570,7 @@ function createBasinModel(heightAt, saved = null, { equipment = true, survey = n
     }
     if (active && state2.eventAt !== null && state2.stored > 0) {
       const use = Math.min(state2.stored, 0.065 * STEP);
-      const heat = state2.storedHeat * use / state2.stored;
+      const heat = (state2.storedHeat * use) / state2.stored;
       state2.storedHeat -= heat;
       state2.heatOut += heat;
       state2.stored -= use;
@@ -39753,22 +40580,18 @@ function createBasinModel(heightAt, saved = null, { equipment = true, survey = n
     recordWetSurface();
     const reverse = state2.steps % 2;
     for (let n = 0; n < COUNT; n++) {
-      const a = reverse ? COUNT - 1 - n : n, i = a % GRID, j = Math.floor(a / GRID);
+      const a = reverse ? COUNT - 1 - n : n,
+        i = a % GRID,
+        j = Math.floor(a / GRID);
       for (let direction2 = 0; direction2 < 2; direction2++) {
-        const b = direction2 === 0 ? i < GRID - 1 ? a + 1 : -1 : j < GRID - 1 ? a + GRID : -1;
+        const b = direction2 === 0 ? (i < GRID - 1 ? a + 1 : -1) : j < GRID - 1 ? a + GRID : -1;
         if (b < 0) continue;
         const difference = height[a] - height[b] + (liquid[a] - liquid[b]) * 1e-3;
-        const from = difference > 0 ? a : b, to = difference > 0 ? b : a;
-        move(
-          from,
-          to,
-          liquid[from] * Math.min(0.08, Math.abs(difference) * 7e-4 * dt)
-        );
+        const from = difference > 0 ? a : b,
+          to = difference > 0 ? b : a;
+        move(from, to, liquid[from] * Math.min(0.08, Math.abs(difference) * 7e-4 * dt));
         if (state2.wind > 3.2 && liquid[a] < 0.015) {
-          const dust = Math.min(
-            sediment[a],
-            4e-6 * dt * (state2.wind - 3.2)
-          );
+          const dust = Math.min(sediment[a], 4e-6 * dt * (state2.wind - 3.2));
           sediment[a] -= dust;
           sediment[b] += dust;
           trace[a] += dust;
@@ -39778,7 +40601,8 @@ function createBasinModel(heightAt, saved = null, { equipment = true, survey = n
     }
     phases();
     recordWetSurface();
-    let mean = 0, weight = 0;
+    let mean = 0,
+      weight = 0;
     for (let k = 0; k < COUNT; k++) {
       mean += temperature[k] * heater[k];
       weight += heater[k];
@@ -39795,7 +40619,17 @@ function createBasinModel(heightAt, saved = null, { equipment = true, survey = n
     state2.time = state2.steps * STEP;
   }
   function snapshot() {
-    let total = state2.stored, solid = 0, fluid = 0, soil = 0, minTemp = Infinity, maxTemp = -Infinity, changed = 0, erosion = 0, deposition = 0, dryTrace = 0, heat = state2.storedHeat;
+    let total = state2.stored,
+      solid = 0,
+      fluid = 0,
+      soil = 0,
+      minTemp = Infinity,
+      maxTemp = -Infinity,
+      changed = 0,
+      erosion = 0,
+      deposition = 0,
+      dryTrace = 0,
+      heat = state2.storedHeat;
     for (let k = 0; k < COUNT; k++) {
       heat += enthalpy[k] + vaporHeat[k];
       total += water[k] + vapor[k];
@@ -39817,7 +40651,9 @@ function createBasinModel(heightAt, saved = null, { equipment = true, survey = n
       water: total,
       waterError: (total + state2.waterOut - initialWater) / initialWater,
       sedimentError: (soil + state2.sedimentOut - initialSediment) / initialSediment,
-      heatError: (heat + state2.heatOut - initialHeat - state2.heatBoundary) / Math.max(1, Math.abs(initialHeat), Math.abs(state2.heatBoundary)),
+      heatError:
+        (heat + state2.heatOut - initialHeat - state2.heatBoundary) /
+        Math.max(1, Math.abs(initialHeat), Math.abs(state2.heatBoundary)),
       reserveError: state2.reserve - 0.72 - state2.generated + state2.consumed,
       minTemp,
       maxTemp,
@@ -39825,14 +40661,11 @@ function createBasinModel(heightAt, saved = null, { equipment = true, survey = n
       surfaceChange: {
         erodedKilograms: erosion * (SITE.size / (GRID - 1)) ** 2,
         depositedKilograms: deposition * (SITE.size / (GRID - 1)) ** 2,
-        dryTraceArea: dryTrace * (SITE.size / (GRID - 1)) ** 2
+        dryTraceArea: dryTrace * (SITE.size / (GRID - 1)) ** 2,
       },
       equipment: equipped,
       settlementDecision: policy,
-      directInterventionCells: heater.reduce(
-        (count, h) => count + Number(h > 0),
-        0
-      ),
+      directInterventionCells: heater.reduce((count, h) => count + Number(h > 0), 0),
       grid: GRID,
       localOnly: true,
       operation: { ...operation },
@@ -39841,8 +40674,8 @@ function createBasinModel(heightAt, saved = null, { equipment = true, survey = n
         pressurePa: 9e4,
         airKelvin: 263,
         skyKelvin: 250,
-        authored: true
-      }
+        authored: true,
+      },
     };
   }
   return {
@@ -39864,23 +40697,22 @@ function createBasinModel(heightAt, saved = null, { equipment = true, survey = n
       const result = {
         version: 1,
         equipment: equipped,
-        ...policy ? { decision: policy } : {},
+        ...(policy ? { decision: policy } : {}),
         operation: { ...operation },
         surfaceHistory: {
           sedimentOrigin: Array.from(sedimentOrigin),
-          wetHistory: Array.from(wetHistory)
+          wetHistory: Array.from(wetHistory),
         },
         state: { ...state2 },
         balance: {
           water: initialWater,
           sediment: initialSediment,
-          heat: initialHeat
-        }
+          heat: initialHeat,
+        },
       };
-      for (const name of Object.keys(fields))
-        result[name] = Array.from(fields[name]);
+      for (const name of Object.keys(fields)) result[name] = Array.from(fields[name]);
       return result;
-    }
+    },
   };
 }
 
@@ -39902,13 +40734,13 @@ var PROFILES = Object.fromEntries(
       {
         distances: Float64Array.from(
           { length: count },
-          (_, i) => 2 * Math.pow(2300, i / (count - 1))
+          (_, i) => 2 * Math.pow(2300, i / (count - 1)),
         ),
         lo: Math.tan(elevation - width),
-        hi: Math.tan(elevation + width)
-      }
+        hi: Math.tan(elevation + width),
+      },
     ];
-  })
+  }),
 );
 function terrainSunVisibility(heightAt, x, y, z, tier2 = "mid") {
   const profile = PROFILES[tier2];
@@ -39916,7 +40748,7 @@ function terrainSunVisibility(heightAt, x, y, z, tier2 = "mid") {
   for (const distance of profile.distances)
     horizon = Math.max(
       horizon,
-      (heightAt(x + dx * distance, z + dz * distance) - y - 0.12) / distance
+      (heightAt(x + dx * distance, z + dz * distance) - y - 0.12) / distance,
     );
   return 1 - smooth(profile.lo, profile.hi, horizon);
 }
@@ -39938,23 +40770,22 @@ var PALE_MINERAL_GLSL = `
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.52,.535,.52),paleDeposit*.84);
 `;
 function installTerrainLight(shader) {
-  shader.vertexShader = shader.vertexShader.replace(
-    "#include <common>",
-    "#include <common>\nattribute float basinSunlight; varying float basinSun;"
-  ).replace(
-    "#include <begin_vertex>",
-    "#include <begin_vertex>\nbasinSun=basinSunlight;"
-  );
+  shader.vertexShader = shader.vertexShader
+    .replace(
+      "#include <common>",
+      "#include <common>\nattribute float basinSunlight; varying float basinSun;",
+    )
+    .replace("#include <begin_vertex>", "#include <begin_vertex>\nbasinSun=basinSunlight;");
   shader.fragmentShader = shader.fragmentShader.replace(
     "#include <common>",
-    "#include <common>\nvarying float basinSun;"
+    "#include <common>\nvarying float basinSun;",
   );
   shader.fragmentShader = shader.fragmentShader.replace(
     "#include <lights_fragment_begin>",
     ShaderChunk.lights_fragment_begin.replace(
       "getDirectionalLightInfo( directionalLight, directLight );",
-      "getDirectionalLightInfo( directionalLight, directLight );\nif ( UNROLLED_LOOP_INDEX == 0 ) directLight.color *= basinSun;"
-    )
+      "getDirectionalLightInfo( directionalLight, directLight );\nif ( UNROLLED_LOOP_INDEX == 0 ) directLight.color *= basinSun;",
+    ),
   );
 }
 
@@ -39962,16 +40793,19 @@ function installTerrainLight(shader) {
 function installMobileSurface(material) {
   material.userData.surfaceProfile = "mobile-planar";
   material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace(
-      "#include <common>",
-      "#include <common>\nvarying vec3 basinPosition; varying vec3 basinNormal; varying float basinSlope; varying float basinAO; attribute float basinOcclusion;"
-    ).replace(
-      "#include <begin_vertex>",
-      "#include <begin_vertex>\nbasinPosition=position; basinNormal=normal; basinSlope=1.-abs(normal.y); basinAO=basinOcclusion;"
-    );
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <common>",
-      `#include <common>
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nvarying vec3 basinPosition; varying vec3 basinNormal; varying float basinSlope; varying float basinAO; attribute float basinOcclusion;",
+      )
+      .replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nbasinPosition=position; basinNormal=normal; basinSlope=1.-abs(normal.y); basinAO=basinOcclusion;",
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
         varying vec3 basinPosition; varying vec3 basinNormal;
         varying float basinSlope; varying float basinAO;
         float mobileHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -39979,10 +40813,11 @@ function installMobileSurface(material) {
           vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
           return mix(mix(mobileHash(i),mobileHash(i+vec2(1,0)),f.x),
             mix(mobileHash(i+vec2(0,1)),mobileHash(i+vec2(1,1)),f.x),f.y);
-        }`
-    ).replace(
-      "#include <color_fragment>",
-      `#include <color_fragment>
+        }`,
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
         ${PALE_MINERAL_GLSL}
         vec3 planeNormal=abs(basinNormal);
         vec2 mineralPlane=planeNormal.y>max(planeNormal.x,planeNormal.z)?basinPosition.xz:
@@ -39998,27 +40833,31 @@ function installMobileSurface(material) {
         diffuseColor.rgb*=mix(vec3(1.025,1.018,1.01),vec3(.91,.925,.94),rock*(.48+.12*mineralCrest));
         // Sub-metre aggregate
         float veil=1.-exp(-length(vViewPosition)*.00042);
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.34,.195,.15),veil*.10);`
-    ).replace(
-      "#include <roughnessmap_fragment>",
-      "#include <roughnessmap_fragment>\nroughnessFactor=clamp(mix(.99,.85,rock)+looseDeposit*.025,.80,1.);"
-    ).replace(
-      "#include <normal_fragment_maps>",
-      `#include <normal_fragment_maps>
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.34,.195,.15),veil*.10);`,
+      )
+      .replace(
+        "#include <roughnessmap_fragment>",
+        "#include <roughnessmap_fragment>\nroughnessFactor=clamp(mix(.99,.85,rock)+looseDeposit*.025,.80,1.);",
+      )
+      .replace(
+        "#include <normal_fragment_maps>",
+        `#include <normal_fragment_maps>
         float relief=((mineral-.5)*mix(.14,2.1,rock)+bedding*.72*basinSlope*rock)*(1.-looseDeposit*.48);
         float visibility=1.-smoothstep(.45,1.5,length(fwidth(mineralPlane*.027)));
         vec3 sigmaX=dFdx(-vViewPosition),sigmaY=dFdy(-vViewPosition);
         vec3 gradX=cross(sigmaY,normal),gradY=cross(normal,sigmaX);
         float determinant=dot(sigmaX,gradX)*faceDirection;
         vec3 gradient=sign(determinant)*(dFdx(relief)*gradX+dFdy(relief)*gradY)*visibility;
-        normal=normalize(max(abs(determinant),1.e-8)*normal-gradient);`
-    ).replace(
-      "#include <aomap_fragment>",
-      "#include <aomap_fragment>\nreflectedLight.indirectDiffuse*=basinAO; reflectedLight.indirectSpecular*=basinAO;"
-    ).replace(
-      "#include <fog_fragment>",
-      "#include <fog_fragment>\nfloat terrainLuma=dot(gl_FragColor.rgb,vec3(.2126,.7152,.0722));gl_FragColor.rgb=mix(vec3(terrainLuma),gl_FragColor.rgb,.672);"
-    );
+        normal=normalize(max(abs(determinant),1.e-8)*normal-gradient);`,
+      )
+      .replace(
+        "#include <aomap_fragment>",
+        "#include <aomap_fragment>\nreflectedLight.indirectDiffuse*=basinAO; reflectedLight.indirectSpecular*=basinAO;",
+      )
+      .replace(
+        "#include <fog_fragment>",
+        "#include <fog_fragment>\nfloat terrainLuma=dot(gl_FragColor.rgb,vec3(.2126,.7152,.0722));gl_FragColor.rgb=mix(vec3(terrainLuma),gl_FragColor.rgb,.672);",
+      );
   };
   const detailCompile = material.onBeforeCompile;
   material.onBeforeCompile = (shader) => {
@@ -40044,21 +40883,33 @@ var surfaceTrackX = (progress) => 300 + 430 * progress;
 var surfaceTrackZ = (progress) => 1020 + SURFACE_TRAVEL * (1 - progress);
 
 // works/first_dawn/surface.js
-var canyonCenter = (z) => -1600 + 245 * Math.sin(z * 32e-5) + 145 * canyonNoise(z / 1900, 3, 11) + 65 * canyonNoise(z / 650, 7, 29);
+var canyonCenter = (z) =>
+  -1600 +
+  245 * Math.sin(z * 32e-5) +
+  145 * canyonNoise(z / 1900, 3, 11) +
+  65 * canyonNoise(z / 650, 7, 29);
 function canyonHash(x, z, seed) {
   let n = Math.imul(x, 374761393) ^ Math.imul(z, 668265263) ^ Math.imul(seed, 1442695041);
-  n = Math.imul(n ^ n >>> 13, 1274126177);
-  return ((n ^ n >>> 16) >>> 0) / 4294967295 * 2 - 1;
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return (((n ^ (n >>> 16)) >>> 0) / 4294967295) * 2 - 1;
 }
 function canyonNoise(x, z, seed) {
-  const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
-  const u = fx * fx * fx * (10 + fx * (-15 + 6 * fx)), v = fz * fz * fz * (10 + fz * (-15 + 6 * fz));
-  const a = canyonHash(ix, iz, seed), b = canyonHash(ix + 1, iz, seed);
-  const c = canyonHash(ix, iz + 1, seed), d = canyonHash(ix + 1, iz + 1, seed);
+  const ix = Math.floor(x),
+    iz = Math.floor(z),
+    fx = x - ix,
+    fz = z - iz;
+  const u = fx * fx * fx * (10 + fx * (-15 + 6 * fx)),
+    v = fz * fz * fz * (10 + fz * (-15 + 6 * fz));
+  const a = canyonHash(ix, iz, seed),
+    b = canyonHash(ix + 1, iz, seed);
+  const c = canyonHash(ix, iz + 1, seed),
+    d = canyonHash(ix + 1, iz + 1, seed);
   return a + (b - a) * u + (c - a + (d - c - b + a) * u) * v;
 }
 function faultNoise(z, scale, seed) {
-  const p = z / scale, i = Math.floor(p), f = p - i;
+  const p = z / scale,
+    i = Math.floor(p),
+    f = p - i;
   const u = f * f * f * (10 + f * (-15 + 6 * f));
   return canyonHash(i, seed, 223) * (1 - u) + canyonHash(i + 1, seed, 223) * u;
 }
@@ -40074,25 +40925,31 @@ for (const bank of [-1, 1]) {
       canyonHash(i, bank, 181) * 0.76,
       45 + (canyonHash(i, bank, 183) * 0.5 + 0.5) * 155,
       65 + (canyonHash(i, bank, 187) * 0.5 + 0.5) * 120,
-      0.98 + (canyonHash(i, bank, 191) * 0.5 + 0.5) * 0.52
+      0.98 + (canyonHash(i, bank, 191) * 0.5 + 0.5) * 0.52,
     ]);
   }
 }
 function canyonSection(x, z) {
-  const center = canyonCenter(z), side = x < center ? -1 : 1, distance = Math.abs(x - center);
-  const rim = 125 * faultNoise(z, 1100, side * 41) + 48 * faultNoise(z, 390, side * 59) + 8 * faultNoise(z, 170, side * 67);
+  const center = canyonCenter(z),
+    side = x < center ? -1 : 1,
+    distance = Math.abs(x - center);
+  const rim =
+    125 * faultNoise(z, 1100, side * 41) +
+    48 * faultNoise(z, 390, side * 59) +
+    8 * faultNoise(z, 170, side * 67);
   const width = 710 + 70 * canyonNoise(z / 1700, side, 17) + rim;
   const q = distance / width;
   return { side, distance, width, q };
 }
 function parallelRift(z) {
-  const center = canyonCenter(z) - 1710 + 145 * faultNoise(z, 1700, 251) + 42 * faultNoise(z, 570, 269);
+  const center =
+    canyonCenter(z) - 1710 + 145 * faultNoise(z, 1700, 251) + 42 * faultNoise(z, 570, 269);
   const chamber = 0.5 + 0.5 * canyonNoise(z / 1100, 4, 257);
   const opening = MathUtils.smoothstep(chamber, 0.28, 0.78);
   return {
     center,
     width: 65 + 310 * opening + 35 * faultNoise(z, 480, 263),
-    depth: 100 + 690 * opening
+    depth: 100 + 690 * opening,
   };
 }
 var impacts = [
@@ -40100,62 +40957,85 @@ var impacts = [
   [-4360, 2100, 255, 0.31],
   [-2710, 4450, 190, 0.36],
   [-2850, 6500, 125, 0.3],
-  [650, 4100, 230, 0.32]
+  [650, 4100, 230, 0.32],
 ];
 for (let i = 0; i < 110; i++) {
   const x = -6800 + (canyonHash(i, 3, 271) * 0.5 + 0.5) * 8400;
   const z = -1800 + (canyonHash(i, 7, 277) * 0.5 + 0.5) * 10600;
   const r = 28 + Math.pow(canyonHash(i, 11, 281) * 0.5 + 0.5, 2.8) * 118;
-  const section = canyonSection(x, z), rift = parallelRift(z);
-  if (section.distance < section.width + r * 1.5 || Math.abs(x - rift.center) < rift.width + r * 1.5 || Math.hypot(x - 730, z - 1020) < 700 + r)
+  const section = canyonSection(x, z),
+    rift = parallelRift(z);
+  if (
+    section.distance < section.width + r * 1.5 ||
+    Math.abs(x - rift.center) < rift.width + r * 1.5 ||
+    Math.hypot(x - 730, z - 1020) < 700 + r
+  )
     continue;
-  if (impacts.some(([cx, cz, cr]) => Math.hypot(x - cx, z - cz) < cr + r * 1.4))
-    continue;
+  if (impacts.some(([cx, cz, cr]) => Math.hypot(x - cx, z - cz) < cr + r * 1.4)) continue;
   impacts.push([x, z, r, 0.28 + (canyonHash(i, 13, 283) * 0.5 + 0.5) * 0.13]);
 }
 function groundHeight(x, z) {
   const { side, distance, width, q } = canyonSection(x, z);
   const shoulder = 0.035 * canyonNoise(z / 780, side * 3, 353);
-  const rise = 0.18 * MathUtils.smoothstep(q, 0.18, 0.54) + 0.15 * MathUtils.smoothstep(q, 0.49, 0.76) + 0.4 * MathUtils.smoothstep(q, 0.64 + shoulder, 0.98 + shoulder) + 0.27 * MathUtils.smoothstep(q, 0.84 + shoulder, 1.09 + shoulder);
-  const incision = 1 - rise, wall = incision * (1 - incision) * 4;
-  const plain = -620 + 29 * canyonNoise(x / 2100, z / 1800, 127) + 14 * canyonNoise(x / 650, z / 900, 139) + 2.5 * canyonNoise(x / 70, z / 90, 317) + 0.9 * canyonNoise(x / 24, z / 29, 331);
+  const rise =
+    0.18 * MathUtils.smoothstep(q, 0.18, 0.54) +
+    0.15 * MathUtils.smoothstep(q, 0.49, 0.76) +
+    0.4 * MathUtils.smoothstep(q, 0.64 + shoulder, 0.98 + shoulder) +
+    0.27 * MathUtils.smoothstep(q, 0.84 + shoulder, 1.09 + shoulder);
+  const incision = 1 - rise,
+    wall = incision * (1 - incision) * 4;
+  const plain =
+    -620 +
+    29 * canyonNoise(x / 2100, z / 1800, 127) +
+    14 * canyonNoise(x / 650, z / 900, 139) +
+    2.5 * canyonNoise(x / 70, z / 90, 317) +
+    0.9 * canyonNoise(x / 24, z / 29, 331);
   const depth = 1040 + 95 * canyonNoise(z / 1700, 2, 101);
-  const rockBreak = 22 * canyonNoise(x / 90, z / 115, 193) * wall + 9 * canyonNoise(x / 38, z / 51, 197) * wall;
+  const rockBreak =
+    22 * canyonNoise(x / 90, z / 115, 193) * wall + 9 * canyonNoise(x / 38, z / 51, 197) * wall;
   const buttress = 44 * faultNoise(z + x * 0.32, 380, 73) * wall;
   const floorMask = 1 - MathUtils.smoothstep(q, 0.12, 0.35);
-  const floor2 = 12 * canyonNoise(x / 310, z / 500, 97) * floorMask + 3 * Math.sin(x * 0.028 + z * 0.014 + canyonNoise(x / 420, z / 520, 199) * 2) * floorMask;
+  const floor2 =
+    12 * canyonNoise(x / 310, z / 500, 97) * floorMask +
+    3 * Math.sin(x * 0.028 + z * 0.014 + canyonNoise(x / 420, z / 520, 199) * 2) * floorMask;
   const center = canyonCenter(z);
   const tributaryAxis = center + 760 + (z - 2800) * 0.4 + 80 * canyonNoise(z / 650, 9, 113);
-  const tributary = (1 - MathUtils.smoothstep(Math.abs(x - tributaryAxis), 45, 270)) * Math.exp(-Math.pow((z - 2800) / 1900, 2));
+  const tributary =
+    (1 - MathUtils.smoothstep(Math.abs(x - tributaryAxis), 45, 270)) *
+    Math.exp(-Math.pow((z - 2800) / 1900, 2));
   const bedPhase = (plain - incision * depth + 18 * canyonNoise(x / 1100, z / 1400, 347)) / 58;
   const bed = bedPhase - Math.floor(bedPhase);
   const ledge = MathUtils.smoothstep(bed, 0.2, 0.42) - MathUtils.smoothstep(bed, 0.68, 0.92) - 0.5;
   const ledgeRelief = ledge * 19 * wall * (0.65 + 0.35 * canyonNoise(x / 180, z / 260, 349));
-  let surface = plain - incision * depth + buttress + rockBreak + floor2 - tributary * 220 + ledgeRelief;
+  let surface =
+    plain - incision * depth + buttress + rockBreak + floor2 - tributary * 220 + ledgeRelief;
   if (q < 1.8)
     for (const [head, bank, slope, cutDepth, cutWidth, reach] of bankCuts) {
       if (bank !== side || Math.abs(z - head) > 520) continue;
-      const axis3 = head + slope * (distance - width * 0.64) + 26 * canyonNoise(distance / 210, bank * 2, 163);
+      const axis3 =
+        head + slope * (distance - width * 0.64) + 26 * canyonNoise(distance / 210, bank * 2, 163);
       const taper = cutWidth * (0.62 + 0.52 * MathUtils.smoothstep(q, 0.45, 1.1));
       const gully = Math.exp(-Math.pow(Math.abs(z - axis3) / taper, 2));
-      const exposed = MathUtils.smoothstep(q, 0.22 + reach * 0.09, 0.5) * (1 - MathUtils.smoothstep(q, reach - 0.22, reach + 0.18));
+      const exposed =
+        MathUtils.smoothstep(q, 0.22 + reach * 0.09, 0.5) *
+        (1 - MathUtils.smoothstep(q, reach - 0.22, reach + 0.18));
       surface -= cutDepth * gully * exposed;
       if (cutDepth > 145) {
         const fork = MathUtils.smoothstep(q, 0.54, 1.08);
         const branchAxis = axis3 + bank * cutWidth * 2.1 * fork;
-        const branch = Math.exp(
-          -Math.pow(Math.abs(z - branchAxis) / (taper * 0.36), 1.7)
-        );
+        const branch = Math.exp(-Math.pow(Math.abs(z - branchAxis) / (taper * 0.36), 1.7));
         surface -= cutDepth * 0.24 * branch * exposed * fork;
       }
-      const fan = Math.exp(-Math.pow((q - 0.27) / 0.17, 2)) * Math.exp(
-        -Math.pow((z - head + slope * width * 0.3) / (cutWidth * 2.1), 2)
-      );
+      const fan =
+        Math.exp(-Math.pow((q - 0.27) / 0.17, 2)) *
+        Math.exp(-Math.pow((z - head + slope * width * 0.3) / (cutWidth * 2.1), 2));
       surface += cutDepth * fan * (0.32 + 0.06 * canyonNoise(x / 28, z / 37, 317));
     }
-  const rift = parallelRift(z), rq = Math.abs(x - rift.center) / rift.width;
+  const rift = parallelRift(z),
+    rq = Math.abs(x - rift.center) / rift.width;
   if (rq < 1.5) {
-    const profile = 0.38 * MathUtils.smoothstep(rq, 0.1, 0.78) + 0.62 * MathUtils.smoothstep(rq, 0.48, 1.14);
+    const profile =
+      0.38 * MathUtils.smoothstep(rq, 0.1, 0.78) + 0.62 * MathUtils.smoothstep(rq, 0.48, 1.14);
     surface -= rift.depth * (1 - profile);
     surface += 12 * faultNoise(z + x * 0.6, 280, 293) * (1 - MathUtils.smoothstep(rq, 0.7, 1.3));
   }
@@ -40163,7 +41043,7 @@ function groundHeight(x, z) {
   if (x < canyonCenter(z) && mesaMask > 0) {
     for (const [offset, head, length] of [
       [1040, 1800, 1450],
-      [1280, 4700, 2100]
+      [1280, 4700, 2100],
     ]) {
       const along = (z - head) / length;
       if (Math.abs(along) >= 1) continue;
@@ -40177,35 +41057,48 @@ function groundHeight(x, z) {
   for (const [cx, cz, r, depthRatio] of impacts) {
     if (Math.abs(x - cx) > r * 1.6 || Math.abs(z - cz) > r * 1.6) continue;
     const angle = Math.atan2(z - cz, x - cx);
-    const d = Math.hypot(x - cx, z - cz) / (r * (1 + 0.024 * Math.sin(angle * 5 + cx) + 0.016 * Math.sin(angle * 9 + cz)));
+    const d =
+      Math.hypot(x - cx, z - cz) /
+      (r * (1 + 0.024 * Math.sin(angle * 5 + cx) + 0.016 * Math.sin(angle * 9 + cz)));
     if (d > 1.55) continue;
     const bowl = 1 - MathUtils.smoothstep(d, 0.42, 1.02);
     const rim = Math.exp(-Math.pow((d - 1.03) / 0.14, 2));
-    const ejecta = Math.exp(-Math.pow((d - 1.22) / 0.28, 2)) * (0.65 + 0.35 * canyonNoise(x / 34, z / 37, 307));
+    const ejecta =
+      Math.exp(-Math.pow((d - 1.22) / 0.28, 2)) * (0.65 + 0.35 * canyonNoise(x / 34, z / 37, 307));
     surface += r * (-depthRatio * bowl + 0.085 * rim + 0.018 * ejecta);
   }
   // A shallow alluvial terrace crosses the basin floor at the cargo site.
   // Its outer bank joins the existing relief and drains along the basin.
   if (x > -1520 && x < -1310 && z > 3392 && z < 3690) {
-    const dx = (x + 1391) / 82, dz = (z - 3524) / 111;
+    const dx = (x + 1391) / 82,
+      dz = (z - 3524) / 111;
     const edge = dx ** 4 + dz ** 4;
     const bank = 1 - MathUtils.smoothstep(edge, 1, 5);
-    const shelfWeight = bank * MathUtils.smoothstep(-1310 - x, 0, 17) *
-      MathUtils.smoothstep(z, 3392, 3458);
+    const shelfWeight =
+      bank * MathUtils.smoothstep(-1310 - x, 0, 17) * MathUtils.smoothstep(z, 3392, 3458);
     const west = Math.max(0, -1418 - x);
-    const shelf = -1683 + (z - 3492) * 0.005 - (x + 1350) * 0.008 +
-      0.0013 * west * west + 0.18 * canyonNoise(x / 69, z / 81, 463);
+    const shelf =
+      -1683 +
+      (z - 3492) * 0.005 -
+      (x + 1350) * 0.008 +
+      0.0013 * west * west +
+      0.18 * canyonNoise(x / 69, z / 81, 463);
     surface += 0.98 * shelfWeight * (shelf - surface);
   }
   return surface;
 }
 function focusedAxis(t, nearLo, nearHi, a, b) {
-  return t < a ? -1e4 + t / a * (nearLo + 1e4) : t < b ? nearLo + (t - a) / (b - a) * (nearHi - nearLo) : nearHi + (t - b) / (1 - b) * (1e4 - nearHi);
+  return t < a
+    ? -1e4 + (t / a) * (nearLo + 1e4)
+    : t < b
+      ? nearLo + ((t - a) / (b - a)) * (nearHi - nearLo)
+      : nearHi + ((t - b) / (1 - b)) * (1e4 - nearHi);
 }
 function axisCell(axis3, value) {
-  let lo = 0, hi = axis3.length - 1;
+  let lo = 0,
+    hi = axis3.length - 1;
   while (hi - lo > 1) {
-    const mid = lo + hi >> 1;
+    const mid = (lo + hi) >> 1;
     if (axis3[mid] <= value) lo = mid;
     else hi = mid;
   }
@@ -40214,20 +41107,25 @@ function axisCell(axis3, value) {
 var canyonLightFiles = {
   "low": {
     "file": "low-ceb84f2b1d185221.js",
-    "vertices": 19881
+    "vertices": 19881,
   },
   "mid": {
     "file": "mid-2d2cbbf55157d65a.js",
-    "vertices": 48841
+    "vertices": 48841,
   },
   "high": {
     "file": "high-595405f066bd265e.js",
-    "vertices": 103041
-  }
+    "vertices": 103041,
+  },
 };
 
 // works/first_dawn/canyon-light.js
-var canyonDirections = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+var canyonDirections = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+];
 var canyonRadii = [0, 80, 240, 650];
 function occlusionFromHorizon(heightAt, x, y, z, packed) {
   let blocked = 0;
@@ -40266,7 +41164,7 @@ async function loadCanyonLighting(tier2) {
     if (buffer.byteLength !== item.vertices * 5) return null;
     return {
       sunlight: new Float32Array(buffer, 0, item.vertices),
-      horizons: new Uint8Array(buffer, item.vertices * 4)
+      horizons: new Uint8Array(buffer, item.vertices * 4),
     };
   } catch {
     return null;
@@ -40303,17 +41201,27 @@ function createOverheadField(tier2, pale, dark, layer) {
   // Nadir footprint of the shot (x -2840..-1770, z 6300..1500 at 6.4 km over the
   // floor) for 16:9 up to 21:9 and portrait, plus the margin the shading reads.
   const region = new Vector4(-8400, -1700, 12200, 11200);
-  const H0 = -2700, H1 = -300;
+  const H0 = -2700,
+    H1 = -300;
   const num = (v) => {
     const s = (+v).toPrecision(9);
     return /[.e]/.test(s) ? s : s + ".";
   };
-  const bankA = bankCuts.map(([head, bank, slope]) => `vec3(${num(head)},${num(bank)},${num(slope)})`);
-  const bankB = bankCuts.map(([, , , depth, width, reach]) => `vec3(${num(depth)},${num(width)},${num(reach)})`);
-  const impactA = impacts.map(([cx, cz, r, ratio]) => `vec4(${num(cx)},${num(cz)},${num(r)},${num(ratio)})`);
+  const bankA = bankCuts.map(
+    ([head, bank, slope]) => `vec3(${num(head)},${num(bank)},${num(slope)})`,
+  );
+  const bankB = bankCuts.map(
+    ([, , , depth, width, reach]) => `vec3(${num(depth)},${num(width)},${num(reach)})`,
+  );
+  const impactA = impacts.map(
+    ([cx, cz, r, ratio]) => `vec4(${num(cx)},${num(cz)},${num(r)},${num(ratio)})`,
+  );
   // sin(angle*5 + cx) is expanded with the angle-sum identity so no GPU has to
   // reduce arguments of several thousand radians.
-  const impactB = impacts.map(([cx, cz]) => `vec4(${num(Math.cos(cx))},${num(Math.sin(cx))},${num(Math.cos(cz))},${num(Math.sin(cz))})`);
+  const impactB = impacts.map(
+    ([cx, cz]) =>
+      `vec4(${num(Math.cos(cx))},${num(Math.sin(cx))},${num(Math.cos(cz))},${num(Math.sin(cz))})`,
+  );
   const ground = `
     precision highp float; precision highp int;
     const vec3 BANK_A[${bankA.length}]=vec3[${bankA.length}](${bankA.join(",")});
@@ -40459,7 +41367,7 @@ function createOverheadField(tier2, pale, dark, layer) {
       gl_FragColor=vec4(floor(v/256.)/255.,mod(v,256.)/255.,0.,1.);
     }`,
     depthTest: false,
-    depthWrite: false
+    depthWrite: false,
   });
   // Sun and sky terms: terrainSunVisibility() and the horizon AO of createSurface().
   const sun = new Vector3(TERRAIN_SUN[0], 0, TERRAIN_SUN[2]).normalize();
@@ -40500,7 +41408,7 @@ function createOverheadField(tier2, pale, dark, layer) {
       gl_FragColor=vec4(visible,occlusion,canyonNoise(xz.x/1100.,xz.y/900.,151)*.5+.5,canyonNoise(xz.x/220.,xz.y/270.,311)*.5+.5);
     }`,
     depthTest: false,
-    depthWrite: false
+    depthWrite: false,
   });
   // JS twin of the cuts the field keeps beyond 520 m (for the device check).
   const farCuts = (x, z) => {
@@ -40509,17 +41417,24 @@ function createOverheadField(tier2, pale, dark, layer) {
     if (q >= 1.8) return 0;
     for (const [head, bank, slope, cutDepth, cutWidth, reach] of bankCuts) {
       if (bank !== side || Math.abs(z - head) <= 520) continue;
-      const axis3 = head + slope * (distance - width * 0.64) + 26 * canyonNoise(distance / 210, bank * 2, 163);
+      const axis3 =
+        head + slope * (distance - width * 0.64) + 26 * canyonNoise(distance / 210, bank * 2, 163);
       const taper = cutWidth * (0.62 + 0.52 * MathUtils.smoothstep(q, 0.45, 1.1));
       const gully = Math.exp(-Math.pow(Math.abs(z - axis3) / taper, 2));
-      const exposed = MathUtils.smoothstep(q, 0.22 + reach * 0.09, 0.5) * (1 - MathUtils.smoothstep(q, reach - 0.22, reach + 0.18));
+      const exposed =
+        MathUtils.smoothstep(q, 0.22 + reach * 0.09, 0.5) *
+        (1 - MathUtils.smoothstep(q, reach - 0.22, reach + 0.18));
       surface -= cutDepth * gully * exposed;
       if (cutDepth > 145) {
         const fork = MathUtils.smoothstep(q, 0.54, 1.08);
-        const branch = Math.exp(-Math.pow(Math.abs(z - (axis3 + bank * cutWidth * 2.1 * fork)) / (taper * 0.36), 1.7));
+        const branch = Math.exp(
+          -Math.pow(Math.abs(z - (axis3 + bank * cutWidth * 2.1 * fork)) / (taper * 0.36), 1.7),
+        );
         surface -= cutDepth * 0.24 * branch * exposed * fork;
       }
-      const fan = Math.exp(-Math.pow((q - 0.27) / 0.17, 2)) * Math.exp(-Math.pow((z - head + slope * width * 0.3) / (cutWidth * 2.1), 2));
+      const fan =
+        Math.exp(-Math.pow((q - 0.27) / 0.17, 2)) *
+        Math.exp(-Math.pow((z - head + slope * width * 0.3) / (cutWidth * 2.1), 2));
       surface += cutDepth * fan * (0.32 + 0.06 * canyonNoise(x / 28, z / 37, 317));
     }
     return surface;
@@ -40535,28 +41450,37 @@ function createOverheadField(tier2, pale, dark, layer) {
     ohTexels: { value: size },
     ohPale: { value: pale },
     ohDark: { value: dark },
-    ohLayer: { value: layer }
+    ohLayer: { value: layer },
   };
-  let heightTarget = null, lightTarget = null, failed = false, idle = 0;
+  let heightTarget = null,
+    lightTarget = null,
+    failed = false,
+    idle = 0;
   function bake(renderer) {
-    const target = (filter) => new WebGLRenderTarget(size, size, {
-      type: UnsignedByteType,
-      format: RGBAFormat,
-      minFilter: filter,
-      magFilter: filter,
-      generateMipmaps: false,
-      depthBuffer: false,
-      stencilBuffer: false
-    });
+    const target = (filter) =>
+      new WebGLRenderTarget(size, size, {
+        type: UnsignedByteType,
+        format: RGBAFormat,
+        minFilter: filter,
+        magFilter: filter,
+        generateMipmaps: false,
+        depthBuffer: false,
+        stencilBuffer: false,
+      });
     heightTarget = target(NearestFilter);
     lightTarget = target(LinearFilter);
-    const scene2 = new Scene(), camera2 = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const scene2 = new Scene(),
+      camera2 = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
     const triangle = new BufferGeometry();
-    triangle.setAttribute("position", new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+    triangle.setAttribute(
+      "position",
+      new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3),
+    );
     const quad = new Mesh(triangle, heightMaterial);
     quad.frustumCulled = false;
     scene2.add(quad);
-    const previous = renderer.getRenderTarget(), autoClear = renderer.autoClear;
+    const previous = renderer.getRenderTarget(),
+      autoClear = renderer.autoClear;
     renderer.autoClear = false;
     try {
       renderer.setRenderTarget(heightTarget);
@@ -40568,15 +41492,29 @@ function createOverheadField(tier2, pale, dark, layer) {
       // Check the GPU field against groundHeight() on this device; any driver
       // that disagrees keeps the mesh shading (the look before this change).
       const pixel = new Uint8Array(4);
-      for (const [x, z] of [[-1900, 4200], [-2600, 2500], [-1450, 5600], [-3300, 6000], [-900, 3000]]) {
-        const i = Math.floor((x - region.x) / region.z * size), j = Math.floor((z - region.y) / region.w * size);
+      for (const [x, z] of [
+        [-1900, 4200],
+        [-2600, 2500],
+        [-1450, 5600],
+        [-3300, 6000],
+        [-900, 3000],
+      ]) {
+        const i = Math.floor(((x - region.x) / region.z) * size),
+          j = Math.floor(((z - region.y) / region.w) * size);
         renderer.readRenderTargetPixels(heightTarget, i, j, 1, 1, pixel);
-        const h = H0 + (pixel[0] * 256 + pixel[1]) / 65535 * (H1 - H0);
-        const cx = region.x + (i + 0.5) / size * region.z, cz = region.y + (j + 0.5) / size * region.w;
-        const ex = region.z / size, ez = region.w / size;
-        const expected = 0.25 * (fieldTruth(cx - 0.125 * ex, cz - 0.375 * ez) + fieldTruth(cx + 0.375 * ex, cz - 0.125 * ez) +
-          fieldTruth(cx + 0.125 * ex, cz + 0.375 * ez) + fieldTruth(cx - 0.375 * ex, cz + 0.125 * ez));
-        if (!(Math.abs(h - expected) < 0.5)) throw new Error(`overhead field ${h.toFixed(2)} vs ${expected.toFixed(2)}`);
+        const h = H0 + ((pixel[0] * 256 + pixel[1]) / 65535) * (H1 - H0);
+        const cx = region.x + ((i + 0.5) / size) * region.z,
+          cz = region.y + ((j + 0.5) / size) * region.w;
+        const ex = region.z / size,
+          ez = region.w / size;
+        const expected =
+          0.25 *
+          (fieldTruth(cx - 0.125 * ex, cz - 0.375 * ez) +
+            fieldTruth(cx + 0.375 * ex, cz - 0.125 * ez) +
+            fieldTruth(cx + 0.125 * ex, cz + 0.375 * ez) +
+            fieldTruth(cx - 0.375 * ex, cz + 0.125 * ez));
+        if (!(Math.abs(h - expected) < 0.5))
+          throw new Error(`overhead field ${h.toFixed(2)} vs ${expected.toFixed(2)}`);
       }
       uniforms.ohHeight.value = heightTarget.texture;
       uniforms.ohLight.value = lightTarget.texture;
@@ -40621,7 +41559,9 @@ function createOverheadField(tier2, pale, dark, layer) {
         .replace(/\b(basin(?:Position|Normal|Slope|AO|Sun))\s*=/g, "$1V=");
       shader.fragmentShader = shader.fragmentShader
         .replace(names, "varying $1 $2V; $1 $2;")
-        .replace("void main() {", `
+        .replace(
+          "void main() {",
+          `
       uniform sampler2D ohHeight; uniform sampler2D ohLight; uniform float ohMix;
       uniform vec4 ohRegion; uniform float ohTexels; uniform vec3 ohPale; uniform vec3 ohDark; uniform vec3 ohLayer;
       float ohWeight; vec4 ohLit; vec3 ohNormal;
@@ -40670,15 +41610,28 @@ function createOverheadField(tier2, pale, dark, layer) {
         return mix(c,ohLayer,exposure*strata*.18);
       }
       void main() {
-        ohResolve();`)
-        .replace("#include <color_fragment>", `#include <color_fragment>
-      if(ohWeight>0.)diffuseColor.rgb=mix(diffuseColor.rgb,diffuse*ohColor(basinPosition),ohWeight);`)
-        .replace(/(float relief=(?:basinRelief\(|\(\(mineral)[^;]+;)/, "$1\n      relief*=1.-.75*ohWeight;")
-        .replace("#include <normal_fragment_begin>", `#include <normal_fragment_begin>
-      if(ohWeight>0.)normal=normalize(mix(normal,normalize((viewMatrix*vec4(ohNormal,0.)).xyz),ohWeight));`);
-      if (!/basinPositionV=/.test(shader.vertexShader) || !/ohResolve\(\);/.test(shader.fragmentShader))
+        ohResolve();`,
+        )
+        .replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>
+      if(ohWeight>0.)diffuseColor.rgb=mix(diffuseColor.rgb,diffuse*ohColor(basinPosition),ohWeight);`,
+        )
+        .replace(
+          /(float relief=(?:basinRelief\(|\(\(mineral)[^;]+;)/,
+          "$1\n      relief*=1.-.75*ohWeight;",
+        )
+        .replace(
+          "#include <normal_fragment_begin>",
+          `#include <normal_fragment_begin>
+      if(ohWeight>0.)normal=normalize(mix(normal,normalize((viewMatrix*vec4(ohNormal,0.)).xyz),ohWeight));`,
+        );
+      if (
+        !/basinPositionV=/.test(shader.vertexShader) ||
+        !/ohResolve\(\);/.test(shader.fragmentShader)
+      )
         console.warn("overhead field: terrain shader not recognised");
-    }
+    },
   };
 }
 function createSurface(scene2, tier2, bakedLight = null) {
@@ -40687,7 +41640,8 @@ function createSurface(scene2, tier2, bakedLight = null) {
   group.visible = false;
   scene2.add(group);
   const segments = { high: 320, mid: 220, low: 140 }[tier2];
-  const xs = new Float64Array(segments + 1), zs = new Float64Array(segments + 1);
+  const xs = new Float64Array(segments + 1),
+    zs = new Float64Array(segments + 1);
   for (let i = 0; i <= segments; i++) {
     xs[i] = focusedAxis(i / segments, -5200, 1200, 0.06, 0.96);
     zs[i] = focusedAxis(i / segments, -1200, 7800, 0.05, 0.96);
@@ -40695,48 +41649,59 @@ function createSurface(scene2, tier2, bakedLight = null) {
   const extent = 2e4;
   const geometry = new PlaneGeometry(extent, extent, segments, segments);
   geometry.rotateX(-Math.PI / 2);
-  const pos = geometry.attributes.position, colors = [];
-  const pale = new Color(9988430), dark = new Color(6902345), layer = new Color(11373673), c = new Color();
+  const pos = geometry.attributes.position,
+    colors = [];
+  const pale = new Color(9988430),
+    dark = new Color(6902345),
+    layer = new Color(11373673),
+    c = new Color();
   for (let i = 0; i < pos.count; i++) {
-    const ix = i % (segments + 1), iz = Math.floor(i / (segments + 1));
-    const x = xs[ix], z = zs[iz], y = groundHeight(x, z);
+    const ix = i % (segments + 1),
+      iz = Math.floor(i / (segments + 1));
+    const x = xs[ix],
+      z = zs[iz],
+      y = groundHeight(x, z);
     pos.setXYZ(i, x, y, z);
     const depth = MathUtils.smoothstep(-y, 680, 1650);
     const strata = 0.5 + 0.5 * Math.sin(y * 0.026 + canyonNoise(x / 1100, z / 900, 151) * 1.7);
-    const exposure = MathUtils.smoothstep(-y, 760, 1040) * (1 - MathUtils.smoothstep(-y, 1420, 1690));
-    c.copy(pale).lerp(dark, depth * 0.28).multiplyScalar(
-      0.92 + strata * 0.055 + canyonNoise(x / 220, z / 270, 311) * 0.055
-    );
+    const exposure =
+      MathUtils.smoothstep(-y, 760, 1040) * (1 - MathUtils.smoothstep(-y, 1420, 1690));
+    c.copy(pale)
+      .lerp(dark, depth * 0.28)
+      .multiplyScalar(0.92 + strata * 0.055 + canyonNoise(x / 220, z / 270, 311) * 0.055);
     c.lerp(layer, exposure * strata * 0.18);
     colors.push(c.r, c.g, c.b);
   }
   geometry.setAttribute("color", new Float32BufferAttribute(colors, 3));
   geometry.computeVertexNormals();
   const heightAt = (x, z) => {
-    const ix = axisCell(xs, x), iz = axisCell(zs, z);
-    const fx = MathUtils.clamp(
-      (x - xs[ix]) / (xs[ix + 1] - xs[ix]),
-      0,
-      1
-    );
-    const fz = MathUtils.clamp(
-      (z - zs[iz]) / (zs[iz + 1] - zs[iz]),
-      0,
-      1
-    );
-    const a = iz * (segments + 1) + ix, b = a + segments + 1;
-    return fx + fz <= 1 ? pos.getY(a) + (pos.getY(a + 1) - pos.getY(a)) * fx + (pos.getY(b) - pos.getY(a)) * fz : pos.getY(b + 1) + (pos.getY(b) - pos.getY(b + 1)) * (1 - fx) + (pos.getY(a + 1) - pos.getY(b + 1)) * (1 - fz);
+    const ix = axisCell(xs, x),
+      iz = axisCell(zs, z);
+    const fx = MathUtils.clamp((x - xs[ix]) / (xs[ix + 1] - xs[ix]), 0, 1);
+    const fz = MathUtils.clamp((z - zs[iz]) / (zs[iz + 1] - zs[iz]), 0, 1);
+    const a = iz * (segments + 1) + ix,
+      b = a + segments + 1;
+    return fx + fz <= 1
+      ? pos.getY(a) + (pos.getY(a + 1) - pos.getY(a)) * fx + (pos.getY(b) - pos.getY(a)) * fz
+      : pos.getY(b + 1) +
+          (pos.getY(b) - pos.getY(b + 1)) * (1 - fx) +
+          (pos.getY(a + 1) - pos.getY(b + 1)) * (1 - fz);
   };
-  const occlusion = new Float32Array(pos.count), directions = [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1]
-  ], radii = [80, 240, 650];
-  const useBake = bakedLight?.horizons?.length === pos.count && bakedLight?.sunlight?.length === pos.count;
+  const occlusion = new Float32Array(pos.count),
+    directions = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ],
+    radii = [80, 240, 650];
+  const useBake =
+    bakedLight?.horizons?.length === pos.count && bakedLight?.sunlight?.length === pos.count;
   const sunlight = useBake ? bakedLight.sunlight : new Float32Array(pos.count);
   for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const x = pos.getX(i),
+      y = pos.getY(i),
+      z = pos.getZ(i);
     if (useBake) {
       occlusion[i] = occlusionFromHorizon(heightAt, x, y, z, bakedLight.horizons[i]);
       continue;
@@ -40751,31 +41716,28 @@ function createSurface(scene2, tier2, bakedLight = null) {
     occlusion[i] = Math.max(0.42, 1 - blocked * 0.145);
     sunlight[i] = terrainSunVisibility(heightAt, x, y, z, tier2);
   }
-  geometry.setAttribute(
-    "basinOcclusion",
-    new Float32BufferAttribute(occlusion, 1)
-  );
-  geometry.setAttribute(
-    "basinSunlight",
-    new Float32BufferAttribute(sunlight, 1)
-  );
+  geometry.setAttribute("basinOcclusion", new Float32BufferAttribute(occlusion, 1));
+  geometry.setAttribute("basinSunlight", new Float32BufferAttribute(sunlight, 1));
   const material = new MeshStandardMaterial({
     vertexColors: true,
     roughness: 1,
-    metalness: 0
+    metalness: 0,
   });
   material.shadowSide = DoubleSide;
   material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace(
-      "#include <common>",
-      "#include <common>\nvarying vec3 basinPosition;varying float basinSlope;varying float basinAO;varying vec3 basinNormal;attribute float basinOcclusion;"
-    ).replace(
-      "#include <begin_vertex>",
-      "#include <begin_vertex>\nbasinPosition=position;basinSlope=1.-abs(normal.y);basinAO=basinOcclusion;basinNormal=normal;"
-    );
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <common>",
-      `#include <common>
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nvarying vec3 basinPosition;varying float basinSlope;varying float basinAO;varying vec3 basinNormal;attribute float basinOcclusion;",
+      )
+      .replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nbasinPosition=position;basinSlope=1.-abs(normal.y);basinAO=basinOcclusion;basinNormal=normal;",
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
       varying vec3 basinPosition;varying float basinSlope;varying float basinAO;varying vec3 basinNormal;
       float basinHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
       float basinNoise(vec2 p){
@@ -40836,10 +41798,11 @@ function createSurface(scene2, tier2, bakedLight = null) {
         float rippleAA=1.-smoothstep(.3,1.1,fwidth(windPhase));
         relief+=sin(windPhase)*.014*deposited*closeRange*rippleAA;
         return relief;
-      }`
-    ).replace(
-      "#include <color_fragment>",
-      `#include <color_fragment>
+      }`,
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
       ${PALE_MINERAL_GLSL}
       float broadMineral=basinNoise(basinPosition.xz*.0018)-.5;
       float warp=broadMineral*26.;
@@ -40870,14 +41833,16 @@ function createSurface(scene2, tier2, bakedLight = null) {
       float fineGrain=basinNoise(basinPosition.xz*fineFrequency)-.5;
       diffuseColor.rgb*=1.+(aggregate*.12+mineralGrain*.08*sandAA+fineGrain*.17*fineAA)*microNear;
       float veil=1.-exp(-length(vViewPosition)*.00042);
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.34,.195,.15),veil*.10);`
-    ).replace(
-      "#include <roughnessmap_fragment>",
-      `#include <roughnessmap_fragment>
-      roughnessFactor=clamp(mix(.99,.85,materialRock)+(basinStone(basinPosition,.17)-.5)*.035+looseDeposit*.025,.80,1.);`
-    ).replace(
-      "#include <normal_fragment_maps>",
-      `#include <normal_fragment_maps>
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.34,.195,.15),veil*.10);`,
+      )
+      .replace(
+        "#include <roughnessmap_fragment>",
+        `#include <roughnessmap_fragment>
+      roughnessFactor=clamp(mix(.99,.85,materialRock)+(basinStone(basinPosition,.17)-.5)*.035+looseDeposit*.025,.80,1.);`,
+      )
+      .replace(
+        "#include <normal_fragment_maps>",
+        `#include <normal_fragment_maps>
       // Surface-gradient bump mapping in view space; amplitude is in world units.
       float relief=basinRelief(basinPosition,materialRock,looseDeposit);
       float detailVisibility=1.-smoothstep(.45,1.5,length(fwidth(basinPosition.xz*.027)));
@@ -40885,16 +41850,18 @@ function createSurface(scene2, tier2, bakedLight = null) {
       vec3 gradX=cross(sigmaY,normal),gradY=cross(normal,sigmaX);
       float determinant=dot(sigmaX,gradX)*faceDirection;
       vec3 gradient=sign(determinant)*(dFdx(relief)*gradX+dFdy(relief)*gradY)*detailVisibility;
-      normal=normalize(max(abs(determinant),1.e-8)*normal-gradient);`
-    ).replace(
-      "#include <fog_fragment>",
-      `#include <fog_fragment>
+      normal=normalize(max(abs(determinant),1.e-8)*normal-gradient);`,
+      )
+      .replace(
+        "#include <fog_fragment>",
+        `#include <fog_fragment>
       float terrainLuma=dot(gl_FragColor.rgb,vec3(.2126,.7152,.0722));
-      gl_FragColor.rgb=mix(vec3(terrainLuma),gl_FragColor.rgb,.672);`
-    ).replace(
-      "#include <aomap_fragment>",
-      "#include <aomap_fragment>\nreflectedLight.indirectDiffuse*=basinAO;reflectedLight.indirectSpecular*=basinAO;"
-    );
+      gl_FragColor.rgb=mix(vec3(terrainLuma),gl_FragColor.rgb,.672);`,
+      )
+      .replace(
+        "#include <aomap_fragment>",
+        "#include <aomap_fragment>\nreflectedLight.indirectDiffuse*=basinAO;reflectedLight.indirectSpecular*=basinAO;",
+      );
   };
   const detailCompile = material.onBeforeCompile;
   material.onBeforeCompile = (shader) => {
@@ -40904,7 +41871,8 @@ function createSurface(scene2, tier2, bakedLight = null) {
   material.customProgramCacheKey = () => `canyon-mineral-sun-v12-${tier2}`;
   if (tier2 === "low") installMobileSurface(material);
   const overhead = createOverheadField(tier2, pale, dark, layer);
-  const surfaceCompile = material.onBeforeCompile, surfaceKey = material.customProgramCacheKey;
+  const surfaceCompile = material.onBeforeCompile,
+    surfaceKey = material.customProgramCacheKey;
   material.onBeforeCompile = (shader) => {
     surfaceCompile(shader);
     overhead.install(shader);
@@ -40917,40 +41885,34 @@ function createSurface(scene2, tier2, bakedLight = null) {
   const rockGeometry = new IcosahedronGeometry(1, tier2 === "low" ? 0 : 1);
   const rockPos = rockGeometry.attributes.position;
   for (let i = 0; i < rockPos.count; i++) {
-    const x = rockPos.getX(i), y = rockPos.getY(i), z = rockPos.getZ(i);
+    const x = rockPos.getX(i),
+      y = rockPos.getY(i),
+      z = rockPos.getZ(i);
     const split = 1 + 0.13 * Math.sin(x * 6.3 + z * 4.7) + 0.07 * Math.sin(z * 9.1 - y * 3.2);
-    rockPos.setXYZ(
-      i,
-      x * split,
-      Math.max(-0.62, Math.min(0.62, y)) * 0.8,
-      z * split
-    );
+    rockPos.setXYZ(i, x * split, Math.max(-0.62, Math.min(0.62, y)) * 0.8, z * split);
   }
   rockGeometry.computeVertexNormals();
   const rockMaterial = new MeshStandardMaterial({
     color: 7755850,
-    roughness: 0.87
+    roughness: 0.87,
   });
-  const rocks = new InstancedMesh(
-    rockGeometry,
-    rockMaterial,
-    tier2 === "low" ? 2 : 5
-  );
+  const rocks = new InstancedMesh(rockGeometry, rockMaterial, tier2 === "low" ? 2 : 5);
   const dummy = new Object3D();
   let seed = 7103;
   const rand = () => {
-    seed = Math.imul(seed, 1664525) + 1013904223 >>> 0;
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
   };
   for (let i = 0; i < rocks.count; i++) {
-    const along = (i + 0.5) / rocks.count, side = i % 2 ? 1 : -1;
+    const along = (i + 0.5) / rocks.count,
+      side = i % 2 ? 1 : -1;
     let x = surfaceTrackX(along) + side * (110 + rand() * 250);
     let z = surfaceTrackZ(along) + (rand() - 0.5) * SURFACE_TRAVEL * 0.07;
     let r = 1.5 + rand() * 3;
     const fragments = [
       [728.1, 1018.7, 0.32],
       [732.6, 1017.5, 0.19],
-      [729.2, 1014.4, 0.13]
+      [729.2, 1014.4, 0.13],
     ];
     if (i < Math.min(rocks.count, 3)) [x, z, r] = fragments[i];
     dummy.position.set(x, heightAt(x, z) + r * 0.2, z);
@@ -40966,7 +41928,7 @@ function createSurface(scene2, tier2, bakedLight = null) {
   group.add(skylight);
   const skyUniforms = {
     elapsed: { value: SURFACE_AT },
-    surfaceStart: { value: SURFACE_AT }
+    surfaceStart: { value: SURFACE_AT },
   };
   const sky = new Mesh(
     new SphereGeometry(39e3, 32, 20),
@@ -41011,8 +41973,8 @@ function createSurface(scene2, tier2, bakedLight = null) {
         gl_FragColor=vec4(col,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
-      }`
-    })
+      }`,
+    }),
   );
   sky.position.set(850, -760, 1800);
   group.add(sky);
@@ -41024,22 +41986,20 @@ function createSurface(scene2, tier2, bakedLight = null) {
     observerHeight: heightAt(850, 1800),
     update(seconds2) {
       skyUniforms.elapsed.value = seconds2;
-    }
+    },
   };
 }
 
 // works/first_dawn/habitat/record.js
 
-
 // Fixed ground observation: a reached wet/dry pair.
-
 
 var groundColumn = 31;
 var groundRow = 33;
 var groundCell = groundRow * GRID + groundColumn;
 var SURFACE_SPOT = Object.freeze({
   x: SITE.x + (groundColumn / (GRID - 1) - 0.5) * SITE.size,
-  z: SITE.z + (groundRow / (GRID - 1) - 0.5) * SITE.size
+  z: SITE.z + (groundRow / (GRID - 1) - 0.5) * SITE.size,
 });
 var groundViewpoint = "equipment-ground-v1";
 
@@ -41048,6 +42008,7 @@ var groundViewpoint = "equipment-ground-v1";
 
 
 
+// ────── [외부 라이브러리] three.js r185 ────── 원본 그대로 둔 구역 (정리·수정하지 않음)
 // node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js
 var _tempNormal = new Vector3();
 function getUv(faceDirVector, normal, uvAxis, projectionAxis, radius, sideLength) {
@@ -41169,20 +42130,21 @@ var RoundedBoxGeometry = class _RoundedBoxGeometry extends BoxGeometry {
   }
 };
 
+// ────── [전시 코드] ────── 이 작품을 위해 쓴 코드
 // works/shared/fabrication-geometry.js
 function fabricatedPanel(corners, thickness, bevel) {
   const centre = corners.reduce((v, p) => v.add(p), new Vector3()).multiplyScalar(0.25);
-  const normal = corners[1].clone().sub(corners[0]).cross(corners[3].clone().sub(corners[0])).normalize();
-  const shortest = Math.min(
-    ...corners.map((p, i) => p.distanceTo(corners[(i + 1) % 4]))
-  );
-  const inset = Math.min(0.12, 2 * bevel / shortest);
+  const normal = corners[1]
+    .clone()
+    .sub(corners[0])
+    .cross(corners[3].clone().sub(corners[0]))
+    .normalize();
+  const shortest = Math.min(...corners.map((p, i) => p.distanceTo(corners[(i + 1) % 4])));
+  const inset = Math.min(0.12, (2 * bevel) / shortest);
   const rings = [
     corners,
     corners.map((p) => p.clone().addScaledVector(normal, thickness * 0.55)),
-    corners.map(
-      (p) => p.clone().lerp(centre, inset).addScaledVector(normal, thickness)
-    )
+    corners.map((p) => p.clone().lerp(centre, inset).addScaledVector(normal, thickness)),
   ];
   const positions = [];
   const tri = (a, b, c) => positions.push(...a.toArray(), ...b.toArray(), ...c.toArray());
@@ -41192,15 +42154,14 @@ function fabricatedPanel(corners, thickness, bevel) {
   tri(rings[2][0], rings[2][2], rings[2][3]);
   for (let r = 0; r < 2; r++)
     for (let i = 0; i < 4; i++) {
-      const j = (i + 1) % 4, a = rings[r], b = rings[r + 1];
+      const j = (i + 1) % 4,
+        a = rings[r],
+        b = rings[r + 1];
       tri(a[i], a[j], b[j]);
       tri(a[i], b[j], b[i]);
     }
   const geometry = new BufferGeometry();
-  geometry.setAttribute(
-    "position",
-    new Float32BufferAttribute(positions, 3)
-  );
+  geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
   geometry.computeVertexNormals();
   geometry.userData.fabricatedPanel = true;
   return geometry;
@@ -41214,12 +42175,12 @@ var SHIP_FINISH = Object.freeze({
   radiator: Object.freeze({ roughness: 0.86, metalness: 0.035 }),
   steel: Object.freeze({ roughness: 0.36, metalness: 0.94 }),
   titanium: Object.freeze({ roughness: 0.5, metalness: 0.88 }),
-  foil: Object.freeze({ roughness: 0.49, metalness: 0.86 })
+  foil: Object.freeze({ roughness: 0.49, metalness: 0.86 }),
 });
 function shipMaterial(kind, tier2, options = {}) {
   const material = aerospaceMaterial(kind, tier2, {
     ...SHIP_FINISH[kind],
-    ...options
+    ...options,
   });
   if (kind === "white") {
     const maps = aerospaceTextures("hull", tier2);
@@ -41243,11 +42204,12 @@ function shipMaterial(kind, tier2, options = {}) {
         bumpScale: material.bumpScale,
         roughness: material.roughness,
         metalness: material.metalness,
-        anisotropy: kind === "steel" ? tier2 === "high" ? 0.52 : 0.3 : tier2 === "high" ? 0.28 : 0.16,
+        anisotropy:
+          kind === "steel" ? (tier2 === "high" ? 0.52 : 0.3) : tier2 === "high" ? 0.28 : 0.16,
         // Native turned surfaces use U around the circumference. Formed
         // rails map U along their extrusion; no shared world-space direction.
         anisotropyRotation: 0,
-        ...options
+        ...options,
       });
       physical.name = material.name;
       physical.userData = material.userData;
@@ -41259,52 +42221,45 @@ function shipMaterial(kind, tier2, options = {}) {
   return material;
 }
 function nozzleAssembly(tier2, radius, length, outer, inner) {
-  const r = radius, t = 1.05;
+  const r = radius,
+    t = 1.05;
   const axialSteps = { high: 12, mid: 9, low: 6 }[tier2];
   const radiusAt = (u) => r * (0.65 + 0.04 * u + 0.31 * u * u);
   const profile = [];
   for (let i = 0; i <= axialSteps; i++) {
-    const u = i / axialSteps * 0.98;
+    const u = (i / axialSteps) * 0.98;
     profile.push([radiusAt(u), length * u]);
   }
   profile.push([r - t * 0.12, length - 0.15], [r - t * 0.5, length]);
   const outerEdges = profile.length - 1;
   profile.push([r - t * 0.88, length - 0.15]);
   for (let i = axialSteps; i >= 0; i--) {
-    const u = i / axialSteps * 0.98;
+    const u = (i / axialSteps) * 0.98;
     profile.push([radiusAt(u) - t, length * u]);
   }
   profile.push([r * 0.65, 0]);
   const segments = { high: 48, mid: 32, low: 20 }[tier2];
   const geometry = new LatheGeometry(
     profile.map((p) => new Vector2(...p)),
-    segments
+    segments,
   );
   geometry.rotateX(-Math.PI / 2);
   const edges = profile.length - 1;
   geometry.clearGroups();
   for (let slice = 0; slice < segments; slice++) {
     geometry.addGroup(slice * edges * 6, outerEdges * 6, 0);
-    geometry.addGroup(
-      (slice * edges + outerEdges) * 6,
-      (edges - outerEdges) * 6,
-      1
-    );
+    geometry.addGroup((slice * edges + outerEdges) * 6, (edges - outerEdges) * 6, 1);
   }
-  const indices = geometry.index.array, ordered = [];
+  const indices = geometry.index.array,
+    ordered = [];
   for (const materialIndex of [0, 1])
     for (const group2 of geometry.groups)
       if (group2.materialIndex === materialIndex)
-        for (let i = group2.start; i < group2.start + group2.count; i++)
-          ordered.push(indices[i]);
+        for (let i = group2.start; i < group2.start + group2.count; i++) ordered.push(indices[i]);
   geometry.setIndex(ordered);
   geometry.clearGroups();
   geometry.addGroup(0, segments * outerEdges * 6, 0);
-  geometry.addGroup(
-    segments * outerEdges * 6,
-    segments * (edges - outerEdges) * 6,
-    1
-  );
+  geometry.addGroup(segments * outerEdges * 6, segments * (edges - outerEdges) * 6, 1);
   const group = new Group();
   group.name = "layered-engine-nozzle";
   const liner = inner.clone();
@@ -41314,23 +42269,16 @@ function nozzleAssembly(tier2, radius, length, outer, inner) {
   bell.name = "engine-nozzle";
   bell.castShadow = bell.receiveShadow = true;
   group.add(bell);
-  const collarGeometry = new CylinderGeometry(
-    r * 0.72,
-    r * 0.72,
-    6,
-    segments
-  );
+  const collarGeometry = new CylinderGeometry(r * 0.72, r * 0.72, 6, segments);
   collarGeometry.rotateX(Math.PI / 2);
   collarGeometry.translate(0, 0, 2);
-  const jacket = [], mounts = [collarGeometry], radialSegments = { high: 40, mid: 28, low: 16 }[tier2];
+  const jacket = [],
+    mounts = [collarGeometry],
+    radialSegments = { high: 40, mid: 28, low: 16 }[tier2];
   for (const u of [0.18, 0.4, 0.7]) {
-    const radiusAt2 = u < 0.38 ? r * (0.66 + (u - 0.16) / 0.22 * 0.05) : r * (0.71 + (u - 0.38) / 0.32 * 0.12);
-    const band = new TorusGeometry(
-      radiusAt2 + 0.28,
-      0.65,
-      4,
-      radialSegments
-    );
+    const radiusAt2 =
+      u < 0.38 ? r * (0.66 + ((u - 0.16) / 0.22) * 0.05) : r * (0.71 + ((u - 0.38) / 0.32) * 0.12);
+    const band = new TorusGeometry(radiusAt2 + 0.28, 0.65, 4, radialSegments);
     band.translate(0, 0, -length * u);
     jacket.push(band);
   }
@@ -41338,7 +42286,7 @@ function nozzleAssembly(tier2, radius, length, outer, inner) {
   flange.translate(0, 0, 3);
   mounts.push(flange);
   for (let j = 0; j < 8; j++) {
-    const a = j * Math.PI / 4;
+    const a = (j * Math.PI) / 4;
     const bolt = new CylinderGeometry(0.85, 0.85, 1.6, 6);
     bolt.rotateX(Math.PI / 2);
     bolt.translate(Math.cos(a) * r * 0.73, Math.sin(a) * r * 0.73, 4);
@@ -41346,44 +42294,36 @@ function nozzleAssembly(tier2, radius, length, outer, inner) {
     if (j % 2 === 0)
       for (const [u, v, ra, rb] of [
         [0.18, 0.38, 0.665, 0.71],
-        [0.38, 0.7, 0.71, 0.83]
+        [0.38, 0.7, 0.71, 0.83],
       ]) {
         const start2 = new Vector3(
           Math.cos(a) * (r * ra + 0.35),
           Math.sin(a) * (r * ra + 0.35),
-          -length * u
+          -length * u,
         );
         const end = new Vector3(
           Math.cos(a) * (r * rb + 0.35),
           Math.sin(a) * (r * rb + 0.35),
-          -length * v
+          -length * v,
         );
         jacket.push(detailTube(start2, end, 0.45, tier2));
       }
   }
   const ribs = { high: 20, mid: 14, low: 8 }[tier2];
   for (let j = 0; j < ribs; j++) {
-    const a = j / ribs * Math.PI * 2;
+    const a = (j / ribs) * Math.PI * 2;
     for (const [u, v, ra, rb] of [
       [0.18, 0.38, 0.665, 0.71],
       [0.38, 0.7, 0.71, 0.83],
-      [0.7, 0.965, 0.83, 0.9802]
+      [0.7, 0.965, 0.83, 0.9802],
     ]) {
       jacket.push(
         detailTube(
-          new Vector3(
-            Math.cos(a) * (r * ra + 0.18),
-            Math.sin(a) * (r * ra + 0.18),
-            -length * u
-          ),
-          new Vector3(
-            Math.cos(a) * (r * rb + 0.18),
-            Math.sin(a) * (r * rb + 0.18),
-            -length * v
-          ),
+          new Vector3(Math.cos(a) * (r * ra + 0.18), Math.sin(a) * (r * ra + 0.18), -length * u),
+          new Vector3(Math.cos(a) * (r * rb + 0.18), Math.sin(a) * (r * rb + 0.18), -length * v),
           r * 9e-3,
-          tier2
-        )
+          tier2,
+        ),
       );
     }
   }
@@ -41393,31 +42333,28 @@ function nozzleAssembly(tier2, radius, length, outer, inner) {
   return group;
 }
 function pressureVesselGeometry(radius, length, tier2) {
-  const h = length / 2, dome = radius * 0.44, steps = { high: 6, mid: 5, low: 4 }[tier2];
+  const h = length / 2,
+    dome = radius * 0.44,
+    steps = { high: 6, mid: 5, low: 4 }[tier2];
   const profile = [];
   for (let j = 0; j <= steps; j++) {
-    const a = j / steps * Math.PI / 2;
-    profile.push(
-      new Vector2(radius * Math.sin(a), -h + dome * (1 - Math.cos(a)))
-    );
+    const a = ((j / steps) * Math.PI) / 2;
+    profile.push(new Vector2(radius * Math.sin(a), -h + dome * (1 - Math.cos(a))));
   }
   for (let j = 0; j <= steps; j++) {
-    const a = j / steps * Math.PI / 2;
+    const a = ((j / steps) * Math.PI) / 2;
     profile.push(
-      new Vector2(
-        j === steps ? 0 : radius * Math.cos(a),
-        h - dome + dome * Math.sin(a)
-      )
+      new Vector2(j === steps ? 0 : radius * Math.cos(a), h - dome + dome * Math.sin(a)),
     );
   }
-  const g = new LatheGeometry(
-    profile,
-    { high: 40, mid: 28, low: 16 }[tier2]
-  );
-  const position = g.attributes.position, normal = g.attributes.normal;
+  const g = new LatheGeometry(profile, { high: 40, mid: 28, low: 16 }[tier2]);
+  const position = g.attributes.position,
+    normal = g.attributes.normal;
   for (let i = 0; i < position.count; i++) {
-    const y = position.getY(i), cap = Math.abs(y) > h - dome;
-    const nx = position.getX(i) / (radius * radius), nz = position.getZ(i) / (radius * radius);
+    const y = position.getY(i),
+      cap = Math.abs(y) > h - dome;
+    const nx = position.getX(i) / (radius * radius),
+      nz = position.getZ(i) / (radius * radius);
     const ny = cap ? (y - Math.sign(y) * (h - dome)) / (dome * dome) : 0;
     const norm = Math.hypot(nx, ny, nz) || 1;
     normal.setXYZ(i, nx / norm, ny / norm, nz / norm);
@@ -41430,39 +42367,33 @@ function pressureVesselGeometry(radius, length, tier2) {
     distances.push(arc);
   }
   for (let i = 0; i < uv.count; i++)
-    uv.setXY(
-      i,
-      uv.getX(i) * 2 * Math.PI * radius / 48,
-      distances[i % profile.length] / 48
-    );
+    uv.setXY(i, (uv.getX(i) * 2 * Math.PI * radius) / 48, distances[i % profile.length] / 48);
   g.rotateX(Math.PI / 2);
   g.userData = { radius, length, dome, headSteps: steps };
   return g;
 }
 function pressureVesselFittings(radius, length, tier2, straps = false) {
-  const shoulder = length / 2 - radius * 0.44, segments = { high: 24, mid: 16, low: 12 }[tier2], parts = [];
+  const shoulder = length / 2 - radius * 0.44,
+    segments = { high: 24, mid: 16, low: 12 }[tier2],
+    parts = [];
   for (const side of [-1, 1]) {
-    const weld = new TorusGeometry(
-      radius - 0.02,
-      radius * 0.012,
-      3,
-      segments
-    );
+    const weld = new TorusGeometry(radius - 0.02, radius * 0.012, 3, segments);
     weld.translate(0, 0, side * shoulder);
     parts.push(weld);
     if (straps) {
-      const r = radius, profile = [
-        [r - 0.12, -2],
-        [r + 0.8, -2],
-        [r + 1.2, -1.6],
-        [r + 1.2, 1.6],
-        [r + 0.8, 2],
-        [r - 0.12, 2],
-        [r - 0.12, -2]
-      ];
+      const r = radius,
+        profile = [
+          [r - 0.12, -2],
+          [r + 0.8, -2],
+          [r + 1.2, -1.6],
+          [r + 1.2, 1.6],
+          [r + 0.8, 2],
+          [r - 0.12, 2],
+          [r - 0.12, -2],
+        ];
       const band = new LatheGeometry(
         profile.map((p) => new Vector2(...p)),
-        segments
+        segments,
       );
       band.rotateX(Math.PI / 2);
       band.translate(0, 0, side * (shoulder - 3));
@@ -41470,36 +42401,22 @@ function pressureVesselFittings(radius, length, tier2, straps = false) {
     }
   }
   if (straps) {
-    const cover = new CylinderGeometry(
-      radius * 0.265,
-      radius * 0.3,
-      radius * 0.065,
-      segments
-    );
+    const cover = new CylinderGeometry(radius * 0.265, radius * 0.3, radius * 0.065, segments);
     cover.rotateX(-Math.PI / 2);
     cover.translate(0, 0, -length / 2 + radius * 0.016);
     parts.push(cover);
-    const seal = new TorusGeometry(
-      radius * 0.285,
-      radius * 0.012,
-      4,
-      segments
-    );
+    const seal = new TorusGeometry(radius * 0.285, radius * 0.012, 4, segments);
     seal.translate(0, 0, -length / 2 - radius * 6e-3);
     parts.push(seal);
     if (tier2 !== "low")
       for (let j = 0; j < 6; j++) {
-        const a = j * Math.PI / 3, bolt = new CylinderGeometry(
-          radius * 0.018,
-          radius * 0.018,
-          radius * 0.025,
-          6
-        );
+        const a = (j * Math.PI) / 3,
+          bolt = new CylinderGeometry(radius * 0.018, radius * 0.018, radius * 0.025, 6);
         bolt.rotateX(Math.PI / 2);
         bolt.translate(
           Math.cos(a) * radius * 0.23,
           Math.sin(a) * radius * 0.23,
-          -length / 2 - radius * 0.022
+          -length / 2 - radius * 0.022,
         );
         parts.push(bolt);
       }
@@ -41507,14 +42424,18 @@ function pressureVesselFittings(radius, length, tier2, straps = false) {
   return parts;
 }
 function ringShieldGeometry(inner, outer, depth, angle, arc, tier2) {
-  const shape = new Shape(), steps = arc > Math.PI ? { high: 64, mid: 40, low: 24 }[tier2] : { high: 8, mid: 5, low: 3 }[tier2];
+  const shape = new Shape(),
+    steps =
+      arc > Math.PI ? { high: 64, mid: 40, low: 24 }[tier2] : { high: 8, mid: 5, low: 3 }[tier2];
   for (let i = 0; i <= steps; i++) {
-    const a = angle - arc / 2 + arc * i / steps, x = outer * Math.cos(a), y = outer * Math.sin(a);
+    const a = angle - arc / 2 + (arc * i) / steps,
+      x = outer * Math.cos(a),
+      y = outer * Math.sin(a);
     if (i === 0) shape.moveTo(x, y);
     else shape.lineTo(x, y);
   }
   for (let i = steps; i >= 0; i--) {
-    const a = angle - arc / 2 + arc * i / steps;
+    const a = angle - arc / 2 + (arc * i) / steps;
     shape.lineTo(inner * Math.cos(a), inner * Math.sin(a));
   }
   shape.closePath();
@@ -41524,16 +42445,15 @@ function ringShieldGeometry(inner, outer, depth, angle, arc, tier2) {
     bevelEnabled: tier2 !== "low",
     bevelThickness: 0.24,
     bevelSize: 0.24,
-    bevelSegments: 1
+    bevelSegments: 1,
   });
   g.translate(0, 0, -depth / 2);
   const uv = g.attributes.uv;
-  for (let i = 0; i < uv.count; i++)
-    uv.setXY(i, uv.getX(i) / 48, uv.getY(i) / 48);
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 48, uv.getY(i) / 48);
   return g;
 }
 function mergedShipDetail(geometries, material, name, blueprintPart) {
-  const normalized = geometries.map((g) => g.index ? g.toNonIndexed() : g);
+  const normalized = geometries.map((g) => (g.index ? g.toNonIndexed() : g));
   const geometry = mergeGeometries(normalized);
   normalized.forEach((g, i) => {
     g.dispose();
@@ -41546,18 +42466,9 @@ function mergedShipDetail(geometries, material, name, blueprintPart) {
   return mesh;
 }
 function detailTube(a, b, radius, tier2) {
-  const delta = b.clone().sub(a), g = new CylinderGeometry(
-    radius,
-    radius,
-    delta.length(),
-    tier2 === "low" ? 6 : 8
-  );
-  g.applyQuaternion(
-    new Quaternion().setFromUnitVectors(
-      new Vector3(0, 1, 0),
-      delta.normalize()
-    )
-  );
+  const delta = b.clone().sub(a),
+    g = new CylinderGeometry(radius, radius, delta.length(), tier2 === "low" ? 6 : 8);
+  g.applyQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), delta.normalize()));
   g.translate(...a.clone().add(b).multiplyScalar(0.5).toArray());
   return g;
 }
@@ -41574,28 +42485,21 @@ function wingGeometry(side, leaf, width, length, front = 0.48, rear = 1) {
     [2, length / 2],
     [2 + width * front, length / 2],
     [2 + width * rear, -length / 2],
-    [2, -length / 2]
+    [2, -length / 2],
   ].map(([x, z]) => new Vector3(side * x, 0, z));
   if (side * leaf < 0) corners.reverse();
   const g = fabricatedPanel(corners, 3, 0.65);
-  const positions = g.attributes.position, uv = [];
+  const positions = g.attributes.position,
+    uv = [];
   for (let i = 0; i < positions.count; i++)
-    uv.push(
-      Math.abs(positions.getX(i)) / width * 2,
-      (positions.getZ(i) / length + 0.5) * 8
-    );
+    uv.push((Math.abs(positions.getX(i)) / width) * 2, (positions.getZ(i) / length + 0.5) * 8);
   g.setAttribute("uv", new Float32BufferAttribute(uv, 2));
   g.userData.wingPlan = { frontSpan: width * front, rearSpan: width * rear, length };
   geometryCache.set(key2, g);
   return g;
 }
 function cylinder(radius, length, tier2) {
-  return new CylinderGeometry(
-    radius,
-    radius,
-    length,
-    tier2 === "low" ? 8 : 12
-  );
+  return new CylinderGeometry(radius, radius, length, tier2 === "low" ? 8 : 12);
 }
 function knuckle(parts, tier2, x, y, z, r, length) {
   const g = cylinder(r, length, tier2);
@@ -41619,18 +42523,21 @@ function pairedRadiator({
   paired = true,
   front = 0.48,
   rear = 1,
-  labelAt = 46
+  labelAt = 46,
 }) {
-  const leaves = [], fixed = [];
-  const skin = surface ?? shipMaterial("titanium", tier2, {
-    color: 6517118,
-    roughness: 0.67,
-    metalness: 0.58
-  });
+  const leaves = [],
+    fixed = [];
+  const skin =
+    surface ??
+    shipMaterial("titanium", tier2, {
+      color: 6517118,
+      roughness: 0.67,
+      metalness: 0.58,
+    });
   const body = shipMaterial("titanium", tier2, {
     color: 4673883,
     roughness: 0.55,
-    metalness: 0.72
+    metalness: 0.72,
   });
   block(fixed, -side * 19, 0, 0, 18, 16, length * 0.76);
   for (const z of [-length * 0.32, length * 0.32])
@@ -41642,7 +42549,7 @@ function pairedRadiator({
       shape.closePath();
       const web = new ExtrudeGeometry(shape, {
         depth: 5,
-        bevelEnabled: false
+        bevelEnabled: false,
       });
       web.translate(0, 0, z - 2.5);
       fixed.push(web);
@@ -41657,9 +42564,7 @@ function pairedRadiator({
   const mount = new Group();
   mount.name = "wing-fixed-mount";
   mount.position.copy(position);
-  mount.add(
-    mergedShipDetail(fixed, body, "wing-shaft-and-bearing-housings", 2)
-  );
+  mount.add(mergedShipDetail(fixed, body, "wing-shaft-and-bearing-housings", 2));
   owner.add(mount);
   for (const leaf of paired ? [1, -1] : [1]) {
     const pivot = new Group();
@@ -41675,47 +42580,44 @@ function pairedRadiator({
       block(moving, side * 9, leaf * 1.5, z - leaf * 4, 18, 3, 7);
     }
     const stations = [-length * 0.22, length * 0.22];
-    const anchors = stations.map(
-      (z) => new Vector3(-side * 20, leaf * 12, z)
-    );
+    const anchors = stations.map((z) => new Vector3(-side * 20, leaf * 12, z));
     const tips = stations.map((z) => new Vector3(side * 28, leaf * 6, z));
     const fixedEyes = [];
     for (let j = 0; j < 2; j++) {
-      const a = anchors[j], b = tips[j];
+      const a = anchors[j],
+        b = tips[j];
       knuckle(fixedEyes, tier2, a.x, a.y, a.z, 3.7, 6);
       block(fixedEyes, a.x, a.y - leaf * 4, a.z, 8, 8, 7);
       knuckle(moving, tier2, b.x, b.y, b.z, 3.2, 6);
       block(moving, b.x, leaf * 4.5, b.z, 7, 4, 7);
     }
-    mount.add(
-      mergedShipDetail(fixedEyes, body, "wing-actuator-fixed-clevises", 2)
-    );
-    pivot.add(
-      mergedShipDetail(moving, metal, "wing-moving-knuckles-and-clevises", 2)
-    );
+    mount.add(mergedShipDetail(fixedEyes, body, "wing-actuator-fixed-clevises", 2));
+    pivot.add(mergedShipDetail(moving, metal, "wing-moving-knuckles-and-clevises", 2));
     const seams = [];
     for (const z of [-length * 0.16, length * 0.16]) {
-      const span = (front === 0.48 && rear === 1 ? width * (0.74 - 0.52 * z / length) : width * (rear + (front - rear) * (z / length + 0.5)));
+      const span =
+        front === 0.48 && rear === 1
+          ? width * (0.74 - (0.52 * z) / length)
+          : width * (rear + (front - rear) * (z / length + 0.5));
       seams.push(2 * side, leaf * 3.035, z, side * (span + 1), leaf * 3.035, z);
     }
     const seamGeometry = new BufferGeometry();
-    seamGeometry.setAttribute(
-      "position",
-      new Float32BufferAttribute(seams, 3)
-    );
+    seamGeometry.setAttribute("position", new Float32BufferAttribute(seams, 3));
     const seam = new LineSegments(
       seamGeometry,
       new LineBasicMaterial({
         color: 2568507,
         transparent: true,
-        opacity: 0.34
-      })
+        opacity: 0.34,
+      }),
     );
     seam.name = "wing-access-seams";
     seam.userData.blueprintOmit = true;
     pivot.add(seam);
     owner.add(pivot);
-    const label = markingBatch(pivot, tier2), up = [0, 0, -leaf], right = [1, 0, 0];
+    const label = markingBatch(pivot, tier2),
+      up = [0, 0, -leaf],
+      right = [1, 0, 0];
     label.project(
       `TR-X${String(index + 1).padStart(2, "0")}`,
       [panel],
@@ -41725,10 +42627,10 @@ function pairedRadiator({
       24,
       4,
       false,
-      0.045
+      0.045,
     );
     label.project(
-      `W-${side < 0 ? "L" : "R"}${paired ? leaf > 0 ? "/U" : "/L" : ""}`,
+      `W-${side < 0 ? "L" : "R"}${paired ? (leaf > 0 ? "/U" : "/L") : ""}`,
       [panel],
       [side * labelAt, 0, length * 0.08 - 9],
       right,
@@ -41736,7 +42638,7 @@ function pairedRadiator({
       17,
       3,
       false,
-      0.045
+      0.045,
     );
     label.project(
       "NO STEP",
@@ -41747,28 +42649,17 @@ function pairedRadiator({
       16,
       2.3,
       false,
-      0.045
+      0.045,
     );
     label.finish();
-    const barrels = new InstancedMesh(
-      cylinder(2.65, barrelLength, tier2),
-      body,
-      2
-    );
-    const rods = new InstancedMesh(
-      cylinder(1.15, rodLength, tier2),
-      metal,
-      2
-    );
+    const barrels = new InstancedMesh(cylinder(2.65, barrelLength, tier2), body, 2);
+    const rods = new InstancedMesh(cylinder(1.15, rodLength, tier2), metal, 2);
     barrels.name = "wing-actuator-barrels";
     rods.name = "wing-actuator-rods";
     for (const mesh of [barrels, rods]) {
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.instanceMatrix.setUsage(DynamicDrawUsage);
-      mesh.boundingSphere = new Sphere(
-        new Vector3(),
-        length * 0.3 + 60
-      );
+      mesh.boundingSphere = new Sphere(new Vector3(), length * 0.3 + 60);
       mount.add(mesh);
     }
     leaves.push({
@@ -41784,8 +42675,8 @@ function pairedRadiator({
         direction: new Vector3(),
         rotation: new Quaternion(),
         matrix: new Matrix4(),
-        lengths: [0, 0]
-      }
+        lengths: [0, 0],
+      },
     });
   }
   return leaves;
@@ -41794,7 +42685,13 @@ function updateWingDrives(ship) {
   for (const { pivot, drive: d } of ship.userData.deployables) {
     if (!d) continue;
     const q = pivot.quaternion;
-    if (d.lastDriveX === q.x && d.lastDriveY === q.y && d.lastDriveZ === q.z && d.lastDriveW === q.w) continue;
+    if (
+      d.lastDriveX === q.x &&
+      d.lastDriveY === q.y &&
+      d.lastDriveZ === q.z &&
+      d.lastDriveW === q.w
+    )
+      continue;
     for (let j = 0; j < 2; j++) {
       d.position.copy(d.tips[j]).applyQuaternion(pivot.quaternion);
       d.direction.subVectors(d.position, d.anchors[j]);
@@ -41818,11 +42715,7 @@ function updateWingDrives(ship) {
 }
 var closureStarts = [33, 37, 48, 54, 60, 80];
 function radiatorClosure(seconds2, index, duration = 16) {
-  const u = MathUtils.clamp(
-    (seconds2 - closureStarts[index]) / duration,
-    0,
-    1
-  );
+  const u = MathUtils.clamp((seconds2 - closureStarts[index]) / duration, 0, 1);
   return u * u * u * (u * (u * 6 - 15) + 10);
 }
 function poseRadiators(ship, closure, opening = 1, updateDrives = true) {
@@ -41843,21 +42736,37 @@ var contexts = /* @__PURE__ */ new Set([
   "granite",
   "candidate",
   "migration",
-  "arrival"
+  "arrival",
 ]);
 function readVehicleArchive(storage) {
   try {
     const source = JSON.parse(storage.getItem(VEHICLE_ARCHIVE_KEY) || "null");
     if (source?.version !== 1) return [];
-    return (Array.isArray(source.records) ? source.records : []).slice(0, 10).filter(
-      (r) => r && r.id === `${r.kind}:${r.context}` && kinds.has(r.kind) && contexts.has(r.context) && typeof r.image === "string" && r.image.length < 1e5 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(r.image) && Number.isFinite(r.seconds) && r.status && typeof r.status === "object"
-    );
+    return (Array.isArray(source.records) ? source.records : [])
+      .slice(0, 10)
+      .filter(
+        (r) =>
+          r &&
+          r.id === `${r.kind}:${r.context}` &&
+          kinds.has(r.kind) &&
+          contexts.has(r.context) &&
+          typeof r.image === "string" &&
+          r.image.length < 1e5 &&
+          /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(r.image) &&
+          Number.isFinite(r.seconds) &&
+          r.status &&
+          typeof r.status === "object",
+      );
   } catch {
     return [];
   }
 }
 function createVehicleRecorder() {
-  let records, storage, disabled = false, busy = false, pending = Promise.resolve();
+  let records,
+    storage,
+    disabled = false,
+    busy = false,
+    pending = Promise.resolve();
   const low = performanceTier() === "low";
   try {
     storage = sessionStorage;
@@ -41866,12 +42775,13 @@ function createVehicleRecorder() {
     disabled = true;
     records = [];
   }
-  const clocks = /* @__PURE__ */ new Map(), seen = /* @__PURE__ */ new Map();
+  const clocks = /* @__PURE__ */ new Map(),
+    seen = /* @__PURE__ */ new Map();
   return {
     sample({ kind, context: place, seconds: seconds2, source, eligible, status }) {
-      if (disabled || busy || !eligible || !Number.isFinite(seconds2))
-        return false;
-      const id = `${kind}:${place}`, previous = clocks.get(id);
+      if (disabled || busy || !eligible || !Number.isFinite(seconds2)) return false;
+      const id = `${kind}:${place}`,
+        previous = clocks.get(id);
       if (previous !== void 0 && seconds2 < previous + 12) return false;
       clocks.set(id, seconds2);
       try {
@@ -41896,7 +42806,7 @@ function createVehicleRecorder() {
             const probe = document.createElement("canvas");
             probe.width = probe.height = 16;
             const probeContext = probe.getContext("2d", {
-              willReadFrequently: true
+              willReadFrequently: true,
             });
             probeContext.drawImage(canvas, 0, 0, 16, 16);
             const pixels = probeContext.getImageData(0, 0, 16, 16).data;
@@ -41915,19 +42825,13 @@ function createVehicleRecorder() {
               status: capturedStatus,
               image,
               width: canvas.width,
-              height: canvas.height
+              height: canvas.height,
             };
-            const next2 = [...records.filter((r) => r.id !== id), record].slice(
-              -10
-            );
+            const next2 = [...records.filter((r) => r.id !== id), record].slice(-10);
             await backgroundTurn();
-            storage.setItem(
-              VEHICLE_ARCHIVE_KEY,
-              JSON.stringify({ version: 1, records: next2 })
-            );
+            storage.setItem(VEHICLE_ARCHIVE_KEY, JSON.stringify({ version: 1, records: next2 }));
             records = next2;
-            await writeExhibitionRecord(record, "vehicles").catch(() => {
-            });
+            await writeExhibitionRecord(record, "vehicles").catch(() => {});
           } catch {
             disabled = true;
           } finally {
@@ -41944,8 +42848,8 @@ function createVehicleRecorder() {
     snapshot: () => ({
       busy,
       records: records?.length || 0,
-      storage: disabled ? "unavailable" : "available"
-    })
+      storage: disabled ? "unavailable" : "available",
+    }),
   };
 }
 
@@ -41955,15 +42859,50 @@ var smooth2 = (x, a, b) => {
   return p * p * (3 - 2 * p);
 };
 var ATTITUDE_PROFILES = {
-  carrier: { period: 19.5, response: 4.1, valve: 0.38, tail: 0.62, length: 100, width: 22, opacity: 0.26 },
-  escort: { period: 16.8, response: 2.4, valve: 0.13, tail: 0.36, length: 66, width: 13, opacity: 0.21 },
-  capsule: { period: 21.4, response: 3.2, valve: 0.22, tail: 0.48, length: 75, width: 23, opacity: 0.23 },
-  habitat: { period: 25.6, response: 5.8, valve: 0.62, tail: 0.95, length: 84, width: 30, opacity: 0.2 }
+  carrier: {
+    period: 19.5,
+    response: 4.1,
+    valve: 0.38,
+    tail: 0.62,
+    length: 100,
+    width: 22,
+    opacity: 0.26,
+  },
+  escort: {
+    period: 16.8,
+    response: 2.4,
+    valve: 0.13,
+    tail: 0.36,
+    length: 66,
+    width: 13,
+    opacity: 0.21,
+  },
+  capsule: {
+    period: 21.4,
+    response: 3.2,
+    valve: 0.22,
+    tail: 0.48,
+    length: 75,
+    width: 23,
+    opacity: 0.23,
+  },
+  habitat: {
+    period: 25.6,
+    response: 5.8,
+    valve: 0.62,
+    tail: 0.95,
+    length: 84,
+    width: 30,
+    opacity: 0.2,
+  },
 };
 function attitudePulse(seconds2, index, pair, kind = "carrier") {
-  const p = ATTITUDE_PROFILES[kind], time = seconds2 - (6.4 + index * 1.87), period = p.period + index * 0.73;
+  const p = ATTITUDE_PROFILES[kind],
+    time = seconds2 - (6.4 + index * 1.87),
+    period = p.period + index * 0.73;
   if (time < 0) return -1;
-  const cycle = Math.floor(time / period), phase2 = time - cycle * period;
+  const cycle = Math.floor(time / period),
+    phase2 = time - cycle * period;
   const age = phase2 - (pair === cycle % 2 ? 0 : p.response);
   return age >= 0 && age < p.valve + p.tail ? age : -1;
 }
@@ -41975,70 +42914,106 @@ function valveIntegral(t, valve) {
   return valve * u ** 4 * (2.5 + u * (-3 + u));
 }
 function attitudeOffset(seconds2, index, kind = "carrier") {
-  const p = ATTITUDE_PROFILES[kind], time = seconds2 - (6.4 + index * 1.87);
+  const p = ATTITUDE_PROFILES[kind],
+    time = seconds2 - (6.4 + index * 1.87);
   if (time <= 0) return 0;
-  const period = p.period + index * 0.73, cycle = Math.floor(time / period), phase2 = time - cycle * period;
+  const period = p.period + index * 0.73,
+    cycle = Math.floor(time / period),
+    phase2 = time - cycle * period;
   const amplitude = ATTITUDE_DEFLECTION[kind];
-  const angle = amplitude / p.response * (valveIntegral(phase2, p.valve) - valveIntegral(phase2 - p.response, p.valve));
+  const angle =
+    (amplitude / p.response) *
+    (valveIntegral(phase2, p.valve) - valveIntegral(phase2 - p.response, p.valve));
   return cycle % 2 ? amplitude - angle : angle;
 }
 function createAttitudeJets(ship, tier2, stations, kind = "carrier") {
   const segments = tier2 === "high" ? 20 : tier2 === "mid" ? 14 : 10;
   const metal = new MeshStandardMaterial({ color: 6714235, metalness: 0.72, roughness: 0.48 });
   const dark = new MeshStandardMaterial({ color: 461581, roughness: 0.92 });
-  const profile = [[2.7, 0], [2.7, 3], [4.4, 8], [3.4, 8], [1.8, 3], [1.8, 0], [2.7, 0]];
-  const bell = new LatheGeometry(profile.map(([r, y]) => new Vector2(r, y)), segments);
-  const mount = new CylinderGeometry(5.5, 5.5, 3, segments), throat = new CircleGeometry(2.5, segments);
+  const profile = [
+    [2.7, 0],
+    [2.7, 3],
+    [4.4, 8],
+    [3.4, 8],
+    [1.8, 3],
+    [1.8, 0],
+    [2.7, 0],
+  ];
+  const bell = new LatheGeometry(
+    profile.map(([r, y]) => new Vector2(r, y)),
+    segments,
+  );
+  const mount = new CylinderGeometry(5.5, 5.5, 3, segments),
+    throat = new CircleGeometry(2.5, segments);
   const gas = new CylinderGeometry(1, 0.065, 1, segments, 4, true);
   gas.translate(0, 0.5, 0);
-  const jets = [], solids = [], throats = [];
-  for (const [station, [z, x]] of stations.entries()) for (const side of [-1, 1]) {
-    const port = new Group();
-    port.name = "attitude-control-port";
-    port.position.set(side * x, 0, z);
-    port.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), new Vector3(side, 0, 0));
-    port.userData.blueprintPart = 3;
-    ship.add(port);
-    port.updateMatrix();
-    for (const [geometry, material2, y, name] of [[mount, metal, 1.5, "rcs-mount"], [bell, metal, 0, "rcs-nozzle"], [throat, dark, 3.2, "rcs-throat"]]) {
-      const part = new Mesh(geometry, material2);
-      part.name = name;
-      part.position.y = y;
-      part.castShadow = part.receiveShadow = true;
-      part.userData.blueprintPart = 3;
-      if (name === "rcs-throat") {
-        part.rotation.x = -Math.PI / 2;
-        part.userData.blueprintOmit = true;
+  const jets = [],
+    solids = [],
+    throats = [];
+  for (const [station, [z, x]] of stations.entries())
+    for (const side of [-1, 1]) {
+      const port = new Group();
+      port.name = "attitude-control-port";
+      port.position.set(side * x, 0, z);
+      port.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), new Vector3(side, 0, 0));
+      port.userData.blueprintPart = 3;
+      ship.add(port);
+      port.updateMatrix();
+      for (const [geometry, material2, y, name] of [
+        [mount, metal, 1.5, "rcs-mount"],
+        [bell, metal, 0, "rcs-nozzle"],
+        [throat, dark, 3.2, "rcs-throat"],
+      ]) {
+        const part = new Mesh(geometry, material2);
+        part.name = name;
+        part.position.y = y;
+        part.castShadow = part.receiveShadow = true;
+        part.userData.blueprintPart = 3;
+        if (name === "rcs-throat") {
+          part.rotation.x = -Math.PI / 2;
+          part.userData.blueprintOmit = true;
+        }
+        part.updateMatrix();
+        const transformed = geometry
+          .clone()
+          .applyMatrix4(new Matrix4().multiplyMatrices(port.matrix, part.matrix));
+        (name === "rcs-throat" ? throats : solids).push(transformed);
       }
-      part.updateMatrix();
-      const transformed = geometry.clone().applyMatrix4(new Matrix4().multiplyMatrices(port.matrix, part.matrix));
-      (name === "rcs-throat" ? throats : solids).push(transformed);
-    }
-    const material = new ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      side: DoubleSide,
-      uniforms: { strength: { value: 0 }, release: { value: 0 } },
-      vertexShader: `varying float axial;varying vec3 normalView;varying vec3 towardEye;
+      const material = new ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: DoubleSide,
+        uniforms: { strength: { value: 0 }, release: { value: 0 } },
+        vertexShader: `varying float axial;varying vec3 normalView;varying vec3 towardEye;
         void main(){axial=position.y;normalView=normalize(normalMatrix*normal);vec4 view=modelViewMatrix*vec4(position,1.);towardEye=-view.xyz;gl_Position=projectionMatrix*view;}`,
-      fragmentShader: `uniform float strength;uniform float release;varying float axial;varying vec3 normalView;varying vec3 towardEye;
+        fragmentShader: `uniform float strength;uniform float release;varying float axial;varying vec3 normalView;varying vec3 towardEye;
         void main(){float t=clamp(axial,0.,1.);float facing=abs(dot(normalize(normalView),normalize(towardEye)));
           float density=smoothstep(0.,mix(.07,.28,release),t)*pow(1.-t,1.7)*pow(smoothstep(0.,.65,facing),1.4);
           // Smooth rarefied expansion: no atmospheric smoke billows or periodic bands.
           gl_FragColor=vec4(vec3(.66,.73,.77),strength*density);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
-        }`
-    });
-    const jet = new Mesh(gas, material);
-    jet.name = "attitude-gas-puff";
-    jet.position.y = 8.2;
-    jet.visible = false;
-    jet.userData = { blueprintOmit: true, flightHardware: true, kind, pair: side === (station === 0 ? -1 : 1) ? 0 : 1, station, side };
-    port.add(jet);
-    jets.push(jet);
-  }
-  for (const [parts, material, name] of [[solids, metal, "attitude-port-hardware"], [throats, dark, "attitude-port-throats"]]) {
+        }`,
+      });
+      const jet = new Mesh(gas, material);
+      jet.name = "attitude-gas-puff";
+      jet.position.y = 8.2;
+      jet.visible = false;
+      jet.userData = {
+        blueprintOmit: true,
+        flightHardware: true,
+        kind,
+        pair: side === (station === 0 ? -1 : 1) ? 0 : 1,
+        station,
+        side,
+      };
+      port.add(jet);
+      jets.push(jet);
+    }
+  for (const [parts, material, name] of [
+    [solids, metal, "attitude-port-hardware"],
+    [throats, dark, "attitude-port-throats"],
+  ]) {
     const geometry = mergeGeometries(parts);
     parts.forEach((g) => g.dispose());
     const mesh = new Mesh(geometry, material);
@@ -42065,12 +43040,16 @@ function updateAttitudeJets(ship, index, seconds2) {
       jet.scale.set(1, 1, 1);
       continue;
     }
-    const detached = Math.max(0, age - p.valve), release = smooth2(detached, 0, p.tail);
+    const detached = Math.max(0, age - p.valve),
+      release = smooth2(detached, 0, p.tail);
     const strength = smooth2(age, 0, Math.min(0.065, p.valve * 0.3)) * (1 - release);
     jet.material.uniforms.strength.value = p.opacity * strength;
     jet.material.uniforms.release.value = release;
     const ramp = Math.min(1, detached / (p.tail * 0.3));
-    const travel = detached < p.tail * 0.3 ? p.tail * 0.3 * (ramp ** 3 - 0.5 * ramp ** 4) : detached - p.tail * 0.15;
+    const travel =
+      detached < p.tail * 0.3
+        ? p.tail * 0.3 * (ramp ** 3 - 0.5 * ramp ** 4)
+        : detached - p.tail * 0.15;
     jet.position.y = 8.2 + travel * (p.length / (p.valve + p.tail)) * 0.65;
     const length = p.length * (0.24 + 0.76 * smooth2(age, 0, p.valve + p.tail * 0.3));
     const width = p.width * (0.45 + 0.55 * smooth2(age, 0, p.valve + p.tail));
@@ -42084,22 +43063,29 @@ var OPENING_PATH_DURATION = 28 / MIGRATION_OPENING_SPEED;
 var OPENING_PASS_SPEED = 8960 / OPENING_PATH_DURATION;
 var APPROACH_DURATION = 16;
 var APPROACH_INITIAL_SPEED = 24;
-var OPENING_START_OFFSET = 8960 - (OPENING_PASS_SPEED - APPROACH_INITIAL_SPEED) * APPROACH_DURATION * 0.5;
+var OPENING_START_OFFSET =
+  8960 - (OPENING_PASS_SPEED - APPROACH_INITIAL_SPEED) * APPROACH_DURATION * 0.5;
 var MIGRATION_OPENING = OPENING_PATH_DURATION - 10;
 var MIGRATION_EXTENSION = MIGRATION_OPENING - 3;
 var RING_PASSAGE_DURATION = 52;
 var RING_REAR_DURATION = 9;
 var ringStart = 23 + MIGRATION_EXTENSION;
-var MIGRATION_CUTS = Object.freeze([MIGRATION_OPENING, ringStart, ringStart + RING_PASSAGE_DURATION, ringStart + RING_PASSAGE_DURATION + RING_REAR_DURATION]);
+var MIGRATION_CUTS = Object.freeze([
+  MIGRATION_OPENING,
+  ringStart,
+  ringStart + RING_PASSAGE_DURATION,
+  ringStart + RING_PASSAGE_DURATION + RING_REAR_DURATION,
+]);
 var FLEET_FRONT_DURATION = 14;
 var MIGRATION_DURATION = MIGRATION_CUTS[3] + FLEET_FRONT_DURATION;
 function migrationClock(t) {
   if (t >= MIGRATION_CUTS[3]) return 57 + t - MIGRATION_CUTS[3];
-  if (t >= MIGRATION_CUTS[2]) return 51 + (t - MIGRATION_CUTS[2]) * 6 / RING_REAR_DURATION;
-  if (t >= MIGRATION_CUTS[1]) return 23 + (t - MIGRATION_CUTS[1]) * 28 / RING_PASSAGE_DURATION;
+  if (t >= MIGRATION_CUTS[2]) return 51 + ((t - MIGRATION_CUTS[2]) * 6) / RING_REAR_DURATION;
+  if (t >= MIGRATION_CUTS[1]) return 23 + ((t - MIGRATION_CUTS[1]) * 28) / RING_PASSAGE_DURATION;
   if (t >= MIGRATION_OPENING) return t - MIGRATION_EXTENSION;
   const u = Math.max(0, t / MIGRATION_OPENING);
-  const a = MIGRATION_OPENING / 3, n = 2 * a - 1;
+  const a = MIGRATION_OPENING / 3,
+    n = 2 * a - 1;
   return 3 * u ** n * (a + (1 - a) * u);
 }
 function openingPassageOffset(t) {
@@ -42107,7 +43093,11 @@ function openingPassageOffset(t) {
   const time = Math.max(0, t);
   if (time < APPROACH_DURATION) {
     const u = time / APPROACH_DURATION;
-    const travel = APPROACH_INITIAL_SPEED * time + (OPENING_PASS_SPEED - APPROACH_INITIAL_SPEED) * APPROACH_DURATION * (u * u * u - 0.5 * u * u * u * u);
+    const travel =
+      APPROACH_INITIAL_SPEED * time +
+      (OPENING_PASS_SPEED - APPROACH_INITIAL_SPEED) *
+        APPROACH_DURATION *
+        (u * u * u - 0.5 * u * u * u * u);
     return OPENING_START_OFFSET - travel;
   }
   return 8960 * (1 - time / OPENING_PATH_DURATION);
@@ -42126,16 +43116,12 @@ function openingFlyby(position, index, t, attitude) {
 // works/first_dawn/ring-motion.js
 var HABITAT_RING_Z = Object.freeze([87.5, -146.5]);
 var HABITAT_RING_SCALE = Object.freeze([1.44, 1.44]);
-var HABITAT_RING_RADIUS = Object.freeze(
-  HABITAT_RING_SCALE.map((s) => 176 * s)
-);
+var HABITAT_RING_RADIUS = Object.freeze(HABITAT_RING_SCALE.map((s) => 176 * s));
 // M-X06 ring period 80 s (2026-12-09): a = (2*pi/80)^2 * 253 = 1.56 m/s^2 = 0.16 g at the
 // rim (r = 176*1.44 = 253 units, read as m); 1 g would need 31.9 s.
 var HABITAT_RING_PERIOD = Object.freeze([80, 80]);
-var HABITAT_RING_RATE = Math.PI * 2 / HABITAT_RING_PERIOD[0];
-var HABITAT_RING_RATES = Object.freeze(
-  HABITAT_RING_PERIOD.map((t) => Math.PI * 2 / t)
-);
+var HABITAT_RING_RATE = (Math.PI * 2) / HABITAT_RING_PERIOD[0];
+var HABITAT_RING_RATES = Object.freeze(HABITAT_RING_PERIOD.map((t) => (Math.PI * 2) / t));
 function updateHabitatRings(ship, phase2, seconds2) {
   const elapsed = phase2 === "arrival" ? MIGRATION_DURATION + seconds2 - 68 : seconds2;
   const rings = ship.userData.habitatRings;
@@ -42154,12 +43140,14 @@ function installJourneyControls(audio2, button) {
     }
   };
   function unlock(event) {
-    if (chosen() === "1" || event.target.closest?.("button,a") || event.type === "keydown" && ["Shift", "Control", "Alt", "Meta", "Tab", "Escape"].includes(
-      event.key
-    ))
+    if (
+      chosen() === "1" ||
+      event.target.closest?.("button,a") ||
+      (event.type === "keydown" &&
+        ["Shift", "Control", "Alt", "Meta", "Tab", "Escape"].includes(event.key))
+    )
       return;
-    if (!audio2.enabled || audio2.snapshot().context !== "running")
-      audio2.enable();
+    if (!audio2.enabled || audio2.snapshot().context !== "running") audio2.enable();
   }
   button.addEventListener("click", () => {
     if (audio2.enabled && audio2.snapshot().context === "running") audio2.mute();
@@ -42184,7 +43172,8 @@ function dampedMode(t, hz, decay, delay = 0) {
   let response2 = 0;
   for (const at of events) {
     const elapsed = t - at - delay;
-    if (elapsed > 0 && elapsed < 16) response2 += Math.sin(2 * Math.PI * hz * elapsed) * Math.exp(-decay * elapsed);
+    if (elapsed > 0 && elapsed < 16)
+      response2 += Math.sin(2 * Math.PI * hz * elapsed) * Math.exp(-decay * elapsed);
   }
   return response2;
 }
@@ -42196,37 +43185,45 @@ var smooth3 = (x) => {
 };
 var wave = (t, hz, phase2 = 0) => Math.sin(t * Math.PI * 2 * hz + phase2);
 function approachVibrationStrength(t, distance) {
-  return smooth3(t / 3) * smooth3((MIGRATION_OPENING - t) / 4) / (1 + (distance / 1050) ** 4);
+  return (smooth3(t / 3) * smooth3((MIGRATION_OPENING - t) / 4)) / (1 + (distance / 1050) ** 4);
 }
 function closePassVibrationStrength(t, start2, end, distance) {
-  return 0.85 * smooth3((t - start2) / 2.5) * smooth3((end - t) / 2.5) / (1 + (distance / 3e3) ** 4);
+  return (
+    (0.85 * smooth3((t - start2) / 2.5) * smooth3((end - t) / 2.5)) / (1 + (distance / 3e3) ** 4)
+  );
 }
 function createApproachVibration(ship) {
   const wings = (ship.userData.deployables || []).map(({ pivot, side }) => ({
     pivot,
     side,
     x: pivot.rotation.x,
-    y: pivot.rotation.y
+    y: pivot.rotation.y,
   }));
   const bells = [];
   ship.traverse((part) => {
-    if (part.name === "engine-nozzle")
-      bells.push({ part, x: part.rotation.x, y: part.rotation.y });
+    if (part.name === "engine-nozzle") bells.push({ part, x: part.rotation.x, y: part.rotation.y });
   });
   let strength = 0;
   return {
     update(t, camera2, override = null) {
-      strength = override ?? approachVibrationStrength(t, camera2.position.distanceTo(ship.position));
+      strength =
+        override ?? approachVibrationStrength(t, camera2.position.distanceTo(ship.position));
       const load = propulsionLoad(t);
       const flex = dampedMode(t, 0.88, 0.55, 0.35);
       const chatter = dampedMode(t, 8.6, 4);
       wings.forEach(({ pivot, side, x, y }) => {
         const i = side < 0 ? 0 : 1;
-        pivot.rotation.x = x + strength * 28e-4 * (0.3 * load * wave(t, 0.78, i * 0.25) + 0.7 * flex);
-        pivot.rotation.y = y + strength * 7e-4 * side * (0.25 * load * wave(t, 1.18, 1 + i) + 0.6 * flex);
+        pivot.rotation.x =
+          x + strength * 28e-4 * (0.3 * load * wave(t, 0.78, i * 0.25) + 0.7 * flex);
+        pivot.rotation.y =
+          y + strength * 7e-4 * side * (0.25 * load * wave(t, 1.18, 1 + i) + 0.6 * flex);
       });
       bells.forEach(({ part, x, y }, i) => {
-        part.rotation.x = x + strength * 13e-4 * (load * (0.75 * wave(t, 7.3, i * 1.4) + 0.25 * wave(t, 10.7, i)) + 0.2 * chatter);
+        part.rotation.x =
+          x +
+          strength *
+            13e-4 *
+            (load * (0.75 * wave(t, 7.3, i * 1.4) + 0.25 * wave(t, 10.7, i)) + 0.2 * chatter);
         part.rotation.y = y + strength * 9e-4 * load * wave(t, 8.6, i * 1.1);
       });
       applyCameraVibration(t, camera2, strength);
@@ -42234,18 +43231,14 @@ function createApproachVibration(ship) {
     snapshot: () => ({
       strength,
       wings: wings.map(({ pivot }) => [pivot.rotation.x, pivot.rotation.y]),
-      nozzles: bells.map(({ part }) => [part.rotation.x, part.rotation.y])
-    })
+      nozzles: bells.map(({ part }) => [part.rotation.x, part.rotation.y]),
+    }),
   };
 }
 function applyCameraVibration(t, camera2, strength) {
   strength *= 0.35 + 0.65 * propulsionLoad(t);
-  camera2.rotateX(
-    strength * 58e-5 * (0.7 * wave(t, 3.1) + 0.3 * wave(t, 6.7, 0.8))
-  );
-  camera2.rotateY(
-    strength * 38e-5 * (0.75 * wave(t, 2.7, 1.3) + 0.25 * wave(t, 5.9))
-  );
+  camera2.rotateX(strength * 58e-5 * (0.7 * wave(t, 3.1) + 0.3 * wave(t, 6.7, 0.8)));
+  camera2.rotateY(strength * 38e-5 * (0.75 * wave(t, 2.7, 1.3) + 0.25 * wave(t, 5.9)));
   camera2.rotateZ(strength * 18e-5 * wave(t, 2.1, 0.4));
   camera2.updateMatrixWorld();
 }
@@ -42258,16 +43251,22 @@ function createVoyageShadowFit(light, fleet2) {
     const sphere = new Box3().setFromObject(ship).getBoundingSphere(new Sphere());
     radii.set(ship, sphere.radius + sphere.center.distanceTo(ship.position));
   }
-  let lastSpan = -1, lastUnderpass = false;
+  let lastSpan = -1,
+    lastUnderpass = false;
   return (ship, underpass = false) => {
-    const span = Math.ceil(((radii.get(ship) || 900) * Math.max(ship.scale.x, ship.scale.y, ship.scale.z) + 32) / 8) * 8;
+    const span =
+      Math.ceil(
+        ((radii.get(ship) || 900) * Math.max(ship.scale.x, ship.scale.y, ship.scale.z) + 32) / 8,
+      ) * 8;
     if (span === lastSpan && underpass === lastUnderpass) return;
     lastSpan = span;
     lastUnderpass = underpass;
     Object.assign(light.shadow.camera, { left: -span, right: span, top: span, bottom: -span });
     light.shadow.camera.updateProjectionMatrix();
-    const texel = 2 * span / light.shadow.mapSize.x;
-    light.shadow.normalBias = underpass ? 0.22 + (light.shadow.mapSize.x <= 512 ? 0.86 : 0.62) * texel : Math.max(0.12, Math.min(1.1, texel * 0.16));
+    const texel = (2 * span) / light.shadow.mapSize.x;
+    light.shadow.normalBias = underpass
+      ? 0.22 + (light.shadow.mapSize.x <= 512 ? 0.86 : 0.62) * texel
+      : Math.max(0.12, Math.min(1.1, texel * 0.16));
     light.shadow.bias = underpass ? -95e-6 : -45e-6;
   };
 }
@@ -42279,7 +43278,11 @@ function createRingEncounter() {
   let lighting = 0;
   return {
     update(phase2, t) {
-      lighting = phase2 === "migration" ? ramp(t, MIGRATION_CUTS[1] - 2, MIGRATION_CUTS[1] + 5) * (1 - ramp(t, MIGRATION_CUTS[3] - 3, MIGRATION_CUTS[3] + 2)) : 0;
+      lighting =
+        phase2 === "migration"
+          ? ramp(t, MIGRATION_CUTS[1] - 2, MIGRATION_CUTS[1] + 5) *
+            (1 - ramp(t, MIGRATION_CUTS[3] - 3, MIGRATION_CUTS[3] + 2))
+          : 0;
     },
     light(scene2, hemisphere, fill, ark) {
       scene2.environmentIntensity = MathUtils.lerp(0.55, 0.44, lighting);
@@ -42290,19 +43293,23 @@ function createRingEncounter() {
       fill.target.position.lerp(ark.position, lighting);
       fill.intensity = MathUtils.lerp(fill.intensity, 0.28, lighting);
     },
-    snapshot: () => ({ lighting })
+    snapshot: () => ({ lighting }),
   };
 }
 
 // works/first_dawn/formed-members.js
 function formedMemberBatch(matrices, material, tier2, parts = null) {
-  const position = new Vector3(), rotation = new Quaternion();
+  const position = new Vector3(),
+    rotation = new Quaternion();
   const size = new Vector3();
   const geometries = matrices.map((matrix) => {
     matrix.decompose(position, rotation, size);
     const dimensions = size.toArray().map(Math.abs);
     const radius = Math.min(0.65, Math.min(...dimensions) * 0.055);
-    const geometry2 = tier2 === "low" ? new BoxGeometry(...dimensions) : new RoundedBoxGeometry(...dimensions, 1, radius);
+    const geometry2 =
+      tier2 === "low"
+        ? new BoxGeometry(...dimensions)
+        : new RoundedBoxGeometry(...dimensions, 1, radius);
     memberUV(geometry2, dimensions);
     geometry2.applyQuaternion(rotation);
     geometry2.translate(...position.toArray());
@@ -42310,13 +43317,12 @@ function formedMemberBatch(matrices, material, tier2, parts = null) {
   });
   const geometry = mergeGeometries(geometries);
   geometries.forEach((g) => g.dispose());
-  if (!geometry)
-    throw new Error("Formed member geometry could not be combined");
+  if (!geometry) throw new Error("Formed member geometry could not be combined");
   const mesh = new Mesh(geometry, material);
   mesh.name = "formed-metal-members";
   mesh.castShadow = mesh.receiveShadow = true;
-  mesh.userData.blueprintMatrices = matrices.map(
-    (matrix) => Array.from(Float32Array.from(matrix.elements))
+  mesh.userData.blueprintMatrices = matrices.map((matrix) =>
+    Array.from(Float32Array.from(matrix.elements)),
   );
   mesh.userData.blueprintParts = parts;
   mesh.userData.blueprintBox = true;
@@ -42326,9 +43332,11 @@ function formedMemberBatch(matrices, material, tier2, parts = null) {
 }
 function memberUV(geometry, dimensions) {
   const order = [0, 1, 2].sort((a, b) => dimensions[b] - dimensions[a]);
-  const p = geometry.attributes.position, n = geometry.attributes.normal;
+  const p = geometry.attributes.position,
+    n = geometry.attributes.normal;
   const uv = new Float32Array(p.count * 2);
-  const point = new Vector3(), normal = new Vector3();
+  const point = new Vector3(),
+    normal = new Vector3();
   for (let i = 0; i < p.count; i++) {
     point.fromBufferAttribute(p, i);
     normal.fromBufferAttribute(n, i);
@@ -42368,14 +43376,13 @@ function flushOutlet(parent, x, y, z, width, height, material, sides = 4) {
   outline.pop();
   const depth = Math.min(width, height) * 0.32;
   function section(rings, closed = false) {
-    const positions = [], uv = [], indices = [], n = outline.length;
+    const positions = [],
+      uv = [],
+      indices = [],
+      n = outline.length;
     for (const [scale, axial] of rings) {
       const inset = (1 - scale) * Math.min(width, height);
-      const contour = outletShape(
-        width - inset,
-        height - inset,
-        sides
-      ).getPoints(divisions);
+      const contour = outletShape(width - inset, height - inset, sides).getPoints(divisions);
       contour.pop();
       for (const p of contour) {
         positions.push(p.x, p.y, axial);
@@ -42384,21 +43391,19 @@ function flushOutlet(parent, x, y, z, width, height, material, sides = 4) {
     }
     for (let j = 0; j < rings.length - 1; j++)
       for (let i = 0; i < n; i++) {
-        const a = j * n + i, b = j * n + (i + 1) % n;
+        const a = j * n + i,
+          b = j * n + ((i + 1) % n);
         indices.push(a, a + n, b, b, a + n, b + n);
       }
     if (closed) {
-      const centre = positions.length / 3, start2 = (rings.length - 1) * n;
+      const centre = positions.length / 3,
+        start2 = (rings.length - 1) * n;
       positions.push(0, 0, rings.at(-1)[1]);
       uv.push(0.5, 0.5);
-      for (let i = 0; i < n; i++)
-        indices.push(centre, start2 + (i + 1) % n, start2 + i);
+      for (let i = 0; i < n; i++) indices.push(centre, start2 + ((i + 1) % n), start2 + i);
     }
     const geometry = new BufferGeometry();
-    geometry.setAttribute(
-      "position",
-      new Float32BufferAttribute(positions, 3)
-    );
+    geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
     geometry.setAttribute("uv", new Float32BufferAttribute(uv, 2));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
@@ -42409,9 +43414,9 @@ function flushOutlet(parent, x, y, z, width, height, material, sides = 4) {
       [1, 0.3],
       [0.97, -0.25],
       [0.87, -0.4],
-      [0.82, 0.6]
+      [0.82, 0.6],
     ]),
-    material
+    material,
   );
   rim.name = "integral-thrust-outlet";
   const liner = new Mesh(
@@ -42419,15 +43424,15 @@ function flushOutlet(parent, x, y, z, width, height, material, sides = 4) {
       [
         [0.82, 0.6],
         [0.74, depth * 0.45],
-        [0.62, depth]
+        [0.62, depth],
       ],
-      true
+      true,
     ),
     new MeshStandardMaterial({
       color: 1581095,
       roughness: 0.66,
-      metalness: 0.48
-    })
+      metalness: 0.48,
+    }),
   );
   liner.name = "recessed-thrust-liner";
   for (const part of [rim, liner]) {
@@ -42449,7 +43454,7 @@ function flushOutlet(parent, x, y, z, width, height, material, sides = 4) {
     sides,
     depth,
     coreScale: 0.61,
-    flush: true
+    flush: true,
   };
 }
 
@@ -42458,12 +43463,12 @@ var ACCESS_SCALE = Object.freeze({
   leafHeight: 10.2,
   leafWidth: 6.2,
   fastener: 0.3,
-  gripThickness: 0.32
+  gripThickness: 0.32,
 });
 var VEHICLE_DETAIL = Object.freeze({
   fastenerRadius: 0.012,
   sealWidth: 0.026,
-  cableRadius: 9e-3
+  cableRadius: 9e-3,
 });
 
 // works/first_dawn/service-scale.js
@@ -42473,21 +43478,12 @@ function serviceHatch(block2, origin, orientation = new Quaternion(), tier2 = "h
     block2(material, p.x, p.y, p.z, w, h, d, orientation);
   };
   put("dark", 0, 0, 0.28, 7.6, 11.6, 0.55);
-  put(
-    "paint",
-    0,
-    0,
-    0.62,
-    ACCESS_SCALE.leafWidth,
-    ACCESS_SCALE.leafHeight,
-    0.42
-  );
+  put("paint", 0, 0, 0.62, ACCESS_SCALE.leafWidth, ACCESS_SCALE.leafHeight, 0.42);
   for (const x of [-3.6, 3.6]) put("steel", x, 0, 0.9, 0.45, 11.6, 0.55);
   for (const y of [-5.55, 5.55]) put("steel", 0, y, 0.9, 7.6, 0.5, 0.55);
   for (const y of [-2.6, 2.6]) {
     put("steel", 4.8, y, 1.05, ACCESS_SCALE.gripThickness, 2.4, 0.55);
-    if (tier2 !== "low")
-      for (const dy of [-1, 1]) put("steel", 4.8, y + dy, 0.55, 0.6, 0.45, 1.1);
+    if (tier2 !== "low") for (const dy of [-1, 1]) put("steel", 4.8, y + dy, 0.55, 0.6, 0.45, 1.1);
   }
   put("steel", 0, -7.1, 1.1, 9, 0.6, 2.2);
   put("dark", 0, 3.5, 0.92, 2.3, 0.9, 0.18);
@@ -42495,9 +43491,9 @@ function serviceHatch(block2, origin, orientation = new Quaternion(), tier2 = "h
 
 // works/first_dawn/ships.js
 var rng = (seed) => () => {
-  seed = Math.imul(seed ^ seed >>> 15, 1 | seed);
-  seed ^= seed + Math.imul(seed ^ seed >>> 7, 61 | seed);
-  return ((seed ^ seed >>> 14) >>> 0) / 4294967296;
+  seed = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  seed ^= seed + Math.imul(seed ^ (seed >>> 7), 61 | seed);
+  return ((seed ^ (seed >>> 14)) >>> 0) / 4294967296;
 };
 // works/first_dawn/spine-ships.js
 // TR-X03..X05 formation scale x1.2247 (spine formation area x1.5)
@@ -42508,23 +43504,77 @@ var rng = (seed) => () => {
 // intersection of all cones of one ship. The layout below is solved from the
 // fixed stern layouts at build time; no position is hand-placed outside it.
 var SPINE_SHIPS = /* @__PURE__ */ new Set([2, 3, 4]);
-var SPINE_K = Math.tan(11.8 * Math.PI / 180);
+var SPINE_K = Math.tan((11.8 * Math.PI) / 180);
 var SPINE_SPEC = {
-  2: { name: "rack", bow: 500, rho: 10, tank: 150, tankMax: 46, fins: [Math.PI / 2, -Math.PI / 2],
-       finRoot: 38, swing: 0.2, finLength: 200, finGap: 14, section: [62, 160], length: 196, cabin: "forward" },
-  3: { name: "module", bow: 500, rho: 11, tank: 205, cone: true, fins: [Math.PI / 2, -Math.PI / 2],
-       finRoot: 93, swing: 0.27, finLength: 300, finAt: "payload", section: [112, 112], round: true, length: 462, cabin: "panoramic" },
-  4: { name: "gantry", bow: 500, rho: 10, tank: 190, tankMax: 52, fins: [Math.PI / 4, 3 * Math.PI / 4, -3 * Math.PI / 4, -Math.PI / 4],
-       finRoot: 94, swing: 0.4, finLength: 260, finAt: "payload", section: [101, 92], length: 400, cabin: "panoramic" },
+  2: {
+    name: "rack",
+    bow: 500,
+    rho: 10,
+    tank: 150,
+    tankMax: 46,
+    fins: [Math.PI / 2, -Math.PI / 2],
+    finRoot: 38,
+    swing: 0.2,
+    finLength: 200,
+    finGap: 14,
+    section: [62, 160],
+    length: 196,
+    cabin: "forward",
+  },
+  3: {
+    name: "module",
+    bow: 500,
+    rho: 11,
+    tank: 205,
+    cone: true,
+    fins: [Math.PI / 2, -Math.PI / 2],
+    finRoot: 93,
+    swing: 0.27,
+    finLength: 300,
+    finAt: "payload",
+    section: [112, 112],
+    round: true,
+    length: 462,
+    cabin: "panoramic",
+  },
+  4: {
+    name: "gantry",
+    bow: 500,
+    rho: 10,
+    tank: 190,
+    tankMax: 52,
+    fins: [Math.PI / 4, (3 * Math.PI) / 4, (-3 * Math.PI) / 4, -Math.PI / 4],
+    finRoot: 94,
+    swing: 0.4,
+    finLength: 260,
+    finAt: "payload",
+    section: [101, 92],
+    length: 400,
+    cabin: "panoramic",
+  },
 };
 function spineReactors(layout, aftZ = -520) {
   const backZ = aftZ + 6;
   return layout.map(([x, y, radius]) => {
     const exit = aftZ - 5 - radius * 1.12;
-    const rc = radius * 0.55, zc = backZ + radius * 0.62;
-    const shieldRear = backZ + radius * 1.32, shieldFront = shieldRear + radius * 0.42;
-    return { x, y, radius, exit, depth: backZ - exit, coreZ: backZ - 0.35, backZ, rc, zc,
-      vesselFront: backZ + radius * 1.25, shieldRear, shieldFront };
+    const rc = radius * 0.55,
+      zc = backZ + radius * 0.62;
+    const shieldRear = backZ + radius * 1.32,
+      shieldFront = shieldRear + radius * 0.42;
+    return {
+      x,
+      y,
+      radius,
+      exit,
+      depth: backZ - exit,
+      coreZ: backZ - 0.35,
+      backZ,
+      rc,
+      zc,
+      vesselFront: backZ + radius * 1.25,
+      shieldRear,
+      shieldFront,
+    };
   });
 }
 var spineUmbra = (e, z) => e.rc + SPINE_K * (z - e.zc);
@@ -42533,7 +43583,11 @@ function spineFit(reactors, points, margin) {
   let z = -Infinity;
   for (const [px, py] of points)
     for (const e of reactors)
-      z = Math.max(z, e.zc + (Math.hypot(px - e.x, py - e.y) + margin - e.rc) / SPINE_K, e.shieldFront);
+      z = Math.max(
+        z,
+        e.zc + (Math.hypot(px - e.x, py - e.y) + margin - e.rc) / SPINE_K,
+        e.shieldFront,
+      );
   return z;
 }
 // Distance from (ox, oy) along a unit direction to the first umbra boundary.
@@ -42542,7 +43596,11 @@ function spineReach(reactors, z, ox, oy, ux, uy) {
   for (const e of reactors) {
     const R = spineUmbra(e, z);
     if (R <= 0 || z < e.shieldFront) return 0;
-    const dx = ox - e.x, dy = oy - e.y, b = ux * dx + uy * dy, c = dx * dx + dy * dy - R * R, d = b * b - c;
+    const dx = ox - e.x,
+      dy = oy - e.y,
+      b = ux * dx + uy * dy,
+      c = dx * dx + dy * dy - R * R,
+      d = b * b - c;
     if (d < 0) return 0;
     t = Math.min(t, -b + Math.sqrt(d));
   }
@@ -42551,42 +43609,58 @@ function spineReach(reactors, z, ox, oy, ux, uy) {
 // Usable leaf span at station z for a mount whose stowed leaf points along phi,
 // over the full opening swing (+/- alpha) and with a 4 u edge margin.
 function spineLeafSpan(reactors, z, phi, root, alpha) {
-  const ox = root * Math.cos(phi), oy = root * Math.sin(phi);
+  const ox = root * Math.cos(phi),
+    oy = root * Math.sin(phi);
   let s = Infinity;
   for (let k = 0; k <= 16; k++) {
-    const a = phi - alpha + 2 * alpha * k / 16;
+    const a = phi - alpha + (2 * alpha * k) / 16;
     s = Math.min(s, spineReach(reactors, z, ox, oy, Math.cos(a), Math.sin(a)));
   }
   return Math.max(0, s - 6);
 }
-var spineRect = (w, h, cy = 0) => [[w / 2, cy + h / 2], [-w / 2, cy + h / 2], [w / 2, cy - h / 2], [-w / 2, cy - h / 2]];
-var spineCircle = (r) => Array.from({ length: 36 }, (_, k) => [r * Math.cos(k * Math.PI / 18), r * Math.sin(k * Math.PI / 18)]);
+var spineRect = (w, h, cy = 0) => [
+  [w / 2, cy + h / 2],
+  [-w / 2, cy + h / 2],
+  [w / 2, cy - h / 2],
+  [-w / 2, cy - h / 2],
+];
+var spineCircle = (r) =>
+  Array.from({ length: 36 }, (_, k) => [
+    r * Math.cos((k * Math.PI) / 18),
+    r * Math.sin((k * Math.PI) / 18),
+  ]);
 function spineLayout(index, layout) {
-  const S = SPINE_SPEC[index], E = spineReactors(layout);
+  const S = SPINE_SPEC[index],
+    E = spineReactors(layout);
   const shieldFront = Math.max(...E.map((e) => e.shieldFront));
   const node = shieldFront + 42;
   const section = S.round ? spineCircle(S.section[0] / 2) : spineRect(...S.section);
   const fit = spineFit(E, section, 4);
-  const front = S.bow - 30;                    // bumper stack depth ahead of the payload
-  const p0 = Math.max(fit, front - S.length), p1 = p0 + S.length;
+  const front = S.bow - 30; // bumper stack depth ahead of the payload
+  const p0 = Math.max(fit, front - S.length),
+    p1 = p0 + S.length;
   const inscribed = (z) => Math.min(...E.map((e) => spineUmbra(e, z) - Math.hypot(e.x, e.y)));
   // Tank: its front head meets the payload adaptor; its radius is the largest
   // circle inside the cones at its rear shoulder (or, for a cone tank, along it).
-  const t1 = p0 - 18, t0 = t1 - S.tank;
+  const t1 = p0 - 18,
+    t0 = t1 - S.tank;
   let tank;
   if (S.cone) {
     const head = 10;
-    const rRear = inscribed(t0 + head) - 6, rFront = inscribed(t1 - head) - 6;
+    const rRear = inscribed(t0 + head) - 6,
+      rFront = inscribed(t1 - head) - 6;
     tank = { kind: "cone", t0, t1, rRear, rFront, head };
   } else {
     let r = 10;
-    for (let k = 0; k < 40; k++) r = Math.min(S.tankMax ?? Infinity, Math.max(4, inscribed(t0 + 0.44 * r) - 6));
+    for (let k = 0; k < 40; k++)
+      r = Math.min(S.tankMax ?? Infinity, Math.max(4, inscribed(t0 + 0.44 * r) - 6));
     tank = { kind: "capsule", t0, t1, r };
   }
   // Radiator leaves: a trapezoid whose straight edges stay under the usable
   // span curve; the front edge is the wider one because the cones open forward.
   const alpha = S.swing * 1.28;
-  let f1 = S.finAt === "payload" ? p1 - 62 : t0 - S.finGap, f0 = f1 - S.finLength;
+  let f1 = S.finAt === "payload" ? p1 - 62 : t0 - S.finGap,
+    f0 = f1 - S.finLength;
   const curve = (z) => Math.min(...S.fins.map((phi) => spineLeafSpan(E, z, phi, S.finRoot, alpha)));
   // A leaf starts only where the cones already leave it a usable root chord.
   while (curve(f0) < 10 && f0 < f1 - 60) f0 += 2;
@@ -42594,23 +43668,41 @@ function spineLayout(index, layout) {
   let s0 = Infinity;
   const samples = 24;
   for (let k = 0; k < samples; k++) {
-    const t = k / samples, z = f0 + (f1 - f0) * t;
+    const t = k / samples,
+      z = f0 + (f1 - f0) * t;
     s0 = Math.min(s0, (curve(z) - s1 * t) / (1 - t));
   }
   s0 = Math.max(0, Math.floor(s0 * 10) / 10);
   const leaves = S.fins.length * 2;
-  const area = leaves * (f1 - f0) * (s0 + s1) / 2;
+  const area = (leaves * (f1 - f0) * (s0 + s1)) / 2;
   // Two-sided grey-body plate at 500 K, emissivity 0.88 (1 u taken as 1 m).
   const rejected = area * 2 * 0.88 * 5.670374e-8 * 500 ** 4;
-  const tankVolume = tank.kind === "cone"
-    ? Math.PI * (t1 - t0) * (tank.rRear ** 2 + tank.rRear * tank.rFront + tank.rFront ** 2) / 3
-    : Math.PI * tank.r ** 2 * (S.tank - 2 * 0.44 * tank.r) + 4 / 3 * Math.PI * tank.r ** 2 * 0.44 * tank.r;
-  return { spec: S, reactors: E, shieldFront, node, fit, p0, p1, tank, fins: { f0, f1, s0, s1, alpha, area, rejected },
-    tankVolume, inscribed, curve, bow: p1 + 30 };
+  const tankVolume =
+    tank.kind === "cone"
+      ? (Math.PI * (t1 - t0) * (tank.rRear ** 2 + tank.rRear * tank.rFront + tank.rFront ** 2)) / 3
+      : Math.PI * tank.r ** 2 * (S.tank - 2 * 0.44 * tank.r) +
+        (4 / 3) * Math.PI * tank.r ** 2 * 0.44 * tank.r;
+  return {
+    spec: S,
+    reactors: E,
+    shieldFront,
+    node,
+    fit,
+    p0,
+    p1,
+    tank,
+    fins: { f0, f1, s0, s1, alpha, area, rejected },
+    tankVolume,
+    inscribed,
+    curve,
+    bow: p1 + 30,
+  };
 }
 function createSpineShip(index, tier, kit) {
   const { sternLayouts, steel, dark, ivory, radiatorSurface, bellMetal, refractory } = kit;
-  const L = spineLayout(index, sternLayouts[index]), S = L.spec, E = L.reactors;
+  const L = spineLayout(index, sternLayouts[index]),
+    S = L.spec,
+    E = L.reactors;
   const root = new Group();
   root.name = `ark-${index + 1}`;
   const capsule = index === 3;
@@ -42640,9 +43732,13 @@ function createSpineShip(index, tier, kit) {
   }
   // World-scale texture coordinates, as on the older hulls (box projection).
   const boxUV = (g, scale) => {
-    const p = g.attributes.position, n = g.attributes.normal, uv = new Float32Array(p.count * 2);
+    const p = g.attributes.position,
+      n = g.attributes.normal,
+      uv = new Float32Array(p.count * 2);
     for (let i = 0; i < p.count; i++) {
-      const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), az = Math.abs(n.getZ(i));
+      const ax = Math.abs(n.getX(i)),
+        ay = Math.abs(n.getY(i)),
+        az = Math.abs(n.getZ(i));
       uv[i * 2] = (ax > ay && ax > az ? p.getZ(i) : p.getX(i)) * scale;
       uv[i * 2 + 1] = (ay > ax && ay > az ? p.getZ(i) : p.getY(i)) * scale;
     }
@@ -42651,23 +43747,37 @@ function createSpineShip(index, tier, kit) {
   };
   const ice = new MeshStandardMaterial({ color: 0xb4c4c9, roughness: 0.3, metalness: 0 });
   ice.name = "bumper-ice-layer";
-  const glazing = new MeshPhysicalMaterial({ color: 0x15313e, metalness: 0.3, roughness: 0.14,
-    clearcoat: tier === "low" ? 0 : 1, clearcoatRoughness: 0.08 });
+  const glazing = new MeshPhysicalMaterial({
+    color: 0x15313e,
+    metalness: 0.3,
+    roughness: 0.14,
+    clearcoat: tier === "low" ? 0 : 1,
+    clearcoatRoughness: 0.08,
+  });
   const boxMaterials = [steel, dark, ivory, ti, beta, can];
-  const boxes = boxMaterials.map(() => []), fineBoxes = boxMaterials.map(() => []);
-  const members = [], fineMembers = [];
-  const matrix = new Matrix4(), quaternion = new Quaternion(), Y = new Vector3(0, 1, 0);
+  const boxes = boxMaterials.map(() => []),
+    fineBoxes = boxMaterials.map(() => []);
+  const members = [],
+    fineMembers = [];
+  const matrix = new Matrix4(),
+    quaternion = new Quaternion(),
+    Y = new Vector3(0, 1, 0);
   const add = (m, x, y, z, sx, sy, sz, q = null) => {
     matrix.compose(new Vector3(x, y, z), q || quaternion.identity(), new Vector3(sx, sy, sz));
     (Math.min(sx, sy, sz) <= 2.4 ? fineBoxes : boxes)[m].push(matrix.clone());
   };
   // Round members: primary chords stay at distance, bracing is fine detail.
   const member = (a, b, r, fine = r < 1.25) => {
-    const av = new Vector3(...a), bv = new Vector3(...b), d = bv.clone().sub(av);
+    const av = new Vector3(...a),
+      bv = new Vector3(...b),
+      d = bv.clone().sub(av);
     const length = d.length();
     if (length < 0.01) return;
-    matrix.compose(av.add(bv).multiplyScalar(0.5), new Quaternion().setFromUnitVectors(Y, d.normalize()),
-      new Vector3(r, length, r));
+    matrix.compose(
+      av.add(bv).multiplyScalar(0.5),
+      new Quaternion().setFromUnitVectors(Y, d.normalize()),
+      new Vector3(r, length, r),
+    );
     (fine ? fineMembers : members).push(matrix.clone());
   };
   const part = (name, geometry, material, x = 0, y = 0, z = 0) => {
@@ -42682,11 +43792,21 @@ function createSpineShip(index, tier, kit) {
   // Turned parts: U runs round the circumference and V along the profile,
   // both in units of 48, so finishes keep the scale they have on older hulls.
   const lathe = (points, segments = seg, phiStart = 0, phiLength = Math.PI * 2) => {
-    const g = new LatheGeometry(points.map(([r, z]) => new Vector2(r, z)), segments, phiStart, phiLength);
-    const uv = g.attributes.uv, R = Math.max(...points.map((p) => p[0])), arc = [0];
+    const g = new LatheGeometry(
+      points.map(([r, z]) => new Vector2(r, z)),
+      segments,
+      phiStart,
+      phiLength,
+    );
+    const uv = g.attributes.uv,
+      R = Math.max(...points.map((p) => p[0])),
+      arc = [0];
     for (let j = 1; j < points.length; j++)
-      arc.push(arc[j - 1] + Math.hypot(points[j][0] - points[j - 1][0], points[j][1] - points[j - 1][1]));
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * phiLength * R / 48, arc[i % points.length] / 48);
+      arc.push(
+        arc[j - 1] + Math.hypot(points[j][0] - points[j - 1][0], points[j][1] - points[j - 1][1]),
+      );
+    for (let i = 0; i < uv.count; i++)
+      uv.setXY(i, (uv.getX(i) * phiLength * R) / 48, arc[i % points.length] / 48);
     g.rotateX(Math.PI / 2);
     return g;
   };
@@ -42694,10 +43814,23 @@ function createSpineShip(index, tier, kit) {
   // 1. Reactors, nozzles and frustum shadow shields. The nozzle exits and
   // outlet records are those of the shared stern layout, so plumes, lights,
   // heat staining and engine glow find every outlet where they did before.
-  const outlets = E.map(({ x, y, radius, exit, depth, coreZ }) => ({ x, y, radius, exit, depth, coreZ }));
-  const jackets = [], liners = [], vessels = [], shieldParts = [], shieldRims = [];
+  const outlets = E.map(({ x, y, radius, exit, depth, coreZ }) => ({
+    x,
+    y,
+    radius,
+    exit,
+    depth,
+    coreZ,
+  }));
+  const jackets = [],
+    liners = [],
+    vessels = [],
+    shieldParts = [],
+    shieldRims = [];
   const colorize = (geometry, colorAt) => {
-    const position = geometry.attributes.position, colors = new Float32Array(position.count * 3), tint = new Color();
+    const position = geometry.attributes.position,
+      colors = new Float32Array(position.count * 3),
+      tint = new Color();
     for (let i = 0; i < position.count; i++) tint.set(colorAt(i)).toArray(colors, i * 3);
     geometry.setAttribute("color", new BufferAttribute(colors, 3));
     return geometry;
@@ -42707,67 +43840,122 @@ function createSpineShip(index, tier, kit) {
     const { x, y, radius, exit, depth, backZ } = e;
     const sectors = seg - (radius < 14 ? 4 : 0);
     const turn = (sections) => {
-      const geometry = new LatheGeometry(sections.map(([r, z]) => new Vector2(radius * r, z)), sectors);
+      const geometry = new LatheGeometry(
+        sections.map(([r, z]) => new Vector2(radius * r, z)),
+        sectors,
+      );
       colorize(geometry, (i) => sections[i % sections.length][2]);
       geometry.rotateX(Math.PI / 2);
       geometry.translate(x, y, exit);
       geometry.normalizeNormals();
       return geometry;
     };
-    jackets.push(turn([[.936, 0, 0xc2a993], [.982, 0, 0xd2bb9e], [1, depth * .024, 0xb7a89e],
-      [.99, depth * .068, 0x7d7874], [.86, depth * .20, 0x898381],
-      [.68, depth * .402, 0x9c978e], [.688, depth * .412, 0xb4aa9b],
-      [.663, depth * .435, 0xa79f92], [.65, depth * .44, 0xa29c90], [.54, depth * .62, 0xb8b3a4],
-      [.50, depth * .76, 0xa89c8f], [.54, depth, 0x807f79]]));
+    jackets.push(
+      turn([
+        [0.936, 0, 0xc2a993],
+        [0.982, 0, 0xd2bb9e],
+        [1, depth * 0.024, 0xb7a89e],
+        [0.99, depth * 0.068, 0x7d7874],
+        [0.86, depth * 0.2, 0x898381],
+        [0.68, depth * 0.402, 0x9c978e],
+        [0.688, depth * 0.412, 0xb4aa9b],
+        [0.663, depth * 0.435, 0xa79f92],
+        [0.65, depth * 0.44, 0xa29c90],
+        [0.54, depth * 0.62, 0xb8b3a4],
+        [0.5, depth * 0.76, 0xa89c8f],
+        [0.54, depth, 0x807f79],
+      ]),
+    );
     const flange = aftZ - exit;
-    jackets.push(turn([[.52, flange - .6, 0x8a8882], [.62, flange - 2.2, 0x9a958b],
-      [.75, flange - 2.2, 0xb1aaa0], [.84, flange - 1.4, 0xa6a095], [.85, flange + .35, 0x776f68]]));
-    liners.push(turn([[.50, depth, 0x47413d], [.478, depth * .82, 0x59524d],
-      [.49, depth * .65, 0x665c53], [.60, depth * .45, 0x72645b],
-      [.81, depth * .20, 0x746b65], [.877, depth * .115, 0x83756c], [.878, depth * .104, 0x514c49],
-      [.891, depth * .093, 0x97867a], [.924, depth * .04, 0xac9280], [.936, 0, 0xb5a28f]]));
-    const rear = new CircleGeometry(radius * .505, sectors);
+    jackets.push(
+      turn([
+        [0.52, flange - 0.6, 0x8a8882],
+        [0.62, flange - 2.2, 0x9a958b],
+        [0.75, flange - 2.2, 0xb1aaa0],
+        [0.84, flange - 1.4, 0xa6a095],
+        [0.85, flange + 0.35, 0x776f68],
+      ]),
+    );
+    liners.push(
+      turn([
+        [0.5, depth, 0x47413d],
+        [0.478, depth * 0.82, 0x59524d],
+        [0.49, depth * 0.65, 0x665c53],
+        [0.6, depth * 0.45, 0x72645b],
+        [0.81, depth * 0.2, 0x746b65],
+        [0.877, depth * 0.115, 0x83756c],
+        [0.878, depth * 0.104, 0x514c49],
+        [0.891, depth * 0.093, 0x97867a],
+        [0.924, depth * 0.04, 0xac9280],
+        [0.936, 0, 0xb5a28f],
+      ]),
+    );
+    const rear = new CircleGeometry(radius * 0.505, sectors);
     rear.rotateY(Math.PI);
     rear.translate(x, y, backZ);
     liners.push(colorize(rear, () => 0x554b44));
     // Pressure vessel round the core, with a bolted head ring at each end.
-    const rv = e.rc * 1.1, head = e.vesselFront;
-    vessels.push(lathe([[0, backZ], [radius * .55, backZ], [rv, backZ + 1.2], [rv, head - 1.4],
-      [rv * .82, head], [0, head]], sectors).translate(x, y, 0));
+    const rv = e.rc * 1.1,
+      head = e.vesselFront;
+    vessels.push(
+      lathe(
+        [
+          [0, backZ],
+          [radius * 0.55, backZ],
+          [rv, backZ + 1.2],
+          [rv, head - 1.4],
+          [rv * 0.82, head],
+          [0, head],
+        ],
+        sectors,
+      ).translate(x, y, 0),
+    );
     for (const z of [backZ + 1.6, head - 1.8]) {
-      const ring = new TorusGeometry(rv + .35, .55, 4, sectors);
+      const ring = new TorusGeometry(rv + 0.35, 0.55, 4, sectors);
       ring.translate(x, y, z);
       vessels.push(ring);
     }
     // Control-drum actuators sit on the forward head, inside the shield's own shadow.
     if (tier !== "low")
       for (let k = 0; k < 6; k++) {
-        const a = k * Math.PI / 3 + Math.PI / 6;
-        add(0, x + Math.cos(a) * rv * .62, y + Math.sin(a) * rv * .62, head + 1.4, 2.6, 2.6, 2.8);
+        const a = (k * Math.PI) / 3 + Math.PI / 6;
+        add(0, x + Math.cos(a) * rv * 0.62, y + Math.sin(a) * rv * 0.62, head + 1.4, 2.6, 2.6, 2.8);
       }
     // The shield's flank lies on its umbra cone: R(z) = rc + K (z - zc).
-    const r1 = spineUmbra(e, e.shieldRear), r2 = spineUmbra(e, e.shieldFront);
-    shieldParts.push(lathe([[0, e.shieldRear], [r1, e.shieldRear], [r2, e.shieldFront], [0, e.shieldFront]], sectors)
-      .translate(x, y, 0));
-    const neck = new CylinderGeometry(e.rc * .58, e.rc * .58, e.shieldRear - head + .4, sectors);
+    const r1 = spineUmbra(e, e.shieldRear),
+      r2 = spineUmbra(e, e.shieldFront);
+    shieldParts.push(
+      lathe(
+        [
+          [0, e.shieldRear],
+          [r1, e.shieldRear],
+          [r2, e.shieldFront],
+          [0, e.shieldFront],
+        ],
+        sectors,
+      ).translate(x, y, 0),
+    );
+    const neck = new CylinderGeometry(e.rc * 0.58, e.rc * 0.58, e.shieldRear - head + 0.4, sectors);
     neck.rotateX(Math.PI / 2);
     neck.translate(x, y, (e.shieldRear + head) / 2);
     vessels.push(neck);
-    const lip = new TorusGeometry(r2, Math.max(.7, radius * .045), 4, sectors);
+    const lip = new TorusGeometry(r2, Math.max(0.7, radius * 0.045), 4, sectors);
     lip.translate(x, y, e.shieldFront);
     shieldRims.push(lip);
     // The can closes over a tungsten / lithium hydride / tungsten stack; its
     // circumferential welds sit at the layer joints.
     if (tier !== "low")
-      for (const f of [.3, .62]) {
+      for (const f of [0.3, 0.62]) {
         const z = e.shieldRear + (e.shieldFront - e.shieldRear) * f;
-        const weld = new TorusGeometry(spineUmbra(e, z) + .05, .32, 3, sectors);
+        const weld = new TorusGeometry(spineUmbra(e, z) + 0.05, 0.32, 3, sectors);
         weld.translate(x, y, z);
         shieldRims.push(weld);
       }
   }
-  for (const [pieces, material, name] of [[jackets, bellMetal, "cluster-nozzle-jackets"],
-    [liners, refractory, "cluster-nozzle-liners"]]) {
+  for (const [pieces, material, name] of [
+    [jackets, bellMetal, "cluster-nozzle-jackets"],
+    [liners, refractory, "cluster-nozzle-liners"],
+  ]) {
     const mesh = part(name, mergeGeometries(pieces), material);
     pieces.forEach((g) => g.dispose());
     mesh.userData.blueprintPart = 3;
@@ -42780,23 +43968,26 @@ function createSpineShip(index, tier, kit) {
   // 2. Thrust frame: a beam ties the shield fronts, and struts from each rim
   // converge on the spine node. These members are irradiated by the other
   // reactors; only structure is allowed outside the common shadow.
-  const rho = S.rho, chordAngles = [Math.PI / 2, Math.PI / 2 + 2 * Math.PI / 3, Math.PI / 2 + 4 * Math.PI / 3];
+  const rho = S.rho,
+    chordAngles = [Math.PI / 2, Math.PI / 2 + (2 * Math.PI) / 3, Math.PI / 2 + (4 * Math.PI) / 3];
   const chord = (k, z, r = rho) => [r * Math.cos(chordAngles[k]), r * Math.sin(chordAngles[k]), z];
   const beamZ = L.shieldFront + 4;
   // Beam through the shield centres: a straight bar for a row, a ring for 2 x 2.
   const flat = E.every((e) => Math.abs(e.y) < 4);
   const cy = E.reduce((v, e) => v + e.y, 0) / E.length;
-  const ringOrder = flat ? [...E].sort((a, b) => a.x - b.x)
+  const ringOrder = flat
+    ? [...E].sort((a, b) => a.x - b.x)
     : [...E].sort((a, b) => Math.atan2(a.y - cy, a.x) - Math.atan2(b.y - cy, b.x));
   for (let k = 1; k < ringOrder.length + (flat ? 0 : 1); k++) {
-    const a = ringOrder[k - 1], c = ringOrder[k % ringOrder.length];
+    const a = ringOrder[k - 1],
+      c = ringOrder[k % ringOrder.length];
     member([a.x, a.y, beamZ], [c.x, c.y, beamZ], 2.6, false);
   }
   for (const e of E) {
-    const r2 = spineUmbra(e, e.shieldFront) * .78;
+    const r2 = spineUmbra(e, e.shieldFront) * 0.78;
     for (let k = 0; k < 3; k++) {
       const a = chordAngles[k];
-      const rim = [e.x + Math.cos(a) * r2, e.y + Math.sin(a) * r2, e.shieldFront + .5];
+      const rim = [e.x + Math.cos(a) * r2, e.y + Math.sin(a) * r2, e.shieldFront + 0.5];
       member(rim, chord(k, L.node), 1.45, false);
     }
     member([e.x, e.y, e.shieldFront], [e.x, e.y, beamZ], 2.2, false);
@@ -42806,7 +43997,8 @@ function createSpineShip(index, tier, kit) {
   // 3. Spine truss: three titanium chords, battens and alternating diagonals.
   const bay = rho * (tier === "low" ? 4.8 : 2.4);
   const truss = (z0, z1) => {
-    const n = Math.max(1, Math.round((z1 - z0) / bay)), step = (z1 - z0) / n;
+    const n = Math.max(1, Math.round((z1 - z0) / bay)),
+      step = (z1 - z0) / n;
     for (let k = 0; k < 3; k++) member(chord(k, z0), chord(k, z1), 2.1, false);
     for (let j = 0; j <= n; j++) {
       const z = z0 + j * step;
@@ -42819,7 +44011,8 @@ function createSpineShip(index, tier, kit) {
     }
   };
   const T = L.tank;
-  const tankRear = T.t0, tankFront = T.t1;
+  const tankRear = T.t0,
+    tankFront = T.t1;
   truss(L.node, tankRear + (T.kind === "cone" ? 0 : -4));
   truss(tankFront + 4, L.p0);
 
@@ -42827,13 +44020,14 @@ function createSpineShip(index, tier, kit) {
   // cone whose flank is parallel to the umbra boundary along its length.
   let tank, tankProfile;
   if (T.kind === "cone") {
-    const pts = [], h = T.head;
+    const pts = [],
+      h = T.head;
     for (let j = 0; j <= 4; j++) {
-      const a = j / 4 * Math.PI / 2;
+      const a = ((j / 4) * Math.PI) / 2;
       pts.push([T.rRear * Math.sin(a), T.t0 + h * (1 - Math.cos(a))]);
     }
     for (let j = 0; j <= 4; j++) {
-      const a = j / 4 * Math.PI / 2;
+      const a = ((j / 4) * Math.PI) / 2;
       pts.push([T.rFront * Math.cos(a), T.t1 - h + h * Math.sin(a)]);
     }
     pts[pts.length - 1][0] = 0;
@@ -42841,38 +44035,77 @@ function createSpineShip(index, tier, kit) {
     tankProfile = pts;
   } else {
     const length = T.t1 - T.t0;
-    tank = part("lh2-tank", pressureVesselGeometry(T.r, length, tier), beta, 0, 0, (T.t0 + T.t1) / 2);
+    tank = part(
+      "lh2-tank",
+      pressureVesselGeometry(T.r, length, tier),
+      beta,
+      0,
+      0,
+      (T.t0 + T.t1) / 2,
+    );
   }
   // MLI blanket: beta-cloth gores, one tint each per course, closed by
   // stitched tape along the gore seams; the seams converge on the heads.
   // Gores are centred on the flanks so the painted IDs sit inside one gore.
-  const gores = tier === "low" ? 8 : 10, seamPhase = Math.PI / 2 + Math.PI / gores;
-  if (!tankProfile) tankProfile = (() => {
-    const h = (T.t1 - T.t0) / 2, mid = (T.t0 + T.t1) / 2, dome = T.r * .44, steps = { high: 6, mid: 5, low: 4 }[tier], out = [];
-    for (let j = 0; j <= steps; j++) { const a = j / steps * Math.PI / 2; out.push([T.r * Math.sin(a), mid - h + dome * (1 - Math.cos(a))]); }
-    for (let j = 0; j <= steps; j++) { const a = j / steps * Math.PI / 2; out.push([j === steps ? 0 : T.r * Math.cos(a), mid + h - dome + dome * Math.sin(a)]); }
-    return out;
-  })();
+  const gores = tier === "low" ? 8 : 10,
+    seamPhase = Math.PI / 2 + Math.PI / gores;
+  if (!tankProfile)
+    tankProfile = (() => {
+      const h = (T.t1 - T.t0) / 2,
+        mid = (T.t0 + T.t1) / 2,
+        dome = T.r * 0.44,
+        steps = { high: 6, mid: 5, low: 4 }[tier],
+        out = [];
+      for (let j = 0; j <= steps; j++) {
+        const a = ((j / steps) * Math.PI) / 2;
+        out.push([T.r * Math.sin(a), mid - h + dome * (1 - Math.cos(a))]);
+      }
+      for (let j = 0; j <= steps; j++) {
+        const a = ((j / steps) * Math.PI) / 2;
+        out.push([j === steps ? 0 : T.r * Math.cos(a), mid + h - dome + dome * Math.sin(a)]);
+      }
+      return out;
+    })();
   {
     const flat = tank.geometry.index ? tank.geometry.toNonIndexed() : tank.geometry;
     if (flat !== tank.geometry) tank.geometry.dispose();
-    const pos = flat.attributes.position, colors = new Float32Array(pos.count * 3), tint = new Color();
-    const z0 = tankProfile[0][1], z1 = tankProfile[tankProfile.length - 1][1], courses = Math.max(2, Math.round((z1 - z0) / 70));
+    const pos = flat.attributes.position,
+      colors = new Float32Array(pos.count * 3),
+      tint = new Color();
+    const z0 = tankProfile[0][1],
+      z1 = tankProfile[tankProfile.length - 1][1],
+      courses = Math.max(2, Math.round((z1 - z0) / 70));
     for (let i = 0; i < pos.count; i += 3) {
-      let x = 0, y = 0, z = 0;
-      for (let k = 0; k < 3; k++) { x += pos.getX(i + k); y += pos.getY(i + k); z += pos.getZ(i + k); }
-      const phi = Math.atan2(x, -y), gore = Math.floor(MathUtils.euclideanModulo(phi - seamPhase, Math.PI * 2) / (Math.PI * 2 / gores));
-      const course = Math.floor(MathUtils.clamp((z / 3 + tank.position.z - z0) / (z1 - z0), 0, .999) * courses);
-      const tone = 1 + .02 * Math.sin(gore * 2.399 + course * 1.71 + index * .9) + .008 * Math.sin(course * 3.1 + gore);
-      tint.setRGB(tone, tone, tone * .996);
+      let x = 0,
+        y = 0,
+        z = 0;
+      for (let k = 0; k < 3; k++) {
+        x += pos.getX(i + k);
+        y += pos.getY(i + k);
+        z += pos.getZ(i + k);
+      }
+      const phi = Math.atan2(x, -y),
+        gore = Math.floor(
+          MathUtils.euclideanModulo(phi - seamPhase, Math.PI * 2) / ((Math.PI * 2) / gores),
+        );
+      const course = Math.floor(
+        MathUtils.clamp((z / 3 + tank.position.z - z0) / (z1 - z0), 0, 0.999) * courses,
+      );
+      const tone =
+        1 +
+        0.02 * Math.sin(gore * 2.399 + course * 1.71 + index * 0.9) +
+        0.008 * Math.sin(course * 3.1 + gore);
+      tint.setRGB(tone, tone, tone * 0.996);
       for (let k = 0; k < 3; k++) tint.toArray(colors, (i + k) * 3);
     }
     flat.setAttribute("color", new BufferAttribute(colors, 3));
     tank.geometry = flat;
     tank.material = betaGores;
-    const tapes = [], lift = tankProfile.map(([r, z]) => [r + .3, z - tank.position.z]);
+    const tapes = [],
+      lift = tankProfile.map(([r, z]) => [r + 0.3, z - tank.position.z]);
     for (let k = 0; k < gores; k++) {
-      const a = seamPhase + k * Math.PI * 2 / gores, w = 1.1 / Math.max(...lift.map((p) => p[0]));
+      const a = seamPhase + (k * Math.PI * 2) / gores,
+        w = 1.1 / Math.max(...lift.map((p) => p[0]));
       tapes.push(lathe(lift, 1, a - w / 2, w));
     }
     const closures = mergedShipDetail(tapes, tape, "lh2-blanket-closures", 2);
@@ -42880,58 +44113,103 @@ function createSpineShip(index, tier, kit) {
     closures.userData.distantOmit = true;
     root.add(closures);
   }
-  const tankRadiusAt = (z) => T.kind === "cone"
-    ? MathUtils.lerp(T.rRear, T.rFront, MathUtils.clamp((z - T.t0 - T.head) / (T.t1 - T.t0 - 2 * T.head), 0, 1))
-    : T.r;
+  const tankRadiusAt = (z) =>
+    T.kind === "cone"
+      ? MathUtils.lerp(
+          T.rRear,
+          T.rFront,
+          MathUtils.clamp((z - T.t0 - T.head) / (T.t1 - T.t0 - 2 * T.head), 0, 1),
+        )
+      : T.r;
   const bands = [];
-  const shoulder0 = T.t0 + (T.kind === "cone" ? T.head : .44 * T.r), shoulder1 = T.t1 - (T.kind === "cone" ? T.head : .44 * T.r);
+  const shoulder0 = T.t0 + (T.kind === "cone" ? T.head : 0.44 * T.r),
+    shoulder1 = T.t1 - (T.kind === "cone" ? T.head : 0.44 * T.r);
   const bandCount = Math.max(2, Math.round((shoulder1 - shoulder0) / 34));
   for (let j = 0; j <= bandCount; j++) {
-    const z = shoulder0 + (shoulder1 - shoulder0) * j / bandCount;
-    const g = new TorusGeometry(tankRadiusAt(z) + .25, j === 0 || j === bandCount ? 1.1 : .42, 4, seg + 8);
+    const z = shoulder0 + ((shoulder1 - shoulder0) * j) / bandCount;
+    const g = new TorusGeometry(
+      tankRadiusAt(z) + 0.25,
+      j === 0 || j === bandCount ? 1.1 : 0.42,
+      4,
+      seg + 8,
+    );
     g.translate(0, 0, z);
     bands.push(g);
   }
   root.add(mergedShipDetail(bands, steel, "tank-girth-bands", 2));
   // Skirt struts carry thrust round the tank to the forward spine.
   for (let k = 0; k < 3; k++) {
-    const a = chordAngles[k], rr = tankRadiusAt(shoulder0) + .6, rf = tankRadiusAt(shoulder1) + .6;
-    member(chord(k, tankRear + (T.kind === "cone" ? 0 : -4)), [rr * Math.cos(a), rr * Math.sin(a), shoulder0], 1.6, false);
+    const a = chordAngles[k],
+      rr = tankRadiusAt(shoulder0) + 0.6,
+      rf = tankRadiusAt(shoulder1) + 0.6;
+    member(
+      chord(k, tankRear + (T.kind === "cone" ? 0 : -4)),
+      [rr * Math.cos(a), rr * Math.sin(a), shoulder0],
+      1.6,
+      false,
+    );
     member([rf * Math.cos(a), rf * Math.sin(a), shoulder1], chord(k, tankFront + 4), 1.6, false);
   }
 
   // 5. Radiator leaves: paired wings on rotated mounts. Their plan, root and
   // swing come from the common shadow, so the opened V never leaves it.
   const deployables = [];
-  const F = L.fins, finLength = F.f1 - F.f0, finZ = (F.f0 + F.f1) / 2;
+  const F = L.fins,
+    finLength = F.f1 - F.f0,
+    finZ = (F.f0 + F.f1) / 2;
   for (const phi of S.fins) {
     const frame = new Group();
     frame.name = "radiator-mount-frame";
     frame.rotation.z = phi;
     root.add(frame);
     const leaves = pairedRadiator({
-      owner: frame, side: 1, position: new Vector3(S.finRoot, 0, finZ), surface: radiatorSurface,
-      metal: steel, tier, width: F.s1, length: finLength, index,
-      front: 1, rear: F.s0 / F.s1, labelAt: Math.max(16, F.s1 * .42),
+      owner: frame,
+      side: 1,
+      position: new Vector3(S.finRoot, 0, finZ),
+      surface: radiatorSurface,
+      metal: steel,
+      tier,
+      width: F.s1,
+      length: finLength,
+      index,
+      front: 1,
+      rear: F.s0 / F.s1,
+      labelAt: Math.max(16, F.s1 * 0.42),
     });
     leaves.forEach((leaf) => (leaf.pivot.userData.swing = S.swing));
     deployables.push(...leaves);
     // Root posts from the carrying structure to the wing shaft housing.
-    const c = Math.cos(phi), s = Math.sin(phi), inner = S.finRoot - 28;
+    const c = Math.cos(phi),
+      s = Math.sin(phi),
+      inner = S.finRoot - 28;
     const base = S.finAt === "payload" ? (index === 3 ? 64 : 60) : rho;
-    for (const dz of [-finLength * .34, 0, finLength * .34])
-      member([c * base, s * base, finZ + dz], [c * (inner + 1), s * (inner + 1), finZ + dz], 2.1, false);
+    for (const dz of [-finLength * 0.34, 0, finLength * 0.34])
+      member(
+        [c * base, s * base, finZ + dz],
+        [c * (inner + 1), s * (inner + 1), finZ + dz],
+        2.1,
+        false,
+      );
   }
 
   // 6. Payload, inside the cones from L.p0 forward.
-  const missionPayloads = [], payloadFrames = [];
-  const payloadRole = ["heavy-cargo", "crew-transfer", "spares-cassettes", "pressure-modules", "settlement-equipment"][index];
+  const missionPayloads = [],
+    payloadFrames = [];
+  const payloadRole = [
+    "heavy-cargo",
+    "crew-transfer",
+    "spares-cassettes",
+    "pressure-modules",
+    "settlement-equipment",
+  ][index];
   const zp = (L.p0 + L.p1) / 2;
   let payloadTop, payloadHalf, payloadBottom;
   if (S.name === "rack") {
     // One column of four tiers, two bays deep: the tall gap left by four
     // reactors in a row. The forward top slot is empty, its rails exposed.
-    const pitch = 38, ys = [0, 1, 2, 3].map((k) => (k - 1.5) * pitch), bays = [L.p0 + 52, L.p0 + 148];
+    const pitch = 38,
+      ys = [0, 1, 2, 3].map((k) => (k - 1.5) * pitch),
+      bays = [L.p0 + 52, L.p0 + 148];
     for (const y of [...ys.map((v) => v - 18.5), ys[3] + 18.5])
       for (const side of [-1, 1]) add(3, side * 25, y, zp, 3.2, 3.2, 196);
     for (const z of [L.p0 + 3, L.p0 + 100, L.p0 + 193]) {
@@ -42950,22 +44228,54 @@ function createSpineShip(index, tier, kit) {
         add(2, 0, y + 1.5, z, 44, 32, 88);
         for (const dz of [-30, 30]) add(0, 0, y + 17.6, z + dz, 45, 2.3, 3.5);
         add(1, 0, y + 1, z + 44.4, 14, 7, 1.2);
-        missionPayloads.push({ role: payloadRole, position: [0, y + 1.5, z], size: [44, 32, 88], slot: slot++ });
+        missionPayloads.push({
+          role: payloadRole,
+          position: [0, y + 1.5, z],
+          size: [44, 32, 88],
+          slot: slot++,
+        });
       }
-    payloadTop = ys[3] + 20.3; payloadHalf = 27; payloadBottom = ys[0] - 20.3;
-    payloadFrames.push({ position: [0, ys[0] - 18.5, zp], rotation: [0, 0, 0, 1], size: [50, 196], footprint: [] });
+    payloadTop = ys[3] + 20.3;
+    payloadHalf = 27;
+    payloadBottom = ys[0] - 20.3;
+    payloadFrames.push({
+      position: [0, ys[0] - 18.5, zp],
+      rotation: [0, 0, 0, 1],
+      size: [50, 196],
+      footprint: [],
+    });
     for (const side of [-1, 1])
-      for (const y of [ys[0] - 18.5, ys[3] + 18.5]) member([0, 0, L.p0 - 2], [side * 25, y, L.p0 + 3], 1.5, false);
+      for (const y of [ys[0] - 18.5, ys[3] + 18.5])
+        member([0, 0, L.p0 - 2], [side * 25, y, L.p0 + 3], 1.5, false);
   } else if (S.name === "module") {
     // HAB-01: the removable pressure vessel, held by two collars to a dorsal
     // and a ventral strongback that also carry the radiator wings.
-    const radius = 45, length = 454;
-    const module = part("pressure-module", pressureVesselGeometry(radius, length, tier), ivory, 0, 0, zp);
+    const radius = 45,
+      length = 454;
+    const module = part(
+      "pressure-module",
+      pressureVesselGeometry(radius, length, tier),
+      ivory,
+      0,
+      0,
+      zp,
+    );
     module.userData.moduleCount = 1;
     const fittings = pressureVesselFittings(radius, length, tier);
     for (const dz of [-144, 144]) {
-      const profile = [[44.2, -6], [47, -6], [49, -4], [49, 4], [47, 6], [44.2, 6], [44.2, -6]];
-      const collar = new LatheGeometry(profile.map(([r, d]) => new Vector2(r, d)), tier === "low" ? 16 : 32);
+      const profile = [
+        [44.2, -6],
+        [47, -6],
+        [49, -4],
+        [49, 4],
+        [47, 6],
+        [44.2, 6],
+        [44.2, -6],
+      ];
+      const collar = new LatheGeometry(
+        profile.map(([r, d]) => new Vector2(r, d)),
+        tier === "low" ? 16 : 32,
+      );
       collar.rotateX(Math.PI / 2);
       collar.translate(0, 0, dz);
       fittings.push(collar);
@@ -42980,16 +44290,31 @@ function createSpineShip(index, tier, kit) {
     root.add(clamps);
     // Debris shield, as on station modules: thin bumper panels stood off the
     // vessel wall in a grid, one tint per panel, left open under the collars.
-    const around = tier === "low" ? 10 : 16, cyl = length / 2 - radius * .44;
-    const rows = Math.round(2 * cyl / 30), pitch = 2 * cyl / rows, gap = .5 / radius, panels = [], shade = new Color();
+    const around = tier === "low" ? 10 : 16,
+      cyl = length / 2 - radius * 0.44;
+    const rows = Math.round((2 * cyl) / 30),
+      pitch = (2 * cyl) / rows,
+      gap = 0.5 / radius,
+      panels = [],
+      shade = new Color();
     for (let j = 0; j < rows; j++) {
-      const z0 = -cyl + j * pitch + .5, z1 = z0 + pitch - 1;
+      const z0 = -cyl + j * pitch + 0.5,
+        z1 = z0 + pitch - 1;
       if ([-144, 144].some((c) => z1 > c - 7.5 && z0 < c + 7.5)) continue;
       for (let k = 0; k < around; k++) {
-        const g = lathe([[radius + .2, z0], [radius + 1, z0 + .55], [radius + 1, z1 - .55], [radius + .2, z1]],
-          tier === "low" ? 2 : 3, k * Math.PI * 2 / around + gap, Math.PI * 2 / around - 2 * gap);
-        const tone = 1 + .028 * Math.sin(j * 2.399 + k * 1.37) + .01 * Math.sin(k * 4.1 - j);
-        shade.setRGB(tone, tone, tone * .995);
+        const g = lathe(
+          [
+            [radius + 0.2, z0],
+            [radius + 1, z0 + 0.55],
+            [radius + 1, z1 - 0.55],
+            [radius + 0.2, z1],
+          ],
+          tier === "low" ? 2 : 3,
+          (k * Math.PI * 2) / around + gap,
+          (Math.PI * 2) / around - 2 * gap,
+        );
+        const tone = 1 + 0.028 * Math.sin(j * 2.399 + k * 1.37) + 0.01 * Math.sin(k * 4.1 - j);
+        shade.setRGB(tone, tone, tone * 0.995);
         colorize(g, () => shade.getHex());
         panels.push(g);
       }
@@ -43006,17 +44331,34 @@ function createSpineShip(index, tier, kit) {
           for (let f = 0; f < 5; f++) add(4, x, -58, zp + dz + 52 + f * 4, 13, 13, 1.2);
           add(0, x, -58, zp + dz - 40, 9, 9, 6);
         }
-    missionPayloads.push({ role: payloadRole, position: [0, 0, zp], size: [radius * 2, radius * 2, length] });
-    payloadFrames.push({ position: [0, -61, zp], rotation: [0, 0, 0, 1], size: [10, 430], footprint: [] });
-    payloadTop = 66; payloadHalf = 49; payloadBottom = -66;
+    missionPayloads.push({
+      role: payloadRole,
+      position: [0, 0, zp],
+      size: [radius * 2, radius * 2, length],
+    });
+    payloadFrames.push({
+      position: [0, -61, zp],
+      rotation: [0, 0, 0, 1],
+      size: [10, 430],
+      footprint: [],
+    });
+    payloadTop = 66;
+    payloadHalf = 49;
+    payloadBottom = -66;
     for (let k = 0; k < 6; k++) {
-      const a = k * Math.PI / 3 + Math.PI / 6;
-      member(chord(k % 3, L.p0), [44 * Math.cos(a), 44 * Math.sin(a), zp - length / 2 + 12], 1.6, false);
+      const a = (k * Math.PI) / 3 + Math.PI / 6;
+      member(
+        chord(k % 3, L.p0),
+        [44 * Math.cos(a), 44 * Math.sin(a), zp - length / 2 + 12],
+        1.6,
+        false,
+      );
     }
     for (const side of [-1, 1]) member([0, side * rho, L.p0], [0, side * 61, zp - 215], 2.4, false);
   } else {
     // The open lifting gantry of the settlement plant, centred on the spine.
-    const y0 = -40, zg = zp;
+    const y0 = -40,
+      zg = zp;
     const put = (m, dx, dy, dz, sx, sy, sz) => add(m, dx, y0 + dy, zg + dz, sx, sy, sz);
     put(1, 0, 1, 0, 89, 6, 396);
     for (const dx of [-39, 39]) put(0, dx, 6, 0, 6, 8, 394);
@@ -43045,9 +44387,18 @@ function createSpineShip(index, tier, kit) {
     for (const dz of [-165, -55, 55, 165])
       for (const sx of [-1, 1]) add(3, sx * 44, 0, zg + dz, 5, 80, 5);
     missionPayloads.push({ role: payloadRole, position: [0, y0 + 32, zg], size: [89, 64, 396] });
-    payloadFrames.push({ position: [0, y0, zg], rotation: [0, 0, 0, 1], size: [89, 396], footprint: [] });
-    payloadTop = 42; payloadHalf = 47; payloadBottom = -42;
-    for (const sx of [-1, 1]) for (const sy of [-1, 1]) member(chord(sy > 0 ? 0 : sx > 0 ? 2 : 1, L.p0), [sx * 44, sy * 40, L.p0 + 2], 1.6, false);
+    payloadFrames.push({
+      position: [0, y0, zg],
+      rotation: [0, 0, 0, 1],
+      size: [89, 396],
+      footprint: [],
+    });
+    payloadTop = 42;
+    payloadHalf = 47;
+    payloadBottom = -42;
+    for (const sx of [-1, 1])
+      for (const sy of [-1, 1])
+        member(chord(sy > 0 ? 0 : sx > 0 ? 2 : 1, L.p0), [sx * 44, sy * 40, L.p0 + 2], 1.6, false);
   }
 
   // 7. Cabin: the only crewed volume, as far from the reactors as the ship
@@ -43055,10 +44406,27 @@ function createSpineShip(index, tier, kit) {
   // X04 and X05 keep the horizontal panoramic band.
   const panoramic = S.cabin === "panoramic";
   const plan = panoramic
-    ? [[-35, -15], [35, -15], [38, -8], [38, 9], [0, 22], [-38, 9], [-38, -8]]
-    : [[-34, -16], [34, -16], [34, 6], [0, 18], [-34, 6]];
-  const cabinZ = L.p1 - 24, base = payloadTop + 1;
-  const windowBottom = base + 9, windowTop = windowBottom + 8, roof = windowTop + 3.4;
+    ? [
+        [-35, -15],
+        [35, -15],
+        [38, -8],
+        [38, 9],
+        [0, 22],
+        [-38, 9],
+        [-38, -8],
+      ]
+    : [
+        [-34, -16],
+        [34, -16],
+        [34, 6],
+        [0, 18],
+        [-34, 6],
+      ];
+  const cabinZ = L.p1 - 24,
+    base = payloadTop + 1;
+  const windowBottom = base + 9,
+    windowTop = windowBottom + 8,
+    roof = windowTop + 3.4;
   const prism = (bottom, top) => {
     const shape = new Shape(plan.map(([x, z]) => new Vector2(x, -z)));
     const g = new ExtrudeGeometry(shape, { depth: top - bottom, bevelEnabled: false, steps: 1 });
@@ -43068,27 +44436,46 @@ function createSpineShip(index, tier, kit) {
   };
   const shell = boxUV(mergeGeometries([prism(base, windowBottom), prism(windowTop, roof)]), 1 / 40);
   part(panoramic ? "panoramic-bridge-shell" : "forward-service-cabin-shell", shell, ivory);
-  const cx = plan.reduce((v, p) => v + p[0], 0) / plan.length, cz = plan.reduce((v, p) => v + p[1], 0) / plan.length;
-  const glassPos = [], wallPos = [];
+  const cx = plan.reduce((v, p) => v + p[0], 0) / plan.length,
+    cz = plan.reduce((v, p) => v + p[1], 0) / plan.length;
+  const glassPos = [],
+    wallPos = [];
   for (let i = 0; i < plan.length; i++) {
-    let a = plan[i], b = plan[(i + 1) % plan.length];
-    const nx = b[1] - a[1], nz = -(b[0] - a[0]);
+    let a = plan[i],
+      b = plan[(i + 1) % plan.length];
+    const nx = b[1] - a[1],
+      nz = -(b[0] - a[0]);
     if (nx * ((a[0] + b[0]) / 2 - cx) + nz * ((a[1] + b[1]) / 2 - cz) < 0) [a, b] = [b, a];
     const outward = [b[1] - a[1], -(b[0] - a[0])];
-    const glazed = panoramic || outward[1] > 1e-3 && Math.abs(outward[1]) > Math.abs(outward[0]) * .3;
-    const quad = [[a[0], windowBottom, a[1]], [b[0], windowBottom, b[1]], [b[0], windowTop, b[1]], [a[0], windowTop, a[1]]]
-      .map(([x, y, z]) => [x, y, cabinZ + z]);
-    (glazed ? glassPos : wallPos).push(...quad[0], ...quad[2], ...quad[1], ...quad[0], ...quad[3], ...quad[2]);
+    const glazed =
+      panoramic || (outward[1] > 1e-3 && Math.abs(outward[1]) > Math.abs(outward[0]) * 0.3);
+    const quad = [
+      [a[0], windowBottom, a[1]],
+      [b[0], windowBottom, b[1]],
+      [b[0], windowTop, b[1]],
+      [a[0], windowTop, a[1]],
+    ].map(([x, y, z]) => [x, y, cabinZ + z]);
+    (glazed ? glassPos : wallPos).push(
+      ...quad[0],
+      ...quad[2],
+      ...quad[1],
+      ...quad[0],
+      ...quad[3],
+      ...quad[2],
+    );
     add(0, a[0], (windowBottom + windowTop) / 2, cabinZ + a[1], 1.6, windowTop - windowBottom, 1.6);
   }
-  for (const [positions, material, name] of [[glassPos, glazing, panoramic ? "panoramic-bridge-glazing" : "v-bridge-forward-glazing"],
-    [wallPos, ivory, "cabin-window-band-wall"]]) {
+  for (const [positions, material, name] of [
+    [glassPos, glazing, panoramic ? "panoramic-bridge-glazing" : "v-bridge-forward-glazing"],
+    [wallPos, ivory, "cabin-window-band-wall"],
+  ]) {
     if (!positions.length) continue;
     const g = new BufferGeometry();
     g.setAttribute("position", new Float32BufferAttribute(positions, 3));
     g.computeVertexNormals();
     const uv = [];
-    for (let i = 0; i < positions.length / 3; i++) uv.push(positions[i * 3] / 40, positions[i * 3 + 1] / 40);
+    for (let i = 0; i < positions.length / 3; i++)
+      uv.push(positions[i * 3] / 40, positions[i * 3 + 1] / 40);
     g.setAttribute("uv", new Float32BufferAttribute(uv, 2));
     part(name, g, material);
   }
@@ -43098,25 +44485,53 @@ function createSpineShip(index, tier, kit) {
   dish.position.set(0, roof + 9, cabinZ - 6);
   dish.name = "cabin-antenna-dish";
   root.add(dish);
-  const bridgeProfile = { base, roof, deck: base, panoramic, horizontalCoverageDegrees: panoramic ? 360 : 70,
-    eyeY: (windowBottom + windowTop) / 2, windowBottom, windowTop, windowFacets: plan.length, cargoRoof: payloadTop,
-    sightlineClearance: windowBottom - payloadTop };
+  const bridgeProfile = {
+    base,
+    roof,
+    deck: base,
+    panoramic,
+    horizontalCoverageDegrees: panoramic ? 360 : 70,
+    eyeY: (windowBottom + windowTop) / 2,
+    windowBottom,
+    windowTop,
+    windowFacets: plan.length,
+    cargoRoof: payloadTop,
+    sightlineClearance: windowBottom - payloadTop,
+  };
 
   // 8. Bow bumper: two spaced ceramic-fabric walls with an ice layer between,
   // covering the payload and the cabin up to its window band.
-  const hw = payloadHalf + 10, top = windowBottom - 1, bottom = payloadBottom - 10;
-  const corner = Math.min(hw, (top - bottom) / 2) * (capsule ? .82 : .45);
+  const hw = payloadHalf + 10,
+    top = windowBottom - 1,
+    bottom = payloadBottom - 10;
+  const corner = Math.min(hw, (top - bottom) / 2) * (capsule ? 0.82 : 0.45);
   const outline = (inset) => {
-    const shape = new Shape(), l = -hw + inset, r = hw - inset, b = bottom + inset, t = top - inset, c = corner - inset;
+    const shape = new Shape(),
+      l = -hw + inset,
+      r = hw - inset,
+      b = bottom + inset,
+      t = top - inset,
+      c = corner - inset;
     shape.moveTo(l + c, b);
-    shape.lineTo(r - c, b); shape.absarc(r - c, b + c, c, -Math.PI / 2, 0, false);
-    shape.lineTo(r, t - c); shape.absarc(r - c, t - c, c, 0, Math.PI / 2, false);
-    shape.lineTo(l + c, t); shape.absarc(l + c, t - c, c, Math.PI / 2, Math.PI, false);
-    shape.lineTo(l, b + c); shape.absarc(l + c, b + c, c, Math.PI, 1.5 * Math.PI, false);
+    shape.lineTo(r - c, b);
+    shape.absarc(r - c, b + c, c, -Math.PI / 2, 0, false);
+    shape.lineTo(r, t - c);
+    shape.absarc(r - c, t - c, c, 0, Math.PI / 2, false);
+    shape.lineTo(l + c, t);
+    shape.absarc(l + c, t - c, c, Math.PI / 2, Math.PI, false);
+    shape.lineTo(l, b + c);
+    shape.absarc(l + c, b + c, c, Math.PI, 1.5 * Math.PI, false);
     return shape;
   };
-  const wall = (inset, depth, z) => boxUV(new ExtrudeGeometry(outline(inset), { depth, bevelEnabled: false, curveSegments: tier === "low" ? 4 : 8 })
-    .translate(0, 0, z), 1 / 90);
+  const wall = (inset, depth, z) =>
+    boxUV(
+      new ExtrudeGeometry(outline(inset), {
+        depth,
+        bevelEnabled: false,
+        curveSegments: tier === "low" ? 4 : 8,
+      }).translate(0, 0, z),
+      1 / 90,
+    );
   const bumperZ = L.p1 + 4;
   part("bumper-rear-wall", wall(0, 2.4, bumperZ), quilt);
   part("bumper-ice-layer", wall(3.5, 6, bumperZ + 5), ice);
@@ -43124,26 +44539,49 @@ function createSpineShip(index, tier, kit) {
   // A titanium channel holds the front blankets' edge; the upper and lower
   // blankets meet at one stitched seam between the painted lines.
   {
-    const rim = outline(-.5);
+    const rim = outline(-0.5);
     rim.holes.push(outline(2.2));
-    const frame = new ExtrudeGeometry(rim, { depth: 3, bevelEnabled: false, curveSegments: tier === "low" ? 4 : 8 });
+    const frame = new ExtrudeGeometry(rim, {
+      depth: 3,
+      bevelEnabled: false,
+      curveSegments: tier === "low" ? 4 : 8,
+    });
     part("bumper-edge-frame", boxUV(frame.translate(0, 0, bumperZ + 19.2), 1 / 40), ti);
-    add(4, 0, (top + bottom) / 2, bumperZ + 21.85, 2 * hw - 5, 1.3, .5);
+    add(4, 0, (top + bottom) / 2, bumperZ + 21.85, 2 * hw - 5, 1.3, 0.5);
   }
-  for (const [x, y] of [[-hw + 8, bottom + 8], [hw - 8, bottom + 8], [-hw + 8, top - 8], [hw - 8, top - 8], [0, bottom + 4], [0, top - 4]])
+  for (const [x, y] of [
+    [-hw + 8, bottom + 8],
+    [hw - 8, bottom + 8],
+    [-hw + 8, top - 8],
+    [hw - 8, top - 8],
+    [0, bottom + 4],
+    [0, top - 4],
+  ])
     member([x, y, bumperZ + 2.4], [x, y, bumperZ + 20], 1.2, true);
-  for (const [x, y] of [[-hw * .6, bottom + 14], [hw * .6, bottom + 14], [-hw * .6, top - 14], [hw * .6, top - 14]])
+  for (const [x, y] of [
+    [-hw * 0.6, bottom + 14],
+    [hw * 0.6, bottom + 14],
+    [-hw * 0.6, top - 14],
+    [hw * 0.6, top - 14],
+  ])
     member([x, y, L.p1 - 6], [x, y, bumperZ], 1.6, false);
 
   // 9. Ventral docking seat behind the bumper; RCS at the bow and on the shield beam.
-  const seatZ = L.p1 - 46, seatY = payloadBottom - 3;
+  const seatZ = L.p1 - 46,
+    seatY = payloadBottom - 3;
   const hatchFrame = new Group();
   hatchFrame.name = "integrated-docking-seat";
   hatchFrame.position.set(0, seatY, seatZ);
   for (const [geometry, material, y, name] of [
     [new CylinderGeometry(16, 16, 2.2, tier === "low" ? 24 : 40), steel, -1.5, "docking-seat"],
     [new CylinderGeometry(12, 12, 2.5, tier === "low" ? 24 : 40), dark, -3, "docking-hatch"],
-    [new CylinderGeometry(11, 11, 0.9, tier === "low" ? 24 : 40), ivory, -4.4, "recessed-docking-pressure-door"]]) {
+    [
+      new CylinderGeometry(11, 11, 0.9, tier === "low" ? 24 : 40),
+      ivory,
+      -4.4,
+      "recessed-docking-pressure-door",
+    ],
+  ]) {
     const m = new Mesh(geometry, material);
     m.name = name;
     m.position.y = y;
@@ -43159,7 +44597,15 @@ function createSpineShip(index, tier, kit) {
   const maxX = Math.max(...E.map((e) => Math.abs(e.x)));
   const outer = Math.max(...E.map((e) => Math.abs(e.x) + spineUmbra(e, e.shieldFront)));
   const jetProfile = capsule ? "capsule" : "escort";
-  const jets = createAttitudeJets(root, tier, [[cabinZ, payloadHalf + 4], [beamZ + 10, outer + 4]], jetProfile);
+  const jets = createAttitudeJets(
+    root,
+    tier,
+    [
+      [cabinZ, payloadHalf + 4],
+      [beamZ + 10, outer + 4],
+    ],
+    jetProfile,
+  );
   for (const side of [-1, 1]) {
     member([side * maxX, 0, beamZ], [side * (outer + 2), 0, beamZ + 10], 2.2, false);
     add(3, side * (outer + 1), 0, beamZ + 10, 6, 7, 12);
@@ -43167,10 +44613,14 @@ function createSpineShip(index, tier, kit) {
 
   // 10. Batches.
   boxMaterials.forEach((material, i) => {
-    for (const [list, fine] of [[boxes[i], false], [fineBoxes[i], true]]) {
+    for (const [list, fine] of [
+      [boxes[i], false],
+      [fineBoxes[i], true],
+    ]) {
       if (!list.length) continue;
       let mesh;
-      if (!fine && (material === steel || material === ti)) mesh = formedMemberBatch(list, material, tier);
+      if (!fine && (material === steel || material === ti))
+        mesh = formedMemberBatch(list, material, tier);
       else {
         mesh = new InstancedMesh(fine ? new BoxGeometry(1, 1, 1) : kit.box, material, list.length);
         list.forEach((m, j) => mesh.setMatrixAt(j, m));
@@ -43181,9 +44631,16 @@ function createSpineShip(index, tier, kit) {
       root.add(mesh);
     }
   });
-  for (const [list, fine] of [[members, false], [fineMembers, true]]) {
+  for (const [list, fine] of [
+    [members, false],
+    [fineMembers, true],
+  ]) {
     if (!list.length) continue;
-    const mesh = new InstancedMesh(new CylinderGeometry(1, 1, 1, tier === "low" ? 6 : 8), fine ? ti : coated, list.length);
+    const mesh = new InstancedMesh(
+      new CylinderGeometry(1, 1, 1, tier === "low" ? 6 : 8),
+      fine ? ti : coated,
+      list.length,
+    );
     list.forEach((m, j) => mesh.setMatrixAt(j, m));
     mesh.name = fine ? "spine-bracing" : "spine-chords";
     mesh.castShadow = mesh.receiveShadow = true;
@@ -43195,15 +44652,60 @@ function createSpineShip(index, tier, kit) {
   // 11. Markings, projected onto the parts that carry them.
   root.updateMatrixWorld(true);
   const b = markingBatch(root, tier);
-  const tankLength = T.t1 - T.t0, tankMid = (T.t0 + T.t1) / 2 + (T.kind === "cone" ? tankLength * .18 : 0);
+  const tankLength = T.t1 - T.t0,
+    tankMid = (T.t0 + T.t1) / 2 + (T.kind === "cone" ? tankLength * 0.18 : 0);
   for (const side of [-1, 1]) {
-    b.project(id, [tank], [0, 6, tankMid], [0, 0, -side], [0, 1, 0], tankLength * .5, tankLength * .072, true);
-    b.project("TERRAFORMING_PROJECT", [tank], [0, -9, tankMid], [0, 0, -side], [0, 1, 0], tankLength * .62, tankLength * .03, true);
+    b.project(
+      id,
+      [tank],
+      [0, 6, tankMid],
+      [0, 0, -side],
+      [0, 1, 0],
+      tankLength * 0.5,
+      tankLength * 0.072,
+      true,
+    );
+    b.project(
+      "TERRAFORMING_PROJECT",
+      [tank],
+      [0, -9, tankMid],
+      [0, 0, -side],
+      [0, 1, 0],
+      tankLength * 0.62,
+      tankLength * 0.03,
+      true,
+    );
   }
-  b.project(id, [front], [0, (top + bottom) / 2 + (top - bottom) * .18, bumperZ + 24], [1, 0, 0], [0, 1, 0], hw * 1.3, hw * .2, true);
-  b.project(index % 2 ? "F2406" : "F3108", [front], [0, (top + bottom) / 2 - (top - bottom) * .2, bumperZ + 24], [1, 0, 0], [0, 1, 0], hw * .7, hw * .2, true);
-  b.project(S.name === "rack" ? "SUPPLY / SERVICE" : "HABITAT / SERVICE", [tank], [0, 0, tankMid], [1, 0, 0], [0, 0, -1],
-    tankLength * .45, Math.min(14, tankLength * .05), true);
+  b.project(
+    id,
+    [front],
+    [0, (top + bottom) / 2 + (top - bottom) * 0.18, bumperZ + 24],
+    [1, 0, 0],
+    [0, 1, 0],
+    hw * 1.3,
+    hw * 0.2,
+    true,
+  );
+  b.project(
+    index % 2 ? "F2406" : "F3108",
+    [front],
+    [0, (top + bottom) / 2 - (top - bottom) * 0.2, bumperZ + 24],
+    [1, 0, 0],
+    [0, 1, 0],
+    hw * 0.7,
+    hw * 0.2,
+    true,
+  );
+  b.project(
+    S.name === "rack" ? "SUPPLY / SERVICE" : "HABITAT / SERVICE",
+    [tank],
+    [0, 0, tankMid],
+    [1, 0, 0],
+    [0, 0, -1],
+    tankLength * 0.45,
+    Math.min(14, tankLength * 0.05),
+    true,
+  );
   b.finish();
 
   root.userData = {
@@ -43213,14 +44715,24 @@ function createSpineShip(index, tier, kit) {
     serviceBays: S.name === "rack" ? 8 : 0,
     accessHatches: 1,
     panels: 0,
-    instances: [...boxes, ...fineBoxes].reduce((n, v) => n + v.length, 0) + members.length + fineMembers.length,
+    instances:
+      [...boxes, ...fineBoxes].reduce((n, v) => n + v.length, 0) +
+      members.length +
+      fineMembers.length,
     jets,
     kind: capsule ? "habitat" : "migration",
     payloadRole,
     missionPayloads,
     payloadFrames,
     deployables,
-    spine: { shadowHalfAngle: 11.8, node: L.node, payload: [L.p0, L.p1], tank: T, fins: F, bow: L.bow },
+    spine: {
+      shadowHalfAngle: 11.8,
+      node: L.node,
+      payload: [L.p0, L.p1],
+      tank: T,
+      fins: F,
+      bow: L.bow,
+    },
   };
   updateWingDrives(root);
   return root;
@@ -43285,39 +44797,70 @@ function createFleet(tier, count = 5, readableAccess = false) {
   // Fixed, aft-facing propulsion clusters. These proportions and finishes are
   // visual designs for the exhibition. Each outlet also locates its own light.
   const sternLayouts = [
-    [[-72,0,21],[-38,14,10],[-38,-14,10],[38,14,10],[38,-14,10],[72,0,21]],
-    [[-38,0,22],[38,0,22]],
-    [[-69,0,15],[-23,0,15],[23,0,15],[69,0,15]],
-    [[-54,-3,13],[0,1,23],[54,-3,13]],
-    [[-38,15,12.5],[38,15,12.5],[-38,-15,12.5],[38,-15,12.5]],
+    [
+      [-72, 0, 21],
+      [-38, 14, 10],
+      [-38, -14, 10],
+      [38, 14, 10],
+      [38, -14, 10],
+      [72, 0, 21],
+    ],
+    [
+      [-38, 0, 22],
+      [38, 0, 22],
+    ],
+    [
+      [-69, 0, 15],
+      [-23, 0, 15],
+      [23, 0, 15],
+      [69, 0, 15],
+    ],
+    [
+      [-54, -3, 13],
+      [0, 1, 23],
+      [54, -3, 13],
+    ],
+    [
+      [-38, 15, 12.5],
+      [38, 15, 12.5],
+      [-38, -15, 12.5],
+      [38, -15, 12.5],
+    ],
   ];
   const bellMetal = shipMaterial("titanium", tier, {
-    color: 0xe8e3d6, vertexColors: true, roughness: .56, metalness: .65,
+    color: 0xe8e3d6,
+    vertexColors: true,
+    roughness: 0.56,
+    metalness: 0.65,
   });
   const refractory = shipMaterial("thermal", tier, {
-    color: 0xc1bfbd, vertexColors: true, roughness: .87, metalness: .17,
+    color: 0xc1bfbd,
+    vertexColors: true,
+    roughness: 0.87,
+    metalness: 0.17,
   });
   const buildStern = (root, index, surround, aftZ) => {
-    const jackets = [], liners = [];
+    const jackets = [],
+      liners = [];
     const backZ = aftZ + 6;
-    const outlets = sternLayouts[index].map(([x,y,radius]) => {
-      const exit = aftZ - 5 - radius*1.12;
-      return {x, y, radius, exit, depth:backZ-exit, coreZ:backZ-.35};
+    const outlets = sternLayouts[index].map(([x, y, radius]) => {
+      const exit = aftZ - 5 - radius * 1.12;
+      return { x, y, radius, exit, depth: backZ - exit, coreZ: backZ - 0.35 };
     });
     function colorize(geometry, colorAt) {
       const position = geometry.attributes.position;
-      const colors = new Float32Array(position.count*3);
+      const colors = new Float32Array(position.count * 3);
       const tint = new Color();
       for (let i = 0; i < position.count; i++) {
-        tint.set(colorAt(i)).toArray(colors, i*3);
+        tint.set(colorAt(i)).toArray(colors, i * 3);
       }
-      geometry.setAttribute("color", new BufferAttribute(colors,3));
+      geometry.setAttribute("color", new BufferAttribute(colors, 3));
       return geometry;
     }
-    const polygon = (points) => new Shape(points.map(([x,y]) => new Vector2(x,y)));
+    const polygon = (points) => new Shape(points.map(([x, y]) => new Vector2(x, y)));
     // The ceramic perimeter frames a segmented metallic heat shield. Its deep
     // backing closes the gaps between removable sectors while leaving the bores open.
-    const edge = surround.map(([x,y]) => [x*.91,y*.90]);
+    const edge = surround.map(([x, y]) => [x * 0.91, y * 0.9]);
     const perimeter = polygon(surround);
     perimeter.holes.push(polygon(edge));
     const plate = (shape, z, tint, sockets = []) => {
@@ -43325,95 +44868,138 @@ function createFleet(tier, count = 5, readableAccess = false) {
       // ShapeGeometry faces +Z; the aft-facing shield needs outward winding.
       const indices = geometry.index.array;
       for (let i = 0; i < indices.length; i += 3)
-        [indices[i+1],indices[i+2]] = [indices[i+2],indices[i+1]];
+        [indices[i + 1], indices[i + 2]] = [indices[i + 2], indices[i + 1]];
       geometry.computeVertexNormals();
-      const pos = geometry.attributes.position, uv = geometry.attributes.uv;
-      for (let i = 0; i < pos.count; i++) uv.setXY(i,pos.getX(i)/55,pos.getY(i)/55);
-      geometry.translate(0,0,z);
+      const pos = geometry.attributes.position,
+        uv = geometry.attributes.uv;
+      for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / 55, pos.getY(i) / 55);
+      geometry.translate(0, 0, z);
       if (tint !== undefined) {
-        const fresh = new Color(tint), stained = new Color(0x776e64);
+        const fresh = new Color(tint),
+          stained = new Color(0x776e64);
         const sample = new Color();
-        colorize(geometry, i => {
+        colorize(geometry, (i) => {
           let contact = 0;
-          for (const {x,y,radius} of sockets) {
-            const dx = pos.getX(i)-x, dy = pos.getY(i)-y;
-            const falloff = Math.max(0, 1-Math.max(0,Math.hypot(dx,dy)/radius-.72)/.95);
-            contact = Math.max(contact, falloff*(.58+.13*Math.cos(Math.atan2(dy,dx)*2+index)));
+          for (const { x, y, radius } of sockets) {
+            const dx = pos.getX(i) - x,
+              dy = pos.getY(i) - y;
+            const falloff = Math.max(0, 1 - Math.max(0, Math.hypot(dx, dy) / radius - 0.72) / 0.95);
+            contact = Math.max(
+              contact,
+              falloff * (0.58 + 0.13 * Math.cos(Math.atan2(dy, dx) * 2 + index)),
+            );
           }
           return sample.copy(fresh).lerp(stained, contact);
         });
       }
       return geometry;
     };
-    const rim = new Mesh(plate(perimeter,aftZ), ivory);
+    const rim = new Mesh(plate(perimeter, aftZ), ivory);
     rim.name = "aft-armour-perimeter";
     rim.castShadow = rim.receiveShadow = true;
     rim.userData.blueprintPart = 3;
     root.add(rim);
     const punch = (sheet, engines, ratio) => {
-      for (const {x,y,radius} of engines) {
+      for (const { x, y, radius } of engines) {
         const hole = new Path();
-        hole.absarc(x,y,radius*ratio,0,Math.PI*2,true);
+        hole.absarc(x, y, radius * ratio, 0, Math.PI * 2, true);
         sheet.holes.push(hole);
       }
       return sheet;
     };
-    liners.push(plate(punch(polygon(edge),outlets,.49),aftZ+1.6,0x666361));
+    liners.push(plate(punch(polygon(edge), outlets, 0.49), aftZ + 1.6, 0x666361));
     const clipAt = (points, stop, keep) => {
       const clipped = [];
-      for (let i=0; i<points.length; i++) {
-        const a = points[i], b = points[(i+1)%points.length];
-        const aIn = (a[0]-stop)*keep >= 0, bIn = (b[0]-stop)*keep >= 0;
+      for (let i = 0; i < points.length; i++) {
+        const a = points[i],
+          b = points[(i + 1) % points.length];
+        const aIn = (a[0] - stop) * keep >= 0,
+          bIn = (b[0] - stop) * keep >= 0;
         if (aIn) clipped.push(a);
-        if (aIn !== bIn) clipped.push([stop,a[1]+(b[1]-a[1])*(stop-a[0])/(b[0]-a[0])]);
+        if (aIn !== bIn)
+          clipped.push([stop, a[1] + ((b[1] - a[1]) * (stop - a[0])) / (b[0] - a[0])]);
       }
       return clipped;
     };
-    const seams = [[0],[0],[-46,0,46],[-31,31],[0]][index];
-    const ends = [-200,...seams,200];
-    for (let i=1; i<ends.length; i++) {
-      const low = ends[i-1]+.72, high = ends[i]-.72;
+    const seams = [[0], [0], [-46, 0, 46], [-31, 31], [0]][index];
+    const ends = [-200, ...seams, 200];
+    for (let i = 1; i < ends.length; i++) {
+      const low = ends[i - 1] + 0.72,
+        high = ends[i] - 0.72;
       const panel = clipAt(clipAt(edge, low, 1), high, -1);
-      const apertures = outlets.filter(o => o.x>low && o.x<high);
-      jackets.push(plate(punch(polygon(panel),apertures,.73), aftZ-.12,
-        i%2 ? 0xa7aaa5 : 0xa0a4a1, apertures));
+      const apertures = outlets.filter((o) => o.x > low && o.x < high);
+      jackets.push(
+        plate(
+          punch(polygon(panel), apertures, 0.73),
+          aftZ - 0.12,
+          i % 2 ? 0xa7aaa5 : 0xa0a4a1,
+          apertures,
+        ),
+      );
     }
-    for (const {x,y,radius,exit,depth} of outlets) {
-      const sectors = ({low:16,mid:24,high:32}[tier]) - (radius < 14 ? 4 : 0);
+    for (const { x, y, radius, exit, depth } of outlets) {
+      const sectors = { low: 16, mid: 24, high: 32 }[tier] - (radius < 14 ? 4 : 0);
       const turn = (sections) => {
-        const profile = sections.map(([r,z]) => new Vector2(radius*r,z));
-        const geometry = new LatheGeometry(profile,sectors);
-        colorize(geometry, i => sections[i%sections.length][2]);
-        geometry.rotateX(Math.PI/2);
-        geometry.translate(x,y,exit);
+        const profile = sections.map(([r, z]) => new Vector2(radius * r, z));
+        const geometry = new LatheGeometry(profile, sectors);
+        colorize(geometry, (i) => sections[i % sections.length][2]);
+        geometry.rotateX(Math.PI / 2);
+        geometry.translate(x, y, exit);
         geometry.normalizeNormals();
         return geometry;
       };
       // The rounded mouth turns into the brushed jacket. A broad weld and the
       // mounting collar interrupt its profile; the hot liner recedes to the core.
-      const shell = [[.936,0,0xc2a993],[.982,0,0xd2bb9e],[1,depth*.024,0xb7a89e],
-        [.99,depth*.068,0x7d7874],[.86,depth*.20,0x898381],
-        [.68,depth*.402,0x9c978e],[.688,depth*.412,0xb4aa9b],
-        [.663,depth*.435,0xa79f92],[.65,depth*.44,0xa29c90],[.54,depth*.62,0xb8b3a4],
-        [.50,depth*.76,0xa89c8f],[.54,depth,0x807f79]];
+      const shell = [
+        [0.936, 0, 0xc2a993],
+        [0.982, 0, 0xd2bb9e],
+        [1, depth * 0.024, 0xb7a89e],
+        [0.99, depth * 0.068, 0x7d7874],
+        [0.86, depth * 0.2, 0x898381],
+        [0.68, depth * 0.402, 0x9c978e],
+        [0.688, depth * 0.412, 0xb4aa9b],
+        [0.663, depth * 0.435, 0xa79f92],
+        [0.65, depth * 0.44, 0xa29c90],
+        [0.54, depth * 0.62, 0xb8b3a4],
+        [0.5, depth * 0.76, 0xa89c8f],
+        [0.54, depth, 0x807f79],
+      ];
       jackets.push(turn(shell));
-      const flange = aftZ-exit;
-      jackets.push(turn([[.52,flange-.6,0x8a8882],[.62,flange-2.2,0x9a958b],
-        [.75,flange-2.2,0xb1aaa0],[.84,flange-1.4,0xa6a095],[.85,flange+.35,0x776f68]]));
-      const inside = [[.50,depth,0x47413d],[.478,depth*.82,0x59524d],
-        [.49,depth*.65,0x665c53],[.60,depth*.45,0x72645b],
-        [.81,depth*.20,0x746b65],[.877,depth*.115,0x83756c],[.878,depth*.104,0x514c49],[.891,depth*.093,0x97867a],[.924,depth*.04,0xac9280],[.936,0,0xb5a28f]];
+      const flange = aftZ - exit;
+      jackets.push(
+        turn([
+          [0.52, flange - 0.6, 0x8a8882],
+          [0.62, flange - 2.2, 0x9a958b],
+          [0.75, flange - 2.2, 0xb1aaa0],
+          [0.84, flange - 1.4, 0xa6a095],
+          [0.85, flange + 0.35, 0x776f68],
+        ]),
+      );
+      const inside = [
+        [0.5, depth, 0x47413d],
+        [0.478, depth * 0.82, 0x59524d],
+        [0.49, depth * 0.65, 0x665c53],
+        [0.6, depth * 0.45, 0x72645b],
+        [0.81, depth * 0.2, 0x746b65],
+        [0.877, depth * 0.115, 0x83756c],
+        [0.878, depth * 0.104, 0x514c49],
+        [0.891, depth * 0.093, 0x97867a],
+        [0.924, depth * 0.04, 0xac9280],
+        [0.936, 0, 0xb5a28f],
+      ];
       liners.push(turn(inside));
-      const rear = new CircleGeometry(radius*.505,sectors);
+      const rear = new CircleGeometry(radius * 0.505, sectors);
       rear.rotateY(Math.PI);
-      rear.translate(x,y,backZ);
+      rear.translate(x, y, backZ);
       liners.push(colorize(rear, () => 0x554b44));
     }
-    for (const [pieces,material,name] of [[jackets,bellMetal,"cluster-nozzle-jackets"],
-      [liners,refractory,"cluster-nozzle-liners"]]) {
+    for (const [pieces, material, name] of [
+      [jackets, bellMetal, "cluster-nozzle-jackets"],
+      [liners, refractory, "cluster-nozzle-liners"],
+    ]) {
       const geometry = mergeGeometries(pieces);
-      pieces.forEach(piece => piece.dispose());
-      const mesh = new Mesh(geometry,material);
+      pieces.forEach((piece) => piece.dispose());
+      const mesh = new Mesh(geometry, material);
       mesh.name = name;
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.userData.blueprintPart = 3;
@@ -43422,7 +45008,17 @@ function createFleet(tier, count = 5, readableAccess = false) {
     return outlets;
   };
   const create = (index) => {
-    if (SPINE_SHIPS.has(index)) return createSpineShip(index, tier, { sternLayouts, steel, dark, ivory, radiatorSurface, bellMetal, refractory, box });
+    if (SPINE_SHIPS.has(index))
+      return createSpineShip(index, tier, {
+        sternLayouts,
+        steel,
+        dark,
+        ivory,
+        radiatorSurface,
+        bellMetal,
+        refractory,
+        box,
+      });
     const root = new Group();
     root.name = `ark-${index + 1}`;
     const rand = rng(719 + index * 101),
@@ -43432,18 +45028,28 @@ function createFleet(tier, count = 5, readableAccess = false) {
     // Stern to bow, in model space. The broad aft shoulders and straight taper
     // give the five ships their shared faceted wedge silhouette.
     const profile = capsule
-      ? [[-520,120,40],[-405,159,62],[-248,158,68],[138,137,62],[319,83,43],[525,20,14]]
-      : [[-520,carrier ? 150 : 122,34],[-420,carrier ? 205 : 164,45],
-         [-220,carrier ? 220 : 177,49],[80,carrier ? 153 : 120,37],
-         [330,carrier ? 83 : 64,23],[525,carrier ? 32 : 19,11]];
+      ? [
+          [-520, 120, 40],
+          [-405, 159, 62],
+          [-248, 158, 68],
+          [138, 137, 62],
+          [319, 83, 43],
+          [525, 20, 14],
+        ]
+      : [
+          [-520, carrier ? 150 : 122, 34],
+          [-420, carrier ? 205 : 164, 45],
+          [-220, carrier ? 220 : 177, 49],
+          [80, carrier ? 153 : 120, 37],
+          [330, carrier ? 83 : 64, 23],
+          [525, carrier ? 32 : 19, 11],
+        ];
     const section = (z) => {
       const k = Math.min(
         profile.length - 2,
         Math.max(
           0,
-          profile.findIndex(
-            (p, i) => i < profile.length - 1 && z <= profile[i + 1][0],
-          ),
+          profile.findIndex((p, i) => i < profile.length - 1 && z <= profile[i + 1][0]),
         ),
       );
       const a = profile[k],
@@ -43456,11 +45062,7 @@ function createFleet(tier, count = 5, readableAccess = false) {
     };
     const deck = (x, z) => {
       const { w, h } = section(z);
-      return (
-        h *
-        (1 -
-          0.58 * MathUtils.clamp((Math.abs(x) / w - 0.72) / 0.28, 0, 1))
-      );
+      return h * (1 - 0.58 * MathUtils.clamp((Math.abs(x) / w - 0.72) / 0.28, 0, 1));
     };
     const joints = [];
     let serviceBays = 0,
@@ -43470,14 +45072,8 @@ function createFleet(tier, count = 5, readableAccess = false) {
       fineInstances = materialList.map(() => []),
       pipes = [];
     const add = (m, x, y, z, sx, sy, sz, q = null) => {
-      matrix.compose(
-        new Vector3(x, y, z),
-        q || quaternion.identity(),
-        new Vector3(sx, sy, sz),
-      );
-      (Math.min(sx, sy, sz) <= 2.4 ? fineInstances : instances)[m].push(
-        matrix.clone(),
-      );
+      matrix.compose(new Vector3(x, y, z), q || quaternion.identity(), new Vector3(sx, sy, sz));
+      (Math.min(sx, sy, sz) <= 2.4 ? fineInstances : instances)[m].push(matrix.clone());
     };
     const ring = (w, h) => [
       [-w * 0.72, h],
@@ -43505,9 +45101,7 @@ function createFleet(tier, count = 5, readableAccess = false) {
     };
     // Closed bevelled plates. Their face normals catch real grazing illumination.
     const plate = (corners, colour, thickness, facing, material = 0, cornerLight) => {
-      const centre = corners
-        .reduce((v, p) => v.add(p), new Vector3())
-        .multiplyScalar(0.25);
+      const centre = corners.reduce((v, p) => v.add(p), new Vector3()).multiplyScalar(0.25);
       const n = new Vector3()
         .subVectors(corners[1], corners[0])
         .cross(new Vector3().subVectors(corners[3], corners[0]))
@@ -43533,8 +45127,8 @@ function createFleet(tier, count = 5, readableAccess = false) {
         thickness === 0
           ? [0, 1, 2, 0, 2, 3]
           : [
-              0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1,
-              6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7,
+              0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7,
+              6, 3, 0, 4, 3, 4, 7,
             ],
       );
       const flat = g.toNonIndexed();
@@ -43542,7 +45136,12 @@ function createFleet(tier, count = 5, readableAccess = false) {
         // Tile coordinates stay fixed to each panel. Corner light approximates the limited
         // indirect light in cuts and recesses without adding a shadow pass.
         const surface = [];
-        const uv = [[0, 0], [1, 0], [1, 1], [0, 1]];
+        const uv = [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+          [0, 1],
+        ];
         for (let i = 0; i < g.index.count; i++) {
           const vertex = g.index.getX(i);
           const bevel = thickness > 0 && i >= 12;
@@ -43567,11 +45166,7 @@ function createFleet(tier, count = 5, readableAccess = false) {
       const finish =
         0.5 +
         0.5 *
-          Math.sin(
-            Math.round(centre.z) * 0.031 +
-              Math.abs(centre.x) * 0.017 +
-              centre.y * 0.029,
-          );
+          Math.sin(Math.round(centre.z) * 0.031 + Math.abs(centre.x) * 0.017 + centre.y * 0.029);
       flat.setAttribute(
         "shieldFinish",
         new Float32BufferAttribute(
@@ -43616,36 +45211,23 @@ function createFleet(tier, count = 5, readableAccess = false) {
       const slope = (a[2] - b[2]) / (b[0] - a[0]);
       const outward = new Vector3(0, -1, slope).normalize();
       const contour = (uInset, vInset, depth) =>
-        quad(
-          a,
-          b,
-          bay.u0 + uInset,
-          bay.u1 - uInset,
-          bay.v0 + vInset,
-          bay.v1 - vInset,
-        ).map((p) => p.addScaledVector(outward, -depth));
+        quad(a, b, bay.u0 + uInset, bay.u1 - uInset, bay.v0 + vInset, bay.v1 - vInset).map((p) =>
+          p.addScaledVector(outward, -depth),
+        );
       const lip = contour(0, 0, -2.4);
       const throat = contour(0.013, 0.018, 5.5);
       const back = contour(0.024, 0.033, bay.depth);
-      const centre = back
-        .reduce((sum, p) => sum.add(p), new Vector3())
-        .multiplyScalar(0.25);
+      const centre = back.reduce((sum, p) => sum.add(p), new Vector3()).multiplyScalar(0.25);
       const join = (outer, inner, color, material, outerLight, innerLight) => {
         for (let i = 0; i < 4; i++) {
           const next = (i + 1) % 4;
-          const facing = centre
-            .clone()
-            .sub(outer[i])
-            .add(centre)
-            .sub(outer[next]);
-          plate(
-            [outer[i], outer[next], inner[next], inner[i]],
-            color,
-            0,
-            facing,
-            material,
-            [outerLight, outerLight, innerLight, innerLight],
-          );
+          const facing = centre.clone().sub(outer[i]).add(centre).sub(outer[next]);
+          plate([outer[i], outer[next], inner[next], inner[i]], color, 0, facing, material, [
+            outerLight,
+            outerLight,
+            innerLight,
+            innerLight,
+          ]);
         }
       };
       join(lip, throat, readableAccess ? 0x9ba4aa : 0x87929a, 2, 0.98, 0.8);
@@ -43657,9 +45239,7 @@ function createFleet(tier, count = 5, readableAccess = false) {
         -Math.atan(slope),
       );
       const put = (material, x, y, z, w, h, d) => {
-        const p = new Vector3(x, y, z)
-          .applyQuaternion(orientation)
-          .add(centre);
+        const p = new Vector3(x, y, z).applyQuaternion(orientation).add(centre);
         add(material, p.x, p.y, p.z, w, h, d, orientation);
       };
       for (const x of [-21, 21]) {
@@ -43669,8 +45249,7 @@ function createFleet(tier, count = 5, readableAccess = false) {
         put(bayLightMaterial, x, -5.2, -18, 2.5, 0.6, 8);
       }
       // The forward tread is coated. The opposite rung stays bare steel.
-      for (const z of [-27, 27])
-        put(readableAccess && z === 27 ? 2 : 0, 0, -1.2, z, 41, 2.4, 3.6);
+      for (const z of [-27, 27]) put(readableAccess && z === 27 ? 2 : 0, 0, -1.2, z, 41, 2.4, 3.6);
     };
     for (let s = 0; s < profile.length - 1; s++) {
       const a = profile[s],
@@ -43679,8 +45258,10 @@ function createFleet(tier, count = 5, readableAccess = false) {
         if (capsule && s >= 1 && s <= 3 && face >= 1 && face <= 3) {
           // Cut the same opening through the starboard shoulder, wall and chine.
           // Only the lips, end returns and inset pressure bulkhead cross this bay.
-          const from = s === 1 ? 0.32 : 0, to = s === 3 ? 0.55 : 1;
-          const upper = 1.17, lower = 3.82;
+          const from = s === 1 ? 0.32 : 0,
+            to = s === 3 ? 0.55 : 1;
+          const upper = 1.17,
+            lower = 3.82;
           const panel = (u0, u1, v0, v1) => {
             if (u1 > u0 && v1 > v0) plate(quad(a, b, u0, u1, v0, v1), 0xe3dccf, 1.2);
           };
@@ -43692,11 +45273,11 @@ function createFleet(tier, count = 5, readableAccess = false) {
             const [ut, vt, vb, ub] = quad(a, b, from, to, upper, lower);
             const recess = (p) => new Vector3(22, p.y, p.z);
             const [it, jt, jb, ib] = [ut, vt, vb, ub].map(recess);
-            plate([it, jt, jb, ib], 0x383e3d, 0, new Vector3(1,0,0));
-            plate([ut, vt, jt, it], 0x717571, 0, new Vector3(0,-1,0));
-            plate([ub, ib, jb, vb], 0x6c716c, 0, new Vector3(0,1,0));
-            if (s === 1) plate([ut,it,ib,ub], 0x747974, 0, new Vector3(0,0,1));
-            if (s === 3) plate([vt,vb,jb,jt], 0x747974, 0, new Vector3(0,0,-1));
+            plate([it, jt, jb, ib], 0x383e3d, 0, new Vector3(1, 0, 0));
+            plate([ut, vt, jt, it], 0x717571, 0, new Vector3(0, -1, 0));
+            plate([ub, ib, jb, vb], 0x6c716c, 0, new Vector3(0, 1, 0));
+            if (s === 1) plate([ut, it, ib, ub], 0x747974, 0, new Vector3(0, 0, 1));
+            if (s === 3) plate([vt, vb, jb, jt], 0x747974, 0, new Vector3(0, 0, -1));
           }
           continue;
         }
@@ -43713,8 +45294,7 @@ function createFleet(tier, count = 5, readableAccess = false) {
           : underside
             ? [0, 0.24, 0.43, 0.57, 0.76, 1]
             : [0, 0.5, 1];
-        const longitudinal =
-          s === 0 ? [0, 0.38, 1] : s === 1 ? [0, 0.28, 0.72, 1] : [0, 0.62, 1];
+        const longitudinal = s === 0 ? [0, 0.38, 1] : s === 1 ? [0, 0.28, 0.72, 1] : [0, 0.62, 1];
         for (let col = 0; col < longitudinal.length - 1; col++)
           for (let row = 0; row < cuts.length - 1; row++) {
             const u0 = longitudinal[col] + 0.0018,
@@ -43722,27 +45302,13 @@ function createFleet(tier, count = 5, readableAccess = false) {
             const v0 = face + cuts[row] + 0.0016,
               v1 = face + cuts[row + 1] - 0.0016;
             const central = underside && row === 2;
-            const servicePanel = carrier && readableAccess && underside &&
-              s < 3 && (row === 1 || row === 3);
+            const servicePanel =
+              carrier && readableAccess && underside && s < 3 && (row === 1 || row === 3);
             const shade =
               (servicePanel ? 0.74 : 0.85) +
-              0.035 *
-                Math.sin(
-                  s * 1.7 +
-                    col * 0.83 +
-                    Math.min(row, cuts.length - 2 - row) * 0.71,
-                );
+              0.035 * Math.sin(s * 1.7 + col * 0.83 + Math.min(row, cuts.length - 2 - row) * 0.71);
             if (bayFace && col === 1 && central) {
-              plateAroundBay(
-                a,
-                b,
-                u0,
-                u1,
-                v0,
-                v1,
-                new Color().setScalar(shade),
-                2.4,
-              );
+              plateAroundBay(a, b, u0, u1, v0, v1, new Color().setScalar(shade), 2.4);
               continue;
             }
             const corners = [
@@ -43751,8 +45317,7 @@ function createFleet(tier, count = 5, readableAccess = false) {
               facet(a, b, u1, v1),
               facet(a, b, u0, v1),
             ];
-            const serviceBay =
-              (face === 2 || face === 6) && s === 1 && col === 0 && row === 0;
+            const serviceBay = (face === 2 || face === 6) && s === 1 && col === 0 && row === 0;
             let centre, n;
             if (serviceBay) {
               // Closed backing remains the pressure wall; four raised shield strips
@@ -43778,19 +45343,13 @@ function createFleet(tier, count = 5, readableAccess = false) {
                   new Color().setScalar(shade),
                   4.2,
                 );
-              centre = corners
-                .reduce((v, p) => v.add(p), new Vector3())
-                .multiplyScalar(0.25);
+              centre = corners.reduce((v, p) => v.add(p), new Vector3()).multiplyScalar(0.25);
               n = new Vector3()
                 .subVectors(corners[1], corners[0])
                 .cross(new Vector3().subVectors(corners[3], corners[0]))
                 .normalize();
-              if (n.dot(new Vector3(centre.x, centre.y, 0)) < 0)
-                n.negate();
-              const q = new Quaternion().setFromUnitVectors(
-                new Vector3(0, 0, 1),
-                n,
-              );
+              if (n.dot(new Vector3(centre.x, centre.y, 0)) < 0) n.negate();
+              const q = new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), n);
               for (const dy of [-3, 3]) {
                 const p = centre.clone().addScaledVector(n, 1.9);
                 p.y += dy;
@@ -43803,19 +45362,10 @@ function createFleet(tier, count = 5, readableAccess = false) {
                 new Color().setScalar(central ? 0.72 : shade),
                 central ? 0.7 : 1.05,
               ));
-            if (
-              (face === 2 || face === 6) &&
-              s === 2 &&
-              col === 0 &&
-              row === 0
-            ) {
-              const q = new Quaternion().setFromUnitVectors(
-                new Vector3(0, 0, 1),
-                n,
-              );
+            if ((face === 2 || face === 6) && s === 2 && col === 0 && row === 0) {
+              const q = new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), n);
               serviceHatch(
-                (kind, ...args) =>
-                  add({ steel: 0, dark: 1, paint: 2, titanium: 7 }[kind], ...args),
+                (kind, ...args) => add({ steel: 0, dark: 1, paint: 2, titanium: 7 }[kind], ...args),
                 centre.clone().addScaledVector(n, 1.12),
                 q,
                 tier,
@@ -43826,40 +45376,17 @@ function createFleet(tier, count = 5, readableAccess = false) {
             }
             // Flush fasteners belong to the detachable shield plate, not a random grid.
             // Broad fields remain quiet; the belly and aft service zone get the fittings.
-            if (
-              !central &&
-              !serviceBay &&
-              (underside || s === 0) &&
-              face !== 0
-            ) {
-              const q = new Quaternion().setFromUnitVectors(
-                new Vector3(0, 0, 1),
-                n,
-              );
+            if (!central && !serviceBay && (underside || s === 0) && face !== 0) {
+              const q = new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), n);
               for (const u of [u0 + (u1 - u0) * 0.09, u1 - (u1 - u0) * 0.09])
-                for (const v of [
-                  v0 + (v1 - v0) * 0.12,
-                  v1 - (v1 - v0) * 0.12,
-                ]) {
+                for (const v of [v0 + (v1 - v0) * 0.12, v1 - (v1 - v0) * 0.12]) {
                   const p = facet(a, b, u, v).addScaledVector(n, 1.22);
-                  add(
-                    0,
-                    p.x,
-                    p.y,
-                    p.z,
-                    ACCESS_SCALE.fastener,
-                    ACCESS_SCALE.fastener,
-                    0.18,
-                    q,
-                  );
+                  add(0, p.x, p.y, p.z, ACCESS_SCALE.fastener, ACCESS_SCALE.fastener, 0.18, q);
                 }
             }
             // Habitation strips lie on the side walls rather than floating in space.
             if (face === 2 || face === 6) {
-              const q = new Quaternion().setFromUnitVectors(
-                new Vector3(0, 0, 1),
-                n,
-              );
+              const q = new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), n);
               for (let j = 0; j < 3; j++)
                 if (rand() > 0.3) {
                   const p = centre.clone().addScaledVector(n, 1.9);
@@ -43874,9 +45401,7 @@ function createFleet(tier, count = 5, readableAccess = false) {
     {
       const end = profile.at(-1);
       const shape = new Shape();
-      ring(end[1], end[2]).forEach(([x, y], i) =>
-        i ? shape.lineTo(x, y) : shape.moveTo(x, y),
-      );
+      ring(end[1], end[2]).forEach(([x, y], i) => (i ? shape.lineTo(x, y) : shape.moveTo(x, y)));
       shape.closePath();
       const g = new ShapeGeometry(shape);
       g.translate(0, 0, end[0]);
@@ -43906,10 +45431,18 @@ function createFleet(tier, count = 5, readableAccess = false) {
         for (const [z, w, h] of stations) {
           const half = Math.min(width * 0.5, w * 0.4);
           positions.push(
-            x - half, -h - top, z,
-            x + half, -h - top, z,
-            x + half, -h - bottom, z,
-            x - half, -h - bottom, z,
+            x - half,
+            -h - top,
+            z,
+            x + half,
+            -h - top,
+            z,
+            x + half,
+            -h - bottom,
+            z,
+            x - half,
+            -h - bottom,
+            z,
           );
         }
         for (let k = 0; k < stations.length - 1; k++)
@@ -43922,15 +45455,22 @@ function createFleet(tier, count = 5, readableAccess = false) {
           }
         const last = first + (stations.length - 1) * 4;
         indices.push(
-          first, first + 1, first + 2, first, first + 2, first + 3,
-          last, last + 2, last + 1, last, last + 3, last + 2,
+          first,
+          first + 1,
+          first + 2,
+          first,
+          first + 2,
+          first + 3,
+          last,
+          last + 2,
+          last + 1,
+          last,
+          last + 3,
+          last + 2,
         );
       }
       const g = new BufferGeometry();
-      g.setAttribute(
-        "position",
-        new Float32BufferAttribute(positions, 3),
-      );
+      g.setAttribute("position", new Float32BufferAttribute(positions, 3));
       g.setIndex(indices);
       const flat = g.toNonIndexed();
       g.dispose();
@@ -43947,8 +45487,7 @@ function createFleet(tier, count = 5, readableAccess = false) {
     };
     keel(22, 0.8, 2.5, dark, "continuous-keel-recess");
     keel(6, 2.5, 3.4, steel, "continuous-keel-spine");
-    for (const side of [-1, 1])
-      keel(1.8, 1, 3.9, steel, "keel-edge-rail", side * 10.5);
+    for (const side of [-1, 1]) keel(1.8, 1, 3.9, steel, "keel-edge-rail", side * 10.5);
     for (const z of [-390, -290, -190, -90, 10, 210, 310, 410]) {
       if (carrier && z > bayStart && z < bayEnd) continue;
       const h = section(z).h;
@@ -43966,8 +45505,7 @@ function createFleet(tier, count = 5, readableAccess = false) {
     const nose = profile.at(-1)[0];
     add(1, 0, 4, nose, Math.min(48, profile.at(-1)[1] * 1.4), 14, 4);
     add(0, 0, 5, nose + 2, 26, 2, 2);
-    for (let j = 0; j < 7; j++)
-      add(3, (j - 3) * 3.4, 5, nose + 3.2, 1.5, 0.6, 0.2);
+    for (let j = 0; j < 7; j++) add(3, (j - 3) * 3.4, 5, nose + 3.2, 1.5, 0.6, 0.2);
     // Pressure vessels sit above a recessed service deck, joined by actual
     // beams. Repetition expresses habitation capacity rather than surface noise.
     const beam = (a, b, r = 1.6) => {
@@ -43976,10 +45514,7 @@ function createFleet(tier, count = 5, readableAccess = false) {
         d = bv.clone().sub(av);
       matrix.compose(
         av.add(bv).multiplyScalar(0.5),
-        new Quaternion().setFromUnitVectors(
-          new Vector3(0, 1, 0),
-          d.clone().normalize(),
-        ),
+        new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), d.clone().normalize()),
         new Vector3(r, d.length(), r),
       );
       pipes.push(matrix.clone());
@@ -43987,25 +45522,27 @@ function createFleet(tier, count = 5, readableAccess = false) {
     // Payload frames follow the upper deck, not the sloping outer shoulder.
     // Geometry fitting is a visual construction rule, not a structural load model.
     const missionPayloads = [];
-    const payloadFrames = [], seatPositions = [], seatIndices = [];
+    const payloadFrames = [],
+      seatPositions = [],
+      seatIndices = [];
     const payloadFrame = (x, z, width, length) => {
       const half = length / 2;
       const slope = (deck(x, z + half) - deck(x, z - half)) / length;
-      const rotation = new Quaternion().setFromAxisAngle(
-        new Vector3(1, 0, 0), -Math.atan(slope),
-      );
-      const cosine = Math.cos(Math.atan(slope)), sine = -slope * cosine;
+      const rotation = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.atan(slope));
+      const cosine = Math.cos(Math.atan(slope)),
+        sine = -slope * cosine;
       // Include every hull break in the fit so a case cannot cut through a ridge.
-      const stations = [-half, half, ...profile.map(([pz]) => (pz - z) / cosine)
-        .filter((dz) => dz > -half && dz < half)].sort((a, b) => a - b);
+      const stations = [
+        -half,
+        half,
+        ...profile.map(([pz]) => (pz - z) / cosine).filter((dz) => dz > -half && dz < half),
+      ].sort((a, b) => a - b);
       let base = -Infinity;
       for (const dx of [-width / 2, 0, width / 2])
-        for (const dz of stations)
-          base = Math.max(base, deck(x + dx, z + cosine * dz) + sine * dz);
+        for (const dz of stations) base = Math.max(base, deck(x + dx, z + cosine * dz) + sine * dz);
       base += 3.5;
-      const at = (dx, dy, dz) => new Vector3(
-        x + dx, base + cosine * dy - sine * dz, z + sine * dy + cosine * dz,
-      );
+      const at = (dx, dy, dz) =>
+        new Vector3(x + dx, base + cosine * dy - sine * dz, z + sine * dy + cosine * dz);
       const boxAt = (material, dx, dy, dz, sx, sy, sz) => {
         const p = at(dx, dy, dz);
         add(material, p.x, p.y, p.z, sx, sy, sz, rotation);
@@ -44013,33 +45550,60 @@ function createFleet(tier, count = 5, readableAccess = false) {
       // Two low continuous shoes meet the faceted hull along their whole length.
       // Their upper faces follow the payload and their lower faces follow the deck.
       for (const side of [-1, 1]) {
-        const centre = side * width * 0.32, railHalf = width * 0.075;
+        const centre = side * width * 0.32,
+          railHalf = width * 0.075;
         for (let k = 0; k < stations.length - 1; k++) {
           const points = [];
           for (const dz of [stations[k], stations[k + 1]])
             for (const dx of [centre - railHalf, centre + railHalf]) {
               const top = at(dx, -1, dz);
               points.push(new Vector3(top.x, deck(top.x, top.z) - 0.8, top.z), top);
-              joints.push({kind: "payload-shoe", bottom: deck(top.x, top.z) - 0.8,
-                deck: deck(top.x, top.z), top: top.y, target: top.y});
+              joints.push({
+                kind: "payload-shoe",
+                bottom: deck(top.x, top.z) - 0.8,
+                deck: deck(top.x, top.z),
+                top: top.y,
+                target: top.y,
+              });
             }
           const start = seatPositions.length / 3;
           points.forEach((p) => seatPositions.push(p.x, p.y, p.z));
-          for (const face of [[0,4,6,2],[1,3,7,5],[0,1,5,4],
-            [2,6,7,3],[0,2,3,1],[4,5,7,6]])
-            seatIndices.push(start + face[0], start + face[2], start + face[1],
-              start + face[0], start + face[3], start + face[2]);
+          for (const face of [
+            [0, 4, 6, 2],
+            [1, 3, 7, 5],
+            [0, 1, 5, 4],
+            [2, 6, 7, 3],
+            [0, 2, 3, 1],
+            [4, 5, 7, 6],
+          ])
+            seatIndices.push(
+              start + face[0],
+              start + face[2],
+              start + face[1],
+              start + face[0],
+              start + face[3],
+              start + face[2],
+            );
         }
       }
       const footprint = [];
       for (const dx of [-width / 2, width / 2])
         for (const dz of stations) footprint.push(at(dx, 0, dz).toArray());
-      payloadFrames.push({position: [x, base, z], rotation: rotation.toArray(),
-        size: [width, length], footprint});
-      return {at, boxAt, rotation, base};
+      payloadFrames.push({
+        position: [x, base, z],
+        rotation: rotation.toArray(),
+        size: [width, length],
+        footprint,
+      });
+      return { at, boxAt, rotation, base };
     };
-    const payloadRole = ["heavy-cargo", "crew-transfer", "spares-cassettes",
-      "pressure-modules", "settlement-equipment"][index];
+    const payloadRole = [
+      "heavy-cargo",
+      "crew-transfer",
+      "spares-cassettes",
+      "pressure-modules",
+      "settlement-equipment",
+    ][index];
     const part = (name, geometry, material, x, y, z) => {
       const mesh = new Mesh(geometry, material);
       mesh.name = name;
@@ -44060,16 +45624,25 @@ function createFleet(tier, count = 5, readableAccess = false) {
       for (const side of [-1, 1]) supportBox(side * 74, -366, 44, 12, 74);
     }
     if (carrier) {
-      const length = 334, z = -117, y = -section(z).h - 34;
+      const length = 334,
+        z = -117,
+        y = -section(z).h - 34;
       // The cargo skid has a two-leaf access hatch between its lifting frames.
       // Build the reveal into the shell so the underside stays legible at grazing angles.
-      const positions = [], colors = [], uvs = [];
-      const paint = 0xf2eee5, guard = 0xb1b9b7, recess = 0x455259;
+      const positions = [],
+        colors = [],
+        uvs = [];
+      const paint = 0xf2eee5,
+        guard = 0xb1b9b7,
+        recess = 0x455259;
       const face = (points, hex) => {
         const tint = new Color(hex);
-        const normal = new Vector3().subVectors(points[1], points[0])
+        const normal = new Vector3()
+          .subVectors(points[1], points[0])
           .cross(new Vector3().subVectors(points[2], points[0]));
-        const x = Math.abs(normal.x), ny = Math.abs(normal.y), nz = Math.abs(normal.z);
+        const x = Math.abs(normal.x),
+          ny = Math.abs(normal.y),
+          nz = Math.abs(normal.z);
         for (let k = 1; k + 1 < points.length; k++) {
           for (const p of [points[0], points[k], points[k + 1]]) {
             positions.push(p.x, p.y, p.z);
@@ -44079,8 +45652,14 @@ function createFleet(tier, count = 5, readableAccess = false) {
         }
       };
       const outline = (left, right, low, high, cut) => [
-        [left+cut,low], [right-cut,low], [right,low+cut], [right,high-cut],
-        [right-cut,high], [left+cut,high], [left,high-cut], [left,low+cut],
+        [left + cut, low],
+        [right - cut, low],
+        [right, low + cut],
+        [right, high - cut],
+        [right - cut, high],
+        [left + cut, high],
+        [left, high - cut],
+        [left, low + cut],
       ];
       const walls = (a, b, tint, omit = []) => {
         for (let i = 0; i < a.length; i++) {
@@ -44093,175 +45672,272 @@ function createFleet(tier, count = 5, readableAccess = false) {
       const fastenedFace = (panel, finish, centres, forward = false) => {
         const plane = forward ? panel[0].z : panel[0].y;
         const project = (p) => new Vector2(p.x, forward ? p.y : p.z);
-        const point = (u,v,depth) => forward
-          ? new Vector3(u, v, plane-depth)
-          : new Vector3(u, plane+depth, v);
-        const holes = centres.map(([u,v]) => {
-          const ring = (radius, depth, sides) => Array.from({length:sides}, (_, i) => {
-            const angle = 2*Math.PI*i/sides;
-            return point(u+radius*Math.cos(angle), v+radius*Math.sin(angle), depth);
-          });
-          const bore = ring(2.15,0,12), head = ring(1.65,.46,12);
-          const key = ring(.74,.46,6), floor = ring(.64,1.05,6);
+        const point = (u, v, depth) =>
+          forward ? new Vector3(u, v, plane - depth) : new Vector3(u, plane + depth, v);
+        const holes = centres.map(([u, v]) => {
+          const ring = (radius, depth, sides) =>
+            Array.from({ length: sides }, (_, i) => {
+              const angle = (2 * Math.PI * i) / sides;
+              return point(u + radius * Math.cos(angle), v + radius * Math.sin(angle), depth);
+            });
+          const bore = ring(2.15, 0, 12),
+            head = ring(1.65, 0.46, 12);
+          const key = ring(0.74, 0.46, 6),
+            floor = ring(0.64, 1.05, 6);
           walls(bore, head, 0x869294);
           for (let i = 0; i < key.length; i++) {
-            const j = (i+1)%key.length;
-            face([head[2*i], head[2*i+1], head[2*j], key[j], key[i]], 0xbac1bc);
+            const j = (i + 1) % key.length;
+            face([head[2 * i], head[2 * i + 1], head[2 * j], key[j], key[i]], 0xbac1bc);
           }
           walls(key, floor, 0x788486);
           face(floor, 0x737e80);
           return bore;
         });
         const vertices = panel.concat(...holes);
-        for (const triangle of ShapeUtils.triangulateShape(panel.map(project), holes.map(h => h.map(project))))
-          face(triangle.map(i => vertices[i]), finish);
+        for (const triangle of ShapeUtils.triangulateShape(
+          panel.map(project),
+          holes.map((h) => h.map(project)),
+        ))
+          face(
+            triangle.map((i) => vertices[i]),
+            finish,
+          );
       };
       const sectionAt = (halfWidth, halfHeight, cut, station, offset = 0) =>
-        outline(offset-halfWidth, offset+halfWidth, -halfHeight, halfHeight, cut)
-          .map(([px,py]) => new Vector3(px, py, station));
-      const aft = sectionAt(68, 22, 10, -length/2);
+        outline(offset - halfWidth, offset + halfWidth, -halfHeight, halfHeight, cut).map(
+          ([px, py]) => new Vector3(px, py, station),
+        );
+      const aft = sectionAt(68, 22, 10, -length / 2);
       const aftShoulder = sectionAt(74, 28, 14, -148);
       const foreShoulder = sectionAt(74, 28, 14, 146);
-      const fore = sectionAt(66, 22, 10, length/2);
+      const fore = sectionAt(66, 22, 10, length / 2);
       walls(aft, aftShoulder, guard);
-      walls(aftShoulder, foreShoulder, paint, [0,2]);
+      walls(aftShoulder, foreShoulder, paint, [0, 2]);
       walls(foreShoulder, fore, guard);
       face([...aft].reverse(), guard);
       // An offset recessed coupling cover identifies the forward end.
-      const socket = sectionAt(45, 14, 7, length/2, 9);
-      const socketBack = sectionAt(39, 9, 5, length/2-5, 9);
+      const socket = sectionAt(45, 14, 7, length / 2, 9);
+      const socketBack = sectionAt(39, 9, 5, length / 2 - 5, 9);
       walls(fore, socket, paint);
       walls(socket, socketBack, recess);
-      fastenedFace(socketBack, guard, [[-20,0],[38,0]], true);
+      fastenedFace(
+        socketBack,
+        guard,
+        [
+          [-20, 0],
+          [38, 0],
+        ],
+        true,
+      );
       // A handling pocket in the starboard sill ends before either lifting frame.
-      const sidePanel = (px, outlineYZ) => outlineYZ.map(([py,pz]) => new Vector3(px,py,pz));
+      const sidePanel = (px, outlineYZ) => outlineYZ.map(([py, pz]) => new Vector3(px, py, pz));
       const sill = [aftShoulder[2], aftShoulder[3], foreShoulder[3], foreShoulder[2]];
-      const pocket = sidePanel(74, [[-10,-83],[10,-95],[10,88],[-10,67]]);
-      const pocketBack = sidePanel(68, [[-6,-79],[6,-85],[6,77],[-6,64]]);
+      const pocket = sidePanel(74, [
+        [-10, -83],
+        [10, -95],
+        [10, 88],
+        [-10, 67],
+      ]);
+      const pocketBack = sidePanel(68, [
+        [-6, -79],
+        [6, -85],
+        [6, 77],
+        [-6, 64],
+      ]);
       walls(sill, pocket, paint);
       walls(pocket, pocketBack, recess);
       face(pocketBack, guard);
 
       const belly = (px, pz, py) => new Vector3(px, py, pz);
       const bellyRing = (left, right, low, high, cut, depth) =>
-        outline(left, right, low, high, cut).map(([px,pz]) => belly(px, pz, depth));
-      const skin = bellyRing(-60,60,-148,146,10,-28);
-      const rim = bellyRing(-43,52,-94,127,13,-28);
-      const seal = bellyRing(-38,47,-89,122,10,-21);
-      const cover = bellyRing(-35,44,-86,119,10,-24);
-      for (const [corner, px, pz] of [[0,-60,-148], [2,60,-148], [4,60,146], [6,-60,146]])
-        face([skin[(corner+7)%8], belly(px,pz,-28), skin[corner]], paint);
+        outline(left, right, low, high, cut).map(([px, pz]) => belly(px, pz, depth));
+      const skin = bellyRing(-60, 60, -148, 146, 10, -28);
+      const rim = bellyRing(-43, 52, -94, 127, 13, -28);
+      const seal = bellyRing(-38, 47, -89, 122, 10, -21);
+      const cover = bellyRing(-35, 44, -86, 119, 10, -24);
+      for (const [corner, px, pz] of [
+        [0, -60, -148],
+        [2, 60, -148],
+        [4, 60, 146],
+        [6, -60, 146],
+      ])
+        face([skin[(corner + 7) % 8], belly(px, pz, -28), skin[corner]], paint);
       walls(skin, rim, paint);
       walls(rim, seal, recess);
       walls(seal, cover, guard);
       // Both leaves meet at a dogleg. The folded edges descend into the joint.
       // This is an actual gap with a closed back rather than a line on a flat face.
       const leafRows = (px, joint) => {
-        const corner = Math.max(0, -25-px, px-34);
-        return [[-86+corner,-24], [joint-2,-24], [joint-.7,-20],
-          [joint+.7,-20], [joint+2,-24], [119-corner,-24]]
-          .map(([pz,py]) => belly(px,pz,py));
+        const corner = Math.max(0, -25 - px, px - 34);
+        return [
+          [-86 + corner, -24],
+          [joint - 2, -24],
+          [joint - 0.7, -20],
+          [joint + 0.7, -20],
+          [joint + 2, -24],
+          [119 - corner, -24],
+        ].map(([pz, py]) => belly(px, pz, py));
       };
-      const columns = [[-35,15],[-25,15],[1,15],[22,45],[34,45],[44,45]];
+      const columns = [
+        [-35, 15],
+        [-25, 15],
+        [1, 15],
+        [22, 45],
+        [34, 45],
+        [44, 45],
+      ];
       const finishes = [0xd0d6d3, guard, recess, guard, 0xe7e6dc];
       for (let i = 1; i < columns.length; i++) {
-        const left = leafRows(...columns[i-1]), right = leafRows(...columns[i]);
+        const left = leafRows(...columns[i - 1]),
+          right = leafRows(...columns[i]);
         for (let j = 0; j < finishes.length; j++) {
-          const strip = [left[j], right[j], right[j+1], left[j+1]];
+          const strip = [left[j], right[j], right[j + 1], left[j + 1]];
           if (i === 1 && (j === 0 || j === 4))
             fastenedFace(strip, finishes[j], [[-30, j === 0 ? -55 : 84]]);
           else face(strip, finishes[j]);
         }
       }
-      face(leafRows(...columns[0]).slice(1,5), recess);
-      face(leafRows(...columns.at(-1)).slice(1,5).reverse(), recess);
+      face(leafRows(...columns[0]).slice(1, 5), recess);
+      face(
+        leafRows(...columns.at(-1))
+          .slice(1, 5)
+          .reverse(),
+        recess,
+      );
       // Two tapered lifting dogs bridge the long hatch edge. Their feet meet
       // both the mounting lip and the inset cover, leaving the seal visible.
-      for (const station of [-63,81]) {
-        const foot = bellyRing(30,58,station-7,station+7,3,-23.5);
-        const crown = bellyRing(33,55,station-4,station+4,2,-30.5);
+      for (const station of [-63, 81]) {
+        const foot = bellyRing(30, 58, station - 7, station + 7, 3, -23.5);
+        const crown = bellyRing(33, 55, station - 4, station + 4, 2, -30.5);
         walls(foot, crown, guard);
         face([...foot].reverse(), recess);
-        fastenedFace(crown, 0x959f9e, [[38,station],[50,station]]);
+        fastenedFace(crown, 0x959f9e, [
+          [38, station],
+          [50, station],
+        ]);
       }
       const container = new BufferGeometry();
-      container.setAttribute("position", new Float32BufferAttribute(positions,3));
-      container.setAttribute("color", new Float32BufferAttribute(colors,3));
-      container.setAttribute("uv", new Float32BufferAttribute(uvs,2));
+      container.setAttribute("position", new Float32BufferAttribute(positions, 3));
+      container.setAttribute("color", new Float32BufferAttribute(colors, 3));
+      container.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
       container.computeVertexNormals();
-      part("heavy-ventral-cargo-container", container, armour, 0,y,z);
+      part("heavy-ventral-cargo-container", container, armour, 0, y, z);
       for (const side of [-1, 1]) {
-        add(0,side*79,y+16,z,10,13,length+26);
-        add(1,side*75,y-22,z,7,8,length+9);
-        for (const dz of [-120,120]) {
-          const hull = -section(z+dz).h;
-          add(0,side*79,(hull+y+16)/2,z+dz,12,hull-y-12,17);
-          add(0,side*76,y-3,z+dz,15,47,13);
-          add(7,side*70,y-27,z+dz,20,7,13);
+        add(0, side * 79, y + 16, z, 10, 13, length + 26);
+        add(1, side * 75, y - 22, z, 7, 8, length + 9);
+        for (const dz of [-120, 120]) {
+          const hull = -section(z + dz).h;
+          add(0, side * 79, (hull + y + 16) / 2, z + dz, 12, hull - y - 12, 17);
+          add(0, side * 76, y - 3, z + dz, 15, 47, 13);
+          add(7, side * 70, y - 27, z + dz, 20, 7, 13);
         }
       }
-      add(1,0,y,z-length/2-2,102,26,4);
-      missionPayloads.push({role:payloadRole,position:[0,y,z],size:[148,56,length]});
+      add(1, 0, y, z - length / 2 - 2, 102, 26, 4);
+      missionPayloads.push({ role: payloadRole, position: [0, y, z], size: [148, 56, length] });
     } else if (index === 2) {
-      for (const side of [-1,1]) {
-        for (const station of [-380,-234,-88,58]) {
-          const x=side*(station<0?81:63), w=44, length=88;
-          const frame=payloadFrame(x,station,w+5,length+7), put=frame.boxAt;
-          put(1,0,0,0,w+5,4,length+7);
-          for (const dx of [-19,19]) put(0,dx,4,0,4,6,length+7);
-          put(7,0,6,-length/2,w,6,5);
-          if (side===1 && station===58) continue;
-          put(2,0,19,0,w,32,length);
-          for(const dz of [-30,30]) put(0,0,35,dz,w+1,2.3,3.5);
-          put(1,0,18,length/2+0.4,14,7,1.2);
-          missionPayloads.push({role:payloadRole,position:frame.at(0,19,0).toArray(),size:[w,32,length]});
+      for (const side of [-1, 1]) {
+        for (const station of [-380, -234, -88, 58]) {
+          const x = side * (station < 0 ? 81 : 63),
+            w = 44,
+            length = 88;
+          const frame = payloadFrame(x, station, w + 5, length + 7),
+            put = frame.boxAt;
+          put(1, 0, 0, 0, w + 5, 4, length + 7);
+          for (const dx of [-19, 19]) put(0, dx, 4, 0, 4, 6, length + 7);
+          put(7, 0, 6, -length / 2, w, 6, 5);
+          if (side === 1 && station === 58) continue;
+          put(2, 0, 19, 0, w, 32, length);
+          for (const dz of [-30, 30]) put(0, 0, 35, dz, w + 1, 2.3, 3.5);
+          put(1, 0, 18, length / 2 + 0.4, 14, 7, 1.2);
+          missionPayloads.push({
+            role: payloadRole,
+            position: frame.at(0, 19, 0).toArray(),
+            size: [w, 32, length],
+          });
         }
       }
     } else if (capsule) {
       // One removable pressure vessel sits inside the hewn-out starboard bay.
-      const x=86, y=0, z=-47, radius=45, length=454;
-      const module = part("pressure-module",pressureVesselGeometry(radius,length,tier),ivory,x,y,z);
-      module.userData.moduleCount=1;
-      const fittings=pressureVesselFittings(radius,length,tier);
-      for(const dz of [-144,144]) {
-        const profile=[[44.2,-6],[47,-6],[49,-4],[49,4],[47,6],[44.2,6],[44.2,-6]];
-        const collar=new LatheGeometry(profile.map(([r,d])=>new Vector2(r,d)),tier==="low"?16:32);
-        collar.rotateX(Math.PI/2); collar.translate(0,0,dz); fittings.push(collar);
-        add(1,x,-48,z+dz,56,8,20);
-        for(const side of [-1,1]) add(0,x+side*29,-41,z+dz,8,18,17);
+      const x = 86,
+        y = 0,
+        z = -47,
+        radius = 45,
+        length = 454;
+      const module = part(
+        "pressure-module",
+        pressureVesselGeometry(radius, length, tier),
+        ivory,
+        x,
+        y,
+        z,
+      );
+      module.userData.moduleCount = 1;
+      const fittings = pressureVesselFittings(radius, length, tier);
+      for (const dz of [-144, 144]) {
+        const profile = [
+          [44.2, -6],
+          [47, -6],
+          [49, -4],
+          [49, 4],
+          [47, 6],
+          [44.2, 6],
+          [44.2, -6],
+        ];
+        const collar = new LatheGeometry(
+          profile.map(([r, d]) => new Vector2(r, d)),
+          tier === "low" ? 16 : 32,
+        );
+        collar.rotateX(Math.PI / 2);
+        collar.translate(0, 0, dz);
+        fittings.push(collar);
+        add(1, x, -48, z + dz, 56, 8, 20);
+        for (const side of [-1, 1]) add(0, x + side * 29, -41, z + dz, 8, 18, 17);
       }
-      const face=new CylinderGeometry(25,27,5,tier==="low"?16:32);
-      face.rotateX(Math.PI/2); face.translate(0,0,length/2-1.7); fittings.push(face);
-      const seal=new TorusGeometry(20,1.7,6,tier==="low"?16:32);
-      seal.translate(0,0,length/2+1.2); fittings.push(seal);
-      const clamps=mergedShipDetail(fittings,steel,"pressure-module-welds",1);
-      clamps.position.copy(module.position); root.add(clamps);
-      missionPayloads.push({role:payloadRole,position:[x,y,z],size:[radius*2,radius*2,length]});
+      const face = new CylinderGeometry(25, 27, 5, tier === "low" ? 16 : 32);
+      face.rotateX(Math.PI / 2);
+      face.translate(0, 0, length / 2 - 1.7);
+      fittings.push(face);
+      const seal = new TorusGeometry(20, 1.7, 6, tier === "low" ? 16 : 32);
+      seal.translate(0, 0, length / 2 + 1.2);
+      fittings.push(seal);
+      const clamps = mergedShipDetail(fittings, steel, "pressure-module-welds", 1);
+      clamps.position.copy(module.position);
+      root.add(clamps);
+      missionPayloads.push({
+        role: payloadRole,
+        position: [x, y, z],
+        size: [radius * 2, radius * 2, length],
+      });
     } else if (index === 4) {
       // A single open gantry carries the pump assembly and one lifting beam.
-      const frame=payloadFrame(0,-8,89,396), put=frame.boxAt;
-      put(1,0,1,0,89,6,396);
-      for(const dx of [-39,39]) put(0,dx,6,0,6,8,394);
-      for(const dz of [-165,165]) {
-        for(const dx of [-37,37]) put(0,dx,33,dz,7,61,11);
-        put(0,0,62,dz,81,9,12);
+      const frame = payloadFrame(0, -8, 89, 396),
+        put = frame.boxAt;
+      put(1, 0, 1, 0, 89, 6, 396);
+      for (const dx of [-39, 39]) put(0, dx, 6, 0, 6, 8, 394);
+      for (const dz of [-165, 165]) {
+        for (const dx of [-37, 37]) put(0, dx, 33, dz, 7, 61, 11);
+        put(0, 0, 62, dz, 81, 9, 12);
       }
-      put(0,0,64,0,15,15,354);
-      for(const dz of [-110,110]) {
-        const eye=new TorusGeometry(7,2,6,tier==="low"?12:18);
-        const p=frame.at(0,76,dz);
-        part("skid-hoist-eye",eye,steel,p.x,p.y,p.z).quaternion.copy(frame.rotation);
+      put(0, 0, 64, 0, 15, 15, 354);
+      for (const dz of [-110, 110]) {
+        const eye = new TorusGeometry(7, 2, 6, tier === "low" ? 12 : 18);
+        const p = frame.at(0, 76, dz);
+        part("skid-hoist-eye", eye, steel, p.x, p.y, p.z).quaternion.copy(frame.rotation);
       }
-      put(2,0,27,-110,65,43,95);
-      put(1,34,27,-110,2.4,34,85);
-      for(let j=0;j<9;j++) put(0,36.2,27,-144+j*8.5,4.4,32,2.8);
-      for(const dx of [-20,20]) {
-        beam(frame.at(dx,15,-65).toArray(),frame.at(dx,15,144).toArray(),3);
-        for(const dz of [-63,141]) put(7,dx,15,dz,10,10,7);
+      put(2, 0, 27, -110, 65, 43, 95);
+      put(1, 34, 27, -110, 2.4, 34, 85);
+      for (let j = 0; j < 9; j++) put(0, 36.2, 27, -144 + j * 8.5, 4.4, 32, 2.8);
+      for (const dx of [-20, 20]) {
+        beam(frame.at(dx, 15, -65).toArray(), frame.at(dx, 15, 144).toArray(), 3);
+        for (const dz of [-63, 141]) put(7, dx, 15, dz, 10, 10, 7);
       }
-      put(1,0,15,146,57,20,20);
-      cargoRoof=frame.at(0,78,-105).y;
-      missionPayloads.push({role:payloadRole,position:frame.at(0,32,0).toArray(),size:[89,64,396]});
+      put(1, 0, 15, 146, 57, 20, 20);
+      cargoRoof = frame.at(0, 78, -105).y;
+      missionPayloads.push({
+        role: payloadRole,
+        position: frame.at(0, 32, 0).toArray(),
+        size: [89, 64, 396],
+      });
     }
     if (seatPositions.length) {
       const seats = new BufferGeometry();
@@ -44270,7 +45946,8 @@ function createFleet(tier, count = 5, readableAccess = false) {
       const flat = seats.toNonIndexed();
       seats.dispose();
       flat.computeVertexNormals();
-      const uv = [], p = flat.attributes.position;
+      const uv = [],
+        p = flat.attributes.position;
       for (let i = 0; i < p.count; i++) uv.push(p.getX(i) / 40, p.getZ(i) / 40);
       flat.setAttribute("uv", new Float32BufferAttribute(uv, 2));
       const shoes = new Mesh(flat, steel);
@@ -44285,12 +45962,25 @@ function createFleet(tier, count = 5, readableAccess = false) {
       const bridgeZ = -290;
       const base = Math.min(deck(0, -315), deck(0, -265)) - 1.5;
       const eyeY = deck(0, bridgeZ) + (index === 1 ? 20 : 24);
-      const windowBottom = eyeY - 5, windowTop = eyeY + 5, roof = windowTop + 3.2;
+      const windowBottom = eyeY - 5,
+        windowTop = eyeY + 5,
+        roof = windowTop + 3.2;
       // A shallow V still addresses the bow, while the rear and both flanks are
       // glazed too. The sight plane clears the highest container by nine units.
-      const plan = [[-58,-25],[58,-25],[64,-13],[64,15],[0,37],[-64,15],[-64,-13]];
+      const plan = [
+        [-58, -25],
+        [58, -25],
+        [64, -13],
+        [64, 15],
+        [0, 37],
+        [-64, 15],
+        [-64, -13],
+      ];
       const loft = (name, levels, material, capped = true) => {
-        const positions = [], indices = [], uv = [], n = plan.length;
+        const positions = [],
+          indices = [],
+          uv = [],
+          n = plan.length;
         for (const [height, scale] of levels)
           for (const [px, pz] of plan) {
             positions.push(px * scale, height, bridgeZ + pz * scale);
@@ -44298,140 +45988,177 @@ function createFleet(tier, count = 5, readableAccess = false) {
           }
         for (let level = 0; level < levels.length - 1; level++)
           for (let j = 0; j < n; j++) {
-            const a = level * n + j, b = level * n + (j + 1) % n;
+            const a = level * n + j,
+              b = level * n + ((j + 1) % n);
             indices.push(a, a + n, b, b, a + n, b + n);
           }
         if (capped) {
           const top = (levels.length - 1) * n;
-          for (let j = 1; j < n - 1; j++)
-            indices.push(0, j, j + 1, top, top + j + 1, top + j);
+          for (let j = 1; j < n - 1; j++) indices.push(0, j, j + 1, top, top + j + 1, top + j);
         }
         const geometry = new BufferGeometry();
         geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
         geometry.setAttribute("uv", new Float32BufferAttribute(uv, 2));
         geometry.setIndex(indices);
         const flat = geometry.toNonIndexed();
-        geometry.dispose();flat.computeVertexNormals();
+        geometry.dispose();
+        flat.computeVertexNormals();
         const mesh = new Mesh(flat, material);
-        mesh.name = name;mesh.castShadow = mesh.receiveShadow = true;
-        root.add(mesh);return mesh;
+        mesh.name = name;
+        mesh.castShadow = mesh.receiveShadow = true;
+        root.add(mesh);
+        return mesh;
       };
-      loft("panoramic-bridge-faired-support", [[base, 0.82], [windowBottom - 4, 0.74]], ivory);
-      loft("panoramic-bridge-lower-cowl", [[windowBottom - 4.5, 0.74], [windowBottom, 1]], ivory);
+      loft(
+        "panoramic-bridge-faired-support",
+        [
+          [base, 0.82],
+          [windowBottom - 4, 0.74],
+        ],
+        ivory,
+      );
+      loft(
+        "panoramic-bridge-lower-cowl",
+        [
+          [windowBottom - 4.5, 0.74],
+          [windowBottom, 1],
+        ],
+        ivory,
+      );
       const glazing = new MeshPhysicalMaterial({
-        color: 0x15313e, metalness: 0.2, roughness: 0.14,
-        clearcoat: tier === "low" ? 0 : 1, clearcoatRoughness: 0.08,
+        color: 0x15313e,
+        metalness: 0.2,
+        roughness: 0.14,
+        clearcoat: tier === "low" ? 0 : 1,
+        clearcoatRoughness: 0.08,
       });
       // Closed exterior glass band, with no opaque cabin wall behind it.
       // Opaque shading avoids transmission passes; it represents tinted glass.
-      loft("panoramic-bridge-360-glazing", [[windowBottom - 0.1, 1], [windowTop + 0.1, 0.965]], glazing, false);
-      loft("panoramic-bridge-roof", [[windowTop, 0.98], [roof, 0.92]], ivory);
+      loft(
+        "panoramic-bridge-360-glazing",
+        [
+          [windowBottom - 0.1, 1],
+          [windowTop + 0.1, 0.965],
+        ],
+        glazing,
+        false,
+      );
+      loft(
+        "panoramic-bridge-roof",
+        [
+          [windowTop, 0.98],
+          [roof, 0.92],
+        ],
+        ivory,
+      );
       for (const [px, pz] of plan)
-        beam([px, windowBottom - 0.3, bridgeZ + pz],
-          [px * 0.965, windowTop + 0.3, bridgeZ + pz * 0.965], 0.65);
-      joints.push({kind: "bridge", bottom: base, deck: deck(0, bridgeZ),
-        top: windowBottom - 4, target: windowBottom - 4});
+        beam(
+          [px, windowBottom - 0.3, bridgeZ + pz],
+          [px * 0.965, windowTop + 0.3, bridgeZ + pz * 0.965],
+          0.65,
+        );
+      joints.push({
+        kind: "bridge",
+        bottom: base,
+        deck: deck(0, bridgeZ),
+        top: windowBottom - 4,
+        target: windowBottom - 4,
+      });
       // Communications equipment stays on the aft deck below the sight plane.
-      const mastZ = -410, mastDeck = deck(0, mastZ);
+      const mastZ = -410,
+        mastDeck = deck(0, mastZ);
       beam([0, mastDeck - 0.5, mastZ], [0, mastDeck + 15, mastZ], 1);
-      const dish = new Mesh(
-        new SphereGeometry(7, 12, 6, 0, Math.PI * 2, 0, 0.9), steel,
-      );
+      const dish = new Mesh(new SphereGeometry(7, 12, 6, 0, Math.PI * 2, 0, 0.9), steel);
       dish.rotation.x = Math.PI / 2;
-      dish.position.set(0, mastDeck + 10, mastZ);root.add(dish);
-      bridgeProfile = {base, roof, deck: deck(0, bridgeZ), clearance: windowBottom - 4 - deck(0, bridgeZ),
-        panoramic: true, horizontalCoverageDegrees: 360, eyeY, cargoRoof,
-        sightlineClearance: eyeY - cargoRoof, windowBottom, windowTop, windowFacets: plan.length};
+      dish.position.set(0, mastDeck + 10, mastZ);
+      root.add(dish);
+      bridgeProfile = {
+        base,
+        roof,
+        deck: deck(0, bridgeZ),
+        clearance: windowBottom - 4 - deck(0, bridgeZ),
+        panoramic: true,
+        horizontalCoverageDegrees: 360,
+        eyeY,
+        cargoRoof,
+        sightlineClearance: eyeY - cargoRoof,
+        windowBottom,
+        windowTop,
+        windowFacets: plan.length,
+      };
     } else {
-    // Low observation cabin seated across the sloping deck: no exposed tower.
-    // The broad plinth intersects the hull at both ends and meets the cabin.
-    const bridgeBase = Math.min(deck(0, -315), deck(0, -265)) - 1.5;
-    const bridgeTop = Math.max(deck(0, -315), deck(0, -265)) + 4;
-    const bridgeY = bridgeTop + 8.5,
-      bridgeRoof = bridgeY + 9.5;
-    add(
-      0,
-      0,
-      (bridgeBase + bridgeTop) / 2,
-      -290,
-      108,
-      bridgeTop - bridgeBase,
-      45,
-    );
-    joints.push({
-      kind: "bridge",
-      bottom: bridgeBase,
-      deck: deck(0, -290),
-      top: bridgeTop,
-      target: bridgeY - 9.5,
-    });
-    // Shallow V in plan: the low cabin follows the hull rather than forming a tower.
-    // Glazing is seated just outside the pressure shell, with a narrow structural rim.
-    const cabinPlan = new Shape();
-    cabinPlan.moveTo(-64, -315);
-    cabinPlan.lineTo(64, -315);
-    cabinPlan.lineTo(64, -272);
-    cabinPlan.lineTo(0, -250);
-    cabinPlan.lineTo(-64, -272);
-    cabinPlan.closePath();
-    const cabinGeometry = new ExtrudeGeometry(cabinPlan, {
-      depth: 19,
-      bevelEnabled: false,
-      steps: 1,
-    });
-    cabinGeometry.rotateX(Math.PI / 2);
-    cabinGeometry.translate(0, bridgeRoof, 0);
-    const cabin = new Mesh(cabinGeometry, ivory);
-    cabin.name = "shallow-v-bridge-shell";
-    cabin.castShadow = cabin.receiveShadow = true;
-    root.add(cabin);
-    const glazingMaterial = new MeshPhysicalMaterial({
-      color: 0x15313e,
-      metalness: 0.3,
-      roughness: 0.14,
-      clearcoat: 1,
-      clearcoatRoughness: 0.08,
-    });
-    for (const side of [-1, 1]) {
-      const x0 = side * 1.2,
-        x1 = side * 60;
-      const z0 = -250 + (22 * -Math.abs(x0)) / 64 + 0.25;
-      const z1 = -250 + (22 * -Math.abs(x1)) / 64 + 0.25;
-      const bottom = bridgeRoof - 15.5,
-        top = bridgeRoof - 2.8;
-      const geometry = new BufferGeometry();
-      geometry.setAttribute(
-        "position",
-        new Float32BufferAttribute(
-          [x0, bottom, z0, x1, bottom, z1, x1, top, z1, x0, top, z0],
-          3,
-        ),
-      );
-      geometry.setIndex(side === 1 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]);
-      geometry.setAttribute(
-        "uv",
-        new Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2),
-      );
-      geometry.computeVertexNormals();
-      const pane = new Mesh(geometry, glazingMaterial);
-      pane.name = "v-bridge-forward-glazing";
-      root.add(pane);
-    }
-    beam([-45, bridgeRoof - 1, -290], [-45, bridgeRoof + 14, -290], 1);
-    beam([40, bridgeRoof - 1, -290], [40, bridgeRoof + 13, -290], 1);
-    const dish = new Mesh(
-      new SphereGeometry(7, 12, 6, 0, Math.PI * 2, 0, 0.9),
-      steel,
-    );
-    dish.rotation.x = Math.PI / 2;
-    dish.position.set(40, bridgeRoof + 8, -290);
-    root.add(dish);
-    bridgeProfile = {
-      base: bridgeBase,
-      roof: bridgeRoof,
-      deck: deck(0, -290),
-      clearance: bridgeY - 9.5 - deck(0, -290),
-    };
+      // Low observation cabin seated across the sloping deck: no exposed tower.
+      // The broad plinth intersects the hull at both ends and meets the cabin.
+      const bridgeBase = Math.min(deck(0, -315), deck(0, -265)) - 1.5;
+      const bridgeTop = Math.max(deck(0, -315), deck(0, -265)) + 4;
+      const bridgeY = bridgeTop + 8.5,
+        bridgeRoof = bridgeY + 9.5;
+      add(0, 0, (bridgeBase + bridgeTop) / 2, -290, 108, bridgeTop - bridgeBase, 45);
+      joints.push({
+        kind: "bridge",
+        bottom: bridgeBase,
+        deck: deck(0, -290),
+        top: bridgeTop,
+        target: bridgeY - 9.5,
+      });
+      // Shallow V in plan: the low cabin follows the hull rather than forming a tower.
+      // Glazing is seated just outside the pressure shell, with a narrow structural rim.
+      const cabinPlan = new Shape();
+      cabinPlan.moveTo(-64, -315);
+      cabinPlan.lineTo(64, -315);
+      cabinPlan.lineTo(64, -272);
+      cabinPlan.lineTo(0, -250);
+      cabinPlan.lineTo(-64, -272);
+      cabinPlan.closePath();
+      const cabinGeometry = new ExtrudeGeometry(cabinPlan, {
+        depth: 19,
+        bevelEnabled: false,
+        steps: 1,
+      });
+      cabinGeometry.rotateX(Math.PI / 2);
+      cabinGeometry.translate(0, bridgeRoof, 0);
+      const cabin = new Mesh(cabinGeometry, ivory);
+      cabin.name = "shallow-v-bridge-shell";
+      cabin.castShadow = cabin.receiveShadow = true;
+      root.add(cabin);
+      const glazingMaterial = new MeshPhysicalMaterial({
+        color: 0x15313e,
+        metalness: 0.3,
+        roughness: 0.14,
+        clearcoat: 1,
+        clearcoatRoughness: 0.08,
+      });
+      for (const side of [-1, 1]) {
+        const x0 = side * 1.2,
+          x1 = side * 60;
+        const z0 = -250 + (22 * -Math.abs(x0)) / 64 + 0.25;
+        const z1 = -250 + (22 * -Math.abs(x1)) / 64 + 0.25;
+        const bottom = bridgeRoof - 15.5,
+          top = bridgeRoof - 2.8;
+        const geometry = new BufferGeometry();
+        geometry.setAttribute(
+          "position",
+          new Float32BufferAttribute([x0, bottom, z0, x1, bottom, z1, x1, top, z1, x0, top, z0], 3),
+        );
+        geometry.setIndex(side === 1 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]);
+        geometry.setAttribute("uv", new Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
+        geometry.computeVertexNormals();
+        const pane = new Mesh(geometry, glazingMaterial);
+        pane.name = "v-bridge-forward-glazing";
+        root.add(pane);
+      }
+      beam([-45, bridgeRoof - 1, -290], [-45, bridgeRoof + 14, -290], 1);
+      beam([40, bridgeRoof - 1, -290], [40, bridgeRoof + 13, -290], 1);
+      const dish = new Mesh(new SphereGeometry(7, 12, 6, 0, Math.PI * 2, 0, 0.9), steel);
+      dish.rotation.x = Math.PI / 2;
+      dish.position.set(40, bridgeRoof + 8, -290);
+      root.add(dish);
+      bridgeProfile = {
+        base: bridgeBase,
+        roof: bridgeRoof,
+        deck: deck(0, -290),
+        clearance: bridgeY - 9.5 - deck(0, -290),
+      };
     }
     // Two recessed maintenance corridors follow the changing hull section.
     // Cross-bracing is tied to the deck slope, never randomly scattered greeble.
@@ -44439,8 +46166,7 @@ function createFleet(tier, count = 5, readableAccess = false) {
       for (let j = 0; j < 8; j++) {
         const z = -90 + j * 64;
         const k = profile.findIndex(
-          (v, i) =>
-            i < profile.length - 1 && z >= v[0] && z < profile[i + 1][0],
+          (v, i) => i < profile.length - 1 && z >= v[0] && z < profile[i + 1][0],
         );
         const a = profile[k],
           b = profile[k + 1],
@@ -44448,24 +46174,12 @@ function createFleet(tier, count = 5, readableAccess = false) {
         const h = MathUtils.lerp(a[2], b[2], t),
           w = MathUtils.lerp(a[1], b[1], t);
         const slope = Math.atan2(b[2] - a[2], b[0] - a[0]);
-        const q = new Quaternion().setFromAxisAngle(
-          new Vector3(1, 0, 0),
-          -slope,
-        );
+        const q = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -slope);
         const x = side * w * 0.43;
         add(1, x, h + 0.4, z, Math.max(7, w * 0.13), 1.2, 57, q);
         add(0, x, h + 1.3, z, 2, 1.3, 51, q);
         for (const dz of [-20, 20])
-          add(
-            2,
-            x,
-            h + 2 - dz * Math.sin(-slope),
-            z + dz,
-            Math.max(8, w * 0.14),
-            1.2,
-            2,
-            q,
-          );
+          add(2, x, h + 2 - dz * Math.sin(-slope), z + dz, Math.max(8, w * 0.14), 1.2, 2, q);
       }
     // Underbody service covers seat against the local lower hull.
     for (const side of [-1, 1])
@@ -44474,10 +46188,7 @@ function createFleet(tier, count = 5, readableAccess = false) {
           x = side * Math.min(70, section(z).w * 0.5),
           h = section(z).h;
         const slope = (section(z + 1).h - section(z - 1).h) / 2;
-        const q = new Quaternion().setFromAxisAngle(
-          new Vector3(1, 0, 0),
-          Math.atan(slope),
-        );
+        const q = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.atan(slope));
         add(1, x, -h - 1.3, z, 47, 3.8, 49, q);
         add(2, x, -h - 3.1, z, 41, 1.4, 43, q);
         for (const dx of [-17, 17])
@@ -44498,22 +46209,17 @@ function createFleet(tier, count = 5, readableAccess = false) {
     hatchFrame.name = "integrated-docking-seat";
     hatchFrame.position.set(0, hatchY, hatchZ);
     hatchFrame.rotation.x = Math.atan(slope);
-    const seat = new Mesh(
-      new CylinderGeometry(23, 23, 2.2, tier === "low" ? 24 : 40),
-      steel,
-    );
+    const seat = new Mesh(new CylinderGeometry(23, 23, 2.2, tier === "low" ? 24 : 40), steel);
     seat.position.y = -1.5;
     hatchFrame.add(seat);
-    const hatch = new Mesh(
-      new CylinderGeometry(17, 17, 2.5, tier === "low" ? 24 : 40),
-      dark,
-    );
+    const hatch = new Mesh(new CylinderGeometry(17, 17, 2.5, tier === "low" ? 24 : 40), dark);
     hatch.position.y = -3;
     hatchFrame.add(hatch);
     // A satin finish broadens the reflection around the dark pressure seal.
-    const collarFinish = carrier && readableAccess
-      ? Object.assign(steel.clone(), { roughness: 0.45, metalness: 0.62 })
-      : steel;
+    const collarFinish =
+      carrier && readableAccess
+        ? Object.assign(steel.clone(), { roughness: 0.45, metalness: 0.62 })
+        : steel;
     const collar = new Mesh(
       new TorusGeometry(19.2, 1.3, 6, tier === "low" ? 24 : 40),
       collarFinish,
@@ -44534,19 +46240,13 @@ function createFleet(tier, count = 5, readableAccess = false) {
     locks.computeBoundingSphere();
     hatchFrame.add(locks);
     // A closed pressure door sits behind the docking seal; no empty black aperture.
-    const door = new Mesh(
-      new CylinderGeometry(15.6, 15.6, 0.9, tier === "low" ? 24 : 40),
-      ivory,
-    );
+    const door = new Mesh(new CylinderGeometry(15.6, 15.6, 0.9, tier === "low" ? 24 : 40), ivory);
     door.position.y = -4.4;
     door.castShadow = door.receiveShadow = true;
     door.name = "recessed-docking-pressure-door";
     hatchFrame.add(door);
-    const doorMetal = [
-      new BoxGeometry(19, 1.1, 2.2).translate(0, -5.15, 0),
-    ];
-    for (const x of [-12, 12])
-      doorMetal.push(new BoxGeometry(2.4, 1.3, 6).translate(x, -4.95, 0));
+    const doorMetal = [new BoxGeometry(19, 1.1, 2.2).translate(0, -5.15, 0)];
+    for (const x of [-12, 12]) doorMetal.push(new BoxGeometry(2.4, 1.3, 6).translate(x, -4.95, 0));
     hatchFrame.add(mergedShipDetail(doorMetal, steel, "docking-door-locks", 4));
     root.add(hatchFrame);
     if (index === 1) {
@@ -44554,55 +46254,66 @@ function createFleet(tier, count = 5, readableAccess = false) {
       // cylinder against a vertical plane. The common ventral service hatch stays accessible.
       const crewDock = hatchFrame.clone();
       crewDock.name = "H-01-crew-transfer-port";
-      const station = -22, width = section(station).w;
+      const station = -22,
+        width = section(station).w;
       const taper = (section(station + 1).w - section(station - 1).w) / 2;
       const normal = new Vector3(1, 0, -taper).normalize();
       crewDock.quaternion.setFromUnitVectors(new Vector3(0, -1, 0), normal);
       crewDock.position.set(width - 1, 0, station);
       crewDock.scale.setScalar(1.22);
-            // M4 water wall (2026-12-09): the crew decks between the radiator roots and
-            // the ACCESS marking sit behind a quilted water jacket on both side walls,
-            // standing proud of the hull plates (which sit 1.2 units out).
-            {
-              const zs = [-205, -189.5, -174, -158.5, -143, -127.5, -112];
-              const rows = 3, per = tier === "low" ? 3 : 5, pos = [], uvs = [], index = [];
-              for (const side of [-1, 1])
-                for (let c = 0; c < zs.length - 1; c++)
-                  for (let r = 0; r < rows; r++) {
-                    const base = pos.length / 3;
-                    for (let j = 0; j <= per; j++)
-                      for (let i = 0; i <= per; i++) {
-                        const u = i / per, t = j / per;
-                        const z = MathUtils.lerp(zs[c] + 0.6, zs[c + 1] - 0.6, u);
-                        const v = 0.05 + (0.9 * (r + MathUtils.lerp(0.04, 0.96, t))) / rows;
-                        const { w, h } = section(z), dw = section(z + 0.5).w - section(z - 0.5).w;
-                        const n = new Vector3(side, 0, -dw).normalize();
-                        const lift = 1.35 + 1.0 * Math.sin(Math.PI * u) * Math.sin(Math.PI * t);
-                        const px = side * w + n.x * lift, py = MathUtils.lerp(0.42 * h, -0.45 * h, v), pz = z + n.z * lift;
-                        pos.push(px, py, pz);
-                        uvs.push(pz / 40, py / 40);
-                      }
-                    for (let j = 0; j < per; j++)
-                      for (let i = 0; i < per; i++) {
-                        const a = base + j * (per + 1) + i, b = a + per + 1;
-                        if (side > 0) index.push(a, a + 1, b, a + 1, b + 1, b);
-                        else index.push(a, b, a + 1, a + 1, b, b + 1);
-                      }
-                  }
-              const g = new BufferGeometry();
-              g.setAttribute("position", new Float32BufferAttribute(pos, 3));
-              g.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
-              g.setIndex(index);
-              g.computeVertexNormals();
-              const jacket = new Mesh(g, ivory);
-              jacket.name = "crew-deck-water-wall";
-              jacket.castShadow = jacket.receiveShadow = true;
-              root.add(jacket);
+      // M4 water wall (2026-12-09): the crew decks between the radiator roots and
+      // the ACCESS marking sit behind a quilted water jacket on both side walls,
+      // standing proud of the hull plates (which sit 1.2 units out).
+      {
+        const zs = [-205, -189.5, -174, -158.5, -143, -127.5, -112];
+        const rows = 3,
+          per = tier === "low" ? 3 : 5,
+          pos = [],
+          uvs = [],
+          index = [];
+        for (const side of [-1, 1])
+          for (let c = 0; c < zs.length - 1; c++)
+            for (let r = 0; r < rows; r++) {
+              const base = pos.length / 3;
+              for (let j = 0; j <= per; j++)
+                for (let i = 0; i <= per; i++) {
+                  const u = i / per,
+                    t = j / per;
+                  const z = MathUtils.lerp(zs[c] + 0.6, zs[c + 1] - 0.6, u);
+                  const v = 0.05 + (0.9 * (r + MathUtils.lerp(0.04, 0.96, t))) / rows;
+                  const { w, h } = section(z),
+                    dw = section(z + 0.5).w - section(z - 0.5).w;
+                  const n = new Vector3(side, 0, -dw).normalize();
+                  const lift = 1.35 + 1.0 * Math.sin(Math.PI * u) * Math.sin(Math.PI * t);
+                  const px = side * w + n.x * lift,
+                    py = MathUtils.lerp(0.42 * h, -0.45 * h, v),
+                    pz = z + n.z * lift;
+                  pos.push(px, py, pz);
+                  uvs.push(pz / 40, py / 40);
+                }
+              for (let j = 0; j < per; j++)
+                for (let i = 0; i < per; i++) {
+                  const a = base + j * (per + 1) + i,
+                    b = a + per + 1;
+                  if (side > 0) index.push(a, a + 1, b, a + 1, b + 1, b);
+                  else index.push(a, b, a + 1, a + 1, b, b + 1);
+                }
             }
+        const g = new BufferGeometry();
+        g.setAttribute("position", new Float32BufferAttribute(pos, 3));
+        g.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
+        g.setIndex(index);
+        g.computeVertexNormals();
+        const jacket = new Mesh(g, ivory);
+        jacket.name = "crew-deck-water-wall";
+        jacket.castShadow = jacket.receiveShadow = true;
+        root.add(jacket);
+      }
       root.add(crewDock);
     }
     const deployables = [];
-    const radiatorZ = index === 0 ? -287 : index === 1 ? -271 : -335, radiatorLength = 235;
+    const radiatorZ = index === 0 ? -287 : index === 1 ? -271 : -335,
+      radiatorLength = 235;
     for (const side of [-1, 1]) {
       const rootWidth = Math.max(section(-435).w, section(-335).w, section(-235).w) + 14;
       const position = new Vector3(side * rootWidth, 4, radiatorZ);
@@ -44631,16 +46342,21 @@ function createFleet(tier, count = 5, readableAccess = false) {
         }),
       );
     }
-    const [aftZ,aftWidth,aftHeight] = profile[0];
-    root.userData.engineOutlets = buildStern(root,index,ring(aftWidth,aftHeight),aftZ);
+    const [aftZ, aftWidth, aftHeight] = profile[0];
+    root.userData.engineOutlets = buildStern(root, index, ring(aftWidth, aftHeight), aftZ);
     const jetProfile = carrier ? "carrier" : capsule ? "capsule" : "escort";
     // The jets aim laterally. Reserve the full radial envelope of a released
     // puff aft of the hinge sweep, including a small lip clearance.
     const aftJetZ = radiatorZ - radiatorLength / 2 - ATTITUDE_PROFILES[jetProfile].width - 2.5;
-    const jets = createAttitudeJets(root, tier, [
-      [310, section(310).w - 0.7],
-      [aftJetZ, section(aftJetZ).w - 0.7],
-    ], jetProfile);
+    const jets = createAttitudeJets(
+      root,
+      tier,
+      [
+        [310, section(310).w - 0.7],
+        [aftJetZ, section(aftJetZ).w - 0.7],
+      ],
+      jetProfile,
+    );
     const geometry = mergeGeometries(meshParts);
     meshParts.forEach((g) => g.dispose());
     const body = new Mesh(geometry, armour);
@@ -44666,11 +46382,7 @@ function createFleet(tier, count = 5, readableAccess = false) {
     });
     fineInstances.forEach((list, i) => {
       if (!list.length) return;
-      const mesh = new InstancedMesh(
-        unitBox,
-        materialList[i],
-        list.length,
-      );
+      const mesh = new InstancedMesh(unitBox, materialList[i], list.length);
       list.forEach((m, j) => mesh.setMatrixAt(j, m));
       mesh.castShadow = mesh.receiveShadow = i !== 3 && i !== bayLightMaterial;
       mesh.computeBoundingSphere();
@@ -44689,10 +46401,7 @@ function createFleet(tier, count = 5, readableAccess = false) {
       serviceBays,
       accessHatches,
       panels: meshParts.length,
-      instances: [...instances, ...fineInstances].reduce(
-        (n, v) => n + v.length,
-        0,
-      ),
+      instances: [...instances, ...fineInstances].reduce((n, v) => n + v.length, 0),
       jets,
       kind: carrier ? "carrier" : capsule ? "habitat" : "migration",
       payloadRole,
@@ -44719,15 +46428,15 @@ function addCruciformTail(ship, tier2) {
   const skin = shipMaterial("titanium", tier2, {
     color: 8556698,
     roughness: 0.64,
-    metalness: 0.58
+    metalness: 0.58,
   });
   const edge = shipMaterial("white", tier2, {
     color: 11186353,
-    roughness: 0.76
+    roughness: 0.76,
   });
   const root = shipMaterial("steel", tier2, {
     color: 5792620,
-    roughness: 0.56
+    roughness: 0.56,
   });
   const insulation = shipMaterial("thermal", tier2, { color: 3160126 });
   const definitions = [
@@ -44738,9 +46447,9 @@ function addCruciformTail(ship, tier2) {
         [0, 65, -346],
         [0, 235, -414],
         [0, 235, -467],
-        [0, 65, -471]
+        [0, 65, -471],
       ],
-      normal: [1, 0, 0]
+      normal: [1, 0, 0],
     },
     {
       id: "port",
@@ -44749,9 +46458,9 @@ function addCruciformTail(ship, tier2) {
         [-183, 0, -330],
         [-247, 0, -354],
         [-247, 0, -386],
-        [-183, 0, -394]
+        [-183, 0, -394],
       ],
-      normal: [0, 1, 0]
+      normal: [0, 1, 0],
     },
     {
       id: "starboard",
@@ -44760,9 +46469,9 @@ function addCruciformTail(ship, tier2) {
         [183, 0, -330],
         [247, 0, -354],
         [247, 0, -386],
-        [183, 0, -394]
+        [183, 0, -394],
       ],
-      normal: [0, 1, 0]
+      normal: [0, 1, 0],
     },
     {
       id: "ventral",
@@ -44771,65 +46480,60 @@ function addCruciformTail(ship, tier2) {
         [0, -55, -385],
         [0, -79, -410],
         [0, -79, -445],
-        [0, -55, -453]
+        [0, -55, -453],
       ],
-      normal: [1, 0, 0]
-    }
+      normal: [1, 0, 0],
+    },
   ];
   const size = 0.5;
-  const mounts = [], fittings = [], seals = [], edgeCaps = [];
+  const mounts = [],
+    fittings = [],
+    seals = [],
+    edgeCaps = [];
   const paint2 = markingBatch(tail, tier2);
   const radialSegments = { high: 12, mid: 8, low: 6 }[tier2];
-  const block2 = (parts, dimensions, position) => parts.push(new BoxGeometry(...dimensions).translate(...position));
+  const block2 = (parts, dimensions, position) =>
+    parts.push(new BoxGeometry(...dimensions).translate(...position));
   const brace = (from, to, radius) => {
     const delta = to.clone().sub(from);
-    const tube = new CylinderGeometry(
-      radius,
-      radius,
-      delta.length(),
-      radialSegments
-    );
+    const tube = new CylinderGeometry(radius, radius, delta.length(), radialSegments);
     tube.applyQuaternion(
-      new Quaternion().setFromUnitVectors(
-        new Vector3(0, 1, 0),
-        delta.normalize()
-      )
+      new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), delta.normalize()),
     );
     tube.translate(...from.clone().add(to).multiplyScalar(0.5).toArray());
     fittings.push(tube);
   };
   for (const d of definitions) {
-    const anchor = new Vector3(...d.corners[0]).add(new Vector3(...d.corners[3])).multiplyScalar(0.5);
-    d.corners = d.corners.map(
-      (p) => new Vector3(...p).sub(anchor).multiplyScalar(size).add(anchor).toArray()
+    const anchor = new Vector3(...d.corners[0])
+      .add(new Vector3(...d.corners[3]))
+      .multiplyScalar(0.5);
+    d.corners = d.corners.map((p) =>
+      new Vector3(...p).sub(anchor).multiplyScalar(size).add(anchor).toArray(),
     );
-    const n = new Vector3(...d.normal), corners = d.corners.map((p) => new Vector3(...p));
+    const n = new Vector3(...d.normal),
+      corners = d.corners.map((p) => new Vector3(...p));
     if (corners[1].clone().sub(corners[0]).cross(corners[3].clone().sub(corners[0])).dot(n) < 0)
       corners.reverse();
     const geometry = fabricatedPanel(
       corners.map((p) => p.clone().addScaledVector(n, -3 * size)),
       6 * size,
-      1.05 * size
+      1.05 * size,
     );
     const span = d.span * size;
-    const radiusAt = (p) => d.normal[0] ? Math.abs(p.y - anchor.y) : Math.abs(p.x - anchor.x);
+    const radiusAt = (p) => (d.normal[0] ? Math.abs(p.y - anchor.y) : Math.abs(p.x - anchor.x));
     const halfThickness = (p) => MathUtils.lerp(3.5, 1, Math.min(1, radiusAt(p) / span));
-    const point = new Vector3(), positions = geometry.attributes.position;
+    const point = new Vector3(),
+      positions = geometry.attributes.position;
     for (let i = 0; i < positions.count; i++) {
       point.fromBufferAttribute(positions, i);
-      point.addScaledVector(
-        n,
-        point.dot(n) * (halfThickness(point) / (3 * size) - 1)
-      );
+      point.addScaledVector(n, point.dot(n) * (halfThickness(point) / (3 * size) - 1));
       positions.setXYZ(i, point.x, point.y, point.z);
     }
     geometry.computeVertexNormals();
-    const uv = [], pos = geometry.attributes.position;
+    const uv = [],
+      pos = geometry.attributes.position;
     for (let i = 0; i < pos.count; i++)
-      uv.push(
-        (d.normal[0] ? pos.getY(i) : pos.getX(i)) * 0.025,
-        pos.getZ(i) * 0.045
-      );
+      uv.push((d.normal[0] ? pos.getY(i) : pos.getX(i)) * 0.025, pos.getZ(i) * 0.045);
     geometry.setAttribute("uv", new Float32BufferAttribute(uv, 2));
     const fin = new Mesh(geometry, skin);
     fin.name = `tail-fin-${d.id}`;
@@ -44837,18 +46541,18 @@ function addCruciformTail(ship, tier2) {
     fin.userData = {
       blueprintPart: 3,
       span,
-      role: d.id === "dorsal" ? "sensor-support" : d.id === "ventral" ? "service-keel" : "rcs-support"
+      role:
+        d.id === "dorsal" ? "sensor-support" : d.id === "ventral" ? "service-keel" : "rcs-support",
     };
     tail.add(fin);
-    const a = new Vector3(...d.corners[0]), b = new Vector3(...d.corners[1]);
-    const aft = new Vector3(0, 0, -1.7 * size), caps = [];
+    const a = new Vector3(...d.corners[0]),
+      b = new Vector3(...d.corners[1]);
+    const aft = new Vector3(0, 0, -1.7 * size),
+      caps = [];
     for (const face of [-1, 1]) {
-      const points = [
-        a.clone(),
-        b.clone(),
-        b.clone().add(aft),
-        a.clone().add(aft)
-      ].map((p) => p.addScaledVector(n, face * (halfThickness(p) + 0.035)));
+      const points = [a.clone(), b.clone(), b.clone().add(aft), a.clone().add(aft)].map((p) =>
+        p.addScaledVector(n, face * (halfThickness(p) + 0.035)),
+      );
       const cross = points[1].clone().sub(points[0]).cross(points[3].clone().sub(points[0]));
       if (cross.dot(n) * face < 0) points.reverse();
       caps.push(fabricatedPanel(points, 0.12 * size, 0.025 * size));
@@ -44868,22 +46572,19 @@ function addCruciformTail(ship, tier2) {
       }
     }
     for (const face of [-1, 1]) {
-      const vertical = d.normal[0] === 1, side = d.id === "port" ? -1 : 1;
+      const vertical = d.normal[0] === 1,
+        side = d.id === "port" ? -1 : 1;
       const centre = vertical ? [0, d.id === "dorsal" ? 124 : -66, -425] : [side * 215, 0, -368];
-      const right = vertical ? [0, 0, -face] : [1, 0, 0], up = vertical ? [0, 1, 0] : [0, 0, -face];
-      const scaledCentre = new Vector3(...centre).sub(anchor).multiplyScalar(size).add(anchor).toArray();
-      const width = (d.id === "dorsal" ? 32 : d.id === "ventral" ? 22 : 23) * size, height = (d.id === "dorsal" ? 5 : 3) * size;
-      paint2.project(
-        "TR-X06",
-        [fin],
-        scaledCentre,
-        right,
-        up,
-        width,
-        height,
-        false,
-        0.055
-      );
+      const right = vertical ? [0, 0, -face] : [1, 0, 0],
+        up = vertical ? [0, 1, 0] : [0, 0, -face];
+      const scaledCentre = new Vector3(...centre)
+        .sub(anchor)
+        .multiplyScalar(size)
+        .add(anchor)
+        .toArray();
+      const width = (d.id === "dorsal" ? 32 : d.id === "ventral" ? 22 : 23) * size,
+        height = (d.id === "dorsal" ? 5 : 3) * size;
+      paint2.project("TR-X06", [fin], scaledCentre, right, up, width, height, false, 0.055);
       const sub = scaledCentre.map((v, i) => v - up[i] * (height + 2 * size));
       paint2.project(
         vertical ? "TAIL / 06" : "RCS / KEEP CLEAR",
@@ -44894,24 +46595,16 @@ function addCruciformTail(ship, tier2) {
         width * 0.78,
         height * 0.62,
         false,
-        0.055
+        0.055,
       );
     }
   }
   paint2.finish();
   tail.add(mergedShipDetail(edgeCaps, edge, "tail-edge-strips", 3));
   mounts.push(new BoxGeometry(13, 7, 64).translate(0, 64, -409));
-  mounts.push(
-    new BoxGeometry(12 * size, 7 * size, 68 * size).translate(
-      0,
-      -54.5,
-      -419
-    )
-  );
+  mounts.push(new BoxGeometry(12 * size, 7 * size, 68 * size).translate(0, -54.5, -419));
   for (const side of [-1, 1])
-    mounts.push(
-      new BoxGeometry(10, 10, 33).translate(side * 181, 0, -362)
-    );
+    mounts.push(new BoxGeometry(10, 10, 33).translate(side * 181, 0, -362));
   for (const side of [-1, 1]) {
     block2(fittings, [6, 8, 14], [side * 213, 0, TAIL_RCS_STATION[0]]);
     block2(seals, [1.3, 9, 15], [side * 209.5, 0, TAIL_RCS_STATION[0]]);
@@ -44928,16 +46621,8 @@ function addCruciformTail(ship, tier2) {
   block2(seals, [13.6, 1.1, 60], [0, 67, -409]);
   if (tier2 !== "low")
     for (const x of [-5, 5])
-      for (const z of [-434, -409, -384])
-        block2(fittings, [1.4, 1.2, 1.4], [x, 68, z]);
-  tail.add(
-    mergedShipDetail(
-      [...mounts, ...fittings],
-      root,
-      "tail-load-path-and-equipment",
-      3
-    )
-  );
+      for (const z of [-434, -409, -384]) block2(fittings, [1.4, 1.2, 1.4], [x, 68, z]);
+  tail.add(mergedShipDetail([...mounts, ...fittings], root, "tail-load-path-and-equipment", 3));
   tail.add(mergedShipDetail(seals, insulation, "tail-thermal-breaks", 3));
   return tail;
 }
@@ -44948,20 +46633,22 @@ function modulePaint(tier2) {
   if (materials.has(tier2)) return materials.get(tier2);
   let map = null;
   if (typeof document !== "undefined") {
-    const canvas = document.createElement("canvas"), scale = tier2 === "low" ? 1 : 2;
+    const canvas = document.createElement("canvas"),
+      scale = tier2 === "low" ? 1 : 2;
     canvas.width = 512 * scale;
     canvas.height = 512 * scale;
     const c = canvas.getContext("2d");
     c.scale(scale, scale);
     for (let i = 0; i < 48; i++) {
-      const x = i % 8 * 64, y = Math.floor(i / 8) * 64;
+      const x = (i % 8) * 64,
+        y = Math.floor(i / 8) * 64;
       c.fillStyle = "#202a31";
       c.fillRect(x + 3, y + 13, 58, 38);
       c.fillStyle = "#f1f3f2";
       c.textAlign = "center";
       c.textBaseline = "middle";
       c.font = "700 13.5px Arial, sans-serif";
-      c.fillText(`${i < 24 ? "A" : "B"}${String(i % 24 + 1).padStart(2, "0")}`, x + 32, y + 33);
+      c.fillText(`${i < 24 ? "A" : "B"}${String((i % 24) + 1).padStart(2, "0")}`, x + 32, y + 33);
     }
     map = new CanvasTexture(canvas);
     map.colorSpace = SRGBColorSpace;
@@ -44976,7 +46663,7 @@ function modulePaint(tier2) {
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1
+    polygonOffsetUnits: -1,
   });
   material.name = "ring-module-stencil-paint";
   material.userData.vehicleMarking = true;
@@ -44984,21 +46671,45 @@ function modulePaint(tier2) {
   return material;
 }
 function markRingModules(ship, tier2) {
-  const count = tier2 === "low" ? 16 : 24, meshes = [];
+  const count = tier2 === "low" ? 16 : 24,
+    meshes = [];
   for (const [ring, z] of HABITAT_RING_Z.entries()) {
-    const positions = [], normals = [], uvs = [], labels = [];
+    const positions = [],
+      normals = [],
+      uvs = [],
+      labels = [];
     for (let j = 0; j < count; j++) {
-      const a = j / count * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a), index = ring * 24 + j;
+      const a = (j / count) * Math.PI * 2,
+        ca = Math.cos(a),
+        sa = Math.sin(a),
+        index = ring * 24 + j;
       const label = `${ring ? "B" : "A"}${String(j + 1).padStart(2, "0")}`;
       for (const face of [1, -1]) {
-        const centre = new Vector3(ca * 164.8 * HABITAT_RING_SCALE[ring], sa * 164.8 * HABITAT_RING_SCALE[ring], z + face * 17.57);
-        const right = new Vector3(sa * face, -ca * face, 0), up = new Vector3(ca, sa, 0);
-        const corners = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];
+        const centre = new Vector3(
+          ca * 164.8 * HABITAT_RING_SCALE[ring],
+          sa * 164.8 * HABITAT_RING_SCALE[ring],
+          z + face * 17.57,
+        );
+        const right = new Vector3(sa * face, -ca * face, 0),
+          up = new Vector3(ca, sa, 0);
+        const corners = [
+          [-0.5, -0.5],
+          [0.5, -0.5],
+          [0.5, 0.5],
+          [-0.5, 0.5],
+        ];
         for (const i of [0, 1, 2, 0, 2, 3]) {
-          const [x, y] = corners[i], p = centre.clone().addScaledVector(right, x * 12).addScaledVector(up, y * 6);
+          const [x, y] = corners[i],
+            p = centre
+              .clone()
+              .addScaledVector(right, x * 12)
+              .addScaledVector(up, y * 6);
           positions.push(p.x, p.y, p.z);
           normals.push(0, 0, face);
-          uvs.push((index % 8 * 64 + (x + 0.5) * 64) / 512, 1 - (Math.floor(index / 8) * 64 + (1 - (y + 0.5)) * 64) / 512);
+          uvs.push(
+            ((index % 8) * 64 + (x + 0.5) * 64) / 512,
+            1 - (Math.floor(index / 8) * 64 + (1 - (y + 0.5)) * 64) / 512,
+          );
         }
         labels.push(label);
       }
@@ -45011,7 +46722,13 @@ function markRingModules(ship, tier2) {
     const mesh = new Mesh(geometry, modulePaint(tier2));
     mesh.name = "ring-module-numbers";
     mesh.receiveShadow = true;
-    mesh.userData = { vehicleMarking: true, blueprintOmit: true, flightHardware: true, labels, moduleCount: count };
+    mesh.userData = {
+      vehicleMarking: true,
+      blueprintOmit: true,
+      flightHardware: true,
+      labels,
+      moduleCount: count,
+    };
     (ship.userData.habitatRings?.[ring] || ship).add(mesh);
     meshes.push(mesh);
   }
@@ -45023,10 +46740,7 @@ function createReferenceArk(tier, readableAccess = false) {
   const detail = { high: 64, mid: 40, low: 24 }[tier];
   // Narrow edge highlights reveal structure during the close ring passage.
   // Low retains the silhouette while omitting bevel tessellation.
-  const box =
-    tier === "low"
-      ? new BoxGeometry(1, 1, 1)
-      : new RoundedBoxGeometry(1, 1, 1, 1, 0.025);
+  const box = tier === "low" ? new BoxGeometry(1, 1, 1) : new RoundedBoxGeometry(1, 1, 1, 1, 0.025);
   const radial = tier === "high" ? 24 : tier === "mid" ? 16 : 12;
   const mats = [
     shipMaterial("white", tier, { color: 0xf1e8d8 }),
@@ -45056,11 +46770,7 @@ function createReferenceArk(tier, readableAccess = false) {
       partParent = ship;
     const habitatRings = [];
     function block(mat, x, y, z, w, h, d, q) {
-      matrix.compose(
-        new Vector3(x, y, z),
-        q || new Quaternion(),
-        new Vector3(w, h, d),
-      );
+      matrix.compose(new Vector3(x, y, z), q || new Quaternion(), new Vector3(w, h, d));
       batches[mat].push(matrix.clone());
       batchOwners[mat].push(partParent);
       batchParts[mat].push(blueprintPart);
@@ -45076,10 +46786,7 @@ function createReferenceArk(tier, readableAccess = false) {
         r,
         delta.length(),
         r,
-        new Quaternion().setFromUnitVectors(
-          new Vector3(0, 1, 0),
-          delta.normalize(),
-        ),
+        new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), delta.normalize()),
       );
     }
     function mesh(geo, mat, x, y, z) {
@@ -45094,19 +46801,31 @@ function createReferenceArk(tier, readableAccess = false) {
     // A fixed open box truss passes through both rotating journals.
     // The axial spine terminates at the mounting flange, clear of the nozzle bore.
     block(1, 0, 0, 9, 18, 14, 952);
-    for(const side of [-1,1]) {
-      for(const level of [-1,1]) beam([side*28,level*25,-453],[side*28,level*25,445],5);
-      for(let z=-440,j=0;z<420;z+=72,j++) {
-        const rise=j%2===0 ? 25 : -25;
-        beam([side*28,rise,z],[side*28,-rise,z+72],3.2);
-        block(2,side*28,0,z,4.2,50,4.2);
+    for (const side of [-1, 1]) {
+      for (const level of [-1, 1])
+        beam([side * 28, level * 25, -453], [side * 28, level * 25, 445], 5);
+      for (let z = -440, j = 0; z < 420; z += 72, j++) {
+        const rise = j % 2 === 0 ? 25 : -25;
+        beam([side * 28, rise, z], [side * 28, -rise, z + 72], 3.2);
+        block(2, side * 28, 0, z, 4.2, 50, 4.2);
       }
     }
-    block(0,0,28,12,61,5.5,864);
-    const noseProfile=[[0,388],[49,388],[65,415],[64,452],[44,514],[24,553],[0,553]];
-    const nose = new LatheGeometry(noseProfile.map(([r,z])=>new Vector2(r,z)),12);
-    nose.rotateX(Math.PI/2);
-    mesh(nose,0,0,0,0).name="faceted-forward-pressure-section";
+    block(0, 0, 28, 12, 61, 5.5, 864);
+    const noseProfile = [
+      [0, 388],
+      [49, 388],
+      [65, 415],
+      [64, 452],
+      [44, 514],
+      [24, 553],
+      [0, 553],
+    ];
+    const nose = new LatheGeometry(
+      noseProfile.map(([r, z]) => new Vector2(r, z)),
+      12,
+    );
+    nose.rotateX(Math.PI / 2);
+    mesh(nose, 0, 0, 0, 0).name = "faceted-forward-pressure-section";
     const dockingSeal = mesh(new TorusGeometry(17, 2.1, 6, radial), 2, 0, 0, 553.6);
     dockingSeal.name = "stationary-axial-docking-collar";
     const hatch = new CylinderGeometry(14.7, 14.7, 1.8, radial);
@@ -45118,42 +46837,45 @@ function createReferenceArk(tier, readableAccess = false) {
     const pressureDetails = [];
     // Three exposed pressure cylinders on each side leave free annular paths
     // around the two spoke planes. Both ends remain attached to the fixed truss.
-    const tankGeometry = pressureVesselGeometry(33,136,tier);
+    const tankGeometry = pressureVesselGeometry(33, 136, tier);
     const alloy = shipMaterial("titanium", tier, {
-      color: 0xe5e3da, roughness: .48, metalness: .54, vertexColors: true,
+      color: 0xe5e3da,
+      roughness: 0.48,
+      metalness: 0.54,
+      vertexColors: true,
     });
     // The formed heads and wrapped barrel share a weld land at each shoulder.
     const vesselPos = tankGeometry.attributes.position;
-    const shellColours = new Float32Array(vesselPos.count*3);
-    const wrap = new Color(0xdddcd1), head = new Color(0xa9b3b6), finish = new Color();
-    for (let i=0; i<vesselPos.count; i++) {
+    const shellColours = new Float32Array(vesselPos.count * 3);
+    const wrap = new Color(0xdddcd1),
+      head = new Color(0xa9b3b6),
+      finish = new Color();
+    for (let i = 0; i < vesselPos.count; i++) {
       const station = Math.abs(vesselPos.getZ(i));
-      const blend = MathUtils.smoothstep(station,51,58);
-      finish.copy(wrap).lerp(head,blend).toArray(shellColours,i*3);
+      const blend = MathUtils.smoothstep(station, 51, 58);
+      finish
+        .copy(wrap)
+        .lerp(head, blend)
+        .toArray(shellColours, i * 3);
     }
-    tankGeometry.setAttribute("color",new Float32BufferAttribute(shellColours,3));
-    for(const side of [-1,1]) for(const z of [-240,-28,207]) {
-      const x=side*69, y=-5;
-      const tank=mesh(tankGeometry,3,x,y,z);
-      tank.name="pressure-module";
-      tank.material = alloy;
-      for(const fitting of pressureVesselFittings(33,136,tier,true)) {
-        fitting.translate(x,y,z);
-        pressureDetails.push(fitting);
+    tankGeometry.setAttribute("color", new Float32BufferAttribute(shellColours, 3));
+    for (const side of [-1, 1])
+      for (const z of [-240, -28, 207]) {
+        const x = side * 69,
+          y = -5;
+        const tank = mesh(tankGeometry, 3, x, y, z);
+        tank.name = "pressure-module";
+        tank.material = alloy;
+        for (const fitting of pressureVesselFittings(33, 136, tier, true)) {
+          fitting.translate(x, y, z);
+          pressureDetails.push(fitting);
+        }
+        for (const dz of [-46, 46]) {
+          beam([side * 25, -15, z + dz], [x, -21, z + dz], 7);
+          block(1, x, -35, z + dz, 28, 5, 11);
+        }
       }
-      for(const dz of [-46,46]) {
-        beam([side*25,-15,z+dz],[x,-21,z+dz],7);
-        block(1,x,-35,z+dz,28,5,11);
-      }
-    }
-    ship.add(
-      mergedShipDetail(
-        pressureDetails,
-        mats[2],
-        "pressure-module-straps-and-welds",
-        1,
-      ),
-    );
+    ship.add(mergedShipDetail(pressureDetails, mats[2], "pressure-module-straps-and-welds", 1));
     blueprintPart = 0;
     const bearings = [];
     for (const [ringIndex, z] of HABITAT_RING_Z.entries()) {
@@ -45187,10 +46909,7 @@ function createReferenceArk(tier, readableAccess = false) {
           { high: 20, mid: 16, low: 10 }[tier],
         );
         tube.applyQuaternion(
-          new Quaternion().setFromUnitVectors(
-            new Vector3(0, 1, 0),
-            delta.normalize(),
-          ),
+          new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), delta.normalize()),
         );
         tube.translate(...a.toArray());
         spokes.push(tube);
@@ -45203,10 +46922,7 @@ function createReferenceArk(tier, readableAccess = false) {
       const datumPaint = new Color(ringIndex === 0 ? 0x936d59 : 0x60818c);
       for (let j = 0; j < segments; j++) {
         const a = (j / segments) * Math.PI * 2,
-          q = new Quaternion().setFromAxisAngle(
-            new Vector3(0, 0, 1),
-            a,
-          );
+          q = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), a);
         const arc = (Math.PI * 2) / segments - 0.013;
         const openBay = j % (segments / 4) === 0;
         const shieldPieces = openBay
@@ -45216,22 +46932,17 @@ function createReferenceArk(tier, readableAccess = false) {
               [170, 182, a - arc * 0.33, arc * 0.34],
               [170, 182, a + arc * 0.33, arc * 0.34],
             ]
-          : [[161.5,190.5,a-arc*.21,arc*.58-.006],
-             [161.5,190.5,a+arc*.29,arc*.42-.006]];
+          : [
+              [161.5, 190.5, a - arc * 0.21, arc * 0.58 - 0.006],
+              [161.5, 190.5, a + arc * 0.29, arc * 0.42 - 0.006],
+            ];
         if (!openBay) {
           // The narrow sheet-metal joint exposes a recessed dark closure strip.
-          const closure = ringShieldGeometry(rim(162),rim(190),32,a+arc*.08,.021,tier);
-          backs.push(closure.translate(0,0,z));
+          const closure = ringShieldGeometry(rim(162), rim(190), 32, a + arc * 0.08, 0.021, tier);
+          backs.push(closure.translate(0, 0, z));
         }
         for (const [inner, outer, angle, width] of shieldPieces) {
-          const shield = ringShieldGeometry(
-            rim(inner),
-            rim(outer),
-            35,
-            angle,
-            width,
-            tier,
-          );
+          const shield = ringShieldGeometry(rim(inner), rim(outer), 35, angle, width, tier);
           shield.translate(0, 0, z);
           // One restrained finish value per fabricated cassette, including its rim strips.
           const finish = 0.5 + 0.18 * Math.sin(j * 2.399 + ringIndex * 1.73);
@@ -45243,43 +46954,26 @@ function createReferenceArk(tier, readableAccess = false) {
             ),
           );
           const colors = new Float32Array(shield.attributes.position.count * 3).fill(1);
-          const panelShade = j === datumIndex ? datumPaint :
-            new Color(!openBay && angle > a ? 0xe1e3df : 0xf2f0e8);
-          for (let k=0; k<colors.length; k+=3) panelShade.toArray(colors,k);
+          const panelShade =
+            j === datumIndex ? datumPaint : new Color(!openBay && angle > a ? 0xe1e3df : 0xf2f0e8);
+          for (let k = 0; k < colors.length; k += 3) panelShade.toArray(colors, k);
           shield.setAttribute("color", new Float32BufferAttribute(colors, 3));
           shields.push(shield);
         }
         if (openBay) {
-          const backing = ringShieldGeometry(
-            rim(166),
-            rim(186),
-            23,
-            a,
-            arc * 0.76,
-            tier,
-          );
+          const backing = ringShieldGeometry(rim(166), rim(186), 23, a, arc * 0.76, tier);
           backing.translate(0, 0, z);
           backs.push(backing);
           for (const sign of [-1, 1]) {
-            const p = new Vector3(
-              rim(176) * Math.cos(a),
-              rim(176) * Math.sin(a),
-              z + sign * 11.3,
-            );
+            const p = new Vector3(rim(176) * Math.cos(a), rim(176) * Math.sin(a), z + sign * 11.3);
             const faceQ =
               sign === 1
                 ? q
                 : q
                     .clone()
-                    .multiply(
-                      new Quaternion().setFromAxisAngle(
-                        new Vector3(0, 1, 0),
-                        Math.PI,
-                      ),
-                    );
+                    .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI));
             serviceHatch(
-              (kind, ...args) =>
-                block({ steel: 2, dark: 1, paint: 3 }[kind], ...args),
+              (kind, ...args) => block({ steel: 2, dark: 1, paint: 3 }[kind], ...args),
               p,
               faceQ,
               tier,
@@ -45289,39 +46983,14 @@ function createReferenceArk(tier, readableAccess = false) {
           }
           serviceBays++;
         }
-        const band = ringShieldGeometry(
-          rim(190.5),
-          rim(192.3),
-          31,
-          a,
-          arc - 0.018,
-          tier,
-        );
+        const band = ringShieldGeometry(rim(190.5), rim(192.3), 31, a, arc - 0.018, tier);
         band.translate(0, 0, z);
         edgeBands.push(band);
         // Recessed service plate and paired latches share the cassette orientation.
         const equipmentSector = j % (segments / 4) === Math.floor(segments / 8);
         if (!openBay && equipmentSector) {
-          block(
-            1,
-            rim(176) * Math.cos(a),
-            rim(176) * Math.sin(a),
-            z + 17.8,
-            11,
-            16,
-            1.0,
-            q,
-          );
-          block(
-            3,
-            rim(176) * Math.cos(a),
-            rim(176) * Math.sin(a),
-            z + 18.5,
-            9.4,
-            14.4,
-            0.7,
-            q,
-          );
+          block(1, rim(176) * Math.cos(a), rim(176) * Math.sin(a), z + 17.8, 11, 16, 1.0, q);
+          block(3, rim(176) * Math.cos(a), rim(176) * Math.sin(a), z + 18.5, 9.4, 14.4, 0.7, q);
           if (tier !== "low")
             for (const delta of [-0.034, 0.034])
               block(
@@ -45334,16 +47003,7 @@ function createReferenceArk(tier, readableAccess = false) {
                 0.8,
                 q,
               );
-          block(
-            4,
-            rim(176) * Math.cos(a),
-            rim(176) * Math.sin(a),
-            z + 18,
-            3,
-            0.65,
-            1,
-            q,
-          );
+          block(4, rim(176) * Math.cos(a), rim(176) * Math.sin(a), z + 18, 3, 0.65, 1, q);
         }
       }
       // Each spoke seats into an annular hub and a rim shoe, closing its load path.
@@ -45360,12 +47020,7 @@ function createReferenceArk(tier, readableAccess = false) {
         pipe(at(60), at(rim(170)), 4.8, 3.5);
         for (const r of [63, rim(164)]) pipe(at(r - 6), at(r + 6), 9.2, 4.75);
       }
-      const tubularSpokes = mergedShipDetail(
-        spokes,
-        mats[2],
-        "tubular-ring-spokes",
-        0,
-      );
+      const tubularSpokes = mergedShipDetail(spokes, mats[2], "tubular-ring-spokes", 0);
       tubularSpokes.userData.spokeCount = 6;
       tubularSpokes.userData.section = "circular-hollow";
       ring.add(tubularSpokes);
@@ -45389,23 +47044,13 @@ function createReferenceArk(tier, readableAccess = false) {
       partParent = ship;
       for (let j = 0; j < 4; j++) {
         const a = (j * Math.PI) / 2,
-          q = new Quaternion().setFromAxisAngle(
-            new Vector3(0, 0, 1),
-            a,
-          );
+          q = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), a);
         // Radius 5 seats in the fixed 18 × 14 axial spine; radius 51 seats
         // inside the journal. No part of this support crosses the rotor bore.
         block(2, 28 * Math.cos(a), 28 * Math.sin(a), z, 46, 8, 16, q);
       }
     }
-    ship.add(
-      mergedShipDetail(
-        bearings,
-        mats[1],
-        "stationary-ring-bearing-housings",
-        0,
-      ),
-    );
+    ship.add(mergedShipDetail(bearings, mats[1], "stationary-ring-bearing-housings", 0));
     const seals = [];
     for (const z of HABITAT_RING_Z) {
       for (const dz of [-10.2, 10.2]) {
@@ -45420,30 +47065,63 @@ function createReferenceArk(tier, readableAccess = false) {
     ship.add(mergedShipDetail(seals, mats[2], "stationary-hub-seal-lips", 0));
     partParent = ship;
     blueprintPart = 3;
-    const propulsionProfile=[[39,-478],[44,-478],[58,-457],[62,-410],[57,-370],[38,-343],[0,-343]];
-    const propulsion=new LatheGeometry(propulsionProfile.map(([r,z])=>new Vector2(r,z)),radial);
-    propulsion.rotateX(Math.PI/2);
-    mesh(propulsion,1,0,0,0).name="axial-propulsion-jacket";
+    const propulsionProfile = [
+      [39, -478],
+      [44, -478],
+      [58, -457],
+      [62, -410],
+      [57, -370],
+      [38, -343],
+      [0, -343],
+    ];
+    const propulsion = new LatheGeometry(
+      propulsionProfile.map(([r, z]) => new Vector2(r, z)),
+      radial,
+    );
+    propulsion.rotateX(Math.PI / 2);
+    mesh(propulsion, 1, 0, 0, 0).name = "axial-propulsion-jacket";
     // Reactor engines keep the current layout. Each core sits just forward of its
     // bell throat behind a W/LiH frustum whose 49.7 deg umbra covers both rings,
     // the pressure modules and the truss (shield mass approximate, review 12-10).
     {
-      const shieldParts = [], vesselParts = [], finParts = [];
+      const shieldParts = [],
+        vesselParts = [],
+        finParts = [];
       const cores = [[0, 0, 3, 1.5]];
       for (let i = 0; i < 8; i++) {
-        const angle = (i + .5) * Math.PI / 4;
-        cores.push([72 * Math.cos(angle), 72 * Math.sin(angle), 1.8, .9]);
+        const angle = ((i + 0.5) * Math.PI) / 4;
+        cores.push([72 * Math.cos(angle), 72 * Math.sin(angle), 1.8, 0.9]);
       }
-      const K = 1.18, coreZ = -462;
+      const K = 1.18,
+        coreZ = -462;
       for (const [x, y, size, rc] of cores) {
-        const z0 = coreZ + size, z1 = coreZ + 2.4 * size;
-        const r0 = rc + K * size, r1 = rc + K * 2.4 * size;
-        const shield = new LatheGeometry([[0, z0], [r0, z0], [r1, z1], [r1 * .985, z1 + .12], [0, z1 + .12]]
-          .map(([r, z]) => new Vector2(r, z)), radial);
+        const z0 = coreZ + size,
+          z1 = coreZ + 2.4 * size;
+        const r0 = rc + K * size,
+          r1 = rc + K * 2.4 * size;
+        const shield = new LatheGeometry(
+          [
+            [0, z0],
+            [r0, z0],
+            [r1, z1],
+            [r1 * 0.985, z1 + 0.12],
+            [0, z1 + 0.12],
+          ].map(([r, z]) => new Vector2(r, z)),
+          radial,
+        );
         shield.rotateX(Math.PI / 2);
         shieldParts.push(shield.translate(x, y, 0));
-        const vessel = new LatheGeometry([[0, -.8], [.92, -.8], [1.15, -.55], [1.15, .55], [.92, .9], [0, .9]]
-          .map(([r, z]) => new Vector2(r * rc, coreZ + z * size)), Math.max(10, radial >> 1));
+        const vessel = new LatheGeometry(
+          [
+            [0, -0.8],
+            [0.92, -0.8],
+            [1.15, -0.55],
+            [1.15, 0.55],
+            [0.92, 0.9],
+            [0, 0.9],
+          ].map(([r, z]) => new Vector2(r * rc, coreZ + z * size)),
+          Math.max(10, radial >> 1),
+        );
         vessel.rotateX(Math.PI / 2);
         vesselParts.push(vessel.translate(x, y, 0));
       }
@@ -45452,29 +47130,44 @@ function createReferenceArk(tier, readableAccess = false) {
       // Two radiator fins on the spine centreline, about 20 x 106 m each (4,240 m2
       // for an assumed 24 MW at 500 K), six panels on a root header. None existed
       // before the reactor change.
-      for (const [rootY, dir] of [[30.75, 1], [-7, -1]]) {
+      for (const [rootY, dir] of [
+        [30.75, 1],
+        [-7, -1],
+      ]) {
         const header = new BoxGeometry(2.2, 1.6, 110);
-        finParts.push(header.translate(0, rootY + dir * .8, -335 + 54.3));
+        finParts.push(header.translate(0, rootY + dir * 0.8, -335 + 54.3));
         for (let k = 0; k < 6; k++) {
-          const panel = new BoxGeometry(.7, 18.8, 17.4);
+          const panel = new BoxGeometry(0.7, 18.8, 17.4);
           finParts.push(panel.translate(0, rootY + dir * 10.6, -335 + 9.05 + k * 18.1));
         }
       }
-      const finFinish = shipMaterial("titanium", tier, { color: 0x63717e, roughness: .67, metalness: .58 });
+      const finFinish = shipMaterial("titanium", tier, {
+        color: 0x63717e,
+        roughness: 0.67,
+        metalness: 0.58,
+      });
       ship.add(mergedShipDetail(finParts, finFinish, "spine-radiator-fins", 3));
     }
-    for(const z of [-389,-420,-451]) {
-      const band=new TorusGeometry(z===-451?58:62,2.3,6,radial);
-      mesh(band,2,0,0,z);
+    for (const z of [-389, -420, -451]) {
+      const band = new TorusGeometry(z === -451 ? 58 : 62, 2.3, 6, radial);
+      mesh(band, 2, 0, 0, z);
     }
     // A common thrust frame seats the primary bell and eight smaller axial
     // engines. The independent attitude valves remain forward on the hull.
-    const primary = { role: "primary", x: 0, y: 0, radius: 49, depth: 60,
-      exit: -534, coreZ: -491, maxPlumeLength: 500 };
+    const primary = {
+      role: "primary",
+      x: 0,
+      y: 0,
+      radius: 49,
+      depth: 60,
+      exit: -534,
+      coreZ: -491,
+      maxPlumeLength: 500,
+    };
     const outlets = [primary];
     const nozzle = nozzleAssembly(tier, primary.radius, primary.depth, mats[2], mats[1]);
     nozzle.position.z = primary.exit + primary.depth;
-    nozzle.traverse(node => {
+    nozzle.traverse((node) => {
       node.userData.blueprintPart = 3;
       if (node.name === "nozzle-bolted-flange" || node.name === "nozzle-jacket-bands")
         node.userData.blueprintOmit = true;
@@ -45482,86 +47175,146 @@ function createReferenceArk(tier, readableAccess = false) {
     ship.add(nozzle);
 
     const hotMetal = shipMaterial("titanium", tier, {
-      color: 0xe5e1d8, roughness: .45, metalness: .72, vertexColors: true,
+      color: 0xe5e1d8,
+      roughness: 0.45,
+      metalness: 0.72,
+      vertexColors: true,
     });
     const bell = nozzle.getObjectByName("engine-nozzle");
     bell.material[0] = hotMetal;
     bell.material[1].vertexColors = true;
     const mainPositions = bell.geometry.attributes.position;
     const mainColor = new Float32Array(mainPositions.count * 3);
-    const cool = new Color(0xe1e1de), oxide = new Color(0x937c70);
+    const cool = new Color(0xe1e1de),
+      oxide = new Color(0x937c70);
     const heated = new Color();
     for (let i = 0; i < mainPositions.count; i++) {
       const station = -mainPositions.getZ(i) / primary.depth;
       const angle = Math.atan2(mainPositions.getY(i), mainPositions.getX(i));
-      const band = Math.exp(-((station - .82) ** 2) / .017) * (.78 + .16 * Math.cos(4 * angle));
-      heated.copy(cool).lerp(oxide, band).toArray(mainColor, i * 3);
+      const band = Math.exp(-((station - 0.82) ** 2) / 0.017) * (0.78 + 0.16 * Math.cos(4 * angle));
+      heated
+        .copy(cool)
+        .lerp(oxide, band)
+        .toArray(mainColor, i * 3);
     }
     bell.geometry.setAttribute("color", new Float32BufferAttribute(mainColor, 3));
 
-    const faces = [], liners = [], seats = [];
+    const faces = [],
+      liners = [],
+      seats = [];
     const assistSegments = { high: 28, mid: 20, low: 14 }[tier];
     // Go down the outer jacket to the rolled lip and back up the bore. The
     // liner and its recessed injector face have real depth when the engines idle.
     const assistSection = [
-      [5.7,0,0xaba99e], [6.25,4,0xc2c3be], [6.15,10,0xada99d],
-      [7.7,19,0xb4aca3], [9.6,26.8,0x93817c], [11.65,32.15,0x9a8573],
-      [11.8,32.8,0xc6b9a5], [11.55,33,0xd2c9b4], [10.65,32.8,0xb5a88c],
-      [10.4,31.8,0x695e58], [9.65,29.5,0x7d6e63], [9.54,29.0,0x474342], [8.15,24,0x403b3a], [5.9,15,0x403c3a],
-      [3.85,6,0x312f2d], [3.85,0,0x302e2d], [5.7,0,0x6b6763],
+      [5.7, 0, 0xaba99e],
+      [6.25, 4, 0xc2c3be],
+      [6.15, 10, 0xada99d],
+      [7.7, 19, 0xb4aca3],
+      [9.6, 26.8, 0x93817c],
+      [11.65, 32.15, 0x9a8573],
+      [11.8, 32.8, 0xc6b9a5],
+      [11.55, 33, 0xd2c9b4],
+      [10.65, 32.8, 0xb5a88c],
+      [10.4, 31.8, 0x695e58],
+      [9.65, 29.5, 0x7d6e63],
+      [9.54, 29.0, 0x474342],
+      [8.15, 24, 0x403b3a],
+      [5.9, 15, 0x403c3a],
+      [3.85, 6, 0x312f2d],
+      [3.85, 0, 0x302e2d],
+      [5.7, 0, 0x6b6763],
     ];
     const assistBell = new LatheGeometry(
-      assistSection.map(([r,z]) => new Vector2(r,z)), assistSegments);
+      assistSection.map(([r, z]) => new Vector2(r, z)),
+      assistSegments,
+    );
     assistBell.rotateX(-Math.PI / 2);
-    const tint = assistSection.map(s => new Color(s[2]));
+    const tint = assistSection.map((s) => new Color(s[2]));
     const colours = new Float32Array(assistBell.attributes.position.count * 3);
     for (let i = 0; i < assistBell.attributes.position.count; i++)
       tint[i % tint.length].toArray(colours, i * 3);
-    assistBell.setAttribute("color", new Float32BufferAttribute(colours,3));
+    assistBell.setAttribute("color", new Float32BufferAttribute(colours, 3));
 
     // Clipped panel shoulders leave expansion joints between the eight sectors.
     // An extruded hole in each sector locates its engine; the plate cannot cap its bore.
     const frameProfile = [
-      [42,-14.2], [58,-21.4], [76,-20.4], [86,-12.5],
-      [86,12.5], [76,20.4], [58,21.4], [42,14.2],
+      [42, -14.2],
+      [58, -21.4],
+      [76, -20.4],
+      [86, -12.5],
+      [86, 12.5],
+      [76, 20.4],
+      [58, 21.4],
+      [42, 14.2],
     ];
-    const frameSector = new Shape(frameProfile.map(([r,t]) => new Vector2(r,t)));
+    const frameSector = new Shape(frameProfile.map(([r, t]) => new Vector2(r, t)));
     const opening = new Path();
-    opening.absarc(72,0,7.65,0,Math.PI*2,true);
+    opening.absarc(72, 0, 7.65, 0, Math.PI * 2, true);
     frameSector.holes.push(opening);
     const sectorGeometry = new ExtrudeGeometry(frameSector, {
-      depth: 8, bevelEnabled: true, bevelSegments: 1,
-      bevelSize: .5, bevelThickness: .5, curveSegments: tier === "low" ? 6 : 10,
+      depth: 8,
+      bevelEnabled: true,
+      bevelSegments: 1,
+      bevelSize: 0.5,
+      bevelThickness: 0.5,
+      curveSegments: tier === "low" ? 6 : 10,
     });
     const uv = sectorGeometry.attributes.uv;
-    for (let i=0; i<uv.count; i++) uv.setXY(i,uv.getX(i)/40,uv.getY(i)/40);
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 40, uv.getY(i) / 40);
 
-    for (let i=0; i<8; i++) {
-      const angle = (i + .5) * Math.PI / 4;
-      const x = 72 * Math.cos(angle), y = 72 * Math.sin(angle);
-      outlets.push({ role: "axial-assist", x, y, radius: 11.8, depth: 33,
-        exit: -502, coreZ: -480.5, coreWidth: 8.5, coreHeight: 8.5, maxPlumeLength: 112 });
-      faces.push(sectorGeometry.clone().rotateZ(angle).translate(0,0,-469));
-      liners.push(assistBell.clone().translate(x,y,-469));
+    for (let i = 0; i < 8; i++) {
+      const angle = ((i + 0.5) * Math.PI) / 4;
+      const x = 72 * Math.cos(angle),
+        y = 72 * Math.sin(angle);
+      outlets.push({
+        role: "axial-assist",
+        x,
+        y,
+        radius: 11.8,
+        depth: 33,
+        exit: -502,
+        coreZ: -480.5,
+        coreWidth: 8.5,
+        coreHeight: 8.5,
+        maxPlumeLength: 112,
+      });
+      faces.push(sectorGeometry.clone().rotateZ(angle).translate(0, 0, -469));
+      liners.push(assistBell.clone().translate(x, y, -469));
       const flange = new LatheGeometry(
-        [[7.8,-5.5],[7.8,.3],[7,1.6],[5.8,1.6],[4.05,.4],[4.05,-5.5],[7.8,-5.5]]
-          .map(([r,depth])=>new Vector2(r,depth)), assistSegments);
-      seats.push(flange.rotateX(-Math.PI/2).translate(x,y,-469));
-      const injector = new CylinderGeometry(3.9,3.9,1.25,assistSegments);
-      injector.rotateX(Math.PI/2);
-      seats.push(injector.translate(x,y,-467.3));
+        [
+          [7.8, -5.5],
+          [7.8, 0.3],
+          [7, 1.6],
+          [5.8, 1.6],
+          [4.05, 0.4],
+          [4.05, -5.5],
+          [7.8, -5.5],
+        ].map(([r, depth]) => new Vector2(r, depth)),
+        assistSegments,
+      );
+      seats.push(flange.rotateX(-Math.PI / 2).translate(x, y, -469));
+      const injector = new CylinderGeometry(3.9, 3.9, 1.25, assistSegments);
+      injector.rotateX(Math.PI / 2);
+      seats.push(injector.translate(x, y, -467.3));
       // One pair of opposed fasteners ties the outer edge into its load frame.
-      for (const side of [-1,1]) {
-        const bolt = new CylinderGeometry(1.5,1.6,1.25,6);
-        bolt.rotateX(Math.PI/2);
-        seats.push(bolt.translate(78*Math.cos(angle)-side*11*Math.sin(angle),
-          78*Math.sin(angle)+side*11*Math.cos(angle),-469.85));
+      for (const side of [-1, 1]) {
+        const bolt = new CylinderGeometry(1.5, 1.6, 1.25, 6);
+        bolt.rotateX(Math.PI / 2);
+        seats.push(
+          bolt.translate(
+            78 * Math.cos(angle) - side * 11 * Math.sin(angle),
+            78 * Math.sin(angle) + side * 11 * Math.cos(angle),
+            -469.85,
+          ),
+        );
       }
     }
     sectorGeometry.dispose();
     assistBell.dispose();
-    const frameFinish = shipMaterial("titanium",tier,{
-      color:0xb8b9b1, roughness:.54, metalness:.64,
+    const frameFinish = shipMaterial("titanium", tier, {
+      color: 0xb8b9b1,
+      roughness: 0.54,
+      metalness: 0.64,
     });
     ship.add(mergedShipDetail(faces, frameFinish, "aft-segmented-thrust-frame", 3));
     ship.add(mergedShipDetail(liners, hotMetal, "eight-axial-assist-bells", 3));
@@ -45569,32 +47322,44 @@ function createReferenceArk(tier, readableAccess = false) {
     injectorSeats.userData.blueprintOmit = true;
     ship.add(injectorSeats);
     ship.userData.engineOutlets = outlets;
-    const tail=addCruciformTail(ship,tier);
-    tail.traverse(node => { if (node.isMesh) node.userData.blueprintPart = 2; });
-    tail.scale.setScalar(0.30);
-    tail.position.z=-290;
-    const jets=createAttitudeJets(ship,tier,[[471,56],[-400,63.8]],"habitat");
-    const deployables=[];
-    blueprintPart=4;
+    const tail = addCruciformTail(ship, tier);
+    tail.traverse((node) => {
+      if (node.isMesh) node.userData.blueprintPart = 2;
+    });
+    tail.scale.setScalar(0.3);
+    tail.position.z = -290;
+    const jets = createAttitudeJets(
+      ship,
+      tier,
+      [
+        [471, 56],
+        [-400, 63.8],
+      ],
+      "habitat",
+    );
+    const deployables = [];
+    blueprintPart = 4;
     // The restrained cruciform equipment head is seated above the forward spar.
-    block(1,0,64,300,17,70,22);
-    block(0,0,102,300,78,16,19);
-    block(0,0,103,300,19,20,69);
-    block(3,0,112,300,20,19,22);
+    block(1, 0, 64, 300, 17, 70, 22);
+    block(0, 0, 102, 300, 78, 16, 19);
+    block(0, 0, 103, 300, 19, 20, 69);
+    block(3, 0, 112, 300, 20, 19, 22);
     const fineBox = new BoxGeometry(1, 1, 1);
     batches.forEach((arr, k) => {
       for (const owner of [ship, ...habitatRings])
         for (const fine of [false, true]) {
           const selected = arr
             .map((m, i) => i)
-            .filter(
-              (i) => batchFine[k][i] === fine && batchOwners[k][i] === owner,
-            );
+            .filter((i) => batchFine[k][i] === fine && batchOwners[k][i] === owner);
           if (!selected.length) continue;
           const formed = !fine && k === 2;
           const inst = formed
-            ? formedMemberBatch(selected.map((i) => arr[i]), mats[k], tier,
-                selected.map((i) => batchParts[k][i]))
+            ? formedMemberBatch(
+                selected.map((i) => arr[i]),
+                mats[k],
+                tier,
+                selected.map((i) => batchParts[k][i]),
+              )
             : new InstancedMesh(fine ? fineBox : box, mats[k], selected.length);
           inst.userData.blueprintParts = selected.map((i) => batchParts[k][i]);
           inst.userData.blueprintFine = selected.map((i) => batchFine[k][i]);
@@ -45670,9 +47435,12 @@ function createAtmosphere(planet, sun, tier2) {
         gl_FragColor=vec4(scatter*5.5/max(alpha,.001),alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
-      }`
+      }`,
   });
-  const shell = new Mesh(new SphereGeometry(16950, tier2 === "low" ? 64 : 96, tier2 === "low" ? 40 : 64), material);
+  const shell = new Mesh(
+    new SphereGeometry(16950, tier2 === "low" ? 64 : 96, tier2 === "low" ? 40 : 64),
+    material,
+  );
   shell.position.copy(planet.position);
   shell.name = "single-scattering-atmosphere";
   return shell;
@@ -45683,13 +47451,9 @@ function createEnvironment(scene2, tier2, { terrain = true, bakedLight = null } 
   const uniforms = {
     time: { value: 0 },
     dawn: { value: 0 },
-    sun: { value: new Vector3(-1400, 2600, 1700).normalize() }
+    sun: { value: new Vector3(-1400, 2600, 1700).normalize() },
   };
-  const geometry = new SphereGeometry(
-    16500,
-    tier2 === "low" ? 64 : 128,
-    tier2 === "low" ? 40 : 80
-  );
+  const geometry = new SphereGeometry(16500, tier2 === "low" ? 64 : 128, tier2 === "low" ? 40 : 80);
   const material = new ShaderMaterial({
     uniforms,
     vertexShader: `
@@ -45726,19 +47490,23 @@ function createEnvironment(scene2, tier2, { terrain = true, bakedLight = null } 
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }
-  `
+  `,
   });
   const planet = new Mesh(geometry, material);
   planet.position.set(0, -17400, -10500);
   scene2.add(planet);
-  const planetHome = planet.position.clone(), planetRight = new Vector3(), planetDelta = new Vector3();
+  const planetHome = planet.position.clone(),
+    planetRight = new Vector3(),
+    planetDelta = new Vector3();
   const atmo = createAtmosphere(planet, uniforms.sun.value, tier2);
   atmo.position.copy(planet.position);
   scene2.add(atmo);
-  const points = [], colours = [], sizes = [];
+  const points = [],
+    colours = [],
+    sizes = [];
   let seed = 231;
   const rand = () => {
-    seed = Math.imul(seed, 1664525) + 1013904223 >>> 0;
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
   };
   const count = { high: 3500, mid: 2300, low: 1e3 }[tier2];
@@ -45750,17 +47518,14 @@ function createEnvironment(scene2, tier2, { terrain = true, bakedLight = null } 
     direction2.set(
       Math.cos(latitude) * Math.cos(az),
       Math.sin(latitude),
-      Math.cos(latitude) * Math.sin(az)
+      Math.cos(latitude) * Math.sin(az),
     );
     direction2.applyAxisAngle(new Vector3(0, 0, 1), 0.42);
     points.push(direction2.x * 6e4, direction2.y * 6e4, direction2.z * 6e4);
-    const bright = rand(), power = band ? 0.13 + bright * 0.19 : 0.23 + Math.pow(bright, 5) * 0.72;
+    const bright = rand(),
+      power = band ? 0.13 + bright * 0.19 : 0.23 + Math.pow(bright, 5) * 0.72;
     const warm = rand() > 0.75;
-    colours.push(
-      power * (warm ? 1 : 0.83),
-      power * 0.9,
-      power * (warm ? 0.76 : 1)
-    );
+    colours.push(power * (warm ? 1 : 0.83), power * 0.9, power * (warm ? 0.76 : 1));
     sizes.push(band ? 0.85 + rand() * 0.55 : 1.05 + Math.pow(bright, 7) * 2.1);
   }
   const stars = new BufferGeometry();
@@ -45777,34 +47542,37 @@ function createEnvironment(scene2, tier2, { terrain = true, bakedLight = null } 
       vertexShader: `attribute float starSize;uniform float pixelScale;varying vec3 tint;void main(){tint=color;gl_PointSize=starSize*pixelScale;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
       fragmentShader: `varying vec3 tint;void main(){float r=length(gl_PointCoord-.5)*2.;float alpha=1.-smoothstep(.2,1.,r);if(alpha<.01)discard;gl_FragColor=vec4(tint,alpha);
 #include <colorspace_fragment>
-}`
-    })
+}`,
+    }),
   );
   scene2.add(starfield);
   let surface = terrain ? createSurface(scene2, tier2, bakedLight) : null;
-  const ensureSurface = () => surface ??= createSurface(scene2, tier2, bakedLight);
+  const ensureSurface = () => (surface ??= createSurface(scene2, tier2, bakedLight));
   const surfaceFog = new FogExp2(7489080, 14e-5);
   return {
     get surface() {
       return ensureSurface();
     },
-    planetPosition: (out) => out ? out.copy(planet.position) : planet.position.toArray(),
+    planetPosition: (out) => (out ? out.copy(planet.position) : planet.position.toArray()),
     get observerHeight() {
       return surface ? surface.observerHeight : groundHeight(850, 1800);
     },
-    surfaceHeightAt: (x, z) => surface ? surface.heightAt(x, z) : groundHeight(x, z),
+    surfaceHeightAt: (x, z) => (surface ? surface.heightAt(x, z) : groundHeight(x, z)),
     overheadDetail(renderer2) {
       surface?.overhead.set(renderer2);
     },
-    update(seconds2, onSurface = false, camera2 = null, elapsed = seconds2, symmetricPlanet = false) {
+    update(
+      seconds2,
+      onSurface = false,
+      camera2 = null,
+      elapsed = seconds2,
+      symmetricPlanet = false,
+    ) {
       planet.position.copy(planetHome);
       if (symmetricPlanet && camera2) {
         planetRight.set(1, 0, 0).applyQuaternion(camera2.quaternion);
         planetDelta.subVectors(planetHome, camera2.position);
-        planet.position.addScaledVector(
-          planetRight,
-          -planetDelta.dot(planetRight)
-        );
+        planet.position.addScaledVector(planetRight, -planetDelta.dot(planetRight));
       }
       atmo.position.copy(planet.position);
       atmo.material.uniforms.center.value.copy(planet.position);
@@ -45821,14 +47589,15 @@ function createEnvironment(scene2, tier2, { terrain = true, bakedLight = null } 
           MathUtils.smoothstep(
             camera2.position.y - ensureSurface().heightAt(camera2.position.x, camera2.position.z),
             80,
-            1800
-          )
+            1800,
+          ),
         );
       scene2.fog = onSurface ? surfaceFog : null;
-    }
+    },
   };
 }
 
+// ────── [외부 라이브러리] anime.js ────── 원본 그대로 둔 구역 (정리·수정하지 않음)
 // node_modules/animejs/dist/modules/core/consts.js
 var isBrowser = typeof window !== "undefined";
 var win = isBrowser ? (
@@ -48850,22 +50619,37 @@ var createTimeline = (parameters) => {
   return new Timeline(parameters).init();
 };
 
+// ────── [전시 코드] ────── 이 작품을 위해 쓴 코드
 // works/first_dawn/arrival-sequence.js
 var ARRIVAL_FLEET_AT = 82;
 var ARRIVAL_GROUND_AT = 102;
-var arrivalStoryTime = (t) => t < ARRIVAL_FLEET_AT ? 68 + (t - 68) * (14 / (ARRIVAL_FLEET_AT - 68)) : t < ARRIVAL_GROUND_AT ? 82 + (t - ARRIVAL_FLEET_AT) * (26 / (ARRIVAL_GROUND_AT - ARRIVAL_FLEET_AT)) : t + 108 - ARRIVAL_GROUND_AT;
-var arrivalShot = (t) => t < ARRIVAL_FLEET_AT ? "surface-overhead" : t < ARRIVAL_GROUND_AT ? "surface-fleet" : "surface";
+var arrivalStoryTime = (t) =>
+  t < ARRIVAL_FLEET_AT
+    ? 68 + (t - 68) * (14 / (ARRIVAL_FLEET_AT - 68))
+    : t < ARRIVAL_GROUND_AT
+      ? 82 + (t - ARRIVAL_FLEET_AT) * (26 / (ARRIVAL_GROUND_AT - ARRIVAL_FLEET_AT))
+      : t + 108 - ARRIVAL_GROUND_AT;
+var arrivalShot = (t) =>
+  t < ARRIVAL_FLEET_AT ? "surface-overhead" : t < ARRIVAL_GROUND_AT ? "surface-fleet" : "surface";
 // 2026-12-10: TR-X03..X05 fly a nearer, slower-closing line so they read at
 // planet 4 (they were 4.7-6.7 km out when the ground shot ended).
 var arrivalSpeedRatio = [1.08, 0.1, 0.9, 0.75, 0.8, 0.36];
-var arrivalFormation = [[-390, 300, 850, 1.25], [620, 640, 2700, 0.7], [950, 166, 1507, 0.796], [-1000, 48, 1597, 0.674], [420, 355, 1945, 0.735], [-330, 270, 2400, 1.7]];
+var arrivalFormation = [
+  [-390, 300, 850, 1.25],
+  [620, 640, 2700, 0.7],
+  [950, 166, 1507, 0.796],
+  [-1000, 48, 1597, 0.674],
+  [420, 355, 1945, 0.735],
+  [-330, 270, 2400, 1.7],
+];
 var flightLength = Math.hypot(780, 1500);
 var flightX = 780 / flightLength;
 var flightZ = 1500 / flightLength;
 var flightYaw = Math.atan2(flightX, flightZ);
 var integratedStep = (u) => u * u * u * u * (2.5 + u * (-3 + u));
 function arrivalApproachTravel(seconds2) {
-  const elapsed = Math.max(0, Math.min(ARRIVAL_GROUND_AT + 30, seconds2) - ARRIVAL_FLEET_AT) * (16 / 20);
+  const elapsed =
+    Math.max(0, Math.min(ARRIVAL_GROUND_AT + 30, seconds2) - ARRIVAL_FLEET_AT) * (16 / 20);
   let distance;
   if (elapsed <= 6) distance = 0.5 * elapsed + 0.5 * 6 * integratedStep(elapsed / 6);
   else if (elapsed <= 12) distance = 4.5 + elapsed - 6;
@@ -48876,17 +50660,20 @@ function arrivalApproachTravel(seconds2) {
   return distance * (1350 / 13.8);
 }
 function placeArrivalFleet(fleet2, camera2, seconds2, surfaceHeightAt) {
-  const travel = arrivalApproachTravel(seconds2), narrow = camera2.aspect < 1;
+  const travel = arrivalApproachTravel(seconds2),
+    narrow = camera2.aspect < 1;
   const anchorHeight = surfaceHeightAt(730, 1020) + 6;
   for (let i = 0; i < fleet2.length; i++) {
-    const ship = fleet2[i], f = arrivalFormation[i];
-    const lateral = f[0] * (narrow ? 0.58 : 1), initialDepth = f[2] * 2.2;
+    const ship = fleet2[i],
+      f = arrivalFormation[i];
+    const lateral = f[0] * (narrow ? 0.58 : 1),
+      initialDepth = f[2] * 2.2;
     const depth = initialDepth - travel * arrivalSpeedRatio[i];
     ship.visible = true;
     ship.position.set(
       730 + flightZ * lateral - flightX * depth,
-      anchorHeight + f[1] + initialDepth * 160 / flightLength,
-      1020 - flightX * lateral - flightZ * depth
+      anchorHeight + f[1] + (initialDepth * 160) / flightLength,
+      1020 - flightX * lateral - flightZ * depth,
     );
     ship.scale.setScalar(f[3] * (narrow ? 0.78 : 1));
     ship.rotation.set(5e-3, flightYaw, 0.015 * (i - 2));
@@ -48897,33 +50684,57 @@ function placeArrivalFleet(fleet2, camera2, seconds2, surfaceHeightAt) {
 }
 
 // works/first_dawn/camera.js
-var shotAt = (t) => t < CUTS[0] ? "arrival" : t < CUTS[1] ? "hull" : t < CUTS[2] ? "ring-passage" : t < CUTS[3] ? "surface-overhead" : "surface";
+var shotAt = (t) =>
+  t < CUTS[0]
+    ? "arrival"
+    : t < CUTS[1]
+      ? "hull"
+      : t < CUTS[2]
+        ? "ring-passage"
+        : t < CUTS[3]
+          ? "surface-overhead"
+          : "surface";
 var target = new Vector3();
 var passageLateral = new Vector3();
 var passageSight = new Vector3();
 function ringDollyProgress(u) {
-  const raw = MathUtils.clamp(u, 0, 1), p = raw + 0.095 * Math.sin(2 * Math.PI * raw) * Math.sin(Math.PI * raw) ** 2, r = 0.15;
+  const raw = MathUtils.clamp(u, 0, 1),
+    p = raw + 0.095 * Math.sin(2 * Math.PI * raw) * Math.sin(Math.PI * raw) ** 2,
+    r = 0.15;
   const edge = (q) => {
     const v = q / r;
-    return r * (v * v * v - 0.5 * v * v * v * v) / (1 - r);
+    return (r * (v * v * v - 0.5 * v * v * v * v)) / (1 - r);
   };
   return p < r ? edge(p) : p > 1 - r ? 1 - edge(1 - p) : (p - r * 0.5) / (1 - r);
 }
 function directCamera(camera2, t, lead, surfaceHeightAt, referenceArk, arrivalSeconds = null) {
-  const portrait = camera2.aspect < 1, shot = arrivalSeconds === null ? shotAt(t) : arrivalShot(arrivalSeconds);
+  const portrait = camera2.aspect < 1,
+    shot = arrivalSeconds === null ? shotAt(t) : arrivalShot(arrivalSeconds);
   camera2.near = shot === "surface" ? 0.5 : 2;
   camera2.up.set(0, 1, 0);
   if (shot === "arrival") {
     const progress = MathUtils.smoothstep(t, 0, CUTS[0]);
     camera2.fov = portrait ? 48 : 34;
-    camera2.position.set((portrait ? 3200 : 4100) - progress * 260, 5e3 - progress * 110, -3600 - progress * 4800);
+    camera2.position.set(
+      (portrait ? 3200 : 4100) - progress * 260,
+      5e3 - progress * 110,
+      -3600 - progress * 4800,
+    );
     target.copy(lead.position);
     target.x -= portrait ? 260 : 360;
     target.y += (portrait ? 1700 : 1400) - progress * (portrait ? 2420 : 1820);
   } else if (shot === "hull") {
     const progress = MathUtils.smootherstep(t, CUTS[0], CUTS[1]);
     camera2.fov = portrait ? 55.5 : 45.5;
-    camera2.position.copy(lead.position).add(target.set((portrait ? 1350 : 980) - progress * (portrait ? 230 : 300), -245 + progress * 80, (portrait ? 1700 : 1050) - progress * 260));
+    camera2.position
+      .copy(lead.position)
+      .add(
+        target.set(
+          (portrait ? 1350 : 980) - progress * (portrait ? 230 : 300),
+          -245 + progress * 80,
+          (portrait ? 1700 : 1050) - progress * 260,
+        ),
+      );
     target.copy(lead.position);
     target.y += 25;
     target.z += -40 + progress * 65;
@@ -48931,11 +50742,17 @@ function directCamera(camera2, t, lead, surfaceHeightAt, referenceArk, arrivalSe
     const progress = ringDollyProgress((t - CUTS[1]) / (CUTS[2] - CUTS[1]));
     const aftReveal = MathUtils.smootherstep(progress, 0.5, 1);
     camera2.fov = (portrait ? 63 : 50) - 5 * Math.sin(Math.PI * progress) ** 4;
-    camera2.position.copy(referenceArk.position).add(target.set(
-      (portrait ? 1480 : 1220) - progress * (portrait ? 480 : 440) + aftReveal * (portrait ? 420 : 620),
-      -340 + progress * 120 + aftReveal * 330 + observationLift(aftReveal, 260),
-      1600 - progress * 3200 - aftReveal * (portrait ? 2100 : 1800)
-    ));
+    camera2.position
+      .copy(referenceArk.position)
+      .add(
+        target.set(
+          (portrait ? 1480 : 1220) -
+            progress * (portrait ? 480 : 440) +
+            aftReveal * (portrait ? 420 : 620),
+          -340 + progress * 120 + aftReveal * 330 + observationLift(aftReveal, 260),
+          1600 - progress * 3200 - aftReveal * (portrait ? 2100 : 1800),
+        ),
+      );
     target.copy(referenceArk.position);
     target.y += 30;
     target.z += 460 - progress * 900 - aftReveal * 1200;
@@ -48947,14 +50764,20 @@ function directCamera(camera2, t, lead, surfaceHeightAt, referenceArk, arrivalSe
     camera2.fov = portrait ? 51 : 39;
     camera2.position.set(x, 4650, z);
     target.set(x, -700, z);
-  } else if (shot === "surface-fleet" || arrivalSeconds !== null && arrivalSeconds >= ARRIVAL_GROUND_AT) {
-    const p = MathUtils.smootherstep(arrivalSeconds, ARRIVAL_FLEET_AT, ARRIVAL_GROUND_AT), x = 730 - 30 * (1 - p), z = 1020 + 60 * (1 - p);
+  } else if (
+    shot === "surface-fleet" ||
+    (arrivalSeconds !== null && arrivalSeconds >= ARRIVAL_GROUND_AT)
+  ) {
+    const p = MathUtils.smootherstep(arrivalSeconds, ARRIVAL_FLEET_AT, ARRIVAL_GROUND_AT),
+      x = 730 - 30 * (1 - p),
+      z = 1020 + 60 * (1 - p);
     camera2.fov = portrait ? 67 : 58;
     camera2.position.set(x, surfaceHeightAt(x, z) + 8 - 2 * p, z);
     target.set(x - 780, camera2.position.y + 160, z - 1500);
   } else {
     const progress = surfaceProgress(t);
-    const x = surfaceTrackX(progress), z = surfaceTrackZ(progress);
+    const x = surfaceTrackX(progress),
+      z = surfaceTrackZ(progress);
     camera2.fov = portrait ? 67 - progress * 4 : 58 - progress * 3;
     camera2.position.set(x, surfaceHeightAt(x, z) + 70 - 64 * progress, z);
     target.set(x - (portrait ? 1050 : 780), surfaceHeightAt(x - 650, z - 1200) - 120, z - 1500);
@@ -48964,7 +50787,8 @@ function directCamera(camera2, t, lead, surfaceHeightAt, referenceArk, arrivalSe
   return shot;
 }
 function directFleetCloseup(camera2, elapsed, ship) {
-  const p = MathUtils.clamp(elapsed / FLEET_FRONT_DURATION, 0, 1), portrait = camera2.aspect < 1;
+  const p = MathUtils.clamp(elapsed / FLEET_FRONT_DURATION, 0, 1),
+    portrait = camera2.aspect < 1;
   camera2.near = 1;
   camera2.fov = portrait ? 62 : 49;
   camera2.position.set(0, observationLift(p, 26), (portrait ? 1400 : 1200) - p * 340);
@@ -48983,7 +50807,8 @@ function observationLift(progress, height) {
   return height * Math.sin(Math.PI * MathUtils.smootherstep(progress, 0, 1));
 }
 function directMigrationRear(camera2, elapsed, ship, duration) {
-  const p = MathUtils.clamp(elapsed / duration, 0, 1), portrait = camera2.aspect < 1;
+  const p = MathUtils.clamp(elapsed / duration, 0, 1),
+    portrait = camera2.aspect < 1;
   camera2.near = 2;
   camera2.fov = portrait ? 52 : 46;
   camera2.position.set(0, observationLift(p, 58), (portrait ? -1460 : -1250) + p * 130);
@@ -49019,7 +50844,10 @@ function directMigrationSequence(camera2, t, fleet2, surface) {
   }
   t = migrationClock(t);
   if (t < 23) {
-    return { name: directCamera(camera2, t < 3 ? t * 20 / 3 : t + 17, fleet2[0], surface, fleet2[5]), subject: 0 };
+    return {
+      name: directCamera(camera2, t < 3 ? (t * 20) / 3 : t + 17, fleet2[0], surface, fleet2[5]),
+      subject: 0,
+    };
   }
   if (t < 51) {
     return { name: directCamera(camera2, 40 + t - 23, fleet2[0], surface, fleet2[5]), subject: 5 };
@@ -49033,16 +50861,19 @@ function directMigrationSequence(camera2, t, fleet2, surface) {
 
 // works/first_dawn/flight.js
 function approachProgress(progress) {
-  const u = Math.max(0, Math.min(1, progress)), brake = 0.86, tail = 1 - brake;
-  const coast = (x) => 0.08 * x + 2 * x * x * x / 3;
+  const u = Math.max(0, Math.min(1, progress)),
+    brake = 0.86,
+    tail = 1 - brake;
+  const coast = (x) => 0.08 * x + (2 * x * x * x) / 3;
   const speed = 0.08 + 2 * brake * brake;
-  const total = coast(brake) + speed * tail / 2;
-  if (progress < 0) return 0.08 * progress / total;
+  const total = coast(brake) + (speed * tail) / 2;
+  if (progress < 0) return (0.08 * progress) / total;
   if (u <= brake) return coast(u) / total;
   const q = (u - brake) / tail;
   return (coast(brake) + speed * tail * (q / 2 + Math.sin(Math.PI * q) / (2 * Math.PI))) / total;
 }
 
+// ────── [외부 라이브러리] Tone.js 15.1 ────── 원본 그대로 둔 구역 (정리·수정하지 않음)
 // node_modules/tone/build/esm/version.js
 var version = "15.1.22";
 
@@ -67146,6 +68977,7 @@ var Listener = getContext().listener;
 var Draw = getContext().draw;
 var context = getContext();
 
+// ────── [전시 코드] ────── 이 작품을 위해 쓴 코드
 // works/shared/arrival-handoff.js
 var ARRIVAL_HANDOFF = Object.freeze({ settleAt: 100, stillAt: 104, traceAt: 108, recoverAt: 114 });
 var smooth4 = (t, a, b) => {
@@ -67153,7 +68985,8 @@ var smooth4 = (t, a, b) => {
   return u * u * u * (u * (u * 6 - 15) + 10);
 };
 function arrivalHandoffGain(elapsed) {
-  const t = elapsed + 68, h = ARRIVAL_HANDOFF;
+  const t = elapsed + 68,
+    h = ARRIVAL_HANDOFF;
   return 1 - smooth4(t, h.settleAt, h.stillAt) + smooth4(t, h.traceAt, h.recoverAt);
 }
 
@@ -67179,7 +69012,7 @@ function journeyScore(phase2, seconds2, duration, distance = 12e3) {
     wet: 0.5,
     cutoff: 1200,
     proximity,
-    envelope: swell(t, 0, 3) * (1 - swell(t, duration - 4, duration))
+    envelope: swell(t, 0, 3) * (1 - swell(t, duration - 4, duration)),
   };
   if (phase2.startsWith("space-")) {
     const second = phase2 === "space-02";
@@ -67193,13 +69026,16 @@ function journeyScore(phase2, seconds2, duration, distance = 12e3) {
       air: 0.24 - 0.17 * coast,
       wet: second ? 0.48 : 0.25,
       cutoff: second ? 1150 : 780,
-      chapter: coast > 0.8 ? "quiet-coast" : second ? "leaving-the-familiar" : "human-cabin"
+      chapter: coast > 0.8 ? "quiet-coast" : second ? "leaving-the-familiar" : "human-cabin",
     };
   }
   if (phase2 === "migration") {
     return {
       ...base,
-      body: (0.18 + 0.24 * proximity) * (1 - 0.65 * swell(t, 30, 80)) * (0.75 + 0.25 * propulsionLoad(t)),
+      body:
+        (0.18 + 0.24 * proximity) *
+        (1 - 0.65 * swell(t, 30, 80)) *
+        (0.75 + 0.25 * propulsionLoad(t)),
       sub: 0.42 + 0.15 * window3(t, 32, 48, 60, 78),
       resonance: 0.32 + 0.58 * swell(t, 4, 40),
       tension: 0.5 * window3(t, 16, 44, 67, 96),
@@ -67207,7 +69043,7 @@ function journeyScore(phase2, seconds2, duration, distance = 12e3) {
       air: 0.045,
       wet: 0.72 + 0.18 * swell(t, 8, 56),
       cutoff: 920 + 520 * swell(t, 28, 76),
-      chapter: t < 28 ? "threshold" : t < 76 ? "space-resonance" : "distant-horizon"
+      chapter: t < 28 ? "threshold" : t < 76 ? "space-resonance" : "distant-horizon",
     };
   }
   if (phase2 === "arrival") {
@@ -67224,7 +69060,14 @@ function journeyScore(phase2, seconds2, duration, distance = 12e3) {
       air: 0.025,
       wet: 0.86 - 0.12 * swell(t, 32, 60),
       cutoff: 1400 + 800 * swell(t, 12, 56),
-      chapter: t >= 36 && t <= 40 ? "stillness" : t < 24 ? "resonant-arrival" : t < 48 ? "opening-horizon" : "first-light"
+      chapter:
+        t >= 36 && t <= 40
+          ? "stillness"
+          : t < 24
+            ? "resonant-arrival"
+            : t < 48
+              ? "opening-horizon"
+              : "first-light",
     };
   }
   return {
@@ -67238,7 +69081,8 @@ function journeyScore(phase2, seconds2, duration, distance = 12e3) {
     crown: 0.7 * swell(t, 6, 10.5),
     wet: 0.78,
     cutoff: 1300 + 1900 * swell(t, 2, 10),
-    chapter: t < 4 ? "new-ground" : t < 13 ? "humanity-begins" : t < duration ? "afterglow" : "silence"
+    chapter:
+      t < 4 ? "new-ground" : t < 13 ? "humanity-begins" : t < duration ? "afterglow" : "silence",
   };
 }
 
@@ -67246,37 +69090,35 @@ function journeyScore(phase2, seconds2, duration, distance = 12e3) {
 var TIERS = {
   high: { decay: 12, echo: true },
   mid: { decay: 9, echo: true },
-  low: { decay: 6, echo: false }
+  low: { decay: 6, echo: false },
 };
-var BANDS = [
-  "body",
-  "sub",
-  "resonance",
-  "tension",
-  "horizon",
-  "third",
-  "crown",
-  "air"
-];
+var BANDS = ["body", "sub", "resonance", "tension", "horizon", "third", "crown", "air"];
 function createJourneyAudio({
   phase: phase2,
   duration,
   tier: tier2 = "low",
   inspect = false,
-  onState = () => {
-  },
-  response: response2 = null
+  onState = () => {},
+  response: response2 = null,
 }) {
   const quality2 = TIERS[tier2] || TIERS.low;
   let environment2 = null;
-  let graph = null, pending = null, enabled = false, paused2 = false, disposed = false;
-  let generation = 0, seconds2 = 0, distance = 12e3, level = 1, lastUpdate = -Infinity, suspendTimer;
+  let graph = null,
+    pending = null,
+    enabled = false,
+    paused2 = false,
+    disposed = false;
+  let generation = 0,
+    seconds2 = 0,
+    distance = 12e3,
+    level = 1,
+    lastUpdate = -Infinity,
+    suspendTimer;
   const context2 = getContext();
   const preference = (muted) => {
     try {
       sessionStorage.setItem("ti_audio_muted", muted ? "1" : "0");
-    } catch {
-    }
+    } catch {}
   };
   const snapshot = () => ({
     enabled,
@@ -67289,53 +69131,59 @@ function createJourneyAudio({
     decay: quality2.decay,
     gain: graph?.master.gain.value ?? 0,
     environment: environment2,
-    environmentMix: environment2 ? {
-      wind: graph?.environmentGates.wind?.gain.value ?? 0,
-      water: graph?.environmentGates.water?.gain.value ?? 0,
-      pump: graph?.environmentGates.pump?.gain.value ?? 0,
-      music: environment2.eventAt != null ? Math.max(0, 1 - (environment2.time - environment2.eventAt) / 8) : phase2 === "ending" ? 0 : 1
-    } : null,
+    environmentMix: environment2
+      ? {
+          wind: graph?.environmentGates.wind?.gain.value ?? 0,
+          water: graph?.environmentGates.water?.gain.value ?? 0,
+          pump: graph?.environmentGates.pump?.gain.value ?? 0,
+          music:
+            environment2.eventAt != null
+              ? Math.max(0, 1 - (environment2.time - environment2.eventAt) / 8)
+              : phase2 === "ending"
+                ? 0
+                : 1,
+        }
+      : null,
     toneHz: response2?.toneHz ?? 73.416,
     score: journeyScore(phase2, seconds2, duration, distance),
-    ...graph?.meter ? { waveform: Array.from(graph.meter.getValue()) } : {}
+    ...(graph?.meter ? { waveform: Array.from(graph.meter.getValue()) } : {}),
   });
   const notify = () => {
     if (!disposed) onState(snapshot());
   };
   context2.on("statechange", notify);
   async function build(token) {
-    const nodes = [], own = (node) => {
-      nodes.push(node);
-      return node;
-    };
+    const nodes = [],
+      own = (node) => {
+        nodes.push(node);
+        return node;
+      };
     try {
       const master = own(new Gain(0));
-      const highpass = own(
-        new Filter({ type: "highpass", frequency: 28, rolloff: -24 })
-      );
+      const highpass = own(new Filter({ type: "highpass", frequency: 28, rolloff: -24 }));
       const compressor = own(
         new Compressor({
           threshold: -18,
           ratio: 4,
           attack: 0.06,
-          release: 0.8
-        })
+          release: 0.8,
+        }),
       );
       master.chain(highpass, compressor, getDestination());
       const meter = inspect ? own(new Analyser("waveform", 2048)) : null;
       if (meter) compressor.connect(meter);
       const dry = own(new Gain(0.68)).connect(master);
       const wet = own(new Gain(0)).connect(master);
-      const reverb = own(
-        new Reverb({ decay: quality2.decay, preDelay: 0.16, wet: 1 })
-      ).connect(wet);
+      const reverb = own(new Reverb({ decay: quality2.decay, preDelay: 0.16, wet: 1 })).connect(
+        wet,
+      );
       const colour = own(
         new Filter({
           type: "lowpass",
           frequency: 1200,
           rolloff: -24,
-          Q: 0.4
-        })
+          Q: 0.4,
+        }),
       );
       colour.connect(dry);
       colour.connect(reverb);
@@ -67345,14 +69193,14 @@ function createJourneyAudio({
             delayTime: 2.8,
             maxDelay: 3,
             feedback: 0.16,
-            wet: 1
-          })
+            wet: 1,
+          }),
         );
         const echoGain = own(new Gain(0.14));
         colour.chain(echo, echoGain, reverb);
       }
       const gates = Object.fromEntries(
-        BANDS.map((name) => [name, own(new Gain(0)).connect(colour)])
+        BANDS.map((name) => [name, own(new Gain(0)).connect(colour)]),
       );
       const voice = (hz, type, gain, band, pan = 0) => {
         const oscillator = own(new Oscillator({ frequency: hz, type }));
@@ -67376,9 +69224,7 @@ function createJourneyAudio({
       voice(440, "sine", 0.045, "crown", -0.3);
       voice(587.33, "sine", 0.032, "crown", 0.3);
       const noise2 = own(new Noise("brown"));
-      const noiseFilter = own(
-        new Filter({ type: "bandpass", frequency: 180, Q: 0.6 })
-      );
+      const noiseFilter = own(new Filter({ type: "bandpass", frequency: 180, Q: 0.6 }));
       const noiseGain = own(new Gain(0.09));
       noise2.chain(noiseFilter, noiseGain, gates.air);
       noise2.start();
@@ -67391,18 +69237,17 @@ function createJourneyAudio({
       if (phase2 === "arrival" || phase2 === "ending") {
         for (const [name, frequency, kind] of [
           ["wind", 450, "brown"],
-          ["water", 1600, "pink"]
+          ["water", 1600, "pink"],
         ]) {
           const source2 = own(new Noise(kind));
-          const filter = own(
-            new Filter({ type: "bandpass", frequency, Q: 0.6 })
-          );
+          const filter = own(new Filter({ type: "bandpass", frequency, Q: 0.6 }));
           const gate2 = own(new Gain(0));
           source2.chain(filter, gate2, master);
           source2.start();
           environmentGates[name] = gate2;
         }
-        const source = own(new Oscillator(92, "triangle")), gate = own(new Gain(0));
+        const source = own(new Oscillator(92, "triangle")),
+          gate = own(new Gain(0));
         source.chain(gate, master);
         source.start();
         environmentGates.pump = gate;
@@ -67421,51 +69266,53 @@ function createJourneyAudio({
     seconds2 = Math.max(0, environment2 ? t : Math.min(duration, t));
     distance = d;
     level = Math.max(0, Math.min(1, envelope));
-    if (!graph || Math.abs(seconds2 - lastUpdate) < 0.075 && seconds2 !== duration)
-      return;
+    if (!graph || (Math.abs(seconds2 - lastUpdate) < 0.075 && seconds2 !== duration)) return;
     lastUpdate = seconds2;
     const score = journeyScore(
-      phase2,
-      environment2 ? Math.min(seconds2, 53) : seconds2,
-      environment2 ? phase2 === "arrival" ? 64 : 18 : duration,
-      distance
-    ), now3 = now2();
-    const eventFade = environment2?.eventAt != null ? Math.max(0, 1 - (environment2.time - environment2.eventAt) / 8) : 1;
-    const music = environment2 ? phase2 === "ending" ? 0 : eventFade : 1;
+        phase2,
+        environment2 ? Math.min(seconds2, 53) : seconds2,
+        environment2 ? (phase2 === "arrival" ? 64 : 18) : duration,
+        distance,
+      ),
+      now3 = now2();
+    const eventFade =
+      environment2?.eventAt != null
+        ? Math.max(0, 1 - (environment2.time - environment2.eventAt) / 8)
+        : 1;
+    const music = environment2 ? (phase2 === "ending" ? 0 : eventFade) : 1;
     for (const band of BANDS)
-      ramp(graph.gates[band].gain, score[band] * music * (phase2 === "migration" ? migrationListeningGain(band, seconds2) : 1), now3);
+      ramp(
+        graph.gates[band].gain,
+        score[band] * music * (phase2 === "migration" ? migrationListeningGain(band, seconds2) : 1),
+        now3,
+      );
     if (environment2) {
       const fade = Math.min(1, Math.max(0, (environment2.time - 20) / 16));
       ramp(
         graph.environmentGates.wind.gain,
         Math.max(0, environment2.wind - 1.6) * 0.018 * fade,
-        now3
+        now3,
       );
       ramp(
         graph.environmentGates.water.gain,
         Math.min(0.028, environment2.flow * 0.025) * fade,
-        now3
+        now3,
       );
-      ramp(
-        graph.environmentGates.pump.gain,
-        environment2.pumpPower * 0.024 * fade,
-        now3
-      );
+      ramp(graph.environmentGates.pump.gain, environment2.pumpPower * 0.024 * fade, now3);
     }
     ramp(graph.wet.gain, score.wet, now3);
     ramp(graph.colour.frequency, score.cutoff, now3);
     ramp(
       graph.master.gain,
       enabled && !paused2 ? 0.85 * (environment2 ? 1 : score.envelope) * level : 0,
-      now3
+      now3,
     );
-    if (!enabled || seconds2 >= duration && !environment2) {
+    if (!enabled || (seconds2 >= duration && !environment2)) {
       if (!suspendTimer)
         suspendTimer = setTimeout(() => {
           suspendTimer = null;
-          if (!enabled || seconds2 >= duration && !environment2)
-            context2.rawContext.suspend().catch(() => {
-            });
+          if (!enabled || (seconds2 >= duration && !environment2))
+            context2.rawContext.suspend().catch(() => {});
         }, 240);
     } else {
       clearTimeout(suspendTimer);
@@ -67514,17 +69361,19 @@ function createJourneyAudio({
   function pause2() {
     paused2 = true;
     refresh();
-    if (graph) context2.rawContext.suspend().catch(() => {
-    });
+    if (graph) context2.rawContext.suspend().catch(() => {});
     notify();
   }
   function resume2() {
     paused2 = false;
     if (graph && enabled && (seconds2 < duration || environment2))
-      context2.rawContext.resume().then(() => {
-        refresh();
-        notify();
-      }).catch(notify);
+      context2.rawContext
+        .resume()
+        .then(() => {
+          refresh();
+          notify();
+        })
+        .catch(notify);
     else notify();
   }
   function destroy() {
@@ -67560,7 +69409,7 @@ function createJourneyAudio({
       enabled = false;
       context2.off("statechange", notify);
       destroy();
-    }
+    },
   };
 }
 function migrationListeningGain(band, t) {
@@ -67575,13 +69424,17 @@ function migrationListeningGain(band, t) {
 }
 
 // works/first_dawn/audio.js
-function createDeepSpaceAudio(tier2, onState, { inspect = false, phase: phase2 = "migration", duration = 100 } = {}) {
+function createDeepSpaceAudio(
+  tier2,
+  onState,
+  { inspect = false, phase: phase2 = "migration", duration = 100 } = {},
+) {
   return createJourneyAudio({
     tier: tier2,
     inspect,
     phase: phase2,
     duration,
-    onState: (state2) => onState(state2.enabled && state2.ready && state2.context === "running")
+    onState: (state2) => onState(state2.enabled && state2.ready && state2.context === "running"),
   });
 }
 
@@ -67611,7 +69464,11 @@ function installCinemaFrame(onResize) {
   const footer = document.querySelector("footer");
   const viewport = window.visualViewport;
   const values = /* @__PURE__ */ new Map();
-  let frame = 0, lastWidth = -1, lastHeight = -1, lastLeft = -1, lastTop = -1;
+  let frame = 0,
+    lastWidth = -1,
+    lastHeight = -1,
+    lastLeft = -1,
+    lastTop = -1;
   function setValue2(name, value) {
     if (values.get(name) === value) return;
     values.set(name, value);
@@ -67621,19 +69478,14 @@ function installCinemaFrame(onResize) {
     frame = 0;
     const currentViewport = window.visualViewport;
     const width = Math.max(1, Math.round(currentViewport?.width || innerWidth));
-    const height = Math.max(
-      1,
-      Math.round(currentViewport?.height || innerHeight)
-    );
-    const top = currentViewport?.offsetTop || 0, left = currentViewport?.offsetLeft || 0;
+    const height = Math.max(1, Math.round(currentViewport?.height || innerHeight));
+    const top = currentViewport?.offsetTop || 0,
+      left = currentViewport?.offsetLeft || 0;
     setValue2("--cinema-top", top);
     setValue2("--cinema-left", left);
     setValue2("--cinema-bottom", Math.max(0, innerHeight - height - top));
     setValue2("--cinema-right", Math.max(0, innerWidth - width - left));
-    setValue2(
-      "--cinema-matte",
-      Math.ceil((footer?.getBoundingClientRect().height || 40) + 24)
-    );
+    setValue2("--cinema-matte", Math.ceil((footer?.getBoundingClientRect().height || 40) + 24));
     if (width !== lastWidth || height !== lastHeight || left !== lastLeft || top !== lastTop) {
       lastWidth = width;
       lastHeight = height;
@@ -67666,14 +69518,16 @@ function installCinemaFrame(onResize) {
 // works/first_dawn/mission-response.js
 var clamp7 = (x) => Math.max(0, Math.min(1, x));
 function migrationResponse(evidence) {
-  if (!evidence) return { source: "preview", energy: null, thermal: null, opening: 1, duration: 16 };
-  const energy = clamp7(evidence.energy), thermal = clamp7((evidence.temperature - 210) / 65);
+  if (!evidence)
+    return { source: "preview", energy: null, thermal: null, opening: 1, duration: 16 };
+  const energy = clamp7(evidence.energy),
+    thermal = clamp7((evidence.temperature - 210) / 65);
   return {
     source: "mission-record",
     energy,
     thermal,
     opening: 0.48 + 0.32 * thermal + 0.2 * energy,
-    duration: 22 - 8 * energy
+    duration: 22 - 8 * energy,
   };
 }
 
@@ -67684,50 +69538,73 @@ var POST_PHASES = Object.freeze({
     file: "migration.html",
     start: 0,
     duration: MIGRATION_DURATION,
-    next: "arrival"
+    next: "arrival",
   },
   arrival: {
     file: "arrival.html",
     start: 68,
     duration: 142,
-    next: "terraform"
+    next: "terraform",
   },
   terraform: {
     file: "terraform.html",
     start: 210,
     duration: 180,
     openEnded: true,
-    next: "ending"
+    next: "ending",
   },
   ending: {
     file: "end.html",
     start: 0,
     duration: 78,
     openEnded: true,
-    next: null
-  }
+    next: null,
+  },
 });
 function readPostMission() {
   try {
     const s = JSON.parse(sessionStorage.getItem(POST_KEY) || "null");
-    if (s?.phase === "arrival" && Number.isFinite(s.elapsed) && s.elapsed >= POST_PHASES.arrival.duration) {
+    if (
+      s?.phase === "arrival" &&
+      Number.isFinite(s.elapsed) &&
+      s.elapsed >= POST_PHASES.arrival.duration
+    ) {
       s.phase = "terraform";
       s.elapsed -= POST_PHASES.arrival.duration;
     }
-    if (s?.version !== 1 || !Object.hasOwn(POST_PHASES, s.phase) || !Number.isFinite(s.elapsed) || s.elapsed < 0 || [s.basinOrigin, s.basinSceneElapsed, s.endingOrigin].some(
-      (t) => t !== void 0 && (!Number.isFinite(t) || t < 0)
-    ) || !POST_PHASES[s.phase].openEnded && s.elapsed > POST_PHASES[s.phase].duration)
+    if (
+      s?.version !== 1 ||
+      !Object.hasOwn(POST_PHASES, s.phase) ||
+      !Number.isFinite(s.elapsed) ||
+      s.elapsed < 0 ||
+      [s.basinOrigin, s.basinSceneElapsed, s.endingOrigin].some(
+        (t) => t !== void 0 && (!Number.isFinite(t) || t < 0),
+      ) ||
+      (!POST_PHASES[s.phase].openEnded && s.elapsed > POST_PHASES[s.phase].duration)
+    )
       return null;
-    if (s.evidence && (!/^[0-9a-f]{6}$/i.test(s.seed) || !Number.isFinite(s.evidence.temperature) || !Number.isFinite(s.evidence.energy) || !Number.isFinite(s.evidence.radiation) || (s.evidence.surveyProtocol === "surface-comparison" ?
-          !validDecision(s.evidence.settlementDecision) :
-          (s.evidence.samples !== 6 || s.evidence.water !== true || s.evidence.nodes !== 3))))
+    if (
+      s.evidence &&
+      (!/^[0-9a-f]{6}$/i.test(s.seed) ||
+        !Number.isFinite(s.evidence.temperature) ||
+        !Number.isFinite(s.evidence.energy) ||
+        !Number.isFinite(s.evidence.radiation) ||
+        (s.evidence.surveyProtocol === "surface-comparison"
+          ? !validDecision(s.evidence.settlementDecision)
+          : s.evidence.samples !== 6 || s.evidence.water !== true || s.evidence.nodes !== 3))
+    )
       return null;
     if (s.evidence?.settlementDecision != null && !validDecision(s.evidence.settlementDecision))
       return null;
     const signatures = s.evidence?.sampleSignatures;
     if (s.evidence?.settlementSurvey != null && !validSurvey(s.evidence.settlementSurvey))
       return null;
-    if (signatures != null && (!Array.isArray(signatures) || signatures.length !== 6 || signatures.some((v) => !Number.isFinite(v) || v < 0 || v > 1)))
+    if (
+      signatures != null &&
+      (!Array.isArray(signatures) ||
+        signatures.length !== 6 ||
+        signatures.some((v) => !Number.isFinite(v) || v < 0 || v > 1))
+    )
       return null;
     if (s.installation != null && !validInstallation(s.installation)) return null;
     return s;
@@ -67751,9 +69628,13 @@ function enterPostMission(phase2) {
     elapsed: 0,
     seed: null,
     evidence: null,
-    outcome: null
+    outcome: null,
   };
-  if (!saved) {try { if (sessionStorage.getItem(POST_KEY) != null) state2.baselineClosed = true; } catch {} }
+  if (!saved) {
+    try {
+      if (sessionStorage.getItem(POST_KEY) != null) state2.baselineClosed = true;
+    } catch {}
+  }
   if (state2.phase !== phase2) {
     state2.phase = phase2;
     state2.elapsed = 0;
@@ -67781,7 +69662,10 @@ function createEastRidgeObservation() {
 function frameEastRidge(camera, reference, weight, surface) {
   if (weight <= 0) return;
   camera.position.lerp(reference.position, weight);
-  camera.position.y = Math.max(camera.position.y, surface.heightAt(camera.position.x, camera.position.z) + 6);
+  camera.position.y = Math.max(
+    camera.position.y,
+    surface.heightAt(camera.position.x, camera.position.z) + 6,
+  );
   camera.quaternion.slerp(reference.quaternion, weight);
   // Both landmarks fit in the central 0.85:1 crop on a narrow screen.
   const span = Math.tan(MathUtils.degToRad(reference.fov / 2));
@@ -67798,23 +69682,11 @@ function createBasinObservation() {
   return { camera, target };
 }
 
-
-
-
 function createHabitatWorld(scene2, surface, tier2, checkpoint, options = {}) {
   const model = createBasinModel(groundHeight, checkpoint, options);
-  const arrays = [
-    new Float32Array(GRID * GRID * 4),
-    new Float32Array(GRID * GRID * 4)
-  ];
+  const arrays = [new Float32Array(GRID * GRID * 4), new Float32Array(GRID * GRID * 4)];
   const textures = arrays.map((data) => {
-    const texture = new DataTexture(
-      data,
-      GRID,
-      GRID,
-      RGBAFormat,
-      FloatType
-    );
+    const texture = new DataTexture(data, GRID, GRID, RGBAFormat, FloatType);
     texture.minFilter = texture.magFilter = LinearFilter;
     texture.needsUpdate = true;
     return texture;
@@ -67823,24 +69695,26 @@ function createHabitatWorld(scene2, surface, tier2, checkpoint, options = {}) {
     basinCurrent: { value: textures[0] },
     basinPrevious: { value: textures[1] },
     basinMix: { value: 1 },
-    basinSite: { value: new Vector3(SITE.x, SITE.z, SITE.size) }
+    basinSite: { value: new Vector3(SITE.x, SITE.z, SITE.size) },
   };
   const previousCompile = surface.material.onBeforeCompile;
   surface.material.onBeforeCompile = (shader) => {
     previousCompile(shader);
     shader.fragmentShader = shader.fragmentShader.replace(
       "normal=normalize(max(abs(determinant),1.e-8)*normal-gradient);",
-      "normal=normalize(max(abs(determinant),1.e-8)*normal-gradient*.35);"
+      "normal=normalize(max(abs(determinant),1.e-8)*normal-gradient*.35);",
     );
     Object.assign(shader.uniforms, uniforms);
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <common>",
-      `#include <common>
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
       uniform sampler2D basinCurrent; uniform sampler2D basinPrevious;
-      uniform float basinMix; uniform vec3 basinSite;`
-    ).replace(
-      "// Sub-metre aggregate",
-      `
+      uniform float basinMix; uniform vec3 basinSite;`,
+      )
+      .replace(
+        "// Sub-metre aggregate",
+        `
       vec2 siteUV=(basinPosition.xz-basinSite.xy)/basinSite.z+.5;
       float insideSite=step(0.,siteUV.x)*step(0.,siteUV.y)*step(siteUV.x,1.)*step(siteUV.y,1.);
       vec4 basinState=mix(texture2D(basinPrevious,siteUV),texture2D(basinCurrent,siteUV),basinMix)*insideSite;
@@ -67856,19 +69730,23 @@ function createHabitatWorld(scene2, surface, tier2, checkpoint, options = {}) {
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.34,.29,.24),deposited*.36*(1.-frost));
       diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*.27,wet);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.49,.53,.54),frost*.82);
-      // Sub-metre aggregate`
-    ).replace(
-      "roughnessFactor=clamp(mix(.97,.79,materialRock)+(basinStone(basinPosition,.17)-.5)*.045,.73,1.);",
-      "roughnessFactor=mix(clamp(mix(.97,.79,materialRock)+deposited*.035-eroded*.045,.7,1.),.18,wet*(1.-frost));"
-    ).replace(
-      "roughnessFactor=mix(.97,.79,rock);",
-      "roughnessFactor=mix(clamp(mix(.97,.79,rock)+deposited*.035-eroded*.045,.7,1.),.18,wet*(1.-frost));"
-    );
+      // Sub-metre aggregate`,
+      )
+      .replace(
+        "roughnessFactor=clamp(mix(.97,.79,materialRock)+(basinStone(basinPosition,.17)-.5)*.045,.73,1.);",
+        "roughnessFactor=mix(clamp(mix(.97,.79,materialRock)+deposited*.035-eroded*.045,.7,1.),.18,wet*(1.-frost));",
+      )
+      .replace(
+        "roughnessFactor=mix(.97,.79,rock);",
+        "roughnessFactor=mix(clamp(mix(.97,.79,rock)+deposited*.035-eroded*.045,.7,1.),.18,wet*(1.-frost));",
+      );
   };
   surface.material.customProgramCacheKey = () => `inhabited-basin-v3-${tier2}`;
   surface.material.needsUpdate = true;
   const group = new Group();
-  const payloads = [], foundations = [], connections = [];
+  const payloads = [],
+    foundations = [],
+    connections = [];
   function payloadSince(first, position, name) {
     const members = group.children.slice(first);
     const part = new Group();
@@ -67885,23 +69763,23 @@ function createHabitatWorld(scene2, surface, tier2, checkpoint, options = {}) {
   const metal = new MeshStandardMaterial({
     color: 8949129,
     roughness: 0.67,
-    metalness: 0.38
+    metalness: 0.38,
   });
   const dark = new MeshStandardMaterial({
     color: 2370607,
     roughness: 0.78,
-    metalness: 0.3
+    metalness: 0.3,
   });
   const glass = new MeshStandardMaterial({
     color: 1516331,
     roughness: 0.17,
-    metalness: 0.42
+    metalness: 0.42,
   });
   const light = new MeshStandardMaterial({
     color: 9409668,
     roughness: 0.48,
     emissive: 8088909,
-    emissiveIntensity: 0
+    emissiveIntensity: 0,
   });
   function box(w, h, d, material, x, y, z, parent = group) {
     const mesh = new Mesh(new BoxGeometry(w, h, d), material);
@@ -67914,13 +69792,10 @@ function createHabitatWorld(scene2, surface, tier2, checkpoint, options = {}) {
     const delta = new Vector3().subVectors(b, a);
     const mesh = new Mesh(
       new CylinderGeometry(r, r, delta.length(), tier2 === "low" ? 8 : 12),
-      material
+      material,
     );
     mesh.position.copy(a).add(b).multiplyScalar(0.5);
-    mesh.quaternion.setFromUnitVectors(
-      new Vector3(0, 1, 0),
-      delta.normalize()
-    );
+    mesh.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), delta.normalize());
     mesh.castShadow = true;
     group.add(mesh);
     connections.push({ mesh, a: a.clone(), b: b.clone(), length: mesh.geometry.parameters.height });
@@ -67936,7 +69811,8 @@ function createHabitatWorld(scene2, surface, tier2, checkpoint, options = {}) {
     }
     const flat = parts.map((g) => (g.index ? g.toNonIndexed() : g));
     const count = flat.reduce((n, g) => n + g.attributes.position.count, 0);
-    const pos = new Float32Array(count * 3), nor = new Float32Array(count * 3);
+    const pos = new Float32Array(count * 3),
+      nor = new Float32Array(count * 3);
     let at = 0;
     for (const g of flat) {
       pos.set(g.attributes.position.array, at * 3);
@@ -67952,7 +69828,7 @@ function createHabitatWorld(scene2, surface, tier2, checkpoint, options = {}) {
   const h3Fin = new MeshStandardMaterial({ color: 13619408, roughness: 0.74, metalness: 0.04 });
   const modulePoints = [
     [-1408, 3278],
-    [-1377, 3302]
+    [-1377, 3302],
   ];
   const lamps = [];
   // M4 water wall (2026-12-09). Water is the most hydrogen-rich shield a crew can
@@ -67960,10 +69836,12 @@ function createHabitatWorld(scene2, surface, tier2, checkpoint, options = {}) {
   // secondary radiation. HAB-01 wears a quilted 0.2 m water jacket. It travels
   // dry and is filled on P4 from the recovered basin water; the waterline rises
   // level under gravity, and the walls are full before the crew may land.
-  const JACKET_R = 4.02, JACKET_RISE = 0.16;
+  const JACKET_R = 4.02,
+    JACKET_RISE = 0.16;
   const waterJackets = [];
   const jacketGeometry = (() => {
-    const per = tier2 === "low" ? 2 : tier2 === "high" ? 5 : 4, ring = 24 * per;
+    const per = tier2 === "low" ? 2 : tier2 === "high" ? 5 : 4,
+      ring = 24 * per;
     const segments = [
       [-11.75, -10.6, -9.45, -8.3],
       [-7.7, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 7.7],
@@ -67971,15 +69849,21 @@ function createHabitatWorld(scene2, surface, tier2, checkpoint, options = {}) {
     ];
     // Window bays: the two cells above the +X waterline at each window station.
     const windowRows = new Set([-5.5, -4.5, -0.5, 0.5, 4.5, 5.5]);
-    const pos = [], nor = [], cell = [], index = [];
+    const pos = [],
+      nor = [],
+      cell = [],
+      index = [];
     for (const bounds of segments) {
-      const base = pos.length / 3, rows = (bounds.length - 1) * per;
+      const base = pos.length / 3,
+        rows = (bounds.length - 1) * per;
       for (let j = 0; j <= rows; j++) {
-        const k = Math.min(bounds.length - 2, Math.floor(j / per)), t = j / per - k;
+        const k = Math.min(bounds.length - 2, Math.floor(j / per)),
+          t = j / per - k;
         const z = bounds[k] + (bounds[k + 1] - bounds[k]) * t;
         const bay = windowRows.has((bounds[k] + bounds[k + 1]) / 2);
         for (let i = 0; i <= ring; i++) {
-          const a = (i / ring) * Math.PI * 2, c = Math.min(23, Math.floor(i / per));
+          const a = (i / ring) * Math.PI * 2,
+            c = Math.min(23, Math.floor(i / per));
           pos.push(JACKET_R * Math.sin(a), -JACKET_R * Math.cos(a), z);
           nor.push(Math.sin(a), -Math.cos(a), 0);
           cell.push(i / per, j / per, bay && (c === 6 || c === 7) ? 1 : 0);
@@ -67987,7 +69871,8 @@ function createHabitatWorld(scene2, surface, tier2, checkpoint, options = {}) {
       }
       for (let j = 0; j < rows; j++)
         for (let i = 0; i < ring; i++) {
-          const a = base + j * (ring + 1) + i, b = a + ring + 1;
+          const a = base + j * (ring + 1) + i,
+            b = a + ring + 1;
           index.push(a, a + 1, b, a + 1, b + 1, b);
         }
     }
@@ -68001,34 +69886,56 @@ function createHabitatWorld(scene2, surface, tier2, checkpoint, options = {}) {
   })();
   function waterJacket() {
     const level = { value: -JACKET_R - 1 };
-    const material = new MeshStandardMaterial({ color: 0xc6c9c7, roughness: 0.84, metalness: 0.02 });
+    const material = new MeshStandardMaterial({
+      color: 0xc6c9c7,
+      roughness: 0.84,
+      metalness: 0.02,
+    });
     material.onBeforeCompile = (shader) => {
       shader.uniforms.jacketLevel = level;
       shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", `#include <common>
-attribute vec3 jacketCell; uniform float jacketLevel; varying vec3 vJacket; varying float vJacketBay;`)
-        .replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>
+        .replace(
+          "#include <common>",
+          `#include <common>
+attribute vec3 jacketCell; uniform float jacketLevel; varying vec3 vJacket; varying float vJacketBay;`,
+        )
+        .replace(
+          "#include <beginnormal_vertex>",
+          `#include <beginnormal_vertex>
 vec2 jf = fract(jacketCell.xy);
 float jFill = smoothstep(-.12, .12, jacketLevel - position.y) * (1. - jacketCell.z);
 float ju = sin(3.14159265 * jf.x), jv = sin(3.14159265 * jf.y), jRise = ${JACKET_RISE.toFixed(3)} * jFill;
 vec3 jr = normalize(vec3(position.xy, 0.)), jt = vec3(-jr.y, jr.x, 0.);
-objectNormal = normalize(jr - jRise * 3.14159265 * cos(3.14159265 * jf.x) * jv / ${(2 * Math.PI * JACKET_R / 24).toFixed(4)} * jt
+objectNormal = normalize(jr - jRise * 3.14159265 * cos(3.14159265 * jf.x) * jv / ${((2 * Math.PI * JACKET_R) / 24).toFixed(4)} * jt
   - jRise * 3.14159265 * ju * cos(3.14159265 * jf.y) / 1.06 * vec3(0., 0., 1.));
-vJacket = vec3(jacketCell.xy, jFill); vJacketBay = jacketCell.z;`)
-        .replace("#include <begin_vertex>", `#include <begin_vertex>
-transformed += jr * (jRise * ju * jv);`);
+vJacket = vec3(jacketCell.xy, jFill); vJacketBay = jacketCell.z;`,
+        )
+        .replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
+transformed += jr * (jRise * ju * jv);`,
+        );
       shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", `#include <common>
-varying vec3 vJacket; varying float vJacketBay;`)
-        .replace("#include <color_fragment>", `#include <color_fragment>
+        .replace(
+          "#include <common>",
+          `#include <common>
+varying vec3 vJacket; varying float vJacketBay;`,
+        )
+        .replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>
 vec2 jq = fract(vJacket.xy);
 float jSeam = 1. - smoothstep(.015, .06, min(min(jq.x, 1. - jq.x), min(jq.y, 1. - jq.y)));
 // Filled cells: P4 water seen through the translucent bladder reads dark and glossy.
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.16, .2, .225), vJacket.z * .8);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.2, .22, .23), vJacketBay);
-diffuseColor.rgb *= 1. - .36 * jSeam;`)
-        .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
-roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`);
+diffuseColor.rgb *= 1. - .36 * jSeam;`,
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `#include <roughnessmap_fragment>
+roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`,
+        );
     };
     material.customProgramCacheKey = () => "m4-water-jacket-" + tier2;
     material.userData.jacketLevel = level;
@@ -68037,10 +69944,7 @@ roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`);
   for (const [x, z] of modulePoints) {
     const y = surface.heightAt(x, z) + 4;
     const first = group.children.length;
-    const cylinder2 = new Mesh(
-      new CylinderGeometry(4, 4, 24, 16),
-      metal
-    );
+    const cylinder2 = new Mesh(new CylinderGeometry(4, 4, 24, 16), metal);
     cylinder2.rotation.x = Math.PI / 2;
     cylinder2.position.set(x, y, z);
     cylinder2.castShadow = cylinder2.receiveShadow = true;
@@ -68069,8 +69973,7 @@ roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`);
       group.add(mesh);
       waterJackets.push(jacket.level);
     }
-    for (const dz2 of [-5, 0, 5])
-      box(0.3, 1.9, 2, glass, x + 3.9, y + 1, z + dz2);
+    for (const dz2 of [-5, 0, 5]) box(0.3, 1.9, 2, glass, x + 3.9, y + 1, z + dz2);
     payloadSince(first, new Vector3(x, y, z), `sealed-habitat-${payloads.length + 1}`);
     const foundation = new Group();
     foundation.name = "anchored-module-foundation";
@@ -68097,13 +70000,12 @@ roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`);
       }
     }
   }
-  const px2 = -1430, pz2 = 3294, py2 = surface.heightAt(px2, pz2);
+  const px2 = -1430,
+    pz2 = 3294,
+    py2 = surface.heightAt(px2, pz2);
   const processingFirst = group.children.length;
   box(9, 4, 6, metal, px2, py2 + 3, pz2);
-  const rotor = new Mesh(
-    new CylinderGeometry(1.3, 1.3, 0.7, 12),
-    dark
-  );
+  const rotor = new Mesh(new CylinderGeometry(1.3, 1.3, 0.7, 12), dark);
   rotor.rotation.z = Math.PI / 2;
   rotor.position.set(px2 - 4.9, py2 + 3, pz2);
   group.add(rotor);
@@ -68111,7 +70013,8 @@ roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`);
   payloadSince(processingFirst, new Vector3(px2, py2, pz2), "resource-recovery-module");
   let end = new Vector3(px2, py2 + 1, pz2);
   for (let i = 1; i <= 5; i++) {
-    const x = px2 - 7 * i, z = pz2 + 3 * i;
+    const x = px2 - 7 * i,
+      z = pz2 + 3 * i;
     const next2 = new Vector3(x, surface.heightAt(x, z) + 0.7, z);
     pipe(end, next2, 0.38);
     end = next2;
@@ -68119,31 +70022,27 @@ roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`);
   pipe(
     new Vector3(-1408, surface.heightAt(-1408, 3278) + 2, 3278),
     new Vector3(px2, py2 + 2, pz2),
-    0.7
+    0.7,
   );
   const tankFirst = group.children.length;
   const tank = new Mesh(new CylinderGeometry(3, 3, 10, 16), metal);
   tank.position.set(-1418, surface.heightAt(-1418, 3320) + 5, 3320);
   group.add(tank);
-  const gauge = box(
-    0.35,
-    6,
-    0.2,
-    glass,
-    -1418,
-    surface.heightAt(-1418, 3320) + 5,
-    3316.95
+  const gauge = box(0.35, 6, 0.2, glass, -1418, surface.heightAt(-1418, 3320) + 5, 3316.95);
+  payloadSince(
+    tankFirst,
+    new Vector3(-1418, surface.heightAt(-1418, 3320), 3320),
+    "water-storage-tank",
   );
-  payloadSince(tankFirst, new Vector3(-1418, surface.heightAt(-1418, 3320), 3320), "water-storage-tank");
   pipe(
     new Vector3(px2, py2 + 1, pz2),
     new Vector3(-1418, surface.heightAt(-1418, 3320) + 1, 3320),
-    0.3
+    0.3,
   );
   pipe(
     new Vector3(px2, py2 + 2, pz2),
     new Vector3(-1377, surface.heightAt(-1377, 3302) + 2, 3302),
-    0.35
+    0.35,
   );
   const canvas = document.createElement("canvas");
   canvas.width = 512;
@@ -68162,8 +70061,8 @@ roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`);
       roughness: 0.82,
       depthWrite: false,
       polygonOffset: true,
-      polygonOffsetFactor: -1
-    })
+      polygonOffsetFactor: -1,
+    }),
   );
   label.position.set(-1408, surface.heightAt(-1408, 3278) + 5, 3265.7);
   group.updateMatrixWorld(true);
@@ -68171,15 +70070,14 @@ roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`);
   const posts = new InstancedMesh(
     new CylinderGeometry(0.28, 1.25, 3.4, 4),
     new MeshStandardMaterial({ color: 5659997, metalness: 0.14, roughness: 0.8 }),
-    4
+    4,
   );
   posts.name = "preservation-survey-stakes";
   for (const [index, z] of [3220, 3260, 3300, 3340].entries()) {
-    posts.setMatrixAt(index, new Matrix4().makeTranslation(
-      PRESERVE_X,
-      surface.heightAt(PRESERVE_X, z) + 1.7,
-      z
-    ));
+    posts.setMatrixAt(
+      index,
+      new Matrix4().makeTranslation(PRESERVE_X, surface.heightAt(PRESERVE_X, z) + 1.7, z),
+    );
   }
   surface.group.add(posts);
   const observation = createBasinObservation();
@@ -68187,7 +70085,8 @@ roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`);
   let tick = -1,
     slot = 0,
     clock = model.state.time;
-  let display = model, review = null;
+  let display = model,
+    review = null;
   function upload() {
     slot = 1 - slot;
     const data = arrays[slot];
@@ -68206,7 +70105,8 @@ roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`);
   arrays[1 - slot].set(arrays[slot]);
   textures[1 - slot].needsUpdate = true;
   function update(time, replay = false) {
-    const previous = display, previousTick = tick;
+    const previous = display,
+      previousTick = tick;
     if (replay && time < model.state.time - 1e-7) {
       // Rebuild a separate deterministic view. A rewind leaves the survey's
       // conserved water, heat, sediment and archived observations intact.
@@ -68225,20 +70125,20 @@ roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`);
       upload();
       // Discontinuous seeks have no adjacent frame to interpolate from.
       if (previous !== display || Math.abs(tick - previousTick) > 1) {
-        arrays[1-slot].set(arrays[slot]);
-        textures[1-slot].needsUpdate = true;
+        arrays[1 - slot].set(arrays[slot]);
+        textures[1 - slot].needsUpdate = true;
       }
     }
     uniforms.basinMix.value = Math.min(1, (clock - display.state.time) / STEP);
     group.visible = time >= 34 && model.equipped;
     rotor.rotation.x = display.state.pumped * 0.7;
-    light.emissiveIntensity =
-      time < 64 ? 0 : 0.14 * Math.min(1, (time - 64) / 18);
+    light.emissiveIntensity = time < 64 ? 0 : 0.14 * Math.min(1, (time - 64) / 18);
     gauge.scale.y = 0.08 + Math.min(1, display.state.stored / 65) * 0.92;
     // M4: the first 18 units of recovered water (the settlement threshold) fill
     // module 1, then module 2. A thin annulus filled to arc fraction f has its
     // level at -R cos(pi f). Once the threshold event exists the walls stay full.
-    const recovered = display.state.eventAt !== null ? 1 : Math.min(1, (display.state.pumped || 0) / 18);
+    const recovered =
+      display.state.eventAt !== null ? 1 : Math.min(1, (display.state.pumped || 0) / 18);
     for (let i = 0; i < waterJackets.length; i++) {
       const f = MathUtils.clamp(recovered * waterJackets.length - i, 0, 1);
       waterJackets[i].value = -(JACKET_R + 0.15) * Math.cos(Math.PI * f);
@@ -68249,37 +70149,49 @@ roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`);
     if (p <= 0) return;
     const reference = observation.camera;
     if (liveTarget) look.copy(liveTarget);
-    else camera2.getWorldDirection(look).multiplyScalar(camera2.position.distanceTo(observation.target)).add(camera2.position);
+    else
+      camera2
+        .getWorldDirection(look)
+        .multiplyScalar(camera2.position.distanceTo(observation.target))
+        .add(camera2.position);
     camera2.position.lerp(reference.position, p);
     camera2.position.y = Math.max(
       camera2.position.y,
-      surface.heightAt(camera2.position.x, camera2.position.z) + 6
+      surface.heightAt(camera2.position.x, camera2.position.z) + 6,
     );
     camera2.lookAt(look.lerp(observation.target, p));
     const vertical = Math.tan(MathUtils.degToRad(reference.fov * 0.5));
-    const fov2 = 2 * MathUtils.radToDeg(Math.atan(vertical * Math.max(1, reference.aspect / camera2.aspect)));
+    const fov2 =
+      2 * MathUtils.radToDeg(Math.atan(vertical * Math.max(1, reference.aspect / camera2.aspect)));
     camera2.fov = MathUtils.lerp(camera2.fov, fov2, p);
     camera2.updateProjectionMatrix();
   }
   return {
     model,
-    get displayModel() { return display; },
+    get displayModel() {
+      return display;
+    },
     update,
     frame,
     freezeObservedSurface() {
       // Keep the completed physics step even if the GPU is busy with another exposure.
       // Only an accepted observation copies this small field. Live steps use their usual buffers.
-      const pixels = arrays[slot].slice(), intensity = light.emissiveIntensity;
+      const pixels = arrays[slot].slice(),
+        intensity = light.emissiveIntensity;
       return (draw) => {
         const captured = new DataTexture(pixels, GRID, GRID, RGBAFormat, FloatType);
         captured.minFilter = captured.magFilter = LinearFilter;
         captured.needsUpdate = true;
-        const current = uniforms.basinCurrent.value, previous = uniforms.basinPrevious.value;
-        const mix = uniforms.basinMix.value, liveIntensity = light.emissiveIntensity;
+        const current = uniforms.basinCurrent.value,
+          previous = uniforms.basinPrevious.value;
+        const mix = uniforms.basinMix.value,
+          liveIntensity = light.emissiveIntensity;
         uniforms.basinCurrent.value = uniforms.basinPrevious.value = captured;
         uniforms.basinMix.value = 1;
         light.emissiveIntensity = intensity;
-        try { return draw(); } finally {
+        try {
+          return draw();
+        } finally {
           light.emissiveIntensity = liveIntensity;
           uniforms.basinCurrent.value = current;
           uniforms.basinPrevious.value = previous;
@@ -68288,31 +70200,42 @@ roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`);
         }
       };
     },
-save: model.save,
+    save: model.save,
     snapshot: () => display.snapshot(),
     group,
-    installationParts: { payloads, foundations, connections }
+    installationParts: { payloads, foundations, connections },
   };
 }
 
 // works/first_dawn/arrival-light.js
 function createArrivalLight(light, fleet2, heightAt, tier2, sunlightOffset2) {
-  const shadow = light.shadow, shadowCamera = shadow.camera;
+  const shadow = light.shadow,
+    shadowCamera = shadow.camera;
   const sun = sunlightOffset2.clone().normalize();
   const anchor = new Vector3(730, heightAt(730, 1020), 1020);
   const origin = anchor.clone().addScaledVector(sun, 24e3);
-  const box = new Box3(), point = new Vector3(), view = new Vector3(), receiver = new Vector3();
-  let fittedKey = null, fits = 0;
+  const box = new Box3(),
+    point = new Vector3(),
+    view = new Vector3(),
+    receiver = new Vector3();
+  let fittedKey = null,
+    fits = 0;
   function update(observer, seconds2) {
     light.target.position.copy(anchor);
     light.position.copy(origin);
     light.target.updateMatrixWorld();
     light.updateMatrixWorld();
-    const narrow = observer.aspect < 1, overhead = seconds2 < ARRIVAL_FLEET_AT;
+    const narrow = observer.aspect < 1,
+      overhead = seconds2 < ARRIVAL_FLEET_AT;
     const key2 = overhead ? `canyon-${observer.aspect.toFixed(3)}` : `fleet-${narrow}`;
     if (fittedKey === key2) return;
     shadow.updateMatrices(light);
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minDepth = Infinity, maxDepth = -Infinity;
+    let minX = Infinity,
+      maxX = -Infinity,
+      minY = Infinity,
+      maxY = -Infinity,
+      minDepth = Infinity,
+      maxDepth = -Infinity;
     const include = (p) => {
       view.copy(p).applyMatrix4(shadowCamera.matrixWorldInverse);
       minX = Math.min(minX, view.x);
@@ -68323,13 +70246,18 @@ function createArrivalLight(light, fleet2, heightAt, tier2, sunlightOffset2) {
       maxDepth = Math.max(maxDepth, -view.z);
     };
     if (overhead) {
-      const halfZ = 7200 * Math.tan((narrow ? 51 : 39) * Math.PI / 360), halfX = halfZ * observer.aspect;
-      const x0 = Math.max(-1e4, -4e3 - halfX - 1400), x1 = Math.min(1e4, -800 + halfX + 200);
-      const z0 = Math.max(-1e4, 1500 - halfZ - 200), z1 = Math.min(1e4, 6300 + halfZ + 1600);
-      for (const x of [x0, x1]) for (const y of [-2200, 200]) for (const z of [z0, z1]) {
-        point.set(x, y, z);
-        include(point);
-      }
+      const halfZ = 7200 * Math.tan(((narrow ? 51 : 39) * Math.PI) / 360),
+        halfX = halfZ * observer.aspect;
+      const x0 = Math.max(-1e4, -4e3 - halfX - 1400),
+        x1 = Math.min(1e4, -800 + halfX + 200);
+      const z0 = Math.max(-1e4, 1500 - halfZ - 200),
+        z1 = Math.min(1e4, 6300 + halfZ + 1600);
+      for (const x of [x0, x1])
+        for (const y of [-2200, 200])
+          for (const z of [z0, z1]) {
+            point.set(x, y, z);
+            include(point);
+          }
     } else {
       for (const at of [ARRIVAL_FLEET_AT, ARRIVAL_GROUND_AT + 30]) {
         placeArrivalFleet(fleet2, observer, at, heightAt);
@@ -68337,45 +70265,56 @@ function createArrivalLight(light, fleet2, heightAt, tier2, sunlightOffset2) {
           ship.updateWorldMatrix(true, true);
           box.setFromObject(ship);
           for (let i = 0; i < 8; i++) {
-            point.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z);
+            point.set(
+              i & 1 ? box.max.x : box.min.x,
+              i & 2 ? box.max.y : box.min.y,
+              i & 4 ? box.max.z : box.min.z,
+            );
             include(point);
             receiver.copy(point).addScaledVector(sun, -Math.max(0, (point.y + 2200) / sun.y));
             include(receiver);
           }
         }
       }
-      for (const x of [650, 810]) for (const z of [940, 1100]) {
-        point.set(x, heightAt(x, z), z);
-        include(point);
-      }
+      for (const x of [650, 810])
+        for (const z of [940, 1100]) {
+          point.set(x, heightAt(x, z), z);
+          include(point);
+        }
       placeArrivalFleet(fleet2, observer, seconds2, heightAt);
     }
-    const width = Math.ceil((maxX - minX + 320) / 64) * 64, height = Math.ceil((maxY - minY + 320) / 64) * 64;
-    const texelX = width / shadow.mapSize.x, texelY = height / shadow.mapSize.y;
-    const cx = Math.round((minX + maxX) * 0.5 / texelX) * texelX, cy = Math.round((minY + maxY) * 0.5 / texelY) * texelY;
+    const width = Math.ceil((maxX - minX + 320) / 64) * 64,
+      height = Math.ceil((maxY - minY + 320) / 64) * 64;
+    const texelX = width / shadow.mapSize.x,
+      texelY = height / shadow.mapSize.y;
+    const cx = Math.round(((minX + maxX) * 0.5) / texelX) * texelX,
+      cy = Math.round(((minY + maxY) * 0.5) / texelY) * texelY;
     Object.assign(shadowCamera, {
       left: cx - width / 2,
       right: cx + width / 2,
       bottom: cy - height / 2,
       top: cy + height / 2,
       near: Math.max(0.5, Math.floor((minDepth - 160) / 64) * 64),
-      far: Math.ceil((maxDepth + 160) / 64) * 64
+      far: Math.ceil((maxDepth + 160) / 64) * 64,
     });
     const footprint = Math.max(texelX, texelY);
-    shadow.bias = -footprint * 1.2 / (shadowCamera.far - shadowCamera.near);
+    shadow.bias = (-footprint * 1.2) / (shadowCamera.far - shadowCamera.near);
     shadow.normalBias = footprint * 1.5;
     shadowCamera.updateProjectionMatrix();
     shadow.updateMatrices(light);
     fittedKey = key2;
     fits++;
   }
-  return { update, snapshot: () => ({
-    fits,
-    near: shadowCamera.near,
-    far: shadowCamera.far,
-    width: shadowCamera.right - shadowCamera.left,
-    height: shadowCamera.top - shadowCamera.bottom
-  }) };
+  return {
+    update,
+    snapshot: () => ({
+      fits,
+      near: shadowCamera.near,
+      far: shadowCamera.far,
+      width: shadowCamera.right - shadowCamera.left,
+      height: shadowCamera.top - shadowCamera.bottom,
+    }),
+  };
 }
 
 // Q1 hull fittings (2026-12-10): the passive docking ring on the aft face and the
@@ -68390,19 +70329,31 @@ function addQ1HullFittings(hull, tier = "mid") {
   const around = { low: 10, mid: 16, high: 24 }[tier] ?? 16;
   const fittings = new Group();
   fittings.name = "q1-hull-fittings";
-  const titanium = new MeshStandardMaterial({ roughness: 0.38, metalness: 0.9, envMapIntensity: 0.68, side: 2 });
+  const titanium = new MeshStandardMaterial({
+    roughness: 0.38,
+    metalness: 0.9,
+    envMapIntensity: 0.68,
+    side: 2,
+  });
   titanium.color.setRGB(0.44, 0.46, 0.48);
-  const bellMetal = new MeshStandardMaterial({ vertexColors: true, metalness: 0.66, roughness: 0.44, side: 2 });
+  const bellMetal = new MeshStandardMaterial({
+    vertexColors: true,
+    metalness: 0.66,
+    roughness: 0.44,
+    side: 2,
+  });
   function revolveZ(profile) {
-    const positions = [], indices = [];
+    const positions = [],
+      indices = [];
     for (const [r, z] of profile)
       for (let i = 0; i < ring; i++) {
-        const a = i * 2 * Math.PI / ring;
+        const a = (i * 2 * Math.PI) / ring;
         positions.push(r * Math.cos(a), r * Math.sin(a), z);
       }
     for (let row = 1; row < profile.length; row++)
       for (let i = 0; i < ring; i++) {
-        const a = (row - 1) * ring + i, b = (row - 1) * ring + (i + 1) % ring;
+        const a = (row - 1) * ring + i,
+          b = (row - 1) * ring + ((i + 1) % ring);
         indices.push(a, b, a + ring, b, b + ring, a + ring);
       }
     const g = new BufferGeometry();
@@ -68413,22 +70364,33 @@ function addQ1HullFittings(hull, tier = "mid") {
   }
   function bell(radius, depth, seat) {
     const profile = [
-      [.70, -seat, .22], [.92, -depth * 1.05, .31], [.72, -depth * .90, .19],
-      [.59, -depth * .69, .25], [.74, -depth * .38, .39], [.99, -depth * .08, .48],
-      [1, -.006, .60], [.94, 0, .69], [.86, -.006, .45],
-      [.68, -depth * .36, .22], [.44, -depth * .74, .12], [.24, -depth, .042],
-      [.02, -depth * 1.01, .012],
+      [0.7, -seat, 0.22],
+      [0.92, -depth * 1.05, 0.31],
+      [0.72, -depth * 0.9, 0.19],
+      [0.59, -depth * 0.69, 0.25],
+      [0.74, -depth * 0.38, 0.39],
+      [0.99, -depth * 0.08, 0.48],
+      [1, -0.006, 0.6],
+      [0.94, 0, 0.69],
+      [0.86, -0.006, 0.45],
+      [0.68, -depth * 0.36, 0.22],
+      [0.44, -depth * 0.74, 0.12],
+      [0.24, -depth, 0.042],
+      [0.02, -depth * 1.01, 0.012],
     ];
-    const positions = [], colors = [], indices = [];
+    const positions = [],
+      colors = [],
+      indices = [];
     for (const [r, y, shade] of profile)
       for (let i = 0; i < around; i++) {
-        const a = i * 2 * Math.PI / around;
+        const a = (i * 2 * Math.PI) / around;
         positions.push(radius * r * Math.cos(a), y, radius * r * Math.sin(a));
-        colors.push(shade * 1.03, shade, shade * .95);
+        colors.push(shade * 1.03, shade, shade * 0.95);
       }
     for (let row = 1; row < profile.length; row++)
       for (let i = 0; i < around; i++) {
-        const a = (row - 1) * around + i, b = (row - 1) * around + (i + 1) % around;
+        const a = (row - 1) * around + i,
+          b = (row - 1) * around + ((i + 1) % around);
         indices.push(a, a + around, b, b, a + around, b + around);
       }
     const g = new BufferGeometry();
@@ -68439,28 +70401,51 @@ function addQ1HullFittings(hull, tier = "mid") {
     return g;
   }
   // Passive ring on the aft face: collar, latch face and closed hatch (axis y 3.6).
-  const collar = new Mesh(revolveZ([
-    [0, 3.45], [0.98, 3.45], [0.98, 3.45], [0.98, 4.10], [0.98, 4.10], [0.92, 4.14],
-    [0.92, 4.25], [0.92, 4.25], [0.62, 4.25], [0.62, 4.25], [0.62, 4.06], [0.62, 4.06], [0, 4.06],
-  ]), titanium);
+  const collar = new Mesh(
+    revolveZ([
+      [0, 3.45],
+      [0.98, 3.45],
+      [0.98, 3.45],
+      [0.98, 4.1],
+      [0.98, 4.1],
+      [0.92, 4.14],
+      [0.92, 4.25],
+      [0.92, 4.25],
+      [0.62, 4.25],
+      [0.62, 4.25],
+      [0.62, 4.06],
+      [0.62, 4.06],
+      [0, 4.06],
+    ]),
+    titanium,
+  );
   collar.name = "q1-passive-docking-ring";
   collar.position.y = 3.6;
   fittings.add(collar);
-  const attitudeBell = bell(.123, .19, .72), axialBell = bell(.23, .25, .88);
-  const up = new Vector3(0, 1, 0), aim = new Vector3();
-  for (const side of [-1, 1]) for (const end of [-1, 1]) {
-    const attitude = new Mesh(attitudeBell, bellMetal);
-    attitude.name = "survey-attitude-outlet";
-    attitude.position.set(side * 4.09, 4.35, end * 1.62);
-    attitude.quaternion.setFromUnitVectors(up, aim.set(side, 0, 0));
-    const transfer = new Mesh(axialBell, bellMetal);
-    transfer.name = "survey-transfer-outlet";
-    transfer.position.set(side * 2.30, 3.68, end * (end === 1 ? 3.93 : 3.60));
-    transfer.quaternion.setFromUnitVectors(up, end === 1
-      ? aim.set(0, Math.sin(.2199), Math.cos(.2199)) : aim.set(0, Math.sin(.2391), -Math.cos(.2391)));
-    fittings.add(attitude, transfer);
-  }
-  fittings.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+  const attitudeBell = bell(0.123, 0.19, 0.72),
+    axialBell = bell(0.23, 0.25, 0.88);
+  const up = new Vector3(0, 1, 0),
+    aim = new Vector3();
+  for (const side of [-1, 1])
+    for (const end of [-1, 1]) {
+      const attitude = new Mesh(attitudeBell, bellMetal);
+      attitude.name = "survey-attitude-outlet";
+      attitude.position.set(side * 4.09, 4.35, end * 1.62);
+      attitude.quaternion.setFromUnitVectors(up, aim.set(side, 0, 0));
+      const transfer = new Mesh(axialBell, bellMetal);
+      transfer.name = "survey-transfer-outlet";
+      transfer.position.set(side * 2.3, 3.68, end * (end === 1 ? 3.93 : 3.6));
+      transfer.quaternion.setFromUnitVectors(
+        up,
+        end === 1
+          ? aim.set(0, Math.sin(0.2199), Math.cos(0.2199))
+          : aim.set(0, Math.sin(0.2391), -Math.cos(0.2391)),
+      );
+      fittings.add(attitude, transfer);
+    }
+  fittings.traverse((o) => {
+    if (o.isMesh) o.castShadow = o.receiveShadow = true;
+  });
   hull.add(fittings);
   return fittings;
 }
@@ -68482,8 +70467,7 @@ function droneClock(elapsed, inherited = false) {
   const ramp = 8;
   const cruise = (originalTail - ramp / 2) / (stretchedTail - ramp / 2);
   const t = Math.min(elapsed - inspectionStart, stretchedTail);
-  if (t >= ramp)
-    return inspectionStart + ramp * (1 + cruise) / 2 + (t - ramp) * cruise;
+  if (t >= ramp) return inspectionStart + (ramp * (1 + cruise)) / 2 + (t - ramp) * cruise;
   const u = t / ramp;
   const integratedRamp = u ** 6 - 3 * u ** 5 + 2.5 * u ** 4;
   return inspectionStart + t - (1 - cruise) * ramp * integratedRamp;
@@ -68491,7 +70475,10 @@ function droneClock(elapsed, inherited = false) {
 function arrivalInstallationDeparture(inherited, installationDeparture) {
   return Math.max(installationDeparture, droneEnd(inherited) + ARRIVAL_HOLD);
 }
-function createArrivalDrone(heightAt = groundHeight, landing = { x: -1380, y: groundHeight(-1380, 3175), z: 3175 }) {
+function createArrivalDrone(
+  heightAt = groundHeight,
+  landing = { x: -1380, y: groundHeight(-1380, 3175), z: 3175 },
+) {
   const ease = (p) => MathUtils.smootherstep(p, 0, 1);
   // The observing post where the arrival flight comes to rest. Terraform
   // starts from this camera, so it stays exactly where it was.
@@ -68499,7 +70486,7 @@ function createArrivalDrone(heightAt = groundHeight, landing = { x: -1380, y: gr
   horizonObserver.position.set(
     landing.x - 30,
     Math.max(landing.y + 20, heightAt(landing.x - 30, landing.z - 80) + 12),
-    landing.z - 80
+    landing.z - 80,
   );
   horizonObserver.lookAt(landing.x + 50, landing.y + 20, landing.z + 210);
   const rest = horizonObserver.position;
@@ -68516,10 +70503,10 @@ function createArrivalDrone(heightAt = groundHeight, landing = { x: -1380, y: gr
       // climbing over the surveyor and dropping back.
       [landing.x - 96, landing.y + 74, landing.z - 420],
       [landing.x - 58, landing.y + 30, landing.z - 165],
-      [rest.x, rest.y, rest.z]
+      [rest.x, rest.y, rest.z],
     ].map((p) => new Vector3(...p)),
     false,
-    "centripetal"
+    "centripetal",
   );
   curve.arcLengthDivisions = 8192;
   const length = curve.getLength();
@@ -68529,7 +70516,9 @@ function createArrivalDrone(heightAt = groundHeight, landing = { x: -1380, y: gr
   // the observing post. The cruise speed is solved so the path ends exactly
   // when the flight does.
   const glideSpeed = 14;
-  const span = ARRIVAL_HORIZON_AT - DRONE_START, steps = 2400, step = span / steps;
+  const span = ARRIVAL_HORIZON_AT - DRONE_START,
+    steps = 2400,
+    step = span / steps;
   const speedShape = (elapsed, cruise) =>
     MathUtils.smootherstep(elapsed, DRONE_START, DRONE_START + 16) *
     MathUtils.lerp(cruise, glideSpeed, MathUtils.smootherstep(elapsed, 83, 108)) *
@@ -68540,10 +70529,12 @@ function createArrivalDrone(heightAt = groundHeight, landing = { x: -1380, y: gr
       travelled[i] = travelled[i - 1] + speedShape(DRONE_START + (i - 0.5) * step, cruise) * step;
     return travelled[steps];
   };
-  const still = integrate(0), perUnit = integrate(1) - still;
+  const still = integrate(0),
+    perUnit = integrate(1) - still;
   integrate((length - still) / perUnit);
   function pathProgress(elapsed) {
-    const x = MathUtils.clamp((elapsed - DRONE_START) / step, 0, steps), i = Math.min(steps - 1, Math.floor(x));
+    const x = MathUtils.clamp((elapsed - DRONE_START) / step, 0, steps),
+      i = Math.min(steps - 1, Math.floor(x));
     return Math.min(1, MathUtils.lerp(travelled[i], travelled[i + 1], x - i) / length);
   }
   const ahead = new Vector3();
@@ -68556,7 +70547,14 @@ function createArrivalDrone(heightAt = groundHeight, landing = { x: -1380, y: gr
   // Terrain under the drone, box-filtered so the clearance floor has no kinks.
   function groundUnder(x, z) {
     const r = 7;
-    return (heightAt(x, z) * 2 + heightAt(x + r, z) + heightAt(x - r, z) + heightAt(x, z + r) + heightAt(x, z - r)) / 6;
+    return (
+      (heightAt(x, z) * 2 +
+        heightAt(x + r, z) +
+        heightAt(x - r, z) +
+        heightAt(x, z + r) +
+        heightAt(x, z - r)) /
+      6
+    );
   }
   const softMax = (a, b, k) => 0.5 * (a + b + Math.sqrt((a - b) * (a - b) + k * k));
   function frame(camera2, elapsed, inherited = false) {
@@ -68571,7 +70569,7 @@ function createArrivalDrone(heightAt = groundHeight, landing = { x: -1380, y: gr
     const floor = softMax(
       camera2.position.y,
       groundUnder(camera2.position.x, camera2.position.z) + clearance,
-      6
+      6,
     );
     camera2.position.y += (floor - camera2.position.y) * (1 - horizon);
     // Gaze leads the flight path; two look-ahead points keep it from snapping
@@ -68594,14 +70592,10 @@ function createArrivalDrone(heightAt = groundHeight, landing = { x: -1380, y: gr
     camera2.fov = MathUtils.lerp(
       camera2.aspect < 1 ? 67 : 58,
       camera2.aspect < 1 ? 50 : 42,
-      ease(p)
+      ease(p),
     );
     camera2.quaternion.slerp(horizonObserver.quaternion, horizon);
-    camera2.fov = MathUtils.lerp(
-      camera2.fov,
-      camera2.aspect < 1 ? 50 : 42,
-      horizon
-    );
+    camera2.fov = MathUtils.lerp(camera2.fov, camera2.aspect < 1 ? 50 : 42, horizon);
     camera2.near = 0.5;
     camera2.updateProjectionMatrix();
   }
@@ -68612,16 +70606,19 @@ function createArrivalDrone(heightAt = groundHeight, landing = { x: -1380, y: gr
       return {
         position: surveyorTarget.toArray(),
         ndc: projected.toArray(),
-        distance: camera2.position.distanceTo(surveyorTarget)
+        distance: camera2.position.distanceTo(surveyorTarget),
       };
-    }
+    },
   };
 }
 
 // works/shared/voyage-age.js
 var clamp8 = (x) => Math.max(0, Math.min(1, x));
 function voyageAge(phase2, seconds2, state2 = {}) {
-  const days = phase2 === "arrival" ? 360 + 4 * clamp8((seconds2 - 68) / 64) : 340 + 20 * clamp8(seconds2 / MIGRATION_DURATION);
+  const days =
+    phase2 === "arrival"
+      ? 360 + 4 * clamp8((seconds2 - 68) / 64)
+      : 340 + 20 * clamp8(seconds2 / MIGRATION_DURATION);
   const exposure = days / 365;
   state2.days = days;
   state2.exposure = exposure;
@@ -68631,14 +70628,16 @@ function voyageAge(phase2, seconds2, state2 = {}) {
 
 // works/first_dawn/mobile-plume.js
 
-
 // Small closed offsets from the exhibition flight path. Each manoeuvre ends
 // at its original position and speed before a camera cut.
-const trimWindows = [[12, 24, 8], [102.4, 110.6, 4]];
+const trimWindows = [
+  [12, 24, 8],
+  [102.4, 110.6, 4],
+];
 function fleetTrimTravel(t) {
   for (const [start, end, distance] of trimWindows) {
     if (t > start && t < end)
-      return distance * Math.sin(Math.PI * (t - start) / (end - start)) ** 6;
+      return distance * Math.sin((Math.PI * (t - start)) / (end - start)) ** 6;
   }
   return 0;
 }
@@ -68646,10 +70645,10 @@ function fleetTrimDrive(t) {
   for (const [start, end, distance] of trimWindows) {
     if (t <= start || t >= end) continue;
     const duration = end - start;
-    const s = Math.sin(Math.PI * (t - start) / duration) ** 2;
+    const s = Math.sin((Math.PI * (t - start)) / duration) ** 2;
     // Second derivative of the actual offset. Only forward acceleration can
     // illuminate aft outlets; the negative lobe leaves these valves closed.
-    const acceleration = 6 * Math.PI ** 2 * distance / duration ** 2 * s ** 2 * (5 - 6*s);
+    const acceleration = ((6 * Math.PI ** 2 * distance) / duration ** 2) * s ** 2 * (5 - 6 * s);
     return Math.min(1, Math.max(0, acceleration / 1.8));
   }
   return 0;
@@ -68658,7 +70657,7 @@ function arrivalMainDrive(t) {
   // arrivalApproachTravel raises speed over the first 6 elapsed flight units.
   // Its positive acceleration is proportional to u²(1-u)², then zero.
   const u = (t - 82) / 7.5;
-  return u > 0 && u < 1 ? 16 * u*u * (1-u)*(1-u) : 0;
+  return u > 0 && u < 1 ? 16 * u * u * (1 - u) * (1 - u) : 0;
 }
 
 // The display integrates light along an approximate optical chord. A dense
@@ -68710,7 +70709,7 @@ function mobilePlumeGeometry(seed, falloff, axial = 12) {
   for (let k = 0; k <= axial; k++) {
     const t = (k / axial) ** 2,
       radius = 0.78 + 0.82 * t ** 0.65;
-    const density = (1 - t) ** 1.35 * Math.exp(-falloff * t) / (1 + 1.7 * t);
+    const density = ((1 - t) ** 1.35 * Math.exp(-falloff * t)) / (1 + 1.7 * t);
     for (const side of [-1, 1]) {
       positions.push(side * radius, 0, 0.5 - t);
       uvs.push((side + 1) / 2, 1 - t);
@@ -68723,25 +70722,22 @@ function mobilePlumeGeometry(seed, falloff, axial = 12) {
     }
   }
   const geometry = new BufferGeometry();
-  geometry.setAttribute(
-    "position",
-    new Float32BufferAttribute(positions, 3),
-  );
+  geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
   geometry.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
-  geometry.setAttribute(
-    "plumeDensity",
-    new Float32BufferAttribute(densities, 1),
-  );
-  geometry.setAttribute(
-    "engineSeed",
-    new Float32BufferAttribute(seeds, 1),
-  );
+  geometry.setAttribute("plumeDensity", new Float32BufferAttribute(densities, 1));
+  geometry.setAttribute("engineSeed", new Float32BufferAttribute(seeds, 1));
   geometry.setIndex(indices);
   // The view-facing width can rotate in the XY plane.
   geometry.boundingSphere = new Sphere(new Vector3(), 1.7);
   return geometry;
 }
-function mobilePlumeMaterial(clock, brightness, colorGradient, engineDrive = { value: 0.24 }, wakeDrive = engineDrive) {
+function mobilePlumeMaterial(
+  clock,
+  brightness,
+  colorGradient,
+  engineDrive = { value: 0.24 },
+  wakeDrive = engineDrive,
+) {
   const material = new MeshBasicMaterial({
     transparent: true,
     opacity: 0.36,
@@ -68754,7 +70750,8 @@ function mobilePlumeMaterial(clock, brightness, colorGradient, engineDrive = { v
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { engineClock: clock, engineDrive, wakeDrive });
     shader.vertexShader =
-      plumeFlow + `\nattribute float plumeDensity;
+      plumeFlow +
+      `\nattribute float plumeDensity;
       varying vec2 vEngineUV; varying vec2 vGasState;\n` +
       shader.vertexShader;
     shader.vertexShader = shader.vertexShader
@@ -68785,8 +70782,7 @@ function mobilePlumeMaterial(clock, brightness, colorGradient, engineDrive = { v
         gl_Position=projectionMatrix*mvPosition;`,
       );
     shader.fragmentShader =
-      plumeRadiance + "\nvarying vec2 vEngineUV; varying vec2 vGasState;\n" +
-      shader.fragmentShader;
+      plumeRadiance + "\nvarying vec2 vEngineUV; varying vec2 vGasState;\n" + shader.fragmentShader;
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <color_fragment>",
       `#include <color_fragment>
@@ -68796,8 +70792,7 @@ function mobilePlumeMaterial(clock, brightness, colorGradient, engineDrive = { v
       diffuseColor.a*=light.a;`,
     );
   };
-  material.customProgramCacheKey = () =>
-    `mobile-plume-throttle-v6-${brightness}-${colorGradient}`;
+  material.customProgramCacheKey = () => `mobile-plume-throttle-v6-${brightness}-${colorGradient}`;
   return material;
 }
 
@@ -68817,8 +70812,7 @@ function plumeGeometry(segments, axial, rectangular, seed) {
       const a = (j / segments) * Math.PI * 2,
         x = Math.cos(a),
         y = Math.sin(a);
-      const contour =
-        (Math.abs(x) ** exponent + Math.abs(y) ** exponent) ** (-1 / exponent);
+      const contour = (Math.abs(x) ** exponent + Math.abs(y) ** exponent) ** (-1 / exponent);
       positions.push(x * contour * radius, y * contour * radius, 0.5 - t);
       // Optical column-density proxy, smoothly interpolated across the shell.
       normals.push(x, y, 0);
@@ -68893,14 +70887,18 @@ function installVoyageEngineGlow(
         `,
         );
       };
-      material.customProgramCacheKey = () =>
-        `recessed-engine-core-v7-${rectangular}-${brightness}`;
+      material.customProgramCacheKey = () => `recessed-engine-core-v7-${rectangular}-${brightness}`;
       return material;
     }
     const core = coreMaterial();
     if (tier === "low") {
-      const emissionMaterial = mobilePlumeMaterial(engineClock, plumeBrightness, colorGradient,
-        flowUniforms.engineDrive, flowUniforms.wakeDrive);
+      const emissionMaterial = mobilePlumeMaterial(
+        engineClock,
+        plumeBrightness,
+        colorGradient,
+        flowUniforms.engineDrive,
+        flowUniforms.wakeDrive,
+      );
       return { core, emissionMaterial };
     }
     const plume = new MeshBasicMaterial({
@@ -68914,7 +70912,8 @@ function installVoyageEngineGlow(
     plume.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, flowUniforms);
       shader.vertexShader =
-        plumeFlow + `
+        plumeFlow +
+        `
         varying vec3 vPlumeNormal; varying vec3 vPlumeView; varying vec2 vGasState;\n` +
         shader.vertexShader;
       shader.vertexShader = shader.vertexShader.replace(
@@ -68931,7 +70930,8 @@ function installVoyageEngineGlow(
         "#include <project_vertex>\nvec3 radialNormal = normal;\n#ifdef USE_INSTANCING\nmat3 axes = mat3(instanceMatrix);\nradialNormal = axes * (radialNormal / vec3(dot(axes[0],axes[0]), dot(axes[1],axes[1]), dot(axes[2],axes[2])));\n#endif\nvPlumeNormal=normalize(normalMatrix*radialNormal);vPlumeView=-mvPosition.xyz;",
       );
       shader.fragmentShader =
-        plumeRadiance + `\nvarying vec2 vGasState;
+        plumeRadiance +
+        `\nvarying vec2 vGasState;
         varying vec3 vPlumeNormal; varying vec3 vPlumeView;\n` +
         shader.fragmentShader;
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -68951,39 +70951,45 @@ function installVoyageEngineGlow(
   }
   let nozzles = 0;
   fleet.forEach((ship, shipIndex) => {
-    const flow = { engineClock, engineDrive: { value: 0 }, wakeDrive: { value: 0 }, throatHeat: { value: 0 } };
+    const flow = {
+      engineClock,
+      engineDrive: { value: 0 },
+      wakeDrive: { value: 0 },
+      throatHeat: { value: 0 },
+    };
     ship.traverse((part) => {
-      if (
-        part.isMesh &&
-        part.geometry?.type === "CircleGeometry" &&
-        part.position.z < -500
-      )
+      if (part.isMesh && part.geometry?.type === "CircleGeometry" && part.position.z < -500)
         part.visible = false;
     });
     // Fixed nozzles share a hull transform. Each batch draws all lit throats or
     // all exhaust envelopes in that hull without allocating per-frame matrices.
     const outlets = ship.userData.engineOutlets;
     for (const rectangular of [false, true]) {
-      const group = outlets.filter(outlet => (outlet.sides === 4) === rectangular);
+      const group = outlets.filter((outlet) => (outlet.sides === 4) === rectangular);
       if (!group.length) continue;
       const { core, emissionMaterial } = makeMaterials(flow, rectangular);
       const opening = new ShapeGeometry(
-        outletShape(1, 1, rectangular ? 4 : segments), segments / 4,
+        outletShape(1, 1, rectangular ? 4 : segments),
+        segments / 4,
       );
       const positions = opening.getAttribute("position");
       const uv = opening.getAttribute("uv");
       for (let i = 0; i < positions.count; i++)
-        uv.setXY(i, .5 + positions.getX(i) / 2, .5 + positions.getY(i) / 2);
-      const envelope = tier === "low"
-        ? mobilePlumeGeometry(0, tailFalloff)
-        : plumeGeometry(segments, axial, rectangular, 0);
-      const seeds = Float32Array.from(group, outlet =>
-        shipIndex * 1.37 + outlets.indexOf(outlet) * .61);
+        uv.setXY(i, 0.5 + positions.getX(i) / 2, 0.5 + positions.getY(i) / 2);
+      const envelope =
+        tier === "low"
+          ? mobilePlumeGeometry(0, tailFalloff)
+          : plumeGeometry(segments, axial, rectangular, 0);
+      const seeds = Float32Array.from(
+        group,
+        (outlet) => shipIndex * 1.37 + outlets.indexOf(outlet) * 0.61,
+      );
       envelope.setAttribute("engineSeed", new InstancedBufferAttribute(seeds, 1));
       // A deep auxiliary bell gives a tighter jet than a broad main outlet.
       // Derive the visual envelope from the model, including mixed clusters.
-      const spreads = Float32Array.from(group, outlet =>
-        MathUtils.clamp(outlet.radius / outlet.depth - .58, -.19, .22));
+      const spreads = Float32Array.from(group, (outlet) =>
+        MathUtils.clamp(outlet.radius / outlet.depth - 0.58, -0.19, 0.22),
+      );
       envelope.setAttribute("bellSpread", new InstancedBufferAttribute(spreads, 1));
       const discs = new InstancedMesh(opening, core, group.length);
       const jets = new InstancedMesh(envelope, emissionMaterial, group.length);
@@ -68994,17 +71000,29 @@ function installVoyageEngineGlow(
       const corner = new Vector3();
       group.forEach((outlet, i) => {
         const { x, y, radius, exit, width = radius, height = radius } = outlet;
-        const scale = outlet.flush ? 1 : outlet.role === "primary" ? .8 : outlet.role === "axial-assist" ? .56 : .64;
+        const scale = outlet.flush
+          ? 1
+          : outlet.role === "primary"
+            ? 0.8
+            : outlet.role === "axial-assist"
+              ? 0.56
+              : 0.64;
         // In open-space shots this disc integrates the light through the first
         // cross-section of escaping gas. The physical throat stays recessed.
-        const opticalDepth = cruiseEmission ? exit - .16 * radius : (outlet.coreZ ?? exit + outlet.depth * .62);
+        const opticalDepth = cruiseEmission
+          ? exit - 0.16 * radius
+          : (outlet.coreZ ?? exit + outlet.depth * 0.62);
         pose.position.set(x, y, opticalDepth);
         pose.rotation.y = Math.PI;
         if (cruiseEmission) {
-          const mouth = outlet.role === "axial-assist" ? .80 : .97;
+          const mouth = outlet.role === "axial-assist" ? 0.8 : 0.97;
           pose.scale.set(width * mouth, height * mouth, 1);
         } else {
-          pose.scale.set((outlet.coreWidth ?? width) * scale, (outlet.coreHeight ?? height) * scale, 1);
+          pose.scale.set(
+            (outlet.coreWidth ?? width) * scale,
+            (outlet.coreHeight ?? height) * scale,
+            1,
+          );
         }
         pose.updateMatrix();
         discs.setMatrixAt(i, pose.matrix);
@@ -69028,7 +71046,9 @@ function installVoyageEngineGlow(
   });
   return {
     nozzles,
-    mode: cruiseEmission ? "luminous-exit-persistent-wake" : "recessed-outlets-soft-expanding-emission",
+    mode: cruiseEmission
+      ? "luminous-exit-persistent-wake"
+      : "recessed-outlets-soft-expanding-emission",
     cruiseEmission,
     coreDepthRatio: 0.62,
     coreRadiusRatio: 0.64,
@@ -69046,12 +71066,18 @@ function installVoyageEngineGlow(
         // A spatial afterimage follows the flight clock as well as direct seeks.
         // Light at the lip follows the current burn. Farther down the column
         // it follows progressively older gas, above a quiet cruise emission.
-        const recent = driveAt(seconds - .42, shipIndex);
-        const wake = cruiseEmission ? Math.max(recent, .84 * driveAt(seconds - 1.25, shipIndex),
-          .57 * driveAt(seconds - 2.4, shipIndex), .29 * driveAt(seconds - 3.6, shipIndex)) : recent;
-        flow.engineDrive.value = cruiseEmission ? .27 + .73 * drive : drive;
-        flow.wakeDrive.value = cruiseEmission ? .27 + .73 * wake : wake;
-        flow.throatHeat.value = cruiseEmission ? .39 + .61 * drive : Math.max(drive, wake * .17);
+        const recent = driveAt(seconds - 0.42, shipIndex);
+        const wake = cruiseEmission
+          ? Math.max(
+              recent,
+              0.84 * driveAt(seconds - 1.25, shipIndex),
+              0.57 * driveAt(seconds - 2.4, shipIndex),
+              0.29 * driveAt(seconds - 3.6, shipIndex),
+            )
+          : recent;
+        flow.engineDrive.value = cruiseEmission ? 0.27 + 0.73 * drive : drive;
+        flow.wakeDrive.value = cruiseEmission ? 0.27 + 0.73 * wake : wake;
+        flow.throatHeat.value = cruiseEmission ? 0.39 + 0.61 * drive : Math.max(drive, wake * 0.17);
         discs.visible = flow.throatHeat.value > 0.0001;
         jets.visible = Math.max(flow.engineDrive.value, flow.wakeDrive.value) > 0.0001;
       }
@@ -69063,12 +71089,14 @@ function installVoyageEngineGlow(
 // angular heat staining is evaluated only at the nearest physical bell lip.
 function nozzleHeatField(outlets) {
   if (!outlets.length) return "vec2 voyageEngines(vec3 p) { return vec2(10000.,0.); }";
-  const exits = outlets.map(o => o.exit);
-  const number = value => value.toFixed(4);
-  const lips = outlets.map(o => {
-    const aspect = (o.height ?? o.radius) / (o.width ?? o.radius);
-    return `nearestLip(p, vec4(${[o.x,o.y,o.exit,(o.height ?? o.radius)*.96].map(number).join(", ")}), ${number(aspect)}, ${o.sides === 4 ? "true" : "false"}, nearest, lip);`;
-  }).join("\n");
+  const exits = outlets.map((o) => o.exit);
+  const number = (value) => value.toFixed(4);
+  const lips = outlets
+    .map((o) => {
+      const aspect = (o.height ?? o.radius) / (o.width ?? o.radius);
+      return `nearestLip(p, vec4(${[o.x, o.y, o.exit, (o.height ?? o.radius) * 0.96].map(number).join(", ")}), ${number(aspect)}, ${o.sides === 4 ? "true" : "false"}, nearest, lip);`;
+    })
+    .join("\n");
   return `
     void nearestLip(vec3 p, vec4 mount, float aspect, bool rectangular,
                     inout float nearest, inout vec4 lip) {
@@ -69080,7 +71108,7 @@ function nozzleHeatField(outlets) {
       if (d2 < nearest) { nearest=d2; lip=vec4(local.xy,offset); }
     }
     vec2 voyageEngines(vec3 p) {
-      if (p.z < ${number(Math.min(...exits)-230)} || p.z > ${number(Math.max(...exits)+230)}) return vec2(10000.,0.);
+      if (p.z < ${number(Math.min(...exits) - 230)} || p.z > ${number(Math.max(...exits) + 230)}) return vec2(10000.,0.);
       float nearest=1.e8;
       vec4 lip=vec4(0.);
       ${lips}
@@ -69097,22 +71125,17 @@ function nozzleHeatField(outlets) {
 
 function installVoyageAgeing(fleet2, tier2) {
   const detail = tier2 === "high" ? 2 : tier2 === "mid" ? 1 : 0;
-  let treated = 0, paintMaterials = 0;
-  const ageUniform = { value: 340 / 365 }, depositUniform = { value: (340 / 365) ** 1.4 };
+  let treated = 0,
+    paintMaterials = 0;
+  const ageUniform = { value: 340 / 365 },
+    depositUniform = { value: (340 / 365) ** 1.4 };
   let ageState = voyageAge("migration", 0);
   const histories = fleet2.map((_, i) => ({
     impact: [0.85, 1.1, 0.72, 1.18, 0.94, 1.04][i % 6],
     heat: [1, 0.78, 1.12, 0.88, 1.16, 0.92][i % 6],
-    deposit: [0.9, 1.16, 0.82, 1.04, 0.95, 1.1][i % 6]
+    deposit: [0.9, 1.16, 0.82, 1.04, 0.95, 1.1][i % 6],
   }));
-  const roles = [
-    "habitat",
-    "transport",
-    "supply",
-    "transport",
-    "survey-relay",
-    "habitat-core"
-  ];
+  const roles = ["habitat", "transport", "supply", "transport", "survey-relay", "habitat-core"];
   histories.forEach((h, i) => {
     h.role = roles[i];
     if (i === 2) h.deposit *= 1.12;
@@ -69132,11 +71155,17 @@ function installVoyageAgeing(fleet2, tier2) {
       partExtent.set(
         Math.max(partExtent.x, 0.01),
         Math.max(partExtent.y, 0.01),
-        Math.max(partExtent.z, 0.01)
+        Math.max(partExtent.z, 0.01),
       );
       const normalToShip = new Matrix3().getNormalMatrix(toShip);
       const weather = (original) => {
-        if (!original.isMeshStandardMaterial || original.transparent && !original.userData.vehicleMarking || original.emissive && original.emissive.getHex() !== 0 && original.emissiveIntensity > 0.05)
+        if (
+          !original.isMeshStandardMaterial ||
+          (original.transparent && !original.userData.vehicleMarking) ||
+          (original.emissive &&
+            original.emissive.getHex() !== 0 &&
+            original.emissiveIntensity > 0.05)
+        )
           return original;
         const material = original.clone();
         const isPaint = !!original.userData.vehicleMarking;
@@ -69146,7 +71175,8 @@ function installVoyageAgeing(fleet2, tier2) {
         const closeHullWear = index === 0 && ["white", "steel", "titanium"].includes(finishKind);
         if (isPaint) paintMaterials++;
         if (material.bumpMap) material.bumpScale *= 40;
-        const depositStrength = finishKind === "foil" ? 0.025 : finishKind === "white" ? 0.13 : 0.065;
+        const depositStrength =
+          finishKind === "foil" ? 0.025 : finishKind === "white" ? 0.13 : 0.065;
         material.name = (original.name || "hull") + "-voyage-aged";
         material.onBeforeCompile = (shader) => {
           shader.uniforms.voyageAge = ageUniform;
@@ -69157,16 +71187,18 @@ function installVoyageAgeing(fleet2, tier2) {
             value: new Vector3(
               histories[index].impact,
               histories[index].heat,
-              histories[index].deposit
-            )
+              histories[index].deposit,
+            ),
           };
           shader.uniforms.voyagePartCentre = { value: partCentre };
           shader.uniforms.voyagePartExtent = { value: partExtent };
           shader.uniforms.voyageSeed = { value: index * 37.13 + 11.7 };
           shader.uniforms.voyageReference = {
-            value: ship.name === "sf-migration-ark" ? 1 : 0
+            value: ship.name === "sf-migration-ark" ? 1 : 0,
           };
-          shader.vertexShader = "uniform mat4 voyageToShip; uniform mat3 voyageNormalToShip; varying vec3 vVoyageNormal; uniform vec3 voyagePartCentre; uniform vec3 voyagePartExtent; varying vec3 vVoyagePart; varying vec3 vVoyageHull;\n" + shader.vertexShader;
+          shader.vertexShader =
+            "uniform mat4 voyageToShip; uniform mat3 voyageNormalToShip; varying vec3 vVoyageNormal; uniform vec3 voyagePartCentre; uniform vec3 voyagePartExtent; varying vec3 vVoyagePart; varying vec3 vVoyageHull;\n" +
+            shader.vertexShader;
           shader.vertexShader = shader.vertexShader.replace(
             "#include <project_vertex>",
             `
@@ -69184,19 +71216,28 @@ function installVoyageAgeing(fleet2, tier2) {
             #endif
             vVoyageNormal = normalize(voyageNormalToShip * ageNormal);
             #include <project_vertex>
-          `
+          `,
           );
           if (plateFinish) {
-            shader.vertexShader = "attribute float shieldFinish; varying float vShieldFinish;\n" + (shieldSurface ? "attribute vec4 shieldSurface; varying vec4 vShieldSurface;\n" : "") + shader.vertexShader;
+            shader.vertexShader =
+              "attribute float shieldFinish; varying float vShieldFinish;\n" +
+              (shieldSurface
+                ? "attribute vec4 shieldSurface; varying vec4 vShieldSurface;\n"
+                : "") +
+              shader.vertexShader;
             shader.vertexShader = shader.vertexShader.replace(
               "#include <begin_vertex>",
               `#include <begin_vertex>
 vShieldFinish=shieldFinish;
-${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`
+${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
             );
-            shader.fragmentShader = "varying float vShieldFinish;\n" + (shieldSurface ? "varying vec4 vShieldSurface;\n" : "") + shader.fragmentShader;
+            shader.fragmentShader =
+              "varying float vShieldFinish;\n" +
+              (shieldSurface ? "varying vec4 vShieldSurface;\n" : "") +
+              shader.fragmentShader;
           }
-          shader.fragmentShader = `
+          shader.fragmentShader =
+            `
             uniform float voyageAge;
             uniform float voyageDeposit;
             uniform float voyageSeed;
@@ -69234,7 +71275,9 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`
             vec3 ageEdge = abs(abs(vVoyagePart)-vec3(1.0));
             float ageEdgeDistance = min(max(ageEdge.x,ageEdge.y),min(max(ageEdge.x,ageEdge.z),max(ageEdge.y,ageEdge.z)));
             float ageEdgeMask = 1.0-smoothstep(.012,.045,ageEdgeDistance);
-            ${shieldSurface ? `
+            ${
+              shieldSurface
+                ? `
             float shieldBorder = min(min(vShieldSurface.x, 1.0 - vShieldSurface.x),
               min(vShieldSurface.y, 1.0 - vShieldSurface.y));
             float isTile = step(.5, vShieldSurface.w) * (1.0 - step(1.5, vShieldSurface.w));
@@ -69243,7 +71286,9 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`
             float seam = (1.0 - smoothstep(.002, .035, shieldBorder)) * isTile;
             float shieldContact = vShieldSurface.z * (1.0 - seam * .24);
             diffuseColor.rgb *= .83 + .17 * shieldContact;
-            ` : ""}
+            `
+                : ""
+            }
             float ageZone = max(exp(-engineField.x/46.0),ageEdgeMask*.42);
             float ageDeposit = smoothstep(.44,.73,ageBroad + (ageGrain-.5)*.18)*ageZone*voyageHistory.z*voyageDeposit;
             // Restrained, uneven discolouration; no terrestrial rust or liquid streaks.
@@ -69284,7 +71329,9 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`
             ageChip = max(ageChip,ageRim*step(.96,ageOffset.x)*.65);
             ageChip*=${finishKind === "white" ? "1.0" : "0.0"};
             diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.39,.40,.39),ageChip*.78);
-            ${closeHullWear ? `
+            ${
+              closeHullWear
+                ? `
             // Fixed hull-space wear: small handling scratches, local deposits and
             // shallow nicks. Pixel footprints soften unresolved details on phones.
             vec3 wearNormal = abs(normalize(vVoyageNormal));
@@ -69318,45 +71365,59 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`
             diffuseColor.rgb *= mix(vec3(1.0), vec3(.59, .56, .51), wearResidue * .18);
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.43, .45, .46), wearScratch * .17);
             diffuseColor.rgb *= 1.0 - wearPit * .14;
-            ` : ""}
+            `
+                : ""
+            }
 
             // Two flush service patches use the same hull-space register on
             // coatings and printed IDs. A maintained area accumulates less residue.
             vec2 repairUV=vec2(vVoyageHull.z+300.0,abs(vVoyageHull.x)-86.0);
             float repair=step(abs(repairUV.x),14.0)*step(abs(vVoyageHull.y-28.0),.7)*step(abs(repairUV.y),10.0);
             diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*1.055,repair*voyageAge);
-            ${isPaint ? `float paintLoss=clamp(agePit*.78+engineResidue*.16+ageDeposit*.12,0.0,.88);
+            ${
+              isPaint
+                ? `float paintLoss=clamp(agePit*.78+engineResidue*.16+ageDeposit*.12,0.0,.88);
             diffuseColor.a*=1.0-paintLoss*voyageAge;
-            diffuseColor.rgb*=1.0-ageDeposit*.08*voyageAge;` : ""}
+            diffuseColor.rgb*=1.0-ageDeposit*.08*voyageAge;`
+                : ""
+            }
 
             ${detail > 0 ? "diffuseColor.rgb *= .994+.009*ageGrain;" : ""}
             ${detail > 1 ? "diffuseColor.rgb *= .9965+.005*voyageNoise(ageP*1.3);" : ""}
-          `
+          `,
           );
           shader.fragmentShader = shader.fragmentShader.replace(
             "#include <roughnessmap_fragment>",
             `
             #include <roughnessmap_fragment>
             ${plateFinish ? "roughnessFactor=clamp(roughnessFactor+(vShieldFinish-.5)*.24,.48,.94);" : ""}
-            ${plateFinish ? `
+            ${
+              plateFinish
+                ? `
             // Rolled sheet stock catches grazing light along the manufacturing direction.
             // Average the grain away as the projected panel gets smaller.
             float stockPhase = vVoyageHull.z * .36 + vShieldFinish * 21.0;
             float stockFilter = 1.0-smoothstep(.35,2.3,fwidth(stockPhase));
             float rollCut = .60*sin(stockPhase+3.9*ageBroad)+.40*sin(stockPhase*2.31+.7*ageGrain);
             roughnessFactor = clamp(roughnessFactor + .065*rollCut*stockFilter, .28,.97);
-            ` : ""}
+            `
+                : ""
+            }
             // Ceramic skins retain a diffuse grain while tracked alloy picks up
             // a finer change in the width of its highlights.
             roughnessFactor = clamp(roughnessFactor + filmCover*.054
               + (ageGrain-.5)*${finishKind === "white" ? ".067" : finishKind === "steel" || finishKind === "titanium" ? ".095" : ".032"}, .14, 1.);
             roughnessFactor = min(1.0, roughnessFactor + ageDeposit*.055 + agePit*.09 + engineResidue*.085 - ageChip*.17);
             ${closeHullWear ? "roughnessFactor = clamp(roughnessFactor + wearResidue*.09 + wearPit*.05 - wearScratch*.12, .22, .96);" : ""}
-            ${shieldSurface ? `
+            ${
+              shieldSurface
+                ? `
             roughnessFactor = mix(roughnessFactor, .37 + .06 * vShieldFinish, isTrim);
             roughnessFactor = mix(roughnessFactor, .91, isLiner);
-            ` : ""}
-          `
+            `
+                : ""
+            }
+          `,
           );
           shader.fragmentShader = shader.fragmentShader.replace(
             "#include <emissivemap_fragment>",
@@ -69365,7 +71426,7 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`
             totalEmissiveRadiance+=vec3(.016,.046,.064)*exp(-engineField.x/36.0)*${isPaint ? "0.0" : "1.0"};
             // A restrained amber-red hot lip; exhaust retains its authored blue-white palette.
             totalEmissiveRadiance+=mix(vec3(.045,.003,.0003),vec3(.13,.023,.002),engineHeat*engineHeat)*engineHeat*${finishKind === "steel" || finishKind === "titanium" || finishKind === "thermal" ? "1.0" : "0.0"};
-          `
+          `,
           );
           shader.fragmentShader = shader.fragmentShader.replace(
             "#include <metalnessmap_fragment>",
@@ -69374,16 +71435,24 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`
             metalnessFactor = mix(metalnessFactor*(1.0-ageDeposit*.075-engineResidue*.1),.72,ageChip);
             ${closeHullWear ? "metalnessFactor = mix(metalnessFactor * (1.0 - wearResidue*.12), .65, wearScratch*.22);" : ""}
             ${shieldSurface ? "metalnessFactor = mix(metalnessFactor, .74, isTrim) * (1.0 - isLiner);" : ""}
-          `
+          `,
           );
           if (shieldSurface) {
-            shader.fragmentShader = shader.fragmentShader.replace("#include <lights_physical_fragment>", `#include <lights_physical_fragment>
+            shader.fragmentShader = shader.fragmentShader
+              .replace(
+                "#include <lights_physical_fragment>",
+                `#include <lights_physical_fragment>
                       material.specularColor *= 1.0 + isTile * (.22 * (vShieldFinish - .5));
                       material.specularColorBlended = mix(material.specularColor, diffuseColor.rgb, metalnessFactor);
-          `).replace("#include <aomap_fragment>", `#include <aomap_fragment>
+          `,
+              )
+              .replace(
+                "#include <aomap_fragment>",
+                `#include <aomap_fragment>
                       reflectedLight.indirectDiffuse *= shieldContact;
                       reflectedLight.indirectSpecular *= mix(shieldContact * shieldContact, shieldContact, isTrim);
-          `);
+          `,
+              );
           }
           if (closeHullWear && detail > 0) {
             shader.fragmentShader = shader.fragmentShader.replace(
@@ -69399,7 +71468,7 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`
               vec3 wearRelief = normalize(abs(wearDet) * normal - sign(wearDet) * wearGradient);
               normal = normalize(mix(normal, wearRelief, .2));
             }
-              `
+              `,
             );
           }
         };
@@ -69409,24 +71478,37 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`
             detailed(shader);
             shader.fragmentShader = shader.fragmentShader.replace(
               "float ageGrain = voyageNoise(ageP * .32);",
-              "float ageGrain = ageBroad;"
+              "float ageGrain = ageBroad;",
             );
-            const start2 = shader.fragmentShader.indexOf(
-              "vec3 ageN=normalize(vVoyageNormal)"
-            );
+            const start2 = shader.fragmentShader.indexOf("vec3 ageN=normalize(vVoyageNormal)");
             const end = shader.fragmentShader.indexOf(
               "diffuseColor.rgb *= mix(vec3(1.0),ageTint",
-              start2
+              start2,
             );
             if (start2 >= 0 && end > start2)
-              shader.fragmentShader = shader.fragmentShader.slice(0, start2) + "float agePit=0.0,ageRim=0.0;vec3 ageOffset=vec3(.5);\n" + shader.fragmentShader.slice(end);
+              shader.fragmentShader =
+                shader.fragmentShader.slice(0, start2) +
+                "float agePit=0.0,ageRim=0.0;vec3 ageOffset=vec3(.5);\n" +
+                shader.fragmentShader.slice(end);
           };
         }
-        material.customProgramCacheKey = () => "voyage-ageing-v17-flight-film-" + index + "-" + detail + "-" + finishKind + "-" + plateFinish + "-" + shieldSurface;
+        material.customProgramCacheKey = () =>
+          "voyage-ageing-v17-flight-film-" +
+          index +
+          "-" +
+          detail +
+          "-" +
+          finishKind +
+          "-" +
+          plateFinish +
+          "-" +
+          shieldSurface;
         treated++;
         return material;
       };
-      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(weather) : weather(mesh.material);
+      mesh.material = Array.isArray(mesh.material)
+        ? mesh.material.map(weather)
+        : weather(mesh.material);
     });
   });
   return {
@@ -69445,13 +71527,14 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`
     impactCellProbability: { side: 2e-3, forward: 0.02 },
     voyageAge: "approximately-one-year",
     localEngineHeat: true,
-    model: "authored-deposition-impact-and-thermal-masks"
+    model: "authored-deposition-impact-and-thermal-masks",
   };
 }
 
 // works/shared/context-recovery.js
 function installContextRecovery(renderer2, pause2) {
-  let lost = false, reloading = false;
+  let lost = false,
+    reloading = false;
   const error2 = document.getElementById("error");
   const reload = () => {
     if (reloading) return;
@@ -69465,7 +71548,8 @@ function installContextRecovery(renderer2, pause2) {
     error2.hidden = false;
     error2.setAttribute("role", "status");
     const message = document.createElement("p");
-    message.textContent = "\uD654\uBA74 \uC5F0\uACB0\uC744 \uBCF5\uAD6C\uD558\uACE0 \uC788\uC2B5\uB2C8\uB2E4. \uC7A0\uC2DC\uB9CC \uAE30\uB2E4\uB824 \uC8FC\uC138\uC694.";
+    message.textContent =
+      "\uD654\uBA74 \uC5F0\uACB0\uC744 \uBCF5\uAD6C\uD558\uACE0 \uC788\uC2B5\uB2C8\uB2E4. \uC7A0\uC2DC\uB9CC \uAE30\uB2E4\uB824 \uC8FC\uC138\uC694.";
     const retry = document.createElement("button");
     retry.type = "button";
     retry.textContent = "새로고침";
@@ -69476,914 +71560,1372 @@ function installContextRecovery(renderer2, pause2) {
   renderer2.domElement.addEventListener("webglcontextrestored", () => {
     if (lost) reload();
   });
-  return { get lost() {
-    return lost || renderer2.getContext().isContextLost();
-  } };
+  return {
+    get lost() {
+      return lost || renderer2.getContext().isContextLost();
+    },
+  };
 }
 
 // works/first_dawn/../shared/q3-mobility.js
 const { createQ3Mobility } = (() => {
-
-// Four retractable drive units clip to the outer side of TR-Q3's landing ankles.
-// The wheel reaches the ground before its landing pad is raised. All distances
-// are in local model units; a positive signed distance is travel toward -Z.
-function createQ3Mobility(T, hull, rig, tier = "mid") {
-  const wheelRadius = .73, halfWidth = .23;
-  const divisions = {low: 16, mid: 24, high: 32}[tier] ?? 24;
-  const anchors = rig?.landingSnapshot?.().map(leg => leg.target ?? leg.foot);
-  const feet = anchors?.length === 4 ? anchors : [
-    [4.24,.16,4.24], [-4.24,.16,4.24], [-4.24,.16,-4.24], [4.24,.16,-4.24],
-  ];
-  const group = new T.Group();
-  group.name = "TR-Q3-convertible-drive";
-  hull.add(group);
-  const finish = (color, metalness, roughness) => new T.MeshStandardMaterial({color, metalness, roughness});
-  const graphite = finish(0x363a3b,.48,.76), metal = finish(0x7e8584,.70,.48);
-  const ceramic = finish(0xb3b3b3,.43,.64), cleats = finish(0xb4b0a8,.35,.55);
-  function instances(name, geometry, material, count = 4) {
-    const m = new T.InstancedMesh(geometry, material, count);
-    m.name = name;
-    m.castShadow = m.receiveShadow = true;
-    // Their parent can move, but all instance bounds stay inside the landing gear.
-    m.boundingSphere = new T.Sphere(new T.Vector3(0,2,0),10);
-    group.add(m);
-    return m;
-  }
-  function lathe(points) {
-    const g = new T.LatheGeometry(points.map(([r,x]) => new T.Vector2(r,x)),divisions);
-    g.rotateZ(-Math.PI/2);
-    return g;
-  }
-  const tire = instances("q3-drive-wheel",lathe([
-    [.34,-halfWidth+.04],[.49,-halfWidth],[.64,-halfWidth+.035],[.703,-.14],
-    [.703,.14],[.64,halfWidth-.035],[.49,halfWidth],[.34,halfWidth-.04],
-    [.34,-halfWidth+.04],
-  ]),nitiTyreMaterial(T, { radius: .703, cells: 56, tier }));
-  const hub = instances("q3-drive-hub",lathe([
-    [0,-.246],[.24,-.246],[.37,-.18],[.39,-.13],[.39,.13],[.37,.18],[.24,.246],[0,.246],
-  ]),metal);
-  const angularCount = {low:12,mid:16,high:20}[tier] ?? 16;
-  const treads = instances("q3-mirrored-drive-cleats",new T.BoxGeometry(.19,.041,.10),cleats,8*angularCount);
-  const bracket = instances("q3-ankle-crosspiece",new T.BoxGeometry(1,1,1),ceramic);
-  const housing = instances("q3-drive-slide-casing",new T.BoxGeometry(.32,.53,.39),graphite);
-  const strut = instances("q3-drive-slide-ram",new T.BoxGeometry(1,1,1),metal);
-  const knuckle = instances("q3-drive-axle",lathe([[0,-.45],[.17,-.45],[.17,.45],[0,.45]]),metal);
-  const up = new T.Vector3(0,1,0);
-  const dummy = new T.Object3D(), wheelPose = new T.Object3D(), treadPose = new T.Object3D();
-  const treadMatrix = new T.Matrix4();
-  const heights = new Float64Array(4), normals = feet.map(() => new T.Vector3(0,1,0));
-  const wheels = feet.map(() => new T.Vector3());
-  const batches = [tire,hub,treads,bracket,housing,strut,knuckle];
-  const angles = new Float64Array(4), rolls = new Float64Array(4);
-  const cleatTransforms = [-1,1].map(side => {
-    const transforms = [];
-    for(let j=0;j<angularCount;j++) {
-      const angle=j*2*Math.PI/angularCount;
-      for(const half of [-1,1]) {
-        treadPose.position.set(half*.091,.708*Math.cos(angle),.708*Math.sin(angle));
-        treadPose.rotation.set(angle,-half*side*.37,0,"XYZ"); treadPose.updateMatrix();
-        transforms.push(treadPose.matrix.clone());
+  // Four retractable drive units clip to the outer side of TR-Q3's landing ankles.
+  // The wheel reaches the ground before its landing pad is raised. All distances
+  // are in local model units; a positive signed distance is travel toward -Z.
+  function createQ3Mobility(T, hull, rig, tier = "mid") {
+    const wheelRadius = 0.73,
+      halfWidth = 0.23;
+    const divisions = { low: 16, mid: 24, high: 32 }[tier] ?? 24;
+    const anchors = rig?.landingSnapshot?.().map((leg) => leg.target ?? leg.foot);
+    const feet =
+      anchors?.length === 4
+        ? anchors
+        : [
+            [4.24, 0.16, 4.24],
+            [-4.24, 0.16, 4.24],
+            [-4.24, 0.16, -4.24],
+            [4.24, 0.16, -4.24],
+          ];
+    const group = new T.Group();
+    group.name = "TR-Q3-convertible-drive";
+    hull.add(group);
+    const finish = (color, metalness, roughness) =>
+      new T.MeshStandardMaterial({ color, metalness, roughness });
+    const graphite = finish(0x363a3b, 0.48, 0.76),
+      metal = finish(0x7e8584, 0.7, 0.48);
+    const ceramic = finish(0xb3b3b3, 0.43, 0.64),
+      cleats = finish(0xb4b0a8, 0.35, 0.55);
+    function instances(name, geometry, material, count = 4) {
+      const m = new T.InstancedMesh(geometry, material, count);
+      m.name = name;
+      m.castShadow = m.receiveShadow = true;
+      // Their parent can move, but all instance bounds stay inside the landing gear.
+      m.boundingSphere = new T.Sphere(new T.Vector3(0, 2, 0), 10);
+      group.add(m);
+      return m;
+    }
+    function lathe(points) {
+      const g = new T.LatheGeometry(
+        points.map(([r, x]) => new T.Vector2(r, x)),
+        divisions,
+      );
+      g.rotateZ(-Math.PI / 2);
+      return g;
+    }
+    const tire = instances(
+      "q3-drive-wheel",
+      lathe([
+        [0.34, -halfWidth + 0.04],
+        [0.49, -halfWidth],
+        [0.64, -halfWidth + 0.035],
+        [0.703, -0.14],
+        [0.703, 0.14],
+        [0.64, halfWidth - 0.035],
+        [0.49, halfWidth],
+        [0.34, halfWidth - 0.04],
+        [0.34, -halfWidth + 0.04],
+      ]),
+      nitiTyreMaterial(T, { radius: 0.703, cells: 56, tier }),
+    );
+    const hub = instances(
+      "q3-drive-hub",
+      lathe([
+        [0, -0.246],
+        [0.24, -0.246],
+        [0.37, -0.18],
+        [0.39, -0.13],
+        [0.39, 0.13],
+        [0.37, 0.18],
+        [0.24, 0.246],
+        [0, 0.246],
+      ]),
+      metal,
+    );
+    const angularCount = { low: 12, mid: 16, high: 20 }[tier] ?? 16;
+    const treads = instances(
+      "q3-mirrored-drive-cleats",
+      new T.BoxGeometry(0.19, 0.041, 0.1),
+      cleats,
+      8 * angularCount,
+    );
+    const bracket = instances("q3-ankle-crosspiece", new T.BoxGeometry(1, 1, 1), ceramic);
+    const housing = instances(
+      "q3-drive-slide-casing",
+      new T.BoxGeometry(0.32, 0.53, 0.39),
+      graphite,
+    );
+    const strut = instances("q3-drive-slide-ram", new T.BoxGeometry(1, 1, 1), metal);
+    const knuckle = instances(
+      "q3-drive-axle",
+      lathe([
+        [0, -0.45],
+        [0.17, -0.45],
+        [0.17, 0.45],
+        [0, 0.45],
+      ]),
+      metal,
+    );
+    const up = new T.Vector3(0, 1, 0);
+    const dummy = new T.Object3D(),
+      wheelPose = new T.Object3D(),
+      treadPose = new T.Object3D();
+    const treadMatrix = new T.Matrix4();
+    const heights = new Float64Array(4),
+      normals = feet.map(() => new T.Vector3(0, 1, 0));
+    const wheels = feet.map(() => new T.Vector3());
+    const batches = [tire, hub, treads, bracket, housing, strut, knuckle];
+    const angles = new Float64Array(4),
+      rolls = new Float64Array(4);
+    const cleatTransforms = [-1, 1].map((side) => {
+      const transforms = [];
+      for (let j = 0; j < angularCount; j++) {
+        const angle = (j * 2 * Math.PI) / angularCount;
+        for (const half of [-1, 1]) {
+          treadPose.position.set(half * 0.091, 0.708 * Math.cos(angle), 0.708 * Math.sin(angle));
+          treadPose.rotation.set(angle, -half * side * 0.37, 0, "XYZ");
+          treadPose.updateMatrix();
+          transforms.push(treadPose.matrix.clone());
+        }
       }
-    }
-    return transforms;
-  });
-  // Candidate contact points from the actual outer drum and the tread blocks.
-  // Checking the few vertices near the support plane handles triangle edges in the terrain.
-  const contactPoints=cleatTransforms.map(transforms=>{
-    const points=new Map(), vertex=new T.Vector3();
-    function include(geometry,matrix) {
-      const attr=geometry.getAttribute("position");
-      for(let i=0;i<attr.count;i++) {
-        vertex.fromBufferAttribute(attr,i);
-        if(matrix) vertex.applyMatrix4(matrix);
-        if(Math.hypot(vertex.y,vertex.z)>.60)
-          points.set(vertex.toArray().map(v=>Math.round(v*1e6)).join(","),vertex.clone());
+      return transforms;
+    });
+    // Candidate contact points from the actual outer drum and the tread blocks.
+    // Checking the few vertices near the support plane handles triangle edges in the terrain.
+    const contactPoints = cleatTransforms.map((transforms) => {
+      const points = new Map(),
+        vertex = new T.Vector3();
+      function include(geometry, matrix) {
+        const attr = geometry.getAttribute("position");
+        for (let i = 0; i < attr.count; i++) {
+          vertex.fromBufferAttribute(attr, i);
+          if (matrix) vertex.applyMatrix4(matrix);
+          if (Math.hypot(vertex.y, vertex.z) > 0.6)
+            points.set(
+              vertex
+                .toArray()
+                .map((v) => Math.round(v * 1e6))
+                .join(","),
+              vertex.clone(),
+            );
+        }
       }
-    }
-    include(tire.geometry,null);
-    for(const matrix of transforms) include(treads.geometry,matrix);
-    return [...points.values()];
-  });
-  const contactWork=new Float64Array(contactPoints[0].length*4);
-  function contactHeight(ground,wx,wz,side,steer,roll) {
-    const sx=(ground(wx+.30,wz)-ground(wx-.30,wz))/.60;
-    const sz=(ground(wx,wz+.30)-ground(wx,wz-.30))/.60;
-    const cs=Math.cos(steer),sn=Math.sin(steer),cr=Math.cos(roll),sr=Math.sin(roll);
-    let highest=-Infinity, contact=-Infinity, next=0;
-    for(const p of contactPoints[side>0?1:0]) {
-      const y=p.y*cr-p.z*sr;
-      if(y>-.39) continue;
-      const z=p.z*cr+p.y*sr, dx=cs*p.x+sn*z, dz=cs*z-sn*p.x;
-      const projection=sx*dx+sz*dz-y;
-      highest=Math.max(highest,projection);
-      contactWork[next++]=projection;contactWork[next++]=dx;contactWork[next++]=dz;contactWork[next++]=y;
-    }
-    for(let i=0;i<next;i+=4) if(contactWork[i]>=highest-.045)
-      contact=Math.max(contact,ground(wx+contactWork[i+1],wz+contactWork[i+2])-contactWork[i+3]);
-    return contact;
-  }
-  let lastDeployment, lastDistance, lastSteer, lastRevision, lastGrounded;
-  const ease = (x,a,b) => T.MathUtils.smoothstep(x,a,b);
-  function set(mesh,i,x,y,z,sx=1,sy=1,sz=1,ry=0) {
-    dummy.position.set(x,y,z); dummy.rotation.set(0,ry,0); dummy.scale.set(sx,sy,sz);
-    dummy.updateMatrix(); mesh.setMatrixAt(i,dummy.matrix);
-  }
-  function pose(deployment=0, signedDistance=0, localGroundAt=null, steerAngle=0, wheelTravel=null) {
-    const f = T.MathUtils.clamp(deployment,0,1);
-    const lowering = ease(f,0,.52), lifting = ease(f,.52,1);
-    const grounded = Boolean(localGroundAt);
-    const steer = steerAngle*f;
-    // Each stance height matters even if a chapter is restored directly on a slope.
-    let changed = f!==lastDeployment || signedDistance!==lastDistance || steer!==lastSteer ||
-      lastRevision!==rig?.legRevision || grounded!==lastGrounded;
-    const nativeFeet = !grounded && changed ? rig?.landingSnapshot?.() : null;
-    if (!grounded && !changed) return;
-    for (let i=0;i<4;i++) {
-      const [x,restY,z]=feet[i], side=Math.sign(x), wx=x+side*1.13;
-      const angle=(wheelTravel?.angles[i] ?? steerAngle)*f;
-      const roll=-(wheelTravel?.distances[i] ?? signedDistance)/wheelRadius;
-      if (angles[i]!==angle || rolls[i]!==roll) changed=true;
-      angles[i]=angle; rolls[i]=roll;
-      let ankle, wheelY;
-      const normal = normals[i];
-      if (grounded) {
-        const slopeX=(localGroundAt(x+.28,z)-localGroundAt(x-.28,z))/.56;
-        const slopeZ=(localGroundAt(x,z+.28)-localGroundAt(x,z-.28))/.56;
-        const invLength=1/Math.hypot(slopeX,1,slopeZ);
-        const nx=-slopeX*invLength, ny=invLength, nz=-slopeZ*invLength;
-        if (Math.abs(normal.x-nx)+Math.abs(normal.z-nz)>1e-6) changed=true;
-        normal.set(nx,ny,nz);
-        ankle=localGroundAt(x,z)+.16/ny+.60*lifting;
-        const contactY=lowering>0 ? contactHeight(localGroundAt,wx,z,side,angle,roll)
-          : localGroundAt(wx,z)+wheelRadius;
-        wheelY=T.MathUtils.lerp(Math.max(ankle+1.26,contactY+.38),contactY,lowering);
-      } else {
-        ankle=nativeFeet?.[i]?.foot?.[1] ?? restY;
-        wheelY=ankle+1.26; normal.copy(up);
+      include(tire.geometry, null);
+      for (const matrix of transforms) include(treads.geometry, matrix);
+      return [...points.values()];
+    });
+    const contactWork = new Float64Array(contactPoints[0].length * 4);
+    function contactHeight(ground, wx, wz, side, steer, roll) {
+      const sx = (ground(wx + 0.3, wz) - ground(wx - 0.3, wz)) / 0.6;
+      const sz = (ground(wx, wz + 0.3) - ground(wx, wz - 0.3)) / 0.6;
+      const cs = Math.cos(steer),
+        sn = Math.sin(steer),
+        cr = Math.cos(roll),
+        sr = Math.sin(roll);
+      let highest = -Infinity,
+        contact = -Infinity,
+        next = 0;
+      for (const p of contactPoints[side > 0 ? 1 : 0]) {
+        const y = p.y * cr - p.z * sr;
+        if (y > -0.39) continue;
+        const z = p.z * cr + p.y * sr,
+          dx = cs * p.x + sn * z,
+          dz = cs * z - sn * p.x;
+        const projection = sx * dx + sz * dz - y;
+        highest = Math.max(highest, projection);
+        contactWork[next++] = projection;
+        contactWork[next++] = dx;
+        contactWork[next++] = dz;
+        contactWork[next++] = y;
       }
-      if (Math.abs(heights[i]-ankle)>1e-6 || Math.abs(wheels[i].y-wheelY)>1e-6) changed=true;
-      heights[i]=ankle; wheels[i].set(wx,wheelY,z);
+      for (let i = 0; i < next; i += 4)
+        if (contactWork[i] >= highest - 0.045)
+          contact = Math.max(
+            contact,
+            ground(wx + contactWork[i + 1], wz + contactWork[i + 2]) - contactWork[i + 3],
+          );
+      return contact;
     }
-    if (!changed) return;
-    if (grounded) rig?.setMobileFeet?.(heights,normals);
-    for (let i=0;i<4;i++) {
-      const [x,,z]=feet[i],side=Math.sign(x), ankle=heights[i], w=wheels[i];
-      const steer=angles[i], cos=Math.cos(steer), sin=Math.sin(steer);
-      const mastX=x+side*.76, mountY=ankle+1.29;
-      // The tall sleeve is keyed into the original telescoping landing strut.
-      set(bracket,i,x+side*.38,ankle+.17,z,.93,.28,.40);
-      set(housing,i,mastX,ankle+.56,z,.96,2.3,1);
-      const top=Math.max(mountY,w.y+.10),bottom=Math.min(ankle+.54,w.y);
-      set(strut,i,mastX,(top+bottom)/2,z,.19,top-bottom,.22);
-      set(knuckle,i,w.x-side*.34*cos,w.y,z+side*.34*sin,1,1,1,steer);
-      wheelPose.position.copy(w); wheelPose.rotation.set(rolls[i],steer,0,"YXZ");
-      wheelPose.updateMatrix();
-      tire.setMatrixAt(i,wheelPose.matrix); hub.setMatrixAt(i,wheelPose.matrix);
-      const cleat=cleatTransforms[side>0?1:0];
-      for(let j=0;j<cleat.length;j++) {
-        treads.setMatrixAt(i*cleat.length+j,treadMatrix.multiplyMatrices(wheelPose.matrix,cleat[j]));
+    let lastDeployment, lastDistance, lastSteer, lastRevision, lastGrounded;
+    const ease = (x, a, b) => T.MathUtils.smoothstep(x, a, b);
+    function set(mesh, i, x, y, z, sx = 1, sy = 1, sz = 1, ry = 0) {
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(0, ry, 0);
+      dummy.scale.set(sx, sy, sz);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    }
+    function pose(
+      deployment = 0,
+      signedDistance = 0,
+      localGroundAt = null,
+      steerAngle = 0,
+      wheelTravel = null,
+    ) {
+      const f = T.MathUtils.clamp(deployment, 0, 1);
+      const lowering = ease(f, 0, 0.52),
+        lifting = ease(f, 0.52, 1);
+      const grounded = Boolean(localGroundAt);
+      const steer = steerAngle * f;
+      // Each stance height matters even if a chapter is restored directly on a slope.
+      let changed =
+        f !== lastDeployment ||
+        signedDistance !== lastDistance ||
+        steer !== lastSteer ||
+        lastRevision !== rig?.legRevision ||
+        grounded !== lastGrounded;
+      const nativeFeet = !grounded && changed ? rig?.landingSnapshot?.() : null;
+      if (!grounded && !changed) return;
+      for (let i = 0; i < 4; i++) {
+        const [x, restY, z] = feet[i],
+          side = Math.sign(x),
+          wx = x + side * 1.13;
+        const angle = (wheelTravel?.angles[i] ?? steerAngle) * f;
+        const roll = -(wheelTravel?.distances[i] ?? signedDistance) / wheelRadius;
+        if (angles[i] !== angle || rolls[i] !== roll) changed = true;
+        angles[i] = angle;
+        rolls[i] = roll;
+        let ankle, wheelY;
+        const normal = normals[i];
+        if (grounded) {
+          const slopeX = (localGroundAt(x + 0.28, z) - localGroundAt(x - 0.28, z)) / 0.56;
+          const slopeZ = (localGroundAt(x, z + 0.28) - localGroundAt(x, z - 0.28)) / 0.56;
+          const invLength = 1 / Math.hypot(slopeX, 1, slopeZ);
+          const nx = -slopeX * invLength,
+            ny = invLength,
+            nz = -slopeZ * invLength;
+          if (Math.abs(normal.x - nx) + Math.abs(normal.z - nz) > 1e-6) changed = true;
+          normal.set(nx, ny, nz);
+          ankle = localGroundAt(x, z) + 0.16 / ny + 0.6 * lifting;
+          const contactY =
+            lowering > 0
+              ? contactHeight(localGroundAt, wx, z, side, angle, roll)
+              : localGroundAt(wx, z) + wheelRadius;
+          wheelY = T.MathUtils.lerp(Math.max(ankle + 1.26, contactY + 0.38), contactY, lowering);
+        } else {
+          ankle = nativeFeet?.[i]?.foot?.[1] ?? restY;
+          wheelY = ankle + 1.26;
+          normal.copy(up);
+        }
+        if (Math.abs(heights[i] - ankle) > 1e-6 || Math.abs(wheels[i].y - wheelY) > 1e-6)
+          changed = true;
+        heights[i] = ankle;
+        wheels[i].set(wx, wheelY, z);
       }
+      if (!changed) return;
+      if (grounded) rig?.setMobileFeet?.(heights, normals);
+      for (let i = 0; i < 4; i++) {
+        const [x, , z] = feet[i],
+          side = Math.sign(x),
+          ankle = heights[i],
+          w = wheels[i];
+        const steer = angles[i],
+          cos = Math.cos(steer),
+          sin = Math.sin(steer);
+        const mastX = x + side * 0.76,
+          mountY = ankle + 1.29;
+        // The tall sleeve is keyed into the original telescoping landing strut.
+        set(bracket, i, x + side * 0.38, ankle + 0.17, z, 0.93, 0.28, 0.4);
+        set(housing, i, mastX, ankle + 0.56, z, 0.96, 2.3, 1);
+        const top = Math.max(mountY, w.y + 0.1),
+          bottom = Math.min(ankle + 0.54, w.y);
+        set(strut, i, mastX, (top + bottom) / 2, z, 0.19, top - bottom, 0.22);
+        set(knuckle, i, w.x - side * 0.34 * cos, w.y, z + side * 0.34 * sin, 1, 1, 1, steer);
+        wheelPose.position.copy(w);
+        wheelPose.rotation.set(rolls[i], steer, 0, "YXZ");
+        wheelPose.updateMatrix();
+        tire.setMatrixAt(i, wheelPose.matrix);
+        hub.setMatrixAt(i, wheelPose.matrix);
+        const cleat = cleatTransforms[side > 0 ? 1 : 0];
+        for (let j = 0; j < cleat.length; j++) {
+          treads.setMatrixAt(
+            i * cleat.length + j,
+            treadMatrix.multiplyMatrices(wheelPose.matrix, cleat[j]),
+          );
+        }
+      }
+      for (const batch of batches) batch.instanceMatrix.needsUpdate = true;
+      lastDeployment = f;
+      lastDistance = signedDistance;
+      lastSteer = steer;
+      lastGrounded = grounded;
+      lastRevision = rig?.legRevision;
     }
-    for(const batch of batches) batch.instanceMatrix.needsUpdate=true;
-    lastDeployment=f; lastDistance=signedDistance; lastSteer=steer; lastGrounded=grounded; lastRevision=rig?.legRevision;
+    pose();
+    return { group, pose, wheelRadius, wheels };
   }
-  pose();
-  return {group, pose, wheelRadius, wheels};
-}
-return { createQ3Mobility };
+  return { createQ3Mobility };
 })();
 
 // works/first_dawn/maintenance-vehicle.js
 const { createMaintenanceVehicle } = (() => {
-const T = { BoxGeometry, BufferGeometry, CanvasTexture, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, SRGBColorSpace, SphereGeometry, Vector3 };
-// The approved second scale sheet gives 315:185 relative to the 2.54-unit TR-R01.
-const MODEL_SCALE = 2.54 * (315 / 185) / 4.49;
-const WHEEL_RADIUS = .51, HALF_TRACK = .95, HALF_WHEELBASE = 1.45;
-const up = new T.Vector3(0, 1, 0);
+  const T = {
+    BoxGeometry,
+    BufferGeometry,
+    CanvasTexture,
+    CylinderGeometry,
+    DoubleSide,
+    Float32BufferAttribute,
+    Group,
+    MathUtils,
+    Matrix4,
+    Mesh,
+    MeshStandardMaterial,
+    PlaneGeometry,
+    Quaternion,
+    SRGBColorSpace,
+    SphereGeometry,
+    Vector3,
+  };
+  // The approved second scale sheet gives 315:185 relative to the 2.54-unit TR-R01.
+  const MODEL_SCALE = (2.54 * (315 / 185)) / 4.49;
+  const WHEEL_RADIUS = 0.51,
+    HALF_TRACK = 0.95,
+    HALF_WHEELBASE = 1.45;
+  const up = new T.Vector3(0, 1, 0);
 
-// A cabin skin or tire shoe is a planar quad. Each corner carries the same
-// orientation as its neighbours so the panel finish reads across the seams.
-function plate(a, b, c, d, outward) {
-  const facing = b.clone().sub(a).cross(d.clone().sub(a)).dot(outward) >= 0;
-  const corners = [a, b, c, d], order = facing ? [0, 1, 2, 0, 2, 3] : [0, 3, 2, 0, 2, 1];
-  const uv = [[0, 0], [1, 0], [1, 1], [0, 1]];
-  const g = new T.BufferGeometry();
-  g.setAttribute("position", new T.Float32BufferAttribute(order.flatMap(i => corners[i].toArray()), 3));
-  g.setAttribute("uv", new T.Float32BufferAttribute(order.flatMap(i => uv[i]), 2));
-  g.computeVertexNormals();
-  return g;
-}
+  // A cabin skin or tire shoe is a planar quad. Each corner carries the same
+  // orientation as its neighbours so the panel finish reads across the seams.
+  function plate(a, b, c, d, outward) {
+    const facing = b.clone().sub(a).cross(d.clone().sub(a)).dot(outward) >= 0;
+    const corners = [a, b, c, d],
+      order = facing ? [0, 1, 2, 0, 2, 3] : [0, 3, 2, 0, 2, 1];
+    const uv = [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [0, 1],
+    ];
+    const g = new T.BufferGeometry();
+    g.setAttribute(
+      "position",
+      new T.Float32BufferAttribute(
+        order.flatMap((i) => corners[i].toArray()),
+        3,
+      ),
+    );
+    g.setAttribute(
+      "uv",
+      new T.Float32BufferAttribute(
+        order.flatMap((i) => uv[i]),
+        2,
+      ),
+    );
+    g.computeVertexNormals();
+    return g;
+  }
 
-// Ground datum is the four tire contact patches. The cab looks along -Z,
-// with the service recess on +X and the main gripper working behind the deck.
-function createMaintenanceVehicle(tier = "mid", id = "TR-W01") {
-  const group = new T.Group();
-  group.name = id;
-  const round = {low: 12, mid: 20, high: 32}[tier] ?? 20;
-  const v = (x, y, z) => new T.Vector3(x, y, z);
-  const material = (color, roughness, metalness) =>
-    new T.MeshStandardMaterial({color, roughness, metalness});
-  const enamel = material(0xc4c4c4, .56, .26);
-  const panel = settlementFinish(enamel, tier, .004);
-  const frame = material(0x414646, .61, .48);
-  const steel = material(0x929390, .39, .69);
-  const rubber = material(0x393b38, .83, .04);
-  // H2: woven NiTi carcass and titanium chevrons replace the rubber tyre.
-  const niti = nitiTyreMaterial(T, { radius: .487, cells: 40, tier });
-  const chevron = material(0xb4b0a8, .55, .35);
-  const seal = material(0x222724, .79, .09);
-  const copper = material(0x9e8652, .47, .54);
-  const glass = material(0x303f43, .19, .34);
-  glass.transparent = true;
-  glass.opacity = .72;
-  glass.side = T.DoubleSide;
-  glass.depthWrite = false;
-  const lamp = material(0xbec6bc, .28, .27);
-  // M6 suitport cab (2026-12-09). Stacked thick panes read as a dark, glossy,
-  // almost opaque block; the suit outer layer is a matte woven white.
-  const thick = material(0x141c1f, .12, .38);
-  const fabric = material(0xd8d8d2, .86, .02);
-  const visor = material(0x3a301a, .14, .86);
+  // Ground datum is the four tire contact patches. The cab looks along -Z,
+  // with the service recess on +X and the main gripper working behind the deck.
+  function createMaintenanceVehicle(tier = "mid", id = "TR-W01") {
+    const group = new T.Group();
+    group.name = id;
+    const round = { low: 12, mid: 20, high: 32 }[tier] ?? 20;
+    const v = (x, y, z) => new T.Vector3(x, y, z);
+    const material = (color, roughness, metalness) =>
+      new T.MeshStandardMaterial({ color, roughness, metalness });
+    const enamel = material(0xc4c4c4, 0.56, 0.26);
+    const panel = settlementFinish(enamel, tier, 0.004);
+    const frame = material(0x414646, 0.61, 0.48);
+    const steel = material(0x929390, 0.39, 0.69);
+    const rubber = material(0x393b38, 0.83, 0.04);
+    // H2: woven NiTi carcass and titanium chevrons replace the rubber tyre.
+    const niti = nitiTyreMaterial(T, { radius: 0.487, cells: 40, tier });
+    const chevron = material(0xb4b0a8, 0.55, 0.35);
+    const seal = material(0x222724, 0.79, 0.09);
+    const copper = material(0x9e8652, 0.47, 0.54);
+    const glass = material(0x303f43, 0.19, 0.34);
+    glass.transparent = true;
+    glass.opacity = 0.72;
+    glass.side = T.DoubleSide;
+    glass.depthWrite = false;
+    const lamp = material(0xbec6bc, 0.28, 0.27);
+    // M6 suitport cab (2026-12-09). Stacked thick panes read as a dark, glossy,
+    // almost opaque block; the suit outer layer is a matte woven white.
+    const thick = material(0x141c1f, 0.12, 0.38);
+    const fabric = material(0xd8d8d2, 0.86, 0.02);
+    const visor = material(0x3a301a, 0.14, 0.86);
 
-  // Batch fixed hardware per moving owner and finish. Links and wheel hubs can
-  // still articulate, without an individual draw for each lug or screw.
-  const batches = new Map();
-  function add(owner, finish, geom, x = 0, y = 0, z = 0) {
-    if (!batches.has(owner)) batches.set(owner, new Map());
-    const list = batches.get(owner);
-    if (!list.has(finish)) list.set(finish, []);
-    list.get(finish).push(geom.translate(x, y, z));
-  }
-  function block(owner, finish, x, y, z, w, h, d, skin) {
-    const g = new T.BoxGeometry(w, h, d);
-    add(owner, finish, skin ? settlementSurfaceUV(g, skin, tier) : g, x, y, z);
-  }
-  function drum(owner, finish, x, y, z, radius, length, axis = "x", count = round) {
-    const g = new T.CylinderGeometry(radius, radius, length, count);
-    if (axis === "x") g.rotateZ(Math.PI / 2);
-    if (axis === "z") g.rotateX(Math.PI / 2);
-    add(owner, finish, g, x, y, z);
-  }
-  function strut(owner, finish, a, b, r) {
-    const delta = b.clone().sub(a);
-    const g = new T.CylinderGeometry(r, r, delta.length(), tier === "high" ? 10 : 6);
-    g.applyQuaternion(new T.Quaternion().setFromUnitVectors(up, delta.normalize()));
-    add(owner, finish, g, ...(a.clone().lerp(b, .5).toArray()));
-  }
-  function pivot(owner, name, x, y, z) {
-    const part = new T.Group();
-    part.name = name;
-    part.position.set(x, y, z);
-    owner.add(part);
-    return part;
-  }
-  function face(owner, finish, points, normal, skin) {
-    const g = plate(...points, normal);
-    add(owner, finish, skin ? settlementSurfaceUV(g, skin, tier) : g);
-  }
-  function finishBatches() {
-    for (const [owner, finishes] of batches) {
-      for (const [finish, geometries] of finishes) {
-        const pieces = geometries.map(g => {
-          const piece = g.index ? g.toNonIndexed() : g;
-          if (piece !== g) g.dispose();
-          piece.clearGroups();
-          return piece;
-        });
-        const joined = mergeGeometries(pieces);
-        pieces.forEach(g => g.dispose());
-        const mesh = new T.Mesh(joined, finish);
-        mesh.castShadow = finish !== glass && (tier !== "low" || owner === group);
-        mesh.receiveShadow = true;
-        owner.add(mesh);
+    // Batch fixed hardware per moving owner and finish. Links and wheel hubs can
+    // still articulate, without an individual draw for each lug or screw.
+    const batches = new Map();
+    function add(owner, finish, geom, x = 0, y = 0, z = 0) {
+      if (!batches.has(owner)) batches.set(owner, new Map());
+      const list = batches.get(owner);
+      if (!list.has(finish)) list.set(finish, []);
+      list.get(finish).push(geom.translate(x, y, z));
+    }
+    function block(owner, finish, x, y, z, w, h, d, skin) {
+      const g = new T.BoxGeometry(w, h, d);
+      add(owner, finish, skin ? settlementSurfaceUV(g, skin, tier) : g, x, y, z);
+    }
+    function drum(owner, finish, x, y, z, radius, length, axis = "x", count = round) {
+      const g = new T.CylinderGeometry(radius, radius, length, count);
+      if (axis === "x") g.rotateZ(Math.PI / 2);
+      if (axis === "z") g.rotateX(Math.PI / 2);
+      add(owner, finish, g, x, y, z);
+    }
+    function strut(owner, finish, a, b, r) {
+      const delta = b.clone().sub(a);
+      const g = new T.CylinderGeometry(r, r, delta.length(), tier === "high" ? 10 : 6);
+      g.applyQuaternion(new T.Quaternion().setFromUnitVectors(up, delta.normalize()));
+      add(owner, finish, g, ...a.clone().lerp(b, 0.5).toArray());
+    }
+    function pivot(owner, name, x, y, z) {
+      const part = new T.Group();
+      part.name = name;
+      part.position.set(x, y, z);
+      owner.add(part);
+      return part;
+    }
+    function face(owner, finish, points, normal, skin) {
+      const g = plate(...points, normal);
+      add(owner, finish, skin ? settlementSurfaceUV(g, skin, tier) : g);
+    }
+    function finishBatches() {
+      for (const [owner, finishes] of batches) {
+        for (const [finish, geometries] of finishes) {
+          const pieces = geometries.map((g) => {
+            const piece = g.index ? g.toNonIndexed() : g;
+            if (piece !== g) g.dispose();
+            piece.clearGroups();
+            return piece;
+          });
+          const joined = mergeGeometries(pieces);
+          pieces.forEach((g) => g.dispose());
+          const mesh = new T.Mesh(joined, finish);
+          mesh.castShadow = finish !== glass && (tier !== "low" || owner === group);
+          mesh.receiveShadow = true;
+          owner.add(mesh);
+        }
       }
     }
-  }
 
-  // Two load rails run from the front tow beam to the rotating tool pedestal.
-  for (const side of [-1, 1]) {
-    block(group, frame, side * .65, .62, .04, .18, .25, 4.15);
-    block(group, frame, side * .79, .89, .02, .27, .12, 4.18);
-    for (const z of [-HALF_WHEELBASE, HALF_WHEELBASE]) {
-      strut(group, frame, v(side * .46, .82, z - .25), v(side * .91, .51, z), .063);
-      strut(group, steel, v(side * .67, 1.03, z + .27), v(side * .87, .54, z), .049);
-      strut(group, frame, v(side * .67, 1.03, z + .27), v(side * .75, .84, z + .16), .073);
-    }
-  }
-  block(group, frame, 0, .79, .02, 1.67, .32, 3.99);
-  block(group, frame, 0, 1.04, 1.05, 1.69, .28, 2.24);
-  block(group, panel, 0, 1.43, 1.06, 1.92, .14, 2.23, "shell");
-  for (const side of [-1,1]) {
-    block(group, frame, side*.76,1.511,1.10,.061,.022,1.92);
-    for (const z of [.31,1.91]) block(group,steel,side*.76,1.531,z,.084,.018,.11);
-    for (const z of [-HALF_WHEELBASE,HALF_WHEELBASE]) {
-      // Rolled tire guards bridge the high shoulder without obscuring the hub.
-      const outward=v(side,.4,0);
-      const sections=[[-.62,.99],[-.39,1.166],[.37,1.166],[.60,1.01]];
-      for(let n=0;n<3;n++){
-        const [za,ya]=sections[n], [zb,yb]=sections[n+1];
-        const a=v(side*.79,ya,z+za),b=v(side*1.115,ya,z+za),
-          c=v(side*1.115,yb,z+zb),d=v(side*.79,yb,z+zb);
-        face(group,panel,[a,b,c,d],up,"shell");
-        face(group,enamel,[b,c,c.clone().add(v(0,-.061,0)),b.clone().add(v(0,-.061,0))],outward);
+    // Two load rails run from the front tow beam to the rotating tool pedestal.
+    for (const side of [-1, 1]) {
+      block(group, frame, side * 0.65, 0.62, 0.04, 0.18, 0.25, 4.15);
+      block(group, frame, side * 0.79, 0.89, 0.02, 0.27, 0.12, 4.18);
+      for (const z of [-HALF_WHEELBASE, HALF_WHEELBASE]) {
+        strut(group, frame, v(side * 0.46, 0.82, z - 0.25), v(side * 0.91, 0.51, z), 0.063);
+        strut(group, steel, v(side * 0.67, 1.03, z + 0.27), v(side * 0.87, 0.54, z), 0.049);
+        strut(group, frame, v(side * 0.67, 1.03, z + 0.27), v(side * 0.75, 0.84, z + 0.16), 0.073);
       }
     }
-  }
-  block(group, panel, 0, 1.27, 2.11, 1.88, .22, .16, "shell");
-
-  // Horizontal stations of the pressure cabin: the windscreen wraps over two
-  // facets, and the solid side door sits aft of the driver's side window.
-  function outline(y, half, nose, shoulder, back) {
-    return [[-.70 * half, nose], [.70 * half, nose], [half, shoulder],
-      [half, back], [-half, back], [-half, shoulder]].map(([x,z]) => v(x,y,z));
-  }
-  const sill = outline(.87, .83, -2.12, -1.88, .01);
-  const belt = outline(1.29, .91, -2.29, -1.94, .05);
-  const roof = outline(2.035, .83, -1.68, -1.39, .01);
-  const crown = outline(2.12, .76, -1.56, -1.32, -.05);
-  function window(corners, normal) {
-    const [a,b,c,d] = corners;
-    const p = (u,h) => a.clone().lerp(b,u).lerp(d.clone().lerp(c,u),h);
-    const rectangle = (u0,u1,h0,h1,finish) =>
-      face(group, finish, [p(u0,h0),p(u1,h0),p(u1,h1),p(u0,h1)], normal);
-    rectangle(0,1,0,.13,enamel); rectangle(0,1,.92,1,enamel);
-    rectangle(0,.055,.13,.92,enamel); rectangle(.945,1,.13,.92,enamel);
-    rectangle(.055,.945,.13,.16,seal); rectangle(.055,.945,.89,.92,seal);
-    rectangle(.055,.075,.16,.89,seal); rectangle(.925,.945,.16,.89,seal);
-    rectangle(.075,.925,.16,.89,glass);
-  }
-  // M6: the pressure cabin keeps only what the crew needs to see. Two small
-  // thick ports face forward, and one work bay on the service side (+X) cants
-  // its pane downward to the ground and the front wheel. Every pane is a
-  // pressure, thermal and radiation weak point, so the rest of the shell is solid.
-  function facetFrame(corners, normal) {
-    const [a,b,c,d] = corners;
-    const n = b.clone().sub(a).cross(d.clone().sub(a)).normalize();
-    if (n.dot(normal) < 0) n.negate();
-    const du = b.clone().sub(a).normalize(), dh = d.clone().sub(a).normalize();
-    const p = (u,h,o=0) => a.clone().lerp(b,u).lerp(d.clone().lerp(c,u),h).addScaledVector(n,o);
-    const width = (a.distanceTo(b)+d.distanceTo(c))/2, height = (a.distanceTo(d)+b.distanceTo(c))/2;
-    return {n,du,dh,p,width,height};
-  }
-  function quad(finish, q, out) { face(group, finish, q, out); }
-  // A pane framed by a rim and a seal line, on any four corners.
-  function pane(corners, out, rim) {
-    const [a,b,c,d] = corners;
-    const span = (a.distanceTo(b)+d.distanceTo(c))/2, rise = (a.distanceTo(d)+b.distanceTo(c))/2;
-    const ru = rim/span, rh = rim/rise, su = .014/span, sh = .014/rise;
-    const p = (u,h) => a.clone().lerp(b,u).lerp(d.clone().lerp(c,u),h);
-    const rect = (u0,u1,h0,h1,finish) => quad(finish,[p(u0,h0),p(u1,h0),p(u1,h1),p(u0,h1)],out);
-    rect(0,1,0,rh,enamel); rect(0,1,1-rh,1,enamel); rect(0,ru,rh,1-rh,enamel); rect(1-ru,1,rh,1-rh,enamel);
-    rect(ru,1-ru,rh,rh+sh,seal); rect(ru,1-ru,1-rh-sh,1-rh,seal);
-    rect(ru,ru+su,rh+sh,1-rh-sh,seal); rect(1-ru-su,1-ru,rh+sh,1-rh-sh,seal);
-    rect(ru+su,1-ru-su,rh+sh,1-rh-sh,thick);
-  }
-  // Thick port: a deep bezel stands proud of the shell and the pane stack sits
-  // back at the wall, so its depth shows at every oblique view.
-  function port(corners, normal, u0,u1,h0,h1) {
-    const {n,du,dh,p,width,height} = facetFrame(corners,normal);
-    const depth = .085, eu = .05/width, eh = .05/height;
-    const U0=u0-eu, U1=u1+eu, H0=h0-eh, H1=h1+eh;
-    const at = (u,h,o) => p(u,h,o);
-    for (const [a0,a1,b0,b1] of [[U0,U1,H0,h0],[U0,U1,h1,H1],[U0,u0,h0,h1],[u1,U1,h0,h1]])
-      quad(steel,[at(a0,b0,depth),at(a1,b0,depth),at(a1,b1,depth),at(a0,b1,depth)],n);
-    const skirt = (ua,ha,ub,hb,out,o0,o1,finish) =>
-      quad(finish,[at(ua,ha,o0),at(ub,hb,o0),at(ub,hb,o1),at(ua,ha,o1)],out);
-    skirt(U0,H0,U1,H0,dh.clone().negate(),.002,depth,frame); skirt(U0,H1,U1,H1,dh,.002,depth,frame);
-    skirt(U0,H0,U0,H1,du.clone().negate(),.002,depth,frame); skirt(U1,H0,U1,H1,du,.002,depth,frame);
-    skirt(u0,h0,u1,h0,dh,.006,depth,seal); skirt(u0,h1,u1,h1,dh.clone().negate(),.006,depth,seal);
-    skirt(u0,h0,u0,h1,du,.006,depth,seal); skirt(u1,h0,u1,h1,du.clone().negate(),.006,depth,seal);
-    quad(thick,[at(u0,h0,.006),at(u1,h0,.006),at(u1,h1,.006),at(u0,h1,.006)],n);
-  }
-  // Work bay: the hood projects at its head, so the pane looks out and down.
-  function workBay(corners, normal, u0,u1,h0,h1) {
-    const {n,du,dh,p,height} = facetFrame(corners,normal);
-    const D = .26, lh = (h1-h0)*height;
-    const A=p(u0,h0,.003), B=p(u1,h0,.003), C=p(u1,h1,D), E=p(u0,h1,D), F=p(u1,h1,.003), G=p(u0,h1,.003);
-    const look = n.clone().multiplyScalar(lh).addScaledVector(dh,-D);
-    quad(enamel,[G,F,C,E],dh);
-    quad(enamel,[A,G,E,E],du.clone().negate()); quad(enamel,[B,C,F,F],du);
-    quad(frame,[E.clone().addScaledVector(dh,.022),C.clone().addScaledVector(dh,.022),C,E],look);
-    pane([A,B,C,E],look,.045);
-    quad(frame,[p(u0-.02,h0-.035,.004),p(u1+.02,h0-.035,.004),p(u1+.02,h0,.004),p(u0-.02,h0,.004)],n);
-  }
-  for (let i=0; i<6; i++) {
-    const j = (i+1)%6, normal = v((belt[i].x+belt[j].x)/2,0,(belt[i].z+belt[j].z)/2+1.08);
-    face(group,panel,[sill[i],sill[j],belt[j],belt[i]],normal,"shell");
-    face(group,enamel,[roof[i],roof[j],crown[j],crown[i]],normal);
-    const wall = [belt[i],belt[j],roof[j],roof[i]];
-    face(group,panel,wall,normal,"shell");
-    if (i === 0) for (const [u0,u1] of [[.17,.41],[.59,.83]]) port(wall,normal,u0,u1,.40,.78);
-    if (i === 2) workBay(wall,normal,.10,.42,.30,.82);
-  }
-  face(group,panel,[crown[0],crown[1],crown[2],crown[5]],up,"shell");
-  face(group,panel,[crown[5],crown[2],crown[3],crown[4]],up,"shell");
-  block(group, frame, 0, 1.01, -2.22, 1.33, .11, .16);
-  // H2: no air intake. A closed white panel with a narrow sensor strip.
-  block(group,panel,0,1.135,-2.252,.51,.12,.03,"cover");
-  block(group,seal,0,1.135,-2.27,.34,.026,.008);
-  for (const side of [-1,1]){
-    const a=v(side*.52,.99,-2.23), b=v(side*.52,.90,-2.26), c=v(side*.40,.90,-2.26);
-    strut(group,steel,a,b,.025);strut(group,steel,b,c,.025);strut(group,steel,c,v(side*.40,.99,-2.23),.025);
-  }
-  // Actual interior pieces remain visible through the forward and side glazing.
-  block(group, frame, -.08, 1.36, -.80, .54, .13, .57);
-  add(group, seal, new T.BoxGeometry(.48,.55,.12).rotateX(.11), -.08,1.65,-.52);
-  block(group, seal, -.08,1.94,-.49,.27,.15,.12);
-  block(group, frame, 0,1.39,-1.73,1.25,.11,.27);
-  block(group, seal, -.13,1.51,-1.73,.39,.22,.08);
-  block(group, frame, .07,2.143,-.44,.62,.046,.42);
-  block(group, enamel, .07,2.17,-.44,.58,.034,.38);
-  for(const z of [-1.23,-1.12]) block(group,steel,0,2.128,z,.78,.014,.024);
-  for (const side of [-1,1]) {
-    // The hatch follows the tumblehome of the cabin instead of floating vertically.
-    const normal = v(side,.093,0);
-    const door = (y,z,inset) => v(side*(.91-(y-1.29)*.107+inset),y,z);
-    const hatch = (finish, y0,y1,z0,z1,inset,skin) =>
-      face(group,finish,[door(y0,z0,inset),door(y0,z1,inset),door(y1,z1,inset),door(y1,z0,inset)],normal,skin);
-    // M6 suitport: the suit hangs on the hull and its backpack is the hatch.
-    // The crew climbs into it from the cabin, so no airlock volume is vented and
-    // the suit's dusty outer layer never enters the cabin. Aft end of each side:
-    // the rear wall is taken by the deck and the folded arm.
-    hatch(seal,1.12,1.95,-.72,-.03,.013);
-    hatch(frame,1.15,1.92,-.69,-.06,.019);
-    hatch(panel,1.185,1.885,-.655,-.095,.022,"hatch");
-    const lean = side*.106, wall = door(1.54,-.375,.022);
-    const place = new T.Matrix4().makeTranslation(wall.x,wall.y,wall.z)
-      .multiply(new T.Matrix4().makeRotationZ(lean))
-      .multiply(new T.Matrix4().makeRotationY(side > 0 ? 0 : Math.PI))
-      .multiply(new T.Matrix4().makeScale(.95,.95,.95));
-    // Suit parts in a frame where +X leaves the hull, +Y runs up the wall.
-    const wear = (finish, g, x, y, z) => add(group, finish, g.translate(x, y, z).applyMatrix4(place));
-    const limb = (finish, a, b, r) => {
-      const d = b.clone().sub(a), g = new T.CylinderGeometry(r, r*.92, d.length(), round);
-      g.applyQuaternion(new T.Quaternion().setFromUnitVectors(up, d.clone().normalize()));
-      wear(finish, g, ...a.clone().lerp(b,.5).toArray());
-    };
-    const ball = (finish, r, x, y, z, ws = round, hs = Math.max(6, round >> 1)) =>
-      wear(finish, new T.SphereGeometry(r, ws, hs), x, y, z);
-    wear(fabric, new T.BoxGeometry(.22,.64,.50), .13,-.01,0);
-    wear(frame, new T.BoxGeometry(.03,.56,.44), .255,-.01,0);
-    wear(fabric, new T.CylinderGeometry(.27,.24,.58,round).scale(.62,1,1), .38,.02,0);
-    wear(frame, new T.BoxGeometry(.08,.12,.22), .56,.04,0);
-    for (const s of [-1,1]) {
-      wear(steel, new T.CylinderGeometry(.085,.085,.06,round).rotateX(Math.PI/2), .38,.20,s*.29);
-      limb(fabric, v(.38,.20,s*.33), v(.42,-.12,s*.35), .075);
-      limb(fabric, v(.42,-.12,s*.35), v(.49,-.36,s*.33), .066);
-      wear(frame, new T.CylinderGeometry(.07,.07,.04,round), .495,-.37,s*.33);
-      ball(frame, .07, .51,-.43,s*.32);
-      limb(fabric, v(.38,-.48,s*.12), v(.40,-.90,s*.13), .095);
-      wear(frame, new T.CylinderGeometry(.092,.092,.035,round), .40,-.90,s*.13);
-      limb(fabric, v(.40,-.90,s*.13), v(.40,-1.20,s*.13), .085);
-      wear(frame, new T.BoxGeometry(.31,.12,.17), .45,-1.26,s*.13);
-    }
-    wear(steel, new T.CylinderGeometry(.15,.15,.05,round), .38,.29,0);
-    ball(fabric, .165, .38,.45,0);
-    wear(visor, new T.SphereGeometry(.172, round, Math.max(6, round >> 1), Math.PI-1.0, 2.0, .9, 1.15), .38,.45,0);
-    wear(frame, new T.CylinderGeometry(.22,.22,.04,round).scale(.75,1,1), .38,-.27,0);
-    wear(fabric, new T.CylinderGeometry(.23,.21,.22,round).scale(.66,1,1), .38,-.38,0);
-    block(group, frame, side*.52,1.13,-2.235,.29,.105,.065);
-    block(group, lamp, side*.52,1.14,-2.274,.21,.062,.019);
-  }
-  // One compact thermal-control box behind the cab. H2: its radiator faces the
-  // sky under white louvres; heat leaves by radiation, there is no air to blow.
-  block(group, panel, -.42,1.65,.38,.82,.29,.53,"cover");
-  for (let i=0; i<6; i++) add(group, enamel, new T.BoxGeometry(.74,.012,.075).rotateX(-.5), -.42,1.812,.165+i*.086);
-
-  // Recessed umbilical reel. Its drum runs fore-aft, so the cable turns and
-  // connector collar can both be read from the service side.
-  block(group, seal, .68,1.16,1.36,.20,.49,.94);
-  drum(group, rubber, .84,1.17,1.33,.185,.55,"z");
-  for (let i=0; i<10; i++) drum(group, frame, .84,1.17,1.08+i*.055,.195,.035,"z");
-  for (const z of [1.025,1.64]) drum(group,steel,.84,1.17,z,.224,.045,"z");
-  drum(group, copper,.89,1.17,1.78,.112,.12);
-  drum(group, frame,.966,1.17,1.78,.088,.08);
-  block(group,panel,-.91,1.18,1.20,.085,.42,1.64,"cover");
-
-  // Chevron blocks curve onto the shoulders of a rounded carcass; the crown
-  // radius includes the tread. One casting is shared across all four wheels.
-  const wheel = new T.Group();
-  const ringPoint = (x,r,a) => v(x,-r*Math.cos(a),r*Math.sin(a));
-  const profile = [[-.16,.28],[-.17,.38],[-.14,.45],[-.105,.487],[.105,.487],[.14,.45],[.17,.38],[.16,.28]];
-  const lugs = {high:28,mid:22,low:16}[tier] ?? 22;
-  for (let n=0;n<lugs;n++) {
-    const a=2*Math.PI*n/lugs, b=2*Math.PI*(n+1)/lugs;
-    for (let j=0;j<profile.length-1;j++) {
-      const [x,r]=profile[j],[xx,rr]=profile[j+1];
-      const normal = v(r-rr,-(xx-x)*Math.cos(a),(xx-x)*Math.sin(a));
-      face(wheel,niti,[ringPoint(x,r,a),ringPoint(xx,rr,a),ringPoint(xx,rr,b),ringPoint(x,r,b)],normal);
-    }
-    for (const side of [-1,1]) {
-      const arc=(b-a)*.45, lead=(b-a)*.30;
-      const inner=[ringPoint(side*.009,.487,a),ringPoint(side*.14,.449,a+lead),
-        ringPoint(side*.14,.449,a+lead+arc),ringPoint(side*.009,.487,a+arc)];
-      const top=[ringPoint(side*.009,WHEEL_RADIUS,a),ringPoint(side*.142,.477,a+lead),
-        ringPoint(side*.142,.477,a+lead+arc),ringPoint(side*.009,WHEEL_RADIUS,a+arc)];
-      face(wheel, chevron,top,ringPoint(side*.25,1,a));
-      for(let j=0;j<4;j++){
-        const k=(j+1)%4, inside=top[0].clone().lerp(top[2],.5);
-        const normal=top[j].clone().lerp(top[k],.5).sub(inside);
-        face(wheel,chevron,[inner[j],inner[k],top[k],top[j]],normal);
+    block(group, frame, 0, 0.79, 0.02, 1.67, 0.32, 3.99);
+    block(group, frame, 0, 1.04, 1.05, 1.69, 0.28, 2.24);
+    block(group, panel, 0, 1.43, 1.06, 1.92, 0.14, 2.23, "shell");
+    for (const side of [-1, 1]) {
+      block(group, frame, side * 0.76, 1.511, 1.1, 0.061, 0.022, 1.92);
+      for (const z of [0.31, 1.91]) block(group, steel, side * 0.76, 1.531, z, 0.084, 0.018, 0.11);
+      for (const z of [-HALF_WHEELBASE, HALF_WHEELBASE]) {
+        // Rolled tire guards bridge the high shoulder without obscuring the hub.
+        const outward = v(side, 0.4, 0);
+        const sections = [
+          [-0.62, 0.99],
+          [-0.39, 1.166],
+          [0.37, 1.166],
+          [0.6, 1.01],
+        ];
+        for (let n = 0; n < 3; n++) {
+          const [za, ya] = sections[n],
+            [zb, yb] = sections[n + 1];
+          const a = v(side * 0.79, ya, z + za),
+            b = v(side * 1.115, ya, z + za),
+            c = v(side * 1.115, yb, z + zb),
+            d = v(side * 0.79, yb, z + zb);
+          face(group, panel, [a, b, c, d], up, "shell");
+          face(
+            group,
+            enamel,
+            [b, c, c.clone().add(v(0, -0.061, 0)), b.clone().add(v(0, -0.061, 0))],
+            outward,
+          );
+        }
       }
     }
-  }
-  drum(wheel, frame,0,0,0,.293,.316);
-  drum(wheel, steel,.158,0,0,.251,.024);
-  drum(wheel, frame,.18,0,0,.196,.046);
-  drum(wheel, steel,.202,0,0,.169,.025);
-  drum(wheel, frame,.219,0,0,.133,.013);
-  drum(wheel, enamel,.231,0,0,.099,.023, "x",12);
-  drum(wheel, steel,.251,0,0,.045,.020,"x",6);
-  for (let i=0;i<8;i++) {
-    const a=Math.PI*i/4;
-    drum(wheel,seal,.177,.219*Math.sin(a),.219*Math.cos(a),.024,.015,"x",10);
-    drum(wheel,steel,.188,.219*Math.sin(a),.219*Math.cos(a),.014,.018,"x",6);
-    const b=a+Math.PI/8;
-    drum(wheel,frame,.173,.232*Math.sin(b),.232*Math.cos(b),.021,.010,"x",10);
-  }
+    block(group, panel, 0, 1.27, 2.11, 1.88, 0.22, 0.16, "shell");
 
-  // Main shoulder and elbow swing about parallel pins. Both links fold over
-  // the rear deck while travelling. The fine driver lives in its own side bay.
-  const turret=pivot(group,`${id}-shoulder-bearing`,.13,1.68,1.09);
-  drum(group,frame,.13,1.52,1.09,.32,.11,"y");
-  drum(turret,steel,0,-.077,0,.255,.09,"y");
-  const shoulder=pivot(turret,"shoulder",0,0,0);
-  const elbow=pivot(shoulder,"elbow",0,0,.99);
-  const wrist=pivot(elbow,"wrist",0,0,1.15);
-  const jaws=pivot(wrist,"gripper-roll",0,0,0);
-  const toolTip=pivot(jaws,"gripper-contact",0,0,.43);
-  function boom(owner, length, width) {
-    drum(owner,frame,0,0,0,width*.63,width*1.12);
-    for (const side of [-1,1]) {
-      drum(owner,steel,side*width*.60,0,0,width*.49,.050);
-      drum(owner,frame,side*width*.69,0,0,width*.33,.020);
-      drum(owner,steel,side*width*.74,0,0,width*.16,.021,"x",6);
+    // Horizontal stations of the pressure cabin: the windscreen wraps over two
+    // facets, and the solid side door sits aft of the driver's side window.
+    function outline(y, half, nose, shoulder, back) {
+      return [
+        [-0.7 * half, nose],
+        [0.7 * half, nose],
+        [half, shoulder],
+        [half, back],
+        [-half, back],
+        [-half, shoulder],
+      ].map(([x, z]) => v(x, y, z));
     }
-    block(owner,panel,0,0,length/2,width,width*.76,length-.10,"shell");
-    strut(owner,frame,v(-width*.42,.07,.10),v(-width*.42,.07,length-.08),.035);
-    block(owner,frame,0,-width*.37,length*.48,width*.68,.045,length*.76);
-    for (const z of [.19,length-.16]) block(owner,steel,0,.012,z,width*1.06,width*.81,.038);
-    strut(owner,steel,v(width*.57,0,.13),v(width*.57,0,length-.09),.022);
-  }
-  boom(shoulder,.99,.28);
-  boom(elbow,1.15,.21);
-  drum(wrist,steel,0,0,0,.098,.23);
-  block(jaws,frame,0,0,.12,.24,.127,.19);
-  drum(jaws,steel,0,0,.09,.097,.065,"z");
-  for (const side of [-1,1]) {
-    const points=[[.085,.145],[.132,.153],[.219,.31],[.130,.463],[.091,.451],[.155,.315]];
-    const jawFace=(j,y)=>v(side*points[j][0],y,points[j][1]);
-    for (const y of [-.038,.038]) {
-      face(jaws,steel,[0,1,2,5].map(j=>jawFace(j,y)),v(0,y,0));
-      face(jaws,enamel,[2,3,4,5].map(j=>jawFace(j,y)),v(0,y,0));
+    const sill = outline(0.87, 0.83, -2.12, -1.88, 0.01);
+    const belt = outline(1.29, 0.91, -2.29, -1.94, 0.05);
+    const roof = outline(2.035, 0.83, -1.68, -1.39, 0.01);
+    const crown = outline(2.12, 0.76, -1.56, -1.32, -0.05);
+    function window(corners, normal) {
+      const [a, b, c, d] = corners;
+      const p = (u, h) => a.clone().lerp(b, u).lerp(d.clone().lerp(c, u), h);
+      const rectangle = (u0, u1, h0, h1, finish) =>
+        face(group, finish, [p(u0, h0), p(u1, h0), p(u1, h1), p(u0, h1)], normal);
+      rectangle(0, 1, 0, 0.13, enamel);
+      rectangle(0, 1, 0.92, 1, enamel);
+      rectangle(0, 0.055, 0.13, 0.92, enamel);
+      rectangle(0.945, 1, 0.13, 0.92, enamel);
+      rectangle(0.055, 0.945, 0.13, 0.16, seal);
+      rectangle(0.055, 0.945, 0.89, 0.92, seal);
+      rectangle(0.055, 0.075, 0.16, 0.89, seal);
+      rectangle(0.925, 0.945, 0.16, 0.89, seal);
+      rectangle(0.075, 0.925, 0.16, 0.89, glass);
     }
-    for(let i=0;i<points.length;i++){
-      const j=(i+1)%points.length;
-      const n=v(side*(points[i][1]-points[j][1]),0,points[j][0]-points[i][0]);
-      face(jaws,steel,[jawFace(i,-.038),jawFace(j,-.038),jawFace(j,.038),jawFace(i,.038)],n.multiplyScalar(-1));
+    // M6: the pressure cabin keeps only what the crew needs to see. Two small
+    // thick ports face forward, and one work bay on the service side (+X) cants
+    // its pane downward to the ground and the front wheel. Every pane is a
+    // pressure, thermal and radiation weak point, so the rest of the shell is solid.
+    function facetFrame(corners, normal) {
+      const [a, b, c, d] = corners;
+      const n = b.clone().sub(a).cross(d.clone().sub(a)).normalize();
+      if (n.dot(normal) < 0) n.negate();
+      const du = b.clone().sub(a).normalize(),
+        dh = d.clone().sub(a).normalize();
+      const p = (u, h, o = 0) =>
+        a.clone().lerp(b, u).lerp(d.clone().lerp(c, u), h).addScaledVector(n, o);
+      const width = (a.distanceTo(b) + d.distanceTo(c)) / 2,
+        height = (a.distanceTo(d) + b.distanceTo(c)) / 2;
+      return { n, du, dh, p, width, height };
     }
-    drum(jaws,frame,side*.186,0,.31,.037,.084,"y",10);
-  }
-  const fine=pivot(group,"service-driver",.96,1.22,.31);
-  const fore=pivot(fine,"driver-elbow",0,0,.295);
-  drum(fine,frame,0,0,0,.078,.12);
-  block(fine,steel,0,0,.14,.085,.072,.28);
-  drum(fore,frame,0,0,0,.064,.105);
-  block(fore,enamel,0,0,.14,.066,.065,.28);
-  block(fore,copper,0,0,.30,.084,.073,.075);
-  drum(fore,steel,0,0,.37,.027,.10,"z",10);
-  block(fore,frame,.048,.038,.27,.056,.055,.075);
-  drum(fore,glass,.048,.038,.318,.016,.019,"z",10);
+    function quad(finish, q, out) {
+      face(group, finish, q, out);
+    }
+    // A pane framed by a rim and a seal line, on any four corners.
+    function pane(corners, out, rim) {
+      const [a, b, c, d] = corners;
+      const span = (a.distanceTo(b) + d.distanceTo(c)) / 2,
+        rise = (a.distanceTo(d) + b.distanceTo(c)) / 2;
+      const ru = rim / span,
+        rh = rim / rise,
+        su = 0.014 / span,
+        sh = 0.014 / rise;
+      const p = (u, h) => a.clone().lerp(b, u).lerp(d.clone().lerp(c, u), h);
+      const rect = (u0, u1, h0, h1, finish) =>
+        quad(finish, [p(u0, h0), p(u1, h0), p(u1, h1), p(u0, h1)], out);
+      rect(0, 1, 0, rh, enamel);
+      rect(0, 1, 1 - rh, 1, enamel);
+      rect(0, ru, rh, 1 - rh, enamel);
+      rect(1 - ru, 1, rh, 1 - rh, enamel);
+      rect(ru, 1 - ru, rh, rh + sh, seal);
+      rect(ru, 1 - ru, 1 - rh - sh, 1 - rh, seal);
+      rect(ru, ru + su, rh + sh, 1 - rh - sh, seal);
+      rect(1 - ru - su, 1 - ru, rh + sh, 1 - rh - sh, seal);
+      rect(ru + su, 1 - ru - su, rh + sh, 1 - rh - sh, thick);
+    }
+    // Thick port: a deep bezel stands proud of the shell and the pane stack sits
+    // back at the wall, so its depth shows at every oblique view.
+    function port(corners, normal, u0, u1, h0, h1) {
+      const { n, du, dh, p, width, height } = facetFrame(corners, normal);
+      const depth = 0.085,
+        eu = 0.05 / width,
+        eh = 0.05 / height;
+      const U0 = u0 - eu,
+        U1 = u1 + eu,
+        H0 = h0 - eh,
+        H1 = h1 + eh;
+      const at = (u, h, o) => p(u, h, o);
+      for (const [a0, a1, b0, b1] of [
+        [U0, U1, H0, h0],
+        [U0, U1, h1, H1],
+        [U0, u0, h0, h1],
+        [u1, U1, h0, h1],
+      ])
+        quad(
+          steel,
+          [at(a0, b0, depth), at(a1, b0, depth), at(a1, b1, depth), at(a0, b1, depth)],
+          n,
+        );
+      const skirt = (ua, ha, ub, hb, out, o0, o1, finish) =>
+        quad(finish, [at(ua, ha, o0), at(ub, hb, o0), at(ub, hb, o1), at(ua, ha, o1)], out);
+      skirt(U0, H0, U1, H0, dh.clone().negate(), 0.002, depth, frame);
+      skirt(U0, H1, U1, H1, dh, 0.002, depth, frame);
+      skirt(U0, H0, U0, H1, du.clone().negate(), 0.002, depth, frame);
+      skirt(U1, H0, U1, H1, du, 0.002, depth, frame);
+      skirt(u0, h0, u1, h0, dh, 0.006, depth, seal);
+      skirt(u0, h1, u1, h1, dh.clone().negate(), 0.006, depth, seal);
+      skirt(u0, h0, u0, h1, du, 0.006, depth, seal);
+      skirt(u1, h0, u1, h1, du.clone().negate(), 0.006, depth, seal);
+      quad(thick, [at(u0, h0, 0.006), at(u1, h0, 0.006), at(u1, h1, 0.006), at(u0, h1, 0.006)], n);
+    }
+    // Work bay: the hood projects at its head, so the pane looks out and down.
+    function workBay(corners, normal, u0, u1, h0, h1) {
+      const { n, du, dh, p, height } = facetFrame(corners, normal);
+      const D = 0.26,
+        lh = (h1 - h0) * height;
+      const A = p(u0, h0, 0.003),
+        B = p(u1, h0, 0.003),
+        C = p(u1, h1, D),
+        E = p(u0, h1, D),
+        F = p(u1, h1, 0.003),
+        G = p(u0, h1, 0.003);
+      const look = n.clone().multiplyScalar(lh).addScaledVector(dh, -D);
+      quad(enamel, [G, F, C, E], dh);
+      quad(enamel, [A, G, E, E], du.clone().negate());
+      quad(enamel, [B, C, F, F], du);
+      quad(
+        frame,
+        [E.clone().addScaledVector(dh, 0.022), C.clone().addScaledVector(dh, 0.022), C, E],
+        look,
+      );
+      pane([A, B, C, E], look, 0.045);
+      quad(
+        frame,
+        [
+          p(u0 - 0.02, h0 - 0.035, 0.004),
+          p(u1 + 0.02, h0 - 0.035, 0.004),
+          p(u1 + 0.02, h0, 0.004),
+          p(u0 - 0.02, h0, 0.004),
+        ],
+        n,
+      );
+    }
+    for (let i = 0; i < 6; i++) {
+      const j = (i + 1) % 6,
+        normal = v((belt[i].x + belt[j].x) / 2, 0, (belt[i].z + belt[j].z) / 2 + 1.08);
+      face(group, panel, [sill[i], sill[j], belt[j], belt[i]], normal, "shell");
+      face(group, enamel, [roof[i], roof[j], crown[j], crown[i]], normal);
+      const wall = [belt[i], belt[j], roof[j], roof[i]];
+      face(group, panel, wall, normal, "shell");
+      if (i === 0)
+        for (const [u0, u1] of [
+          [0.17, 0.41],
+          [0.59, 0.83],
+        ])
+          port(wall, normal, u0, u1, 0.4, 0.78);
+      if (i === 2) workBay(wall, normal, 0.1, 0.42, 0.3, 0.82);
+    }
+    face(group, panel, [crown[0], crown[1], crown[2], crown[5]], up, "shell");
+    face(group, panel, [crown[5], crown[2], crown[3], crown[4]], up, "shell");
+    block(group, frame, 0, 1.01, -2.22, 1.33, 0.11, 0.16);
+    // H2: no air intake. A closed white panel with a narrow sensor strip.
+    block(group, panel, 0, 1.135, -2.252, 0.51, 0.12, 0.03, "cover");
+    block(group, seal, 0, 1.135, -2.27, 0.34, 0.026, 0.008);
+    for (const side of [-1, 1]) {
+      const a = v(side * 0.52, 0.99, -2.23),
+        b = v(side * 0.52, 0.9, -2.26),
+        c = v(side * 0.4, 0.9, -2.26);
+      strut(group, steel, a, b, 0.025);
+      strut(group, steel, b, c, 0.025);
+      strut(group, steel, c, v(side * 0.4, 0.99, -2.23), 0.025);
+    }
+    // Actual interior pieces remain visible through the forward and side glazing.
+    block(group, frame, -0.08, 1.36, -0.8, 0.54, 0.13, 0.57);
+    add(group, seal, new T.BoxGeometry(0.48, 0.55, 0.12).rotateX(0.11), -0.08, 1.65, -0.52);
+    block(group, seal, -0.08, 1.94, -0.49, 0.27, 0.15, 0.12);
+    block(group, frame, 0, 1.39, -1.73, 1.25, 0.11, 0.27);
+    block(group, seal, -0.13, 1.51, -1.73, 0.39, 0.22, 0.08);
+    block(group, frame, 0.07, 2.143, -0.44, 0.62, 0.046, 0.42);
+    block(group, enamel, 0.07, 2.17, -0.44, 0.58, 0.034, 0.38);
+    for (const z of [-1.23, -1.12]) block(group, steel, 0, 2.128, z, 0.78, 0.014, 0.024);
+    for (const side of [-1, 1]) {
+      // The hatch follows the tumblehome of the cabin instead of floating vertically.
+      const normal = v(side, 0.093, 0);
+      const door = (y, z, inset) => v(side * (0.91 - (y - 1.29) * 0.107 + inset), y, z);
+      const hatch = (finish, y0, y1, z0, z1, inset, skin) =>
+        face(
+          group,
+          finish,
+          [door(y0, z0, inset), door(y0, z1, inset), door(y1, z1, inset), door(y1, z0, inset)],
+          normal,
+          skin,
+        );
+      // M6 suitport: the suit hangs on the hull and its backpack is the hatch.
+      // The crew climbs into it from the cabin, so no airlock volume is vented and
+      // the suit's dusty outer layer never enters the cabin. Aft end of each side:
+      // the rear wall is taken by the deck and the folded arm.
+      hatch(seal, 1.12, 1.95, -0.72, -0.03, 0.013);
+      hatch(frame, 1.15, 1.92, -0.69, -0.06, 0.019);
+      hatch(panel, 1.185, 1.885, -0.655, -0.095, 0.022, "hatch");
+      const lean = side * 0.106,
+        wall = door(1.54, -0.375, 0.022);
+      const place = new T.Matrix4()
+        .makeTranslation(wall.x, wall.y, wall.z)
+        .multiply(new T.Matrix4().makeRotationZ(lean))
+        .multiply(new T.Matrix4().makeRotationY(side > 0 ? 0 : Math.PI))
+        .multiply(new T.Matrix4().makeScale(0.95, 0.95, 0.95));
+      // Suit parts in a frame where +X leaves the hull, +Y runs up the wall.
+      const wear = (finish, g, x, y, z) =>
+        add(group, finish, g.translate(x, y, z).applyMatrix4(place));
+      const limb = (finish, a, b, r) => {
+        const d = b.clone().sub(a),
+          g = new T.CylinderGeometry(r, r * 0.92, d.length(), round);
+        g.applyQuaternion(new T.Quaternion().setFromUnitVectors(up, d.clone().normalize()));
+        wear(finish, g, ...a.clone().lerp(b, 0.5).toArray());
+      };
+      const ball = (finish, r, x, y, z, ws = round, hs = Math.max(6, round >> 1)) =>
+        wear(finish, new T.SphereGeometry(r, ws, hs), x, y, z);
+      wear(fabric, new T.BoxGeometry(0.22, 0.64, 0.5), 0.13, -0.01, 0);
+      wear(frame, new T.BoxGeometry(0.03, 0.56, 0.44), 0.255, -0.01, 0);
+      wear(
+        fabric,
+        new T.CylinderGeometry(0.27, 0.24, 0.58, round).scale(0.62, 1, 1),
+        0.38,
+        0.02,
+        0,
+      );
+      wear(frame, new T.BoxGeometry(0.08, 0.12, 0.22), 0.56, 0.04, 0);
+      for (const s of [-1, 1]) {
+        wear(
+          steel,
+          new T.CylinderGeometry(0.085, 0.085, 0.06, round).rotateX(Math.PI / 2),
+          0.38,
+          0.2,
+          s * 0.29,
+        );
+        limb(fabric, v(0.38, 0.2, s * 0.33), v(0.42, -0.12, s * 0.35), 0.075);
+        limb(fabric, v(0.42, -0.12, s * 0.35), v(0.49, -0.36, s * 0.33), 0.066);
+        wear(frame, new T.CylinderGeometry(0.07, 0.07, 0.04, round), 0.495, -0.37, s * 0.33);
+        ball(frame, 0.07, 0.51, -0.43, s * 0.32);
+        limb(fabric, v(0.38, -0.48, s * 0.12), v(0.4, -0.9, s * 0.13), 0.095);
+        wear(frame, new T.CylinderGeometry(0.092, 0.092, 0.035, round), 0.4, -0.9, s * 0.13);
+        limb(fabric, v(0.4, -0.9, s * 0.13), v(0.4, -1.2, s * 0.13), 0.085);
+        wear(frame, new T.BoxGeometry(0.31, 0.12, 0.17), 0.45, -1.26, s * 0.13);
+      }
+      wear(steel, new T.CylinderGeometry(0.15, 0.15, 0.05, round), 0.38, 0.29, 0);
+      ball(fabric, 0.165, 0.38, 0.45, 0);
+      wear(
+        visor,
+        new T.SphereGeometry(0.172, round, Math.max(6, round >> 1), Math.PI - 1.0, 2.0, 0.9, 1.15),
+        0.38,
+        0.45,
+        0,
+      );
+      wear(
+        frame,
+        new T.CylinderGeometry(0.22, 0.22, 0.04, round).scale(0.75, 1, 1),
+        0.38,
+        -0.27,
+        0,
+      );
+      wear(
+        fabric,
+        new T.CylinderGeometry(0.23, 0.21, 0.22, round).scale(0.66, 1, 1),
+        0.38,
+        -0.38,
+        0,
+      );
+      block(group, frame, side * 0.52, 1.13, -2.235, 0.29, 0.105, 0.065);
+      block(group, lamp, side * 0.52, 1.14, -2.274, 0.21, 0.062, 0.019);
+    }
+    // One compact thermal-control box behind the cab. H2: its radiator faces the
+    // sky under white louvres; heat leaves by radiation, there is no air to blow.
+    block(group, panel, -0.42, 1.65, 0.38, 0.82, 0.29, 0.53, "cover");
+    for (let i = 0; i < 6; i++)
+      add(
+        group,
+        enamel,
+        new T.BoxGeometry(0.74, 0.012, 0.075).rotateX(-0.5),
+        -0.42,
+        1.812,
+        0.165 + i * 0.086,
+      );
 
-  finishBatches();
-  const wheels=[];
-  for (const z of [-HALF_WHEELBASE,HALF_WHEELBASE]) for (const side of [-1,1]) {
-    const hub=wheel.clone();
-    hub.name="road-wheel";
-    hub.scale.x=side;
-    hub.position.set(side*HALF_TRACK,WHEEL_RADIUS,z);
-    group.add(hub);
-    wheels.push(hub);
-  }
+    // Recessed umbilical reel. Its drum runs fore-aft, so the cable turns and
+    // connector collar can both be read from the service side.
+    block(group, seal, 0.68, 1.16, 1.36, 0.2, 0.49, 0.94);
+    drum(group, rubber, 0.84, 1.17, 1.33, 0.185, 0.55, "z");
+    for (let i = 0; i < 10; i++)
+      drum(group, frame, 0.84, 1.17, 1.08 + i * 0.055, 0.195, 0.035, "z");
+    for (const z of [1.025, 1.64]) drum(group, steel, 0.84, 1.17, z, 0.224, 0.045, "z");
+    drum(group, copper, 0.89, 1.17, 1.78, 0.112, 0.12);
+    drum(group, frame, 0.966, 1.17, 1.78, 0.088, 0.08);
+    block(group, panel, -0.91, 1.18, 1.2, 0.085, 0.42, 1.64, "cover");
 
-  if (typeof document !== "undefined") {
-    const canvas=document.createElement("canvas");
-    canvas.width=256; canvas.height=64;
-    const ctx=canvas.getContext("2d");
-    ctx.fillStyle="#242929"; ctx.font="bold 49px Arial"; ctx.textAlign="center";
-    ctx.fillText(id,128,50);
-    const map=new T.CanvasTexture(canvas);
-    map.colorSpace=T.SRGBColorSpace;
-    const ink=new T.MeshStandardMaterial({map,transparent:true,depthWrite:false,roughness:.83});
-    for(const side of [-1,1]) {
-      const id=new T.Mesh(new T.PlaneGeometry(.39,.099),ink);
-      id.position.set(side*.913,1.30,-1.12);
-      id.rotation.y=side*Math.PI/2;
-      id.userData.blueprintOmit=true;
-      group.add(id);
+    // Chevron blocks curve onto the shoulders of a rounded carcass; the crown
+    // radius includes the tread. One casting is shared across all four wheels.
+    const wheel = new T.Group();
+    const ringPoint = (x, r, a) => v(x, -r * Math.cos(a), r * Math.sin(a));
+    const profile = [
+      [-0.16, 0.28],
+      [-0.17, 0.38],
+      [-0.14, 0.45],
+      [-0.105, 0.487],
+      [0.105, 0.487],
+      [0.14, 0.45],
+      [0.17, 0.38],
+      [0.16, 0.28],
+    ];
+    const lugs = { high: 28, mid: 22, low: 16 }[tier] ?? 22;
+    for (let n = 0; n < lugs; n++) {
+      const a = (2 * Math.PI * n) / lugs,
+        b = (2 * Math.PI * (n + 1)) / lugs;
+      for (let j = 0; j < profile.length - 1; j++) {
+        const [x, r] = profile[j],
+          [xx, rr] = profile[j + 1];
+        const normal = v(r - rr, -(xx - x) * Math.cos(a), (xx - x) * Math.sin(a));
+        face(
+          wheel,
+          niti,
+          [ringPoint(x, r, a), ringPoint(xx, rr, a), ringPoint(xx, rr, b), ringPoint(x, r, b)],
+          normal,
+        );
+      }
+      for (const side of [-1, 1]) {
+        const arc = (b - a) * 0.45,
+          lead = (b - a) * 0.3;
+        const inner = [
+          ringPoint(side * 0.009, 0.487, a),
+          ringPoint(side * 0.14, 0.449, a + lead),
+          ringPoint(side * 0.14, 0.449, a + lead + arc),
+          ringPoint(side * 0.009, 0.487, a + arc),
+        ];
+        const top = [
+          ringPoint(side * 0.009, WHEEL_RADIUS, a),
+          ringPoint(side * 0.142, 0.477, a + lead),
+          ringPoint(side * 0.142, 0.477, a + lead + arc),
+          ringPoint(side * 0.009, WHEEL_RADIUS, a + arc),
+        ];
+        face(wheel, chevron, top, ringPoint(side * 0.25, 1, a));
+        for (let j = 0; j < 4; j++) {
+          const k = (j + 1) % 4,
+            inside = top[0].clone().lerp(top[2], 0.5);
+          const normal = top[j].clone().lerp(top[k], 0.5).sub(inside);
+          face(wheel, chevron, [inner[j], inner[k], top[k], top[j]], normal);
+        }
+      }
     }
-  }
-  // Bake the single concept-to-world scale. Wheel centres remain direct local
-  // coordinates for the terrain solver, with round tires and undistorted tools.
-  const seen = new Set();
-  group.traverse(part => {
-    part.position.multiplyScalar(MODEL_SCALE);
-    if (part.geometry && !seen.has(part.geometry)) {
-      part.geometry.scale(MODEL_SCALE,MODEL_SCALE,MODEL_SCALE);
-      seen.add(part.geometry);
+    drum(wheel, frame, 0, 0, 0, 0.293, 0.316);
+    drum(wheel, steel, 0.158, 0, 0, 0.251, 0.024);
+    drum(wheel, frame, 0.18, 0, 0, 0.196, 0.046);
+    drum(wheel, steel, 0.202, 0, 0, 0.169, 0.025);
+    drum(wheel, frame, 0.219, 0, 0, 0.133, 0.013);
+    drum(wheel, enamel, 0.231, 0, 0, 0.099, 0.023, "x", 12);
+    drum(wheel, steel, 0.251, 0, 0, 0.045, 0.02, "x", 6);
+    for (let i = 0; i < 8; i++) {
+      const a = (Math.PI * i) / 4;
+      drum(wheel, seal, 0.177, 0.219 * Math.sin(a), 0.219 * Math.cos(a), 0.024, 0.015, "x", 10);
+      drum(wheel, steel, 0.188, 0.219 * Math.sin(a), 0.219 * Math.cos(a), 0.014, 0.018, "x", 6);
+      const b = a + Math.PI / 8;
+      drum(wheel, frame, 0.173, 0.232 * Math.sin(b), 0.232 * Math.cos(b), 0.021, 0.01, "x", 10);
     }
-  });
-  const wheelRadius = WHEEL_RADIUS * MODEL_SCALE;
-  function pose(deployment=0,travelDistance=0) {
-    const p=T.MathUtils.smoothstep(deployment,0,1), mix=T.MathUtils.lerp;
-    turret.rotation.y=.30*p;
-    shoulder.rotation.x=mix(-2.83,-.96,p);
-    elbow.rotation.x=mix(2.80,1.64,p);
-    wrist.rotation.x=mix(.08,-.45,p);
-    jaws.rotation.z=mix(.12,.97,p);
-    fine.rotation.set(mix(-.68,-.18,p),.77*p,0,"YXZ");
-    fore.rotation.x=mix(2.69,.53,p);
-    for(const wheel of wheels) wheel.rotation.x=-travelDistance/wheelRadius;
+
+    // Main shoulder and elbow swing about parallel pins. Both links fold over
+    // the rear deck while travelling. The fine driver lives in its own side bay.
+    const turret = pivot(group, `${id}-shoulder-bearing`, 0.13, 1.68, 1.09);
+    drum(group, frame, 0.13, 1.52, 1.09, 0.32, 0.11, "y");
+    drum(turret, steel, 0, -0.077, 0, 0.255, 0.09, "y");
+    const shoulder = pivot(turret, "shoulder", 0, 0, 0);
+    const elbow = pivot(shoulder, "elbow", 0, 0, 0.99);
+    const wrist = pivot(elbow, "wrist", 0, 0, 1.15);
+    const jaws = pivot(wrist, "gripper-roll", 0, 0, 0);
+    const toolTip = pivot(jaws, "gripper-contact", 0, 0, 0.43);
+    function boom(owner, length, width) {
+      drum(owner, frame, 0, 0, 0, width * 0.63, width * 1.12);
+      for (const side of [-1, 1]) {
+        drum(owner, steel, side * width * 0.6, 0, 0, width * 0.49, 0.05);
+        drum(owner, frame, side * width * 0.69, 0, 0, width * 0.33, 0.02);
+        drum(owner, steel, side * width * 0.74, 0, 0, width * 0.16, 0.021, "x", 6);
+      }
+      block(owner, panel, 0, 0, length / 2, width, width * 0.76, length - 0.1, "shell");
+      strut(
+        owner,
+        frame,
+        v(-width * 0.42, 0.07, 0.1),
+        v(-width * 0.42, 0.07, length - 0.08),
+        0.035,
+      );
+      block(owner, frame, 0, -width * 0.37, length * 0.48, width * 0.68, 0.045, length * 0.76);
+      for (const z of [0.19, length - 0.16])
+        block(owner, steel, 0, 0.012, z, width * 1.06, width * 0.81, 0.038);
+      strut(owner, steel, v(width * 0.57, 0, 0.13), v(width * 0.57, 0, length - 0.09), 0.022);
+    }
+    boom(shoulder, 0.99, 0.28);
+    boom(elbow, 1.15, 0.21);
+    drum(wrist, steel, 0, 0, 0, 0.098, 0.23);
+    block(jaws, frame, 0, 0, 0.12, 0.24, 0.127, 0.19);
+    drum(jaws, steel, 0, 0, 0.09, 0.097, 0.065, "z");
+    for (const side of [-1, 1]) {
+      const points = [
+        [0.085, 0.145],
+        [0.132, 0.153],
+        [0.219, 0.31],
+        [0.13, 0.463],
+        [0.091, 0.451],
+        [0.155, 0.315],
+      ];
+      const jawFace = (j, y) => v(side * points[j][0], y, points[j][1]);
+      for (const y of [-0.038, 0.038]) {
+        face(
+          jaws,
+          steel,
+          [0, 1, 2, 5].map((j) => jawFace(j, y)),
+          v(0, y, 0),
+        );
+        face(
+          jaws,
+          enamel,
+          [2, 3, 4, 5].map((j) => jawFace(j, y)),
+          v(0, y, 0),
+        );
+      }
+      for (let i = 0; i < points.length; i++) {
+        const j = (i + 1) % points.length;
+        const n = v(side * (points[i][1] - points[j][1]), 0, points[j][0] - points[i][0]);
+        face(
+          jaws,
+          steel,
+          [jawFace(i, -0.038), jawFace(j, -0.038), jawFace(j, 0.038), jawFace(i, 0.038)],
+          n.multiplyScalar(-1),
+        );
+      }
+      drum(jaws, frame, side * 0.186, 0, 0.31, 0.037, 0.084, "y", 10);
+    }
+    const fine = pivot(group, "service-driver", 0.96, 1.22, 0.31);
+    const fore = pivot(fine, "driver-elbow", 0, 0, 0.295);
+    drum(fine, frame, 0, 0, 0, 0.078, 0.12);
+    block(fine, steel, 0, 0, 0.14, 0.085, 0.072, 0.28);
+    drum(fore, frame, 0, 0, 0, 0.064, 0.105);
+    block(fore, enamel, 0, 0, 0.14, 0.066, 0.065, 0.28);
+    block(fore, copper, 0, 0, 0.3, 0.084, 0.073, 0.075);
+    drum(fore, steel, 0, 0, 0.37, 0.027, 0.1, "z", 10);
+    block(fore, frame, 0.048, 0.038, 0.27, 0.056, 0.055, 0.075);
+    drum(fore, glass, 0.048, 0.038, 0.318, 0.016, 0.019, "z", 10);
+
+    finishBatches();
+    const wheels = [];
+    for (const z of [-HALF_WHEELBASE, HALF_WHEELBASE])
+      for (const side of [-1, 1]) {
+        const hub = wheel.clone();
+        hub.name = "road-wheel";
+        hub.scale.x = side;
+        hub.position.set(side * HALF_TRACK, WHEEL_RADIUS, z);
+        group.add(hub);
+        wheels.push(hub);
+      }
+
+    if (typeof document !== "undefined") {
+      const canvas = document.createElement("canvas");
+      canvas.width = 256;
+      canvas.height = 64;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#242929";
+      ctx.font = "bold 49px Arial";
+      ctx.textAlign = "center";
+      ctx.fillText(id, 128, 50);
+      const map = new T.CanvasTexture(canvas);
+      map.colorSpace = T.SRGBColorSpace;
+      const ink = new T.MeshStandardMaterial({
+        map,
+        transparent: true,
+        depthWrite: false,
+        roughness: 0.83,
+      });
+      for (const side of [-1, 1]) {
+        const id = new T.Mesh(new T.PlaneGeometry(0.39, 0.099), ink);
+        id.position.set(side * 0.913, 1.3, -1.12);
+        id.rotation.y = (side * Math.PI) / 2;
+        id.userData.blueprintOmit = true;
+        group.add(id);
+      }
+    }
+    // Bake the single concept-to-world scale. Wheel centres remain direct local
+    // coordinates for the terrain solver, with round tires and undistorted tools.
+    const seen = new Set();
+    group.traverse((part) => {
+      part.position.multiplyScalar(MODEL_SCALE);
+      if (part.geometry && !seen.has(part.geometry)) {
+        part.geometry.scale(MODEL_SCALE, MODEL_SCALE, MODEL_SCALE);
+        seen.add(part.geometry);
+      }
+    });
+    const wheelRadius = WHEEL_RADIUS * MODEL_SCALE;
+    function pose(deployment = 0, travelDistance = 0) {
+      const p = T.MathUtils.smoothstep(deployment, 0, 1),
+        mix = T.MathUtils.lerp;
+      turret.rotation.y = 0.3 * p;
+      shoulder.rotation.x = mix(-2.83, -0.96, p);
+      elbow.rotation.x = mix(2.8, 1.64, p);
+      wrist.rotation.x = mix(0.08, -0.45, p);
+      jaws.rotation.z = mix(0.12, 0.97, p);
+      fine.rotation.set(mix(-0.68, -0.18, p), 0.77 * p, 0, "YXZ");
+      fore.rotation.x = mix(2.69, 0.53, p);
+      for (const wheel of wheels) wheel.rotation.x = -travelDistance / wheelRadius;
+    }
+    pose();
+    return { group, pose, wheels, wheelRadius, toolTip };
   }
-  pose();
-  return {group,pose,wheels,wheelRadius,toolTip};
-}
-return { createMaintenanceVehicle };
+  return { createMaintenanceVehicle };
 })();
 
 // works/first_dawn/habitat/maintenance.js
 const { MAINTENANCE_SHOT, createHabitatMaintenance } = (() => {
+  // Seconds after H-01 starts its descent. The exterior hatch is fully open at 24.
+  const MAINTENANCE_SHOT = {
+    begin: 25,
+    cut: 27.5,
+    parked: 40,
+    coupled: 47,
+    end: 53,
+    departure: 61,
+  };
 
-// Seconds after H-01 starts its descent. The exterior hatch is fully open at 24.
-const MAINTENANCE_SHOT = { begin: 25, cut: 27.5, parked: 40, coupled: 47, end: 53, departure: 61 };
+  // The crew brings two service vehicles. Both reverse up to the western wall of
+  // the installed HAB-01 on parallel lanes: TR-W01 to the southern service port,
+  // TR-W02 to the northern one, clear of the process main that leaves the hull.
+  // This inspection takes place after Q3 has connected and tested the unmanned plant.
+  const SERVICE_CREWS = [
+    {
+      vehicle: "TR-W01",
+      port: "HAB-01",
+      lane: -5,
+      depart: 29,
+      deploy: MAINTENANCE_SHOT.parked + 0.7,
+    },
+    {
+      vehicle: "TR-W02",
+      port: "HAB-01-north",
+      lane: 0.5,
+      depart: 29.6,
+      deploy: MAINTENANCE_SHOT.parked + 1.2,
+    },
+  ];
 
-// The crew brings two service vehicles. Both reverse up to the western wall of
-// the installed HAB-01 on parallel lanes: TR-W01 to the southern service port,
-// TR-W02 to the northern one, clear of the process main that leaves the hull.
-// This inspection takes place after Q3 has connected and tested the unmanned plant.
-const SERVICE_CREWS = [
-  { vehicle: "TR-W01", port: "HAB-01", lane: -5, depart: 29, deploy: MAINTENANCE_SHOT.parked + .7 },
-  { vehicle: "TR-W02", port: "HAB-01-north", lane: .5, depart: 29.6, deploy: MAINTENANCE_SHOT.parked + 1.2 },
-];
-
-function createServiceRig(habitat, heightAt, tier, crew) {
-  const home = habitat.installationParts.payloads[0].target;
-  const rig = createMaintenanceVehicle(tier, crew.vehicle);
-  const vehicle = rig.group;
-  const apron = new Group();
-  apron.name = `${crew.port}-crew-service-apron`;
-  apron.add(vehicle);
-  habitat.group.add(apron);
-  const hubs = rig.wheels.map(wheel => wheel.position.clone());
-  const run = 8, dockX = home.x - 7.25, laneZ = home.z + crew.lane;
-  const ground = new Float64Array(hubs.length);
-  const point = new Vector3();
-  let lastDistance = -1, deployment = 0;
-  function travel(distance) {
-    if (distance === lastDistance) return;
-    lastDistance = distance;
-    const x = dockX - run + distance;
-    // At this heading local +Z runs east, local +X runs north. Fit the two
-    // axles and both shoulders to the actual rendered terrain, at every tier.
-    for (const [i, hub] of hubs.entries()) ground[i] = heightAt(x + hub.z, laneZ - hub.x);
-    const [frontLeft, frontRight, rearLeft, rearRight] = ground;
-    const pitch = -Math.atan((rearLeft + rearRight - frontLeft - frontRight) / (2 * (hubs[2].z - hubs[0].z)));
-    const roll = Math.atan((frontRight + rearRight - frontLeft - rearLeft) / (2 * (hubs[1].x - hubs[0].x)));
-    vehicle.position.set(x, (frontLeft + frontRight + rearLeft + rearRight) / 4, laneZ);
-    vehicle.rotation.set(pitch, Math.PI / 2, roll, "YXZ");
-    const vertical = Math.cos(pitch) * Math.cos(roll);
-    for (let i = 0; i < hubs.length; i++) {
-      point.set(hubs[i].x, 0, hubs[i].z).applyQuaternion(vehicle.quaternion).add(vehicle.position);
-      const residual = heightAt(point.x, point.z) - point.y;
-      rig.wheels[i].position.y = hubs[i].y + residual / vertical;
+  function createServiceRig(habitat, heightAt, tier, crew) {
+    const home = habitat.installationParts.payloads[0].target;
+    const rig = createMaintenanceVehicle(tier, crew.vehicle);
+    const vehicle = rig.group;
+    const apron = new Group();
+    apron.name = `${crew.port}-crew-service-apron`;
+    apron.add(vehicle);
+    habitat.group.add(apron);
+    const hubs = rig.wheels.map((wheel) => wheel.position.clone());
+    const run = 8,
+      dockX = home.x - 7.25,
+      laneZ = home.z + crew.lane;
+    const ground = new Float64Array(hubs.length);
+    const point = new Vector3();
+    let lastDistance = -1,
+      deployment = 0;
+    function travel(distance) {
+      if (distance === lastDistance) return;
+      lastDistance = distance;
+      const x = dockX - run + distance;
+      // At this heading local +Z runs east, local +X runs north. Fit the two
+      // axles and both shoulders to the actual rendered terrain, at every tier.
+      for (const [i, hub] of hubs.entries()) ground[i] = heightAt(x + hub.z, laneZ - hub.x);
+      const [frontLeft, frontRight, rearLeft, rearRight] = ground;
+      const pitch = -Math.atan(
+        (rearLeft + rearRight - frontLeft - frontRight) / (2 * (hubs[2].z - hubs[0].z)),
+      );
+      const roll = Math.atan(
+        (frontRight + rearRight - frontLeft - rearLeft) / (2 * (hubs[1].x - hubs[0].x)),
+      );
+      vehicle.position.set(x, (frontLeft + frontRight + rearLeft + rearRight) / 4, laneZ);
+      vehicle.rotation.set(pitch, Math.PI / 2, roll, "YXZ");
+      const vertical = Math.cos(pitch) * Math.cos(roll);
+      for (let i = 0; i < hubs.length; i++) {
+        point
+          .set(hubs[i].x, 0, hubs[i].z)
+          .applyQuaternion(vehicle.quaternion)
+          .add(vehicle.position);
+        const residual = heightAt(point.x, point.z) - point.y;
+        rig.wheels[i].position.y = hubs[i].y + residual / vertical;
+      }
     }
+
+    // Size the replaceable coupling to the parked tool. The wall fitting stays
+    // fixed in the settlement throughout travel and across pauses and seeks.
+    travel(run);
+    rig.pose(1, -run);
+    const contact = rig.toolTip.getWorldPosition(new Vector3());
+    const wallX = home.x - 3.32;
+    const neckLength = wallX - contact.x;
+    const steel = new MeshStandardMaterial({ color: 0x778080, roughness: 0.69, metalness: 0.46 });
+    const seal = new MeshStandardMaterial({ color: 0x3e4748, roughness: 0.81, metalness: 0.22 });
+    const flange = new Mesh(new BoxGeometry(0.42, 0.46, 0.5), seal);
+    flange.position.set(wallX, contact.y, contact.z);
+    apron.add(flange);
+    // HAB-01 sits on levelled footings. A vertical service drop joins its
+    // curved hull even where the wheel-contact terrain is below the floor.
+    const upperY = Math.max(contact.y, home.y - 1.65);
+    if (upperY - contact.y > 0.05) {
+      const drop = new Mesh(new CylinderGeometry(0.12, 0.12, upperY - contact.y, 12), steel);
+      drop.name = `${crew.port}-service-drop`;
+      drop.position.set(wallX, (upperY + contact.y) / 2, contact.z);
+      apron.add(drop);
+    }
+    const pipe = new Mesh(new CylinderGeometry(0.103, 0.103, neckLength, 12), steel);
+    pipe.name = `${crew.port}-exterior-service-fitting`;
+    pipe.rotation.z = Math.PI / 2;
+    pipe.position.set((contact.x + wallX) / 2, contact.y, contact.z);
+    apron.add(pipe);
+    const collar = new Mesh(new CylinderGeometry(0.155, 0.155, 0.11, 12), seal);
+    collar.rotation.z = Math.PI / 2;
+    collar.position.copy(contact);
+    collar.position.x += 0.13;
+    apron.add(collar);
+    apron.visible = false;
+
+    function update(time) {
+      apron.visible = time !== null && time >= MAINTENANCE_SHOT.begin;
+      if (!apron.visible) return;
+      const move = MathUtils.smootherstep(time, crew.depart, MAINTENANCE_SHOT.parked);
+      deployment = MathUtils.smootherstep(time, crew.deploy, MAINTENANCE_SHOT.coupled);
+      const distance = move * run;
+      travel(distance);
+      rig.pose(deployment, -distance);
+    }
+    return {
+      update,
+      get position() {
+        return vehicle.position;
+      },
+      snapshot() {
+        if (!apron.visible) return null;
+        return {
+          vehicle: crew.vehicle,
+          port: crew.port,
+          position: vehicle.position.toArray(),
+          travel: lastDistance,
+          deployment,
+          toolGap: rig.toolTip.getWorldPosition(point).distanceTo(contact),
+        };
+      },
+    };
   }
 
-  // Size the replaceable coupling to the parked tool. The wall fitting stays
-  // fixed in the settlement throughout travel and across pauses and seeks.
-  travel(run);
-  rig.pose(1, -run);
-  const contact = rig.toolTip.getWorldPosition(new Vector3());
-  const wallX = home.x - 3.32;
-  const neckLength = wallX - contact.x;
-  const steel = new MeshStandardMaterial({ color: 0x778080, roughness: .69, metalness: .46 });
-  const seal = new MeshStandardMaterial({ color: 0x3e4748, roughness: .81, metalness: .22 });
-  const flange = new Mesh(new BoxGeometry(.42, .46, .50), seal);
-  flange.position.set(wallX, contact.y, contact.z);
-  apron.add(flange);
-  // HAB-01 sits on levelled footings. A vertical service drop joins its
-  // curved hull even where the wheel-contact terrain is below the floor.
-  const upperY = Math.max(contact.y, home.y - 1.65);
-  if (upperY - contact.y > .05) {
-    const drop = new Mesh(new CylinderGeometry(.12, .12, upperY - contact.y, 12), steel);
-    drop.name = `${crew.port}-service-drop`;
-    drop.position.set(wallX, (upperY + contact.y) / 2, contact.z);
-    apron.add(drop);
+  function createHabitatMaintenance(habitat, heightAt, tier) {
+    const rigs = SERVICE_CREWS.map((crew) => createServiceRig(habitat, heightAt, tier, crew));
+    let lastTime = null;
+    function update(time) {
+      if (time !== null) time = Math.min(time, MAINTENANCE_SHOT.coupled);
+      if (time === lastTime) return;
+      lastTime = time;
+      for (const rig of rigs) rig.update(time);
+    }
+    return {
+      update,
+      // The inspection shot stays on TR-W01; TR-W02 works in the same frame beyond it.
+      get position() {
+        return rigs[0].position;
+      },
+      snapshot() {
+        const crews = rigs.map((rig) => rig.snapshot());
+        return crews[0] && { ...crews[0], crews };
+      },
+    };
   }
-  const pipe = new Mesh(new CylinderGeometry(.103, .103, neckLength, 12), steel);
-  pipe.name = `${crew.port}-exterior-service-fitting`;
-  pipe.rotation.z = Math.PI / 2;
-  pipe.position.set((contact.x + wallX) / 2, contact.y, contact.z);
-  apron.add(pipe);
-  const collar = new Mesh(new CylinderGeometry(.155, .155, .11, 12), seal);
-  collar.rotation.z = Math.PI / 2;
-  collar.position.copy(contact);
-  collar.position.x += .13;
-  apron.add(collar);
-  apron.visible = false;
-
-  function update(time) {
-    apron.visible = time !== null && time >= MAINTENANCE_SHOT.begin;
-    if (!apron.visible) return;
-    const move = MathUtils.smootherstep(time, crew.depart, MAINTENANCE_SHOT.parked);
-    deployment = MathUtils.smootherstep(time, crew.deploy, MAINTENANCE_SHOT.coupled);
-    const distance = move * run;
-    travel(distance);
-    rig.pose(deployment, -distance);
-  }
-  return {
-    update,
-    get position() { return vehicle.position; },
-    snapshot() {
-      if (!apron.visible) return null;
-      return { vehicle: crew.vehicle, port: crew.port, position: vehicle.position.toArray(), travel: lastDistance,
-        deployment, toolGap: rig.toolTip.getWorldPosition(point).distanceTo(contact) };
-    },
-  };
-}
-
-function createHabitatMaintenance(habitat, heightAt, tier) {
-  const rigs = SERVICE_CREWS.map(crew => createServiceRig(habitat, heightAt, tier, crew));
-  let lastTime = null;
-  function update(time) {
-    if (time !== null) time = Math.min(time, MAINTENANCE_SHOT.coupled);
-    if (time === lastTime) return;
-    lastTime = time;
-    for (const rig of rigs) rig.update(time);
-  }
-  return {
-    update,
-    // The inspection shot stays on TR-W01; TR-W02 works in the same frame beyond it.
-    get position() { return rigs[0].position; },
-    snapshot() {
-      const crews = rigs.map(rig => rig.snapshot());
-      return crews[0] && { ...crews[0], crews };
-    },
-  };
-}
-return { MAINTENANCE_SHOT, createHabitatMaintenance };
+  return { MAINTENANCE_SHOT, createHabitatMaintenance };
 })();
 
 // works/first_dawn/mobile-surveyor.js
 const { createQ3ServiceRun } = (() => {
-
-// Each steerable wheel follows its own offset curve. A stationary lookup
-// table preserves mileage and steering on a direct seek as well as during playback.
-function createWheelTracks(lane, wheels, heightAt) {
-  const steps = Math.ceil(lane.getLength() / .32);
-  const point = new Vector3(), tangent = new Vector3();
-  const paths = wheels.map(() => new Float64Array((steps+1)*3));
-  const mileage = wheels.map(() => new Float64Array(steps+1));
-  const headings = new Float64Array(steps+1);
-  for (let i=0; i<=steps; i++) {
-    const u = i/steps;
-    lane.getPointAt(u,point);
-    lane.getTangentAt(u,tangent);
-    const yaw = Math.atan2(-tangent.x,-tangent.z);
-    headings[i] = yaw;
-    const sin = Math.sin(yaw), cos = Math.cos(yaw);
-    for (let w=0; w<wheels.length; w++) {
-      const wheel = wheels[w], path = paths[w], j = 3*i;
-      const x = point.x + wheel.x*cos + wheel.z*sin;
-      const z = point.z - wheel.x*sin + wheel.z*cos;
-      path[j] = x; path[j+1] = heightAt(x,z); path[j+2] = z;
-      if (i) mileage[w][i] = mileage[w][i-1] + Math.hypot(
-        x-path[j-3], path[j+1]-path[j-2], z-path[j-1]);
-    }
-  }
-  const steering = paths.map(path => {
-    const angles = new Float64Array(steps+1);
-    for (let i=0; i<=steps; i++) {
-      const j = 3*Math.max(0,i-1), k = 3*Math.min(steps,i+1);
-      const dx = path[k]-path[j], dz = path[k+2]-path[j+2];
-      const yaw = headings[i], sin = Math.sin(yaw), cos = Math.cos(yaw);
-      angles[i] = Math.atan2(-dx*cos+dz*sin, -dx*sin-dz*cos);
-    }
-    return angles;
-  });
-  const motion = {angles:new Float64Array(wheels.length), distances:new Float64Array(wheels.length)};
-  return u => {
-    const t = u*steps, i = Math.min(steps-1,Math.floor(t)), f = t-i;
-    for (let w=0; w<wheels.length; w++) {
-      motion.angles[w] = MathUtils.lerp(steering[w][i],steering[w][i+1],f);
-      motion.distances[w] = MathUtils.lerp(mileage[w][i],mileage[w][i+1],f);
-    }
-    return motion;
-  };
-}
-
-// After the recovery module has been unloaded and the heavy carrier has cleared
-// its north face, the surveyor takes the outer lane around the parked TR-Q1.
-function createQ3ServiceRun(probe, recovery, heightAt, start) {
-  const home = recovery.home, finalZ = home.z - 10;
-  // A broad turn keeps the centre of rotation outside every wheel and gets
-  // the hull clear of its landing apron before it swings towards the module.
-  const radius = 18;
-  const turn = Array.from({length:13}, (_,i) => {
-    const a = i*Math.PI/12;
-    return [probe.x + radius*(1-Math.cos(a)), probe.z - 5 - radius*Math.sin(a)];
-  });
-  const lane = new CatmullRomCurve3([
-    [probe.x,probe.z], ...turn, [probe.x+2*radius,3171], [probe.x+2*radius-1,3183],
-    [-1334,3197], [-1353,3212], [-1380,3227], [-1404,3241], [-1419,3255],
-    [-1427,3268], [home.x,3277], [home.x,finalZ],
-  ].map(([x,z]) => new Vector3(x,0,z)));
-  lane.arcLengthDivisions = 720;
-  const length = lane.getLength(), depart = start + 5, stop = depart + 56;
-  const point = new Vector3(), ahead = new Vector3(), tip = new Vector3();
-  let wheelMotion;
-  const face = new Vector3();
-  let unit = null, socket = null, lug = null, bracket = null, lastTime, yaw = 0;
-  let distance = 0, wheelsDown = 0, sin = 0, cos = 1;
-  const localGround = (lx, lz) => heightAt(unit.position.x + lx*cos + lz*sin,
-    unit.position.z - lx*sin + lz*cos) - unit.position.y;
-  function spot(u) {
-    lane.getPointAt(u,point);
-    lane.getTangentAt(u, ahead);
-    yaw = Math.atan2(-ahead.x,-ahead.z);
-    sin = Math.sin(yaw);
-    cos = Math.cos(yaw);
-    unit.position.set(point.x,heightAt(point.x,point.z),point.z);
-    unit.rotation.set(0,yaw,0);
-  }
-  function prepareSocket() {
-    // A replaceable process-line coupling on the opposite face from the mobile
-    // cart's electrical inlet. It does not move when the manipulator reaches it.
-    socket = probe.missionBay?.getObjectByName("TR-Q3-manipulator-socket");
-    if (!socket) return;
-    spot(1);
-    setSurveyBayDeployment(probe.missionBay,1,1);
-    // The socket face, not the decorative pair of longer locating pins.
-    face.set(0,-.0375,0);
-    socket.localToWorld(face);
-    const mat = new MeshStandardMaterial({color:0x7b8484,metalness:.57,roughness:.65});
-    const wallZ = home.z - 2.75;
-    lug = new Mesh(new CylinderGeometry(.165,.165,wallZ-face.z,12),mat);
-    lug.name = "recovery-north-service-coupling";
-    lug.rotation.x = Math.PI/2;
-    lug.position.set(face.x-home.x,face.y-home.y,(wallZ+face.z)/2-home.z);
-    recovery.group.add(lug);
-    bracket = new Mesh(new BoxGeometry(.57,.6,.43),mat);
-    bracket.position.set(face.x-home.x,face.y-home.y,-2.99);
-    recovery.group.add(bracket);
-  }
-  function update(t) {
-    if (t < start) {
-      if (unit && lastTime !== undefined) {
-        unit.rotation.y=0;
-        if (lug) lug.visible=bracket.visible=false;
-        lastTime=undefined;
+  // Each steerable wheel follows its own offset curve. A stationary lookup
+  // table preserves mileage and steering on a direct seek as well as during playback.
+  function createWheelTracks(lane, wheels, heightAt) {
+    const steps = Math.ceil(lane.getLength() / 0.32);
+    const point = new Vector3(),
+      tangent = new Vector3();
+    const paths = wheels.map(() => new Float64Array((steps + 1) * 3));
+    const mileage = wheels.map(() => new Float64Array(steps + 1));
+    const headings = new Float64Array(steps + 1);
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps;
+      lane.getPointAt(u, point);
+      lane.getTangentAt(u, tangent);
+      const yaw = Math.atan2(-tangent.x, -tangent.z);
+      headings[i] = yaw;
+      const sin = Math.sin(yaw),
+        cos = Math.cos(yaw);
+      for (let w = 0; w < wheels.length; w++) {
+        const wheel = wheels[w],
+          path = paths[w],
+          j = 3 * i;
+        const x = point.x + wheel.x * cos + wheel.z * sin;
+        const z = point.z - wheel.x * sin + wheel.z * cos;
+        path[j] = x;
+        path[j + 1] = heightAt(x, z);
+        path[j + 2] = z;
+        if (i)
+          mileage[w][i] =
+            mileage[w][i - 1] +
+            Math.hypot(x - path[j - 3], path[j + 1] - path[j - 2], z - path[j - 1]);
       }
-      return false;
     }
-    probe.prepare();
-    if (!unit) {
-      unit=probe.group;
-      wheelMotion = createWheelTracks(lane,probe.mobility.wheels,heightAt);
-      prepareSocket();
+    const steering = paths.map((path) => {
+      const angles = new Float64Array(steps + 1);
+      for (let i = 0; i <= steps; i++) {
+        const j = 3 * Math.max(0, i - 1),
+          k = 3 * Math.min(steps, i + 1);
+        const dx = path[k] - path[j],
+          dz = path[k + 2] - path[j + 2];
+        const yaw = headings[i],
+          sin = Math.sin(yaw),
+          cos = Math.cos(yaw);
+        angles[i] = Math.atan2(-dx * cos + dz * sin, -dx * sin - dz * cos);
+      }
+      return angles;
+    });
+    const motion = {
+      angles: new Float64Array(wheels.length),
+      distances: new Float64Array(wheels.length),
+    };
+    return (u) => {
+      const t = u * steps,
+        i = Math.min(steps - 1, Math.floor(t)),
+        f = t - i;
+      for (let w = 0; w < wheels.length; w++) {
+        motion.angles[w] = MathUtils.lerp(steering[w][i], steering[w][i + 1], f);
+        motion.distances[w] = MathUtils.lerp(mileage[w][i], mileage[w][i + 1], f);
+      }
+      return motion;
+    };
+  }
+
+  // After the recovery module has been unloaded and the heavy carrier has cleared
+  // its north face, the surveyor takes the outer lane around the parked TR-Q1.
+  function createQ3ServiceRun(probe, recovery, heightAt, start) {
+    const home = recovery.home,
+      finalZ = home.z - 10;
+    // A broad turn keeps the centre of rotation outside every wheel and gets
+    // the hull clear of its landing apron before it swings towards the module.
+    const radius = 18;
+    const turn = Array.from({ length: 13 }, (_, i) => {
+      const a = (i * Math.PI) / 12;
+      return [probe.x + radius * (1 - Math.cos(a)), probe.z - 5 - radius * Math.sin(a)];
+    });
+    const lane = new CatmullRomCurve3(
+      [
+        [probe.x, probe.z],
+        ...turn,
+        [probe.x + 2 * radius, 3171],
+        [probe.x + 2 * radius - 1, 3183],
+        [-1334, 3197],
+        [-1353, 3212],
+        [-1380, 3227],
+        [-1404, 3241],
+        [-1419, 3255],
+        [-1427, 3268],
+        [home.x, 3277],
+        [home.x, finalZ],
+      ].map(([x, z]) => new Vector3(x, 0, z)),
+    );
+    lane.arcLengthDivisions = 720;
+    const length = lane.getLength(),
+      depart = start + 5,
+      stop = depart + 56;
+    const point = new Vector3(),
+      ahead = new Vector3(),
+      tip = new Vector3();
+    let wheelMotion;
+    const face = new Vector3();
+    let unit = null,
+      socket = null,
+      lug = null,
+      bracket = null,
+      lastTime,
+      yaw = 0;
+    let distance = 0,
+      wheelsDown = 0,
+      sin = 0,
+      cos = 1;
+    const localGround = (lx, lz) =>
+      heightAt(unit.position.x + lx * cos + lz * sin, unit.position.z - lx * sin + lz * cos) -
+      unit.position.y;
+    function spot(u) {
+      lane.getPointAt(u, point);
+      lane.getTangentAt(u, ahead);
+      yaw = Math.atan2(-ahead.x, -ahead.z);
+      sin = Math.sin(yaw);
+      cos = Math.cos(yaw);
+      unit.position.set(point.x, heightAt(point.x, point.z), point.z);
+      unit.rotation.set(0, yaw, 0);
     }
-    t=Math.min(t,stop+8);
-    if (t === lastTime) return true;
-    if (lug) lug.visible=bracket.visible=true;
-    unit.visible = true;
-    const u = MathUtils.smootherstep(t,depart,stop);
-    spot(u);
-    distance = u*length;
-    wheelsDown = MathUtils.smootherstep(t,start+.5,depart) * (1-MathUtils.smootherstep(t,stop+.3,stop+4));
-    probe.mobility.pose(wheelsDown,distance,localGround,0,wheelMotion(u));
-    const useArm = 1 - MathUtils.smootherstep(t,start,start+2) + MathUtils.smootherstep(t,stop+4,stop+8);
-    setSurveyBayDeployment(probe.missionBay,useArm,useArm);
-    if (probe.ramp) probe.ramp.visible=false;
-    for(const track of probe.toeTracks ?? []) track.pivot.visible=false;
-    lastTime=t;
-    return true;
+    function prepareSocket() {
+      // A replaceable process-line coupling on the opposite face from the mobile
+      // cart's electrical inlet. It does not move when the manipulator reaches it.
+      socket = probe.missionBay?.getObjectByName("TR-Q3-manipulator-socket");
+      if (!socket) return;
+      spot(1);
+      setSurveyBayDeployment(probe.missionBay, 1, 1);
+      // The socket face, not the decorative pair of longer locating pins.
+      face.set(0, -0.0375, 0);
+      socket.localToWorld(face);
+      const mat = new MeshStandardMaterial({ color: 0x7b8484, metalness: 0.57, roughness: 0.65 });
+      const wallZ = home.z - 2.75;
+      lug = new Mesh(new CylinderGeometry(0.165, 0.165, wallZ - face.z, 12), mat);
+      lug.name = "recovery-north-service-coupling";
+      lug.rotation.x = Math.PI / 2;
+      lug.position.set(face.x - home.x, face.y - home.y, (wallZ + face.z) / 2 - home.z);
+      recovery.group.add(lug);
+      bracket = new Mesh(new BoxGeometry(0.57, 0.6, 0.43), mat);
+      bracket.position.set(face.x - home.x, face.y - home.y, -2.99);
+      recovery.group.add(bracket);
+    }
+    function update(t) {
+      if (t < start) {
+        if (unit && lastTime !== undefined) {
+          unit.rotation.y = 0;
+          if (lug) lug.visible = bracket.visible = false;
+          lastTime = undefined;
+        }
+        return false;
+      }
+      probe.prepare();
+      if (!unit) {
+        unit = probe.group;
+        wheelMotion = createWheelTracks(lane, probe.mobility.wheels, heightAt);
+        prepareSocket();
+      }
+      t = Math.min(t, stop + 8);
+      if (t === lastTime) return true;
+      if (lug) lug.visible = bracket.visible = true;
+      unit.visible = true;
+      const u = MathUtils.smootherstep(t, depart, stop);
+      spot(u);
+      distance = u * length;
+      wheelsDown =
+        MathUtils.smootherstep(t, start + 0.5, depart) *
+        (1 - MathUtils.smootherstep(t, stop + 0.3, stop + 4));
+      probe.mobility.pose(wheelsDown, distance, localGround, 0, wheelMotion(u));
+      const useArm =
+        1 -
+        MathUtils.smootherstep(t, start, start + 2) +
+        MathUtils.smootherstep(t, stop + 4, stop + 8);
+      setSurveyBayDeployment(probe.missionBay, useArm, useArm);
+      if (probe.ramp) probe.ramp.visible = false;
+      for (const track of probe.toeTracks ?? []) track.pivot.visible = false;
+      lastTime = t;
+      return true;
+    }
+    const ease = MathUtils.smootherstep;
+    function framing(t) {
+      // Cuts at the old blend midpoints instead of 300-500 m camera flights.
+      return (t >= start + 0.5 && t < depart + 14) || (t >= stop - 5.5 && t < stop + 10.5) ? 1 : 0;
+    }
+    return {
+      update,
+      framing,
+      start,
+      depart,
+      stop,
+      caption(t) {
+        return t < depart
+          ? "TR-Q3 · 착륙 다리를 주행 모드로 전환"
+          : t < stop
+            ? "TR-Q3 · 회수 설비로 이동"
+            : "TR-Q3 · 차체 고정 및 설비 연결";
+      },
+      snapshot(t) {
+        if (!unit || t < start) return null;
+        return {
+          position: unit.position.toArray(),
+          yaw,
+          distance,
+          wheelsDown,
+          start,
+          depart,
+          stop,
+          toolGap: socket ? socket.localToWorld(tip.set(0, -0.0375, 0)).distanceTo(face) : null,
+        };
+      },
+    };
   }
-  const ease = MathUtils.smootherstep;
-  function framing(t) {
-    // Cuts at the old blend midpoints instead of 300-500 m camera flights.
-    return t >= start+.5 && t < depart+14 || t >= stop-5.5 && t < stop+10.5 ? 1 : 0;
-  }
-  return { update, framing, start, depart, stop,
-    caption(t) { return t<depart ? "TR-Q3 · 착륙 다리를 주행 모드로 전환" :
-      t<stop ? "TR-Q3 · 회수 설비로 이동" : "TR-Q3 · 차체 고정 및 설비 연결"; },
-    snapshot(t) {
-      if(!unit || t<start) return null;
-      return { position:unit.position.toArray(), yaw, distance, wheelsDown, start, depart, stop,
-        toolGap: socket ? socket.localToWorld(tip.set(0,-.0375,0)).distanceTo(face) : null };
-    },
-  };
-}
-return { createQ3ServiceRun };
+  return { createQ3ServiceRun };
 })();
 
 // works/first_dawn/main.js
@@ -70394,14 +72936,14 @@ var phase = document.body.dataset.phase;
 var segment = POST_PHASES[phase];
 var surfacePhase = phase === "arrival" || phase === "terraform";
 var surfaceStart = POST_PHASES.arrival.start;
-var targetPath = (file) => location.pathname.includes("/works/first_dawn/") ? "../terra_incognita/" + file : file;
+var targetPath = (file) =>
+  location.pathname.includes("/works/first_dawn/") ? "../terra_incognita/" + file : file;
 var resumed = readPostMission();
 if (phase === "arrival" && resumed?.phase === "terraform") {
   const destination = new URL(targetPath(POST_PHASES.terraform.file), location.href);
   destination.search = location.search;
   location.replace(destination.href);
-  await new Promise(() => {
-  });
+  await new Promise(() => {});
 }
 var state = enterPostMission(phase);
 var endTime = segment.openEnded ? Infinity : segment.start + segment.duration;
@@ -70423,7 +72965,7 @@ var canyonLighting = loadCanyonLighting(tier);
 var quality = {
   high: { dpr: 1.65, shadow: 2048 },
   mid: { dpr: 1.25, shadow: 1024 },
-  low: { dpr: 0.9, shadow: 512 }
+  low: { dpr: 0.9, shadow: 512 },
 }[tier];
 var smooth6 = (x) => {
   x = MathUtils.clamp(x, 0, 1);
@@ -70435,7 +72977,7 @@ var schedule = [
   { start: 6, duration: 72, z: -1750, x: 1050, y: 420, scale: 0.906 },
   { start: 8, duration: 73, z: -2500, x: -1620, y: 80, scale: 0.735 },
   { start: 9.5, duration: 74, z: -3200, x: 1830, y: 490, scale: 0.759 },
-  { start: 3, duration: 92, z: -4100, x: -1250, y: 620, scale: 2.8 }
+  { start: 3, duration: 92, z: -4100, x: -1250, y: 620, scale: 2.8 },
 ];
 var motion = schedule.map(() => ({ approach: 0, deploy: 0 }));
 var ringEncounter = createRingEncounter();
@@ -70445,7 +72987,7 @@ schedule.forEach((s, i) => {
   choreography.add(
     motion[i],
     { approach: [0, 1], duration: s.duration * 1e3, ease: "linear" },
-    s.start * 1e3
+    s.start * 1e3,
   );
 });
 var currentShot = "arrival";
@@ -70468,8 +73010,16 @@ var paused = false;
 var pixelRatio = Math.min(devicePixelRatio, quality.dpr);
 var pacer = new FramePacer(tier, pixelRatio, (value) => {
   pixelRatio = value;
-  renderer.setPixelRatio(value);
+  renderer.setPixelRatio(budgetPixelRatio(value));
 });
+// Pixel budget (12-11): this tier's DPR on a 1728x1117 view (16-inch MacBook default).
+// Laptops and phones keep their resolution; a larger screen (4K at DPR 1) renders at most as many pixels.
+function budgetPixelRatio(ratio, w, h) {
+  const c = renderer?.domElement;
+  w = w || c?.clientWidth || innerWidth;
+  h = h || c?.clientHeight || innerHeight;
+  return Math.min(ratio, Math.sqrt((1728 * 1117 * quality.dpr * quality.dpr) / Math.max(1, w * h)));
+}
 var shadowBudget;
 var sunlightOffset = new Vector3(-1400, 2600, 1700);
 var underpassLightOffset = new Vector3(-1100, -1750, 2050);
@@ -70485,15 +73035,24 @@ var audio = createDeepSpaceAudio(
   tier,
   (on) => {
     sound.setAttribute("aria-pressed", String(on));
-    sound.setAttribute("aria-label", on ? "\uC18C\uB9AC \uB044\uAE30" : "\uC18C\uB9AC \uCF1C\uAE30");
+    sound.setAttribute(
+      "aria-label",
+      on ? "\uC18C\uB9AC \uB044\uAE30" : "\uC18C\uB9AC \uCF1C\uAE30",
+    );
     sound.title = on ? "\uC18C\uB9AC \uB044\uAE30" : "\uC18C\uB9AC \uCF1C\uAE30";
   },
-  { inspect: params.has("test"), phase: surfacePhase ? "arrival" : phase, duration: segment.duration }
+  {
+    inspect: params.has("test"),
+    phase: surfacePhase ? "arrival" : phase,
+    duration: segment.duration,
+  },
 );
-document.getElementById("return").href = location.pathname.includes(
-  "/works/first_dawn/"
-) ? "../terra_incognita/index.html" : "index.html";
-archive.href = location.pathname.includes("/works/first_dawn/") ? "../terra_incognita/field-archive.html" : "field-archive.html";
+document.getElementById("return").href = location.pathname.includes("/works/first_dawn/")
+  ? "../terra_incognita/index.html"
+  : "index.html";
+archive.href = location.pathname.includes("/works/first_dawn/")
+  ? "../terra_incognita/field-archive.html"
+  : "field-archive.html";
 title.textContent = "";
 title.style.opacity = "0";
 replay.hidden = true;
@@ -70514,29 +73073,45 @@ function persist() {
 }
 function cameraState(camera) {
   return {
-    position: camera.position.toArray(), quaternion: camera.quaternion.toArray(),
-    fov: camera.fov, near: camera.near,
+    position: camera.position.toArray(),
+    quaternion: camera.quaternion.toArray(),
+    fov: camera.fov,
+    near: camera.near,
   };
 }
 
 // Durable settlement clocks may already be far ahead of the arrival flyover.
 // Carry the actual audience view across the page load, then join that clock.
 function settleFromArrival(view) {
-  if (!Array.isArray(view?.position) || view.position.length !== 3 ||
-      !Array.isArray(view.quaternion) || view.quaternion.length !== 4 ||
-      !view.position.every(x => Number.isFinite(x) && Math.abs(x) < 100000) ||
-      !view.quaternion.every(Number.isFinite) || Math.abs(Math.hypot(...view.quaternion) - 1) > .001 ||
-      !Number.isFinite(view.fov) || view.fov <= 0 || view.fov >= 179) return null;
+  if (
+    !Array.isArray(view?.position) ||
+    view.position.length !== 3 ||
+    !Array.isArray(view.quaternion) ||
+    view.quaternion.length !== 4 ||
+    !view.position.every((x) => Number.isFinite(x) && Math.abs(x) < 100000) ||
+    !view.quaternion.every(Number.isFinite) ||
+    Math.abs(Math.hypot(...view.quaternion) - 1) > 0.001 ||
+    !Number.isFinite(view.fov) ||
+    view.fov <= 0 ||
+    view.fov >= 179
+  )
+    return null;
   const position = new Vector3().fromArray(view.position);
   const rotation = new Quaternion().fromArray(view.quaternion);
   return (camera, elapsed, heightAt) => {
     if (elapsed >= 5) return;
-    const t = Math.max(0, elapsed / 5), mix = t * t * t * (10 + t * (-15 + 6 * t));
+    const t = Math.max(0, elapsed / 5),
+      mix = t * t * t * (10 + t * (-15 + 6 * t));
     camera.position.lerp(position, 1 - mix);
     camera.quaternion.slerp(rotation, 1 - mix);
     camera.fov += (view.fov - camera.fov) * (1 - mix);
-    if (Number.isFinite(view.near) && view.near > 0) camera.near += (view.near - camera.near) * (1 - mix);
-    if (t > 0) camera.position.y = Math.max(camera.position.y, heightAt(camera.position.x, camera.position.z) + .5);
+    if (Number.isFinite(view.near) && view.near > 0)
+      camera.near += (view.near - camera.near) * (1 - mix);
+    if (t > 0)
+      camera.position.y = Math.max(
+        camera.position.y,
+        heightAt(camera.position.x, camera.position.z) + 0.5,
+      );
     camera.updateProjectionMatrix();
   };
 }
@@ -70559,68 +73134,116 @@ function phaseURL(phaseName) {
 // art-directed mean colour and roughness are kept: the map means are divided out.
 // Glass (roughness < .3), emissive, transparent and shader-patched materials stay.
 // (B) Micro-surface statistics, not modelled panel-by-panel geometry.
-const FINISH_PASS_ROOTS = new Set(["q1-hull-fittings", "uncrewed-installation-mission", "sealed-first-settlement",
-  "roof-mounted-uplink", "preservation-survey-stakes", "tr-t1-transfer-stage", "survey-lander-flight"]);
+const FINISH_PASS_ROOTS = new Set([
+  "q1-hull-fittings",
+  "uncrewed-installation-mission",
+  "sealed-first-settlement",
+  "roof-mounted-uplink",
+  "preservation-survey-stakes",
+  "tr-t1-transfer-stage",
+  "survey-lander-flight",
+]);
 const finishPassMeans = new Map();
 function finishPassMean(kind, tier) {
   const key = kind + ":" + tier;
   if (!finishPassMeans.has(key)) {
-    const maps = aerospaceTextures(kind, tier), c = maps.color.image.data, d = maps.data.image.data;
-    const lin = (x) => (x <= .04045 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4));
-    let tone = 0, rough = 0;
-    for (let i = 0; i < c.length; i += 4) { tone += lin(c[i + 1] / 255); rough += d[i + 1] / 255; }
+    const maps = aerospaceTextures(kind, tier),
+      c = maps.color.image.data,
+      d = maps.data.image.data;
+    const lin = (x) => (x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4));
+    let tone = 0,
+      rough = 0;
+    for (let i = 0; i < c.length; i += 4) {
+      tone += lin(c[i + 1] / 255);
+      rough += d[i + 1] / 255;
+    }
     finishPassMeans.set(key, { maps, tone: tone / (c.length / 4), rough: rough / (d.length / 4) });
   }
   return finishPassMeans.get(key);
 }
 function finishPassKind(m) {
-  const c = m.color, lum = .2126 * c.r + .7152 * c.g + .0722 * c.b;
-  if (m.metalness >= .6) return m.roughness < .5 ? "steel" : "aluminum";
-  if (m.metalness >= .3) return lum >= .07 ? "titanium" : "thermal";
-  return lum >= .045 ? "white" : "thermal";
+  const c = m.color,
+    lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  if (m.metalness >= 0.6) return m.roughness < 0.5 ? "steel" : "aluminum";
+  if (m.metalness >= 0.3) return lum >= 0.07 ? "titanium" : "thermal";
+  return lum >= 0.045 ? "white" : "thermal";
 }
 function finishPassPlain(m) {
-  return m && m.isMeshStandardMaterial && !m.isMeshPhysicalMaterial && !m.userData.finishPass &&
-    !m.map && !m.normalMap && !m.roughnessMap && !m.bumpMap && !m.alphaMap && !m.emissiveMap &&
-    !m.transparent && m.opacity === 1 && m.roughness >= .3 &&
-    (m.emissive.r + m.emissive.g + m.emissive.b) === 0 &&
+  return (
+    m &&
+    m.isMeshStandardMaterial &&
+    !m.isMeshPhysicalMaterial &&
+    !m.userData.finishPass &&
+    !m.map &&
+    !m.normalMap &&
+    !m.roughnessMap &&
+    !m.bumpMap &&
+    !m.alphaMap &&
+    !m.emissiveMap &&
+    !m.transparent &&
+    m.opacity === 1 &&
+    m.roughness >= 0.3 &&
+    m.emissive.r + m.emissive.g + m.emissive.b === 0 &&
     !Object.prototype.hasOwnProperty.call(m, "onBeforeCompile") &&
-    !Object.prototype.hasOwnProperty.call(m, "customProgramCacheKey");
+    !Object.prototype.hasOwnProperty.call(m, "customProgramCacheKey")
+  );
 }
 // own: treat the given object itself as a hardware root (parts built after warm-up).
 function finishPlainParts(scene, own = false) {
   let tier = "mid";
   scene.traverse((o) => {
-    const a = o.isMesh && [o.material].flat().find((m) => m?.userData?.aerospace)?.userData.aerospace;
+    const a =
+      o.isMesh && [o.material].flat().find((m) => m?.userData?.aerospace)?.userData.aerospace;
     if (a) tier = a.resolution >= 512 ? "high" : a.resolution <= 128 ? "low" : "mid";
   });
   const roots = own ? [scene] : [];
-  if (!own) scene.traverse((o) => { if (FINISH_PASS_ROOTS.has(o.name)) roots.push(o); });
-  const keep = new Set(), targets = [];
-  for (const root of roots) root.traverse((o) => {
-    if (!o.isMesh || !o.geometry) return;
-    const mats = [o.material].flat();
-    if (mats.some(finishPassPlain) || (!o.geometry.userData.finishUV && mats.some((m) => m?.userData?.finishPass))) targets.push(o);
-    if (mats.some((m) => m && (m.map || m.bumpMap || m.normalMap) && !m.userData?.finishPass)) keep.add(o.geometry);
-  });
+  if (!own)
+    scene.traverse((o) => {
+      if (FINISH_PASS_ROOTS.has(o.name)) roots.push(o);
+    });
+  const keep = new Set(),
+    targets = [];
+  for (const root of roots)
+    root.traverse((o) => {
+      if (!o.isMesh || !o.geometry) return;
+      const mats = [o.material].flat();
+      if (
+        mats.some(finishPassPlain) ||
+        (!o.geometry.userData.finishUV && mats.some((m) => m?.userData?.finishPass))
+      )
+        targets.push(o);
+      if (mats.some((m) => m && (m.map || m.bumpMap || m.normalMap) && !m.userData?.finishPass))
+        keep.add(o.geometry);
+    });
   const done = new Map();
   for (const o of targets) {
     for (const m of [o.material].flat()) {
       if (!finishPassPlain(m)) continue;
-      const kind = finishPassKind(m), mean = finishPassMean(kind, tier), finish = AEROSPACE_FINISH[kind];
+      const kind = finishPassKind(m),
+        mean = finishPassMean(kind, tier),
+        finish = AEROSPACE_FINISH[kind];
       m.color.multiplyScalar(1 / mean.tone);
       m.roughness = Math.min(1, m.roughness / mean.rough);
       m.map = mean.maps.color;
       m.roughnessMap = mean.maps.data;
-      if (tier !== "low") { m.bumpMap = mean.maps.data; m.bumpScale = finish.bump; }
+      if (tier !== "low") {
+        m.bumpMap = mean.maps.data;
+        m.bumpScale = finish.bump;
+      }
       m.userData.finishPass = kind;
       m.needsUpdate = true;
     }
     let g = o.geometry;
-    if (done.has(g)) { o.geometry = done.get(g); continue; }
-    if (g.userData.finishUV || !g.attributes.normal || !g.attributes.position) { done.set(g, g); continue; }
+    if (done.has(g)) {
+      o.geometry = done.get(g);
+      continue;
+    }
+    if (g.userData.finishUV || !g.attributes.normal || !g.attributes.position) {
+      done.set(g, g);
+      continue;
+    }
     const out = keep.has(g) && g.attributes.uv ? g.clone() : g;
-    aerospaceUV(out, .85);
+    aerospaceUV(out, 0.85);
     out.userData.finishUV = true;
     done.set(g, out);
     o.geometry = out;
@@ -70642,12 +73265,21 @@ async function warmRenderer() {
   // on first use. Give it a temporary one so the program compiled here is the
   // one that will run (and not an invalid variant without the attribute).
   const uncoloured = [];
-  const zero = { toArray(array, offset) { array[offset] = array[offset + 1] = array[offset + 2] = 0; } };
+  const zero = {
+    toArray(array, offset) {
+      array[offset] = array[offset + 1] = array[offset + 2] = 0;
+    },
+  };
   for (const [object] of objects) {
     object.visible = true;
     object.frustumCulled = false;
-    if (object.isInstancedMesh && !object.instanceColor &&
-      [object.material].flat().some((material) => /instanceColor/.test(material?.vertexShader || ""))) {
+    if (
+      object.isInstancedMesh &&
+      !object.instanceColor &&
+      [object.material]
+        .flat()
+        .some((material) => /instanceColor/.test(material?.vertexShader || ""))
+    ) {
       object.setColorAt(0, zero);
       uncoloured.push(object);
     }
@@ -70671,33 +73303,41 @@ async function warmRenderer() {
 async function next() {
   if (leaving || performance.now() < transferRetryAt) return;
   if (phase === "arrival" && seconds < endTime) return;
-  if (phase === "terraform" && (habitat?.displayModel.state.eventAt === null || !installation?.crewAccessReady)) return;
+  if (
+    phase === "terraform" &&
+    (habitat?.displayModel.state.eventAt === null || !installation?.crewAccessReady)
+  )
+    return;
   if (!persist() && surfacePhase) {
     const box = document.getElementById("error");
     transferRetryAt = performance.now() + 1e4;
     box.hidden = false;
-    box.textContent = "\uAE30\uB85D \uC800\uC7A5 \uACF5\uAC04\uC744 \uD655\uC778\uD55C \uD6C4 \uB2E4\uC2DC \uC5F4\uC5B4 \uC8FC\uC138\uC694.";
+    box.textContent =
+      "\uAE30\uB85D \uC800\uC7A5 \uACF5\uAC04\uC744 \uD655\uC778\uD55C \uD6C4 \uB2E4\uC2DC \uC5F4\uC5B4 \uC8FC\uC138\uC694.";
     return;
   }
   const successor = {
     ...state,
     phase: segment.next,
     elapsed: 0,
-    ...phase === "terraform" && habitat ? {
-      endingOrigin: habitat.model.state.time,
-      endingView: {
-        position: camera.position.toArray(),
-        quaternion: camera.quaternion.toArray(),
-        fov: camera.fov,
-        aspect: camera.aspect
-      }
-    } : {}
+    ...(phase === "terraform" && habitat
+      ? {
+          endingOrigin: habitat.model.state.time,
+          endingView: {
+            position: camera.position.toArray(),
+            quaternion: camera.quaternion.toArray(),
+            fov: camera.fov,
+            aspect: camera.aspect,
+          },
+        }
+      : {}),
   };
   if (!savePostMission(successor) && surfacePhase) {
     transferRetryAt = performance.now() + 1e4;
     const box = document.getElementById("error");
     box.hidden = false;
-    box.textContent = "\uAE30\uB85D \uC800\uC7A5 \uACF5\uAC04\uC744 \uD655\uC778\uD55C \uD6C4 \uB2E4\uC2DC \uC5F4\uC5B4 \uC8FC\uC138\uC694.";
+    box.textContent =
+      "\uAE30\uB85D \uC800\uC7A5 \uACF5\uAC04\uC744 \uD655\uC778\uD55C \uD6C4 \uB2E4\uC2DC \uC5F4\uC5B4 \uC8FC\uC138\uC694.";
     return;
   }
   Object.assign(state, successor);
@@ -70710,9 +73350,10 @@ function resize() {
   camera.aspect = innerWidth / innerHeight;
   camera.fov = camera.aspect < 1 ? 56 : 42;
   camera.updateProjectionMatrix();
+  renderer.setPixelRatio(budgetPixelRatio(pixelRatio, innerWidth, innerHeight));
   renderer.setSize(innerWidth, innerHeight);
 }
-var voyageClock = (t) => (surfacePhase ? t + 7 : migrationClock(t)) * 68 / 75;
+var voyageClock = (t) => ((surfacePhase ? t + 7 : migrationClock(t)) * 68) / 75;
 function transitionVeil(t, cut2) {
   const u = MathUtils.clamp((Math.abs(t - cut2) - 0.1) / 0.42, 0, 1);
   return 1 - u * u * u * (u * (u * 6 - 15) + 10);
@@ -70724,54 +73365,61 @@ function render2(t) {
   window.VOYAGE_AGEING?.update(surfacePhase ? "arrival" : phase, seconds);
   window.VOYAGE_ENGINES?.update(seconds);
   const migrationTime = migrationClock(seconds);
-  const timelineTime = surfacePhase ? arrivalStoryTime(seconds) : seconds < MIGRATION_OPENING ? seconds * 20 / MIGRATION_OPENING : migrationTime <= 23 ? migrationTime + 17 : 40 + (migrationTime - 23) * 28 / 52;
-  const sceneTime = Math.min(timelineTime, DURATION), simulationTime = voyageClock(seconds), flightTime = simulationTime * 2;
+  const timelineTime = surfacePhase
+    ? arrivalStoryTime(seconds)
+    : seconds < MIGRATION_OPENING
+      ? (seconds * 20) / MIGRATION_OPENING
+      : migrationTime <= 23
+        ? migrationTime + 17
+        : 40 + ((migrationTime - 23) * 28) / 52;
+  const sceneTime = Math.min(timelineTime, DURATION),
+    simulationTime = voyageClock(seconds),
+    flightTime = simulationTime * 2;
   choreography.seek(simulationTime * 1e3);
   const opening = phase === "migration" && seconds < MIGRATION_OPENING;
   fleet.forEach((ship, i) => {
-    const s = schedule[i], p = opening ? (migrationClock(MIGRATION_OPENING) * 68 / 75 - s.start) / s.duration : simulationTime < s.start ? (simulationTime - s.start) / s.duration : motion[i].approach;
-    const anchorZ = 1e3, near = anchorZ - s.z, far = 16e3 + i * 2200;
+    const s = schedule[i],
+      p = opening
+        ? ((migrationClock(MIGRATION_OPENING) * 68) / 75 - s.start) / s.duration
+        : simulationTime < s.start
+          ? (simulationTime - s.start) / s.duration
+          : motion[i].approach;
+    const anchorZ = 1e3,
+      near = anchorZ - s.z,
+      far = 16e3 + i * 2200;
     const travel = approachProgress(p);
     const depth = MathUtils.lerp(far, near, travel);
     ship.position.set(s.x, s.y, anchorZ - depth);
     ship.scale.setScalar(s.scale);
     ship.visible = phase === "migration" && (!opening || i === 0);
     const correction = smooth6((flightTime - 64 - i * 3) / 22);
-    ship.rotation.set(
-      -0.025 + i * 8e-3,
-      -0.13 + correction * 0.085,
-      (i - 2) * 0.012
-    );
+    ship.rotation.set(-0.025 + i * 8e-3, -0.13 + correction * 0.085, (i - 2) * 0.012);
+    if (phase === "migration") openingFlyby(ship.position, i, seconds, ship.quaternion);
     if (phase === "migration")
-      openingFlyby(ship.position, i, seconds, ship.quaternion);
-    if (phase === "migration") ship.rotateY(attitudeOffset(seconds, i, ship.userData.jets[0]?.userData.kind));
+      ship.rotateY(attitudeOffset(seconds, i, ship.userData.jets[0]?.userData.kind));
     updateAttitudeJets(ship, i, phase === "migration" ? seconds : -1);
     motion[i].deploy = surfacePhase ? 1 : radiatorClosure(seconds, i, response.duration);
     poseRadiators(ship, motion[i].deploy, response.opening, false);
   });
   ringEncounter.update(surfacePhase ? "arrival" : phase, seconds);
   updateHabitatRings(fleet[5], surfacePhase ? "arrival" : phase, seconds);
-  const migrationShot = phase === "migration" ? directMigrationSequence(
-    camera,
-    seconds,
-    fleet,
-    environment.surfaceHeightAt
-  ) : null;
-  currentShot = migrationShot?.name ?? directCamera(
-    camera,
-    sceneTime,
-    fleet[0],
-    environment.surfaceHeightAt,
-    fleet[5],
-    seconds
-  );
+  const migrationShot =
+    phase === "migration"
+      ? directMigrationSequence(camera, seconds, fleet, environment.surfaceHeightAt)
+      : null;
+  currentShot =
+    migrationShot?.name ??
+    directCamera(camera, sceneTime, fleet[0], environment.surfaceHeightAt, fleet[5], seconds);
   if (approachVibration) {
-    const hullStrength = seconds < MIGRATION_OPENING ? null : closePassVibrationStrength(
-      seconds,
-      MIGRATION_CUTS[0],
-      MIGRATION_CUTS[1],
-      camera.position.distanceTo(fleet[0].position)
-    );
+    const hullStrength =
+      seconds < MIGRATION_OPENING
+        ? null
+        : closePassVibrationStrength(
+            seconds,
+            MIGRATION_CUTS[0],
+            MIGRATION_CUTS[1],
+            camera.position.distanceTo(fleet[0].position),
+          );
     approachVibration.update(seconds, camera, hullStrength);
     ringVibration.update(
       seconds,
@@ -70780,22 +73428,25 @@ function render2(t) {
         seconds,
         MIGRATION_CUTS[1],
         MIGRATION_CUTS[2],
-        camera.position.distanceTo(fleet[5].position)
-      )
+        camera.position.distanceTo(fleet[5].position),
+      ),
     );
   }
   fleet.forEach(updateWingDrives);
   if (phase === "migration" && seconds >= MIGRATION_CUTS[2]) {
     const start2 = currentShot === "ring-rear" ? MIGRATION_CUTS[2] : MIGRATION_CUTS[3];
     const end = currentShot === "ring-rear" ? MIGRATION_CUTS[3] : segment.duration;
-    const envelope = smooth6((seconds - start2) / 1.5) * smooth6((end - seconds) / (currentShot === "ring-rear" ? 1.5 : 4));
+    const envelope =
+      smooth6((seconds - start2) / 1.5) *
+      smooth6((end - seconds) / (currentShot === "ring-rear" ? 1.5 : 4));
     applyCameraVibration(seconds, camera, 0.7 * envelope);
   }
   if (surfacePhase && seconds >= ARRIVAL_FLEET_AT)
     placeArrivalFleet(fleet, camera, seconds, environment.surfaceHeightAt);
   if (habitat) {
     const elapsed = seconds - surfaceStart;
-    const installationTime = phase === "arrival" ? Math.min(elapsed, POST_PHASES.arrival.duration - 1e-6) : elapsed;
+    const installationTime =
+      phase === "arrival" ? Math.min(elapsed, POST_PHASES.arrival.duration - 1e-6) : elapsed;
     installation.update(installationTime, habitat.displayModel);
     habitat.update(installation.physicsTime(installationTime, basinOrigin), reviewing);
     installation.update(installationTime, habitat.displayModel);
@@ -70804,24 +73455,27 @@ function render2(t) {
     if (phase === "terraform") {
       installation.frame(camera);
       if (installation.crewAccessReady) {
-        const departure = arrivalInstallationDeparture(!!state.placeInherited, installation.departureAt());
+        const departure = arrivalInstallationDeparture(
+          !!state.placeInherited,
+          installation.departureAt(),
+        );
         habitat.frame(camera, elapsed >= departure - 5.5 ? 1 : 0);
       }
     } else installation.root.visible = false;
     const caption = phase === "terraform" ? installation.caption : "";
-    if (title.textContent !== caption)
-      title.textContent = caption;
-    if (title.style.color !== "rgb(24, 38, 43)")
-      title.style.color = "#18262b";
+    if (title.textContent !== caption) title.textContent = caption;
+    if (title.style.color !== "rgb(24, 38, 43)") title.style.color = "#18262b";
     if (title.style.textShadow !== "none") title.style.textShadow = "none";
     const captionOpacity = caption ? "0.65" : "0";
     if (title.style.opacity !== captionOpacity) title.style.opacity = captionOpacity;
-    if (elapsed >= 64) fleet.forEach((ship) => {
-      ship.visible = false;
-    });
+    if (elapsed >= 64)
+      fleet.forEach((ship) => {
+        ship.visible = false;
+      });
     else for (const i of [1, 5]) fleet[i].visible = false;
   }
-  if (phase === "terraform" && (!installation || installation.crewAccessReady)) settlementCamera?.(camera, seconds - segment.start, environment.surfaceHeightAt);
+  if (phase === "terraform" && (!installation || installation.crewAccessReady))
+    settlementCamera?.(camera, seconds - segment.start, environment.surfaceHeightAt);
   const shadowSubject = fleet[migrationShot?.subject ?? 0];
   if (phase === "migration") {
     keyLight.intensity = opening ? 0.8 : 2.6;
@@ -70834,11 +73488,7 @@ function render2(t) {
       arrivalLight.update(camera, seconds);
     } else {
       if (!settledLighting) {
-        keyLight.target.position.set(
-          -1400,
-          environment.surfaceHeightAt(-1400, 3300),
-          3300
-        );
+        keyLight.target.position.set(-1400, environment.surfaceHeightAt(-1400, 3300), 3300);
         keyLight.position.copy(keyLight.target.position).add(sunlightOffset);
         Object.assign(keyLight.shadow.camera, {
           left: -320,
@@ -70846,11 +73496,11 @@ function render2(t) {
           top: 320,
           bottom: -320,
           near: 100,
-          far: 9e3
+          far: 9e3,
         });
         keyLight.shadow.camera.updateProjectionMatrix();
         const texel = 640 / quality.shadow;
-        keyLight.shadow.bias = -texel * 1.2 / 8900;
+        keyLight.shadow.bias = (-texel * 1.2) / 8900;
         keyLight.shadow.normalBias = texel * 1.5;
         renderer.shadowMap.needsUpdate = true;
         settledLighting = true;
@@ -70861,16 +73511,21 @@ function render2(t) {
     keyLight.target.position.set(
       camera.position.x,
       environment.surfaceHeightAt(camera.position.x, camera.position.z),
-      camera.position.z
+      camera.position.z,
     );
     keyLight.position.copy(keyLight.target.position).add(sunlightOffset);
   } else {
     keyLight.target.position.copy(shadowSubject.position);
-    keyLight.position.copy(shadowSubject.position).add(opening ? underpassLightOffset : sunlightOffset);
+    keyLight.position
+      .copy(shadowSubject.position)
+      .add(opening ? underpassLightOffset : sunlightOffset);
   }
   fillLight.intensity = opening ? 0.38 : 0.22;
   if (opening) {
-    fillLight.position.set(0, -1250, 1350).applyQuaternion(fleet[0].quaternion).add(fleet[0].position);
+    fillLight.position
+      .set(0, -1250, 1350)
+      .applyQuaternion(fleet[0].quaternion)
+      .add(fleet[0].position);
     fillLight.target.position.copy(fleet[0].position);
   } else {
     fillLight.position.set(1800, -600, -2200);
@@ -70882,7 +73537,8 @@ function render2(t) {
     currentShot.startsWith("surface"),
     camera,
     sceneTime,
-    phase === "migration" && (opening || currentShot === "ring-rear" || currentShot === "escort-closeup")
+    phase === "migration" &&
+      (opening || currentShot === "ring-rear" || currentShot === "escort-closeup"),
   );
   environment.overheadDetail(currentShot === "surface-overhead" ? renderer : null);
   if (phase === "migration") {
@@ -70890,11 +73546,12 @@ function render2(t) {
     fillLight.target.position.copy(shadowSubject.position);
   }
   if (habitat) audio.setEnvironment(habitat.displayModel.state);
-  const enter = smooth6((seconds - segment.start) / 0.75), exit = 1 - smooth6((seconds - (endTime - 1.2)) / 0.9);
+  const enter = smooth6((seconds - segment.start) / 0.75),
+    exit = 1 - smooth6((seconds - (endTime - 1.2)) / 0.9);
   let veil = Math.max(1 - enter, 1 - exit);
   for (const at of cutTimes) veil = Math.max(veil, transitionVeil(seconds, at));
-  if (phase === "terraform") veil = Math.max(veil,
-    transitionVeil(seconds - surfaceStart, installation.serviceCutTime));
+  if (phase === "terraform")
+    veil = Math.max(veil, transitionVeil(seconds - surfaceStart, installation.serviceCutTime));
   if (veil !== cutOpacity) {
     cutOpacity = veil;
     cut.style.opacity = String(veil);
@@ -70912,22 +73569,25 @@ function render2(t) {
   audio.update(
     surfacePhase ? seconds - surfaceStart : seconds - segment.start,
     camera.position.distanceTo(shadowSubject.position),
-    enter * exit
+    enter * exit,
   );
   if (!reviewing) placeRecorder?.update();
   fleetLOD.update(
     camera,
     renderer.domElement.clientHeight || innerHeight,
-    phase === "migration" ? migrationShot?.subject ?? 0 : -1
+    phase === "migration" ? (migrationShot?.subject ?? 0) : -1,
   );
   shadowBudget.update(seconds, currentShot, {
-    moving: !(surfacePhase && settledLighting && installation?.crewAccessReady) || installation.serviceMoving,
-    close: phase === "migration" && camera.position.distanceTo(shadowSubject.position) < 5e3
+    moving:
+      !(surfacePhase && settledLighting && installation?.crewAccessReady) ||
+      installation.serviceMoving,
+    close: phase === "migration" && camera.position.distanceTo(shadowSubject.position) < 5e3,
   });
   if (surfacePhase) {
-    if (seconds - surfaceStart >= 64) fleet.forEach((ship) => {
-      ship.visible = false;
-    });
+    if (seconds - surfaceStart >= 64)
+      fleet.forEach((ship) => {
+        ship.visible = false;
+      });
     else for (const i of [1, 5]) fleet[i].visible = false;
   }
   updatePenumbraShadow(keyLight, phase === "migration" ? 0 : settledLighting ? 450 : 2000);
@@ -70941,17 +73601,25 @@ function render2(t) {
     status: () => ({
       role: "HABITATION / CONTINUOUS LOAD",
       voyageDays: window.VOYAGE_AGEING.snapshot().days ?? 340,
-      surfaceHistory: "\uD56D\uD574 \uC2DC\uAC04\uACFC \uC784\uBB34\uC5D0 \uB530\uB978 \uD45C\uBA74 \uC190\uC0C1 \uD45C\uD604",
+      surfaceHistory:
+        "\uD56D\uD574 \uC2DC\uAC04\uACFC \uC784\uBB34\uC5D0 \uB530\uB978 \uD45C\uBA74 \uC190\uC0C1 \uD45C\uD604",
       shot: currentShot,
       ships: fleet.length,
       ringPeriodSeconds: HABITAT_RING_PERIOD[0],
-      sceneSeconds: seconds
-    })
+      sceneSeconds: seconds,
+    }),
   });
 }
 function tick2(now3) {
   requestAnimationFrame(tick2);
-  if (paused || leaving || document.hidden || !loading.hidden || recovery?.lost || params.has("test")) {
+  if (
+    paused ||
+    leaving ||
+    document.hidden ||
+    !loading.hidden ||
+    recovery?.lost ||
+    params.has("test")
+  ) {
     pacer.reset();
     return;
   }
@@ -70962,7 +73630,13 @@ function tick2(now3) {
     persist();
     lastSaved = seconds;
   }
-  if (seconds >= endTime || phase === "terraform" && habitat && seconds - surfaceStart >= arrivalInstallationDeparture(!!state.placeInherited, installation.departureAt()))
+  if (
+    seconds >= endTime ||
+    (phase === "terraform" &&
+      habitat &&
+      seconds - surfaceStart >=
+        arrivalInstallationDeparture(!!state.placeInherited, installation.departureAt()))
+  )
     next();
 }
 function pause() {
@@ -70973,8 +73647,7 @@ function pause() {
 function resume() {
   if (leaving) {
     const saved = readPostMission();
-    if (saved)
-      location.replace(phaseURL(saved.phase));
+    if (saved) location.replace(phaseURL(saved.phase));
     return;
   }
   if (recovery?.lost) return;
@@ -70987,9 +73660,9 @@ try {
   const penumbraReady = installPenumbraShadows(tier);
   renderer = new WebGLRenderer({
     antialias: true,
-    powerPreference: tier === "low" ? "low-power" : "high-performance"
+    powerPreference: tier === "low" ? "low-power" : "high-performance",
   });
-  renderer.setPixelRatio(pixelRatio);
+  renderer.setPixelRatio(budgetPixelRatio(pixelRatio, innerWidth, innerHeight));
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
@@ -71005,7 +73678,7 @@ try {
     sun: sunlightOffset,
     planet: new Vector3(0, -17400, -10500),
     sunColor: [0.89, 0.95, 1],
-    planetColor: [0.105, 0.112, 0.13]
+    planetColor: [0.105, 0.112, 0.13],
   }).texture;
   scene.environmentIntensity = 0.55;
   hemisphereLight = new HemisphereLight(12111079, 4278871, 0.16);
@@ -71019,7 +73692,7 @@ try {
     top: 1900,
     bottom: -1900,
     near: 100,
-    far: 9e3
+    far: 9e3,
   });
   keyLight.shadow.bias = -12e-5;
   keyLight.shadow.normalBias = 1.1;
@@ -71028,7 +73701,8 @@ try {
   fillLight.position.set(1800, -600, -2200);
   scene.add(fillLight, fillLight.target);
   environment = createEnvironment(scene, tier, {
-    terrain: surfacePhase, bakedLight: await takeCanyonLighting(canyonLighting, tier)
+    terrain: surfacePhase,
+    bakedLight: await takeCanyonLighting(canyonLighting, tier),
   });
   fleet = [...createFleet(tier), createReferenceArk(tier)];
   fleetLOD = createFleetLOD(fleet, tier);
@@ -71042,14 +73716,16 @@ try {
   window.VOYAGE_ENGINES = installVoyageEngineGlow(
     fleet,
     tier,
-    phase === "migration" ? {
-      cruiseEmission: true,
-      lengthScale: 168.75,
-      tailFalloff: 0.42,
-      brightness: 1.15,
-      plumeBrightness: 1.65,
-      colorGradient: true
-    } : { lengthScale: 7.5, plumeBrightness: 1.2, driveAt: arrivalMainDrive }
+    phase === "migration"
+      ? {
+          cruiseEmission: true,
+          lengthScale: 168.75,
+          tailFalloff: 0.42,
+          brightness: 1.15,
+          plumeBrightness: 1.65,
+          colorGradient: true,
+        }
+      : { lengthScale: 7.5, plumeBrightness: 1.2, driveAt: arrivalMainDrive },
   );
   if (surfacePhase)
     arrivalLight = createArrivalLight(
@@ -71057,50 +73733,69 @@ try {
       fleet,
       environment.surfaceHeightAt,
       tier,
-      sunlightOffset
+      sunlightOffset,
     );
   if (surfacePhase) {
     const surveyor = decodeVehicle({ [tier]: modelAsset.data }, "lander", tier);
     modelAsset.data = null;
     surveyor.group.name = "landed-candidate-surveyor";
     addQ1HullFittings(surveyor.group, tier);
-    surveyor.group.position.set(
-      surveyor.site.x,
-      surveyor.site.y,
-      surveyor.site.z
-    );
+    surveyor.group.position.set(surveyor.site.x, surveyor.site.y, surveyor.site.z);
     surveyor.setRamp(0);
     createUplink(surveyor.group);
     scene.add(surveyor.group);
-    arrivalDrone = createArrivalDrone(
-      environment.surfaceHeightAt,
-      surveyor.site
-    );
+    arrivalDrone = createArrivalDrone(environment.surfaceHeightAt, surveyor.site);
     if (phase === "terraform" && !settlementCamera && state.elapsed < 5) {
       arrivalDrone.frame(camera, POST_PHASES.arrival.duration, !!state.placeInherited);
       settlementCamera = settleFromArrival(cameraState(camera));
     }
-    habitat = createHabitatWorld(
-      scene,
-      environment.surface,
-      tier,
-      state.basin,
-      {
-        survey: state.evidence?.settlementSurvey,
-        decision: state.evidence?.settlementDecision
-      }
-    );
-    installation = stageInstallation(() => createInstallation({ Box3, Group, Mesh, Vector3, Matrix4, MeshStandardMaterial, MeshBasicMaterial, BoxGeometry, CylinderGeometry, PlaneGeometry, CanvasTexture, InstancedMesh, PerspectiveCamera, ShaderMaterial, Color, DoubleSide, Sphere, Vector2, Object3D, LatheGeometry, MathUtils }, {
-      scene,
+    habitat = createHabitatWorld(scene, environment.surface, tier, state.basin, {
+      survey: state.evidence?.settlementSurvey,
+      decision: state.evidence?.settlementDecision,
+    });
+    installation = stageInstallation(
+      () =>
+        createInstallation(
+          {
+            Box3,
+            Group,
+            Mesh,
+            Vector3,
+            Matrix4,
+            MeshStandardMaterial,
+            MeshBasicMaterial,
+            BoxGeometry,
+            CylinderGeometry,
+            PlaneGeometry,
+            CanvasTexture,
+            InstancedMesh,
+            PerspectiveCamera,
+            ShaderMaterial,
+            Color,
+            DoubleSide,
+            Sphere,
+            Vector2,
+            Object3D,
+            LatheGeometry,
+            MathUtils,
+          },
+          {
+            scene,
+            habitat,
+            surveyor,
+            heightAt: environment.surfaceHeightAt,
+            tier,
+            crewService: phase === "terraform",
+            saved: state.installation,
+            inherited: !!state.placeInherited || (!!state.basin && !state.installation),
+            elapsed: seconds - surfaceStart,
+          },
+        ),
       habitat,
-      surveyor,
-      heightAt: environment.surfaceHeightAt,
-      tier,
-      crewService: phase === "terraform",
-      saved: state.installation,
-      inherited: !!state.placeInherited || !!state.basin && !state.installation,
-      elapsed: seconds - surfaceStart
-    }), habitat, state.installation, !!state.placeInherited || !!state.basin && !state.installation, seconds - surfaceStart);
+      state.installation,
+      !!state.placeInherited || (!!state.basin && !state.installation),
+      seconds - surfaceStart,
+    );
     installation.update(seconds - surfaceStart, habitat.model);
     state.installation = installation.save();
     placeRecorder = createPlaceRecorder(
@@ -71110,7 +73805,7 @@ try {
       habitat,
       tier,
       state,
-    {recordTier: recordQuality(tier, params), onStatus: recordStatus.recorder}
+      { recordTier: recordQuality(tier, params), onStatus: recordStatus.recorder },
     );
     placeRecorder.update();
     habitat.update(installation.physicsTime(seconds - surfaceStart, basinOrigin));
@@ -71130,17 +73825,15 @@ try {
   }, 1300);
   installCinemaFrame((width, height, left, top) => {
     camera.aspect = width / height;
+    renderer.setPixelRatio(budgetPixelRatio(pixelRatio, width, height));
     renderer.setSize(width, height);
     Object.assign(renderer.domElement.style, {
       left: `${left}px`,
-      top: `${top}px`
+      top: `${top}px`,
     });
     render2(seconds);
   });
-  document.addEventListener(
-    "visibilitychange",
-    () => document.hidden ? pause() : resume()
-  );
+  document.addEventListener("visibilitychange", () => (document.hidden ? pause() : resume()));
   addEventListener("pagehide", pause);
   addEventListener("pageshow", resume);
   recovery = installContextRecovery(renderer, pause);
@@ -71156,11 +73849,22 @@ try {
       seconds,
       simulationSeconds: voyageClock(seconds),
       voyageAge: window.VOYAGE_AGEING.snapshot(),
-      observedShip: currentShot === "escort-closeup" ? fleet[1].name : currentShot === "ring-passage" || currentShot === "ring-rear" ? fleet[5].name : fleet[0].name,
+      observedShip:
+        currentShot === "escort-closeup"
+          ? fleet[1].name
+          : currentShot === "ring-passage" || currentShot === "ring-rear"
+            ? fleet[5].name
+            : fleet[0].name,
       elapsed: seconds - segment.start,
       surfaceElapsed: surfacePhase ? seconds - surfaceStart : null,
       cameraSettledAt: surfacePhase ? ARRIVAL_HORIZON_AT : null,
-      departureAt: phase === "arrival" ? segment.duration : habitat ? arrivalInstallationDeparture(!!state.placeInherited, installation.departureAt()) - POST_PHASES.arrival.duration : null,
+      departureAt:
+        phase === "arrival"
+          ? segment.duration
+          : habitat
+            ? arrivalInstallationDeparture(!!state.placeInherited, installation.departureAt()) -
+              POST_PHASES.arrival.duration
+            : null,
       duration: segment.duration,
       endTime,
       preview: !state.evidence,
@@ -71173,7 +73877,8 @@ try {
       tier,
       role: "HABITATION / CONTINUOUS LOAD",
       voyageDays: window.VOYAGE_AGEING.snapshot().days ?? 340,
-      surfaceHistory: "\uD56D\uD574 \uC2DC\uAC04\uACFC \uC784\uBB34\uC5D0 \uB530\uB978 \uD45C\uBA74 \uC190\uC0C1 \uD45C\uD604",
+      surfaceHistory:
+        "\uD56D\uD574 \uC2DC\uAC04\uACFC \uC784\uBB34\uC5D0 \uB530\uB978 \uD45C\uBA74 \uC190\uC0C1 \uD45C\uD604",
       shot: currentShot,
       cameraPosition: camera.position.toArray(),
       cameraFov: camera.fov,
@@ -71181,29 +73886,26 @@ try {
       approachVibration: approachVibration?.snapshot() ?? null,
       ringVibration: ringVibration?.snapshot() ?? null,
       planetPosition: environment.planetPosition(),
-      surfaceHeight: environment.surfaceHeightAt(
-        camera.position.x,
-        camera.position.z
-      ),
+      surfaceHeight: environment.surfaceHeightAt(camera.position.x, camera.position.z),
       ships: fleet.filter((s) => s.visible).length,
       total: fleet.length,
-      attitudeJets: fleet.map(
-        (s) => s.userData.jets.map((j) => ({
+      attitudeJets: fleet.map((s) =>
+        s.userData.jets.map((j) => ({
           visible: j.visible,
           pair: j.userData.pair,
           station: j.userData.station,
           side: j.userData.side,
-          strength: j.material.uniforms.strength.value
-        }))
+          strength: j.material.uniforms.strength.value,
+        })),
       ),
       habitatRings: fleet[5].userData.habitatRings.map((r) => ({
         name: r.name,
-        angle: r.rotation.z
+        angle: r.rotation.z,
       })),
       ringEncounter: ringEncounter.snapshot(),
       structure: fleet.map((s) => ({
         bays: s.userData.serviceBays,
-        hatches: s.userData.accessHatches
+        hatches: s.userData.accessHatches,
       })),
       modelLoad: modelAsset?.info ?? null,
       shadowSpan: keyLight.shadow.camera.right,
@@ -71219,30 +73921,36 @@ try {
       independent: !window.TI_WORLD,
       animation: "anime.js",
       motion: "restrained-distant / accelerating-approach / finite-braking",
-      deployment: motion.map((s) => s.deploy)
+      deployment: motion.map((s) => s.deploy),
     }),
-    ...params.has("test") ? {
-      seek: render2,
-      next,
-      persist,
-      flushArchive: () => Promise.all([vehicleRecorder.flush(), placeRecorder?.flush()]),
-      positions: () => fleet.map((s) => s.position.toArray())
-    } : {}
+    ...(params.has("test")
+      ? {
+          seek: render2,
+          next,
+          persist,
+          flushArchive: () => Promise.all([vehicleRecorder.flush(), placeRecorder?.flush()]),
+          positions: () => fleet.map((s) => s.position.toArray()),
+        }
+      : {}),
   };
   if (params.has("test")) window.FIRST_DAWN.audio = audio.snapshot;
   window.FIRST_DAWN.missionResponse = () => ({
     ...response,
     resourceLinked: !!state.evidence?.sampleSignatures,
-    angles: fleet.map(
-      (ship) => ship.userData.deployables.map(({ pivot }) => pivot.rotation.z)
-    )
+    angles: fleet.map((ship) => ship.userData.deployables.map(({ pivot }) => pivot.rotation.z)),
   });
   requestAnimationFrame(tick2);
 } catch (error2) {
   document.getElementById("loading").hidden = true;
   const box = document.getElementById("error");
   box.hidden = false;
-  box.textContent = /basin|checkpoint/i.test(error2.message) ? "\uC800\uC7A5\uB41C \uD658\uACBD \uC0C1\uD0DC\uB97C \uC77D\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. \uC2DC\uC791 \uD654\uBA74\uC5D0\uC11C \uC0C8 \uD0D0\uC0AC\uB97C \uC120\uD0DD\uD574 \uC8FC\uC138\uC694." : /creating\s+WebGL\s+context|WebGL.{0,24}not supported/i.test(String(error2?.message || error2)) ? "3D \uD654\uBA74\uC744 \uC2DC\uC791\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. WebGL\uC744 \uC9C0\uC6D0\uD558\uB294 \uBE0C\uB77C\uC6B0\uC800\uC5D0\uC11C \uB2E4\uC2DC \uC5F4\uC5B4 \uC8FC\uC138\uC694." : "3D \uD654\uBA74 \uCD08\uAE30\uD654 \uC911 \uC624\uB958\uAC00 \uBC1C\uC0DD\uD588\uC2B5\uB2C8\uB2E4. \uC0C8\uB85C\uACE0\uCE68\uD574 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.";
+  box.textContent = /basin|checkpoint/i.test(error2.message)
+    ? "\uC800\uC7A5\uB41C \uD658\uACBD \uC0C1\uD0DC\uB97C \uC77D\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. \uC2DC\uC791 \uD654\uBA74\uC5D0\uC11C \uC0C8 \uD0D0\uC0AC\uB97C \uC120\uD0DD\uD574 \uC8FC\uC138\uC694."
+    : /creating\s+WebGL\s+context|WebGL.{0,24}not supported/i.test(
+          String(error2?.message || error2),
+        )
+      ? "3D \uD654\uBA74\uC744 \uC2DC\uC791\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. WebGL\uC744 \uC9C0\uC6D0\uD558\uB294 \uBE0C\uB77C\uC6B0\uC800\uC5D0\uC11C \uB2E4\uC2DC \uC5F4\uC5B4 \uC8FC\uC138\uC694."
+      : "3D \uD654\uBA74 \uCD08\uAE30\uD654 \uC911 \uC624\uB958\uAC00 \uBC1C\uC0DD\uD588\uC2B5\uB2C8\uB2E4. \uC0C8\uB85C\uACE0\uCE68\uD574 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.";
   console.error(error2);
 }
 /*! Bundled license information:
