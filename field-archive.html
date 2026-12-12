@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="ko">
   <head>
     <meta charset="utf-8" />
     <script src="venue.js"></script>
@@ -8,7 +8,7 @@
     <link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#fbfbfa" />
-    <title> BEYOND THE KNOWN - A Terraforming Project · FIELD ARCHIVE / COORDINATE RECORDS </title>
+    <title>BEYOND THE KNOWN - A Terraforming Project · FIELD ARCHIVE · 탐사 기록실</title>
     <link rel="stylesheet" href="assets/fonts/latin-d52358f689f03ce3.css">
 <link rel="stylesheet" href="assets/fonts/korean-c4d0761114641ca4.css">
 <style>
@@ -239,6 +239,16 @@
       }
       .record-label {
         grid-column: 3;
+      }
+      .record[data-id^="P04-"] {
+        height: auto;
+        min-height: var(--row);
+      }
+      .record[data-id^="P04-"] .record-label {
+        white-space: normal;
+        line-height: 1.35;
+        overflow-wrap: anywhere;
+        padding: 4px 8px 4px 0;
       }
       .status {
         grid-column: 4;
@@ -1365,19 +1375,19 @@ body[data-return-base] .topbar {
           </span>
         </summary>
         <figure>
-          <figcaption>기체 8종의 측면도를 같은 축척으로 비교합니다. 왼쪽 위에는 로버와 정비차를 함께 확대해 실었습니다.</figcaption>
+          <figcaption>기체 8종의 측면도를 같은 축척으로 비교합니다. 왼쪽 위에는 로버와 유인 정비차를 함께 확대했습니다.</figcaption>
           <input type="checkbox" id="archive-ground-zoom" aria-controls="archive-ground-viewport"><label for="archive-ground-zoom">이미지 확대</label>
           <div id="archive-ground-viewport" role="region" aria-label="행성 운용체 크기 비교 도판. 확대하면 좌우로 이동할 수 있습니다." tabindex="0">
-            <template><img src="assets/preview/vehicle-scale-ground-4685343c1d04.webp" width="1700" height="380" alt="왼쪽부터 탐사선 TR-Q1, 궤도에서만 쓰는 원자로 전이단 TR-T1, 로버 TR-R01, 유인 착륙선 H-01, 설비 연결기 TR-Q3, 하역 플랫폼 CRADLE, 운반차 PORTER, 유인 정비차 TR-W01의 측면도." loading="lazy" decoding="async"></template>
+            <template><img src="assets/preview/vehicle-scale-ground-4685343c1d04.webp" width="1700" height="380" alt="왼쪽부터 행성 탐사선 TR-Q1, 원자로 전이단 TR-T1, 로버 TR-R01, 유인 착륙선 H-01, 설비 연결기 TR-Q3, 화물 착륙 플랫폼 CRADLE, 8륜 모듈 운반차 PORTER, 유인 정비차 TR-W01의 측면도. 왼쪽 위에는 로버와 유인 정비차를 함께 확대했습니다." loading="lazy" decoding="async"></template>
           </div>
         </figure>
       </details>
     </template>
     <main>
       <header class="site-header">
-        <h1 class="monogram" aria-label="Field Archive / Coordinate Records">
+        <h1 class="monogram" aria-label="FIELD ARCHIVE · 탐사 기록실">
           <span>F.</span><span>A.</span
-          ><span class="sr-only">Field Archive / Coordinate Records</span>
+          ><span class="sr-only">FIELD ARCHIVE · 탐사 기록실</span>
         </h1>
         <nav class="filters" aria-label="좌표 기록의 행성 필터">
           <span class="filter-scope">좌표 필터</span>
@@ -1400,8 +1410,8 @@ body[data-return-base] .topbar {
           ><a
             id="vehicle-preview-link"
             href="preview.html?from=field-archive.html"
-            aria-label="행성 운용체와 이주선 함대 도감 보기"
-            ><span>PREVIEW</span></a
+            aria-label="기체 도감 보기 · 행성 운용체와 이주선 함대"
+            ><span>VEHICLE GUIDE</span></a
           ><a class="back" href="planet-01.html" data-return aria-label="이전 화면으로 돌아가기"
             ><span>RETURN</span></a
           ></div
@@ -1414,7 +1424,7 @@ body[data-return-base] .topbar {
           ><a href="#voyage-conditions">항해</a>
         </nav>
         <p class="ledger-help" id="ledger-help"
-          >행성을 선택한 뒤, 목록의 항목을 눌러 관측 상태를 확인해 주세요.<span
+          >행성을 고른 뒤 관측 지점을 눌러 기록을 확인하세요.<span
             >같은 항목을 다시 누르거나 닫기를 누르면 미리보기가 닫힙니다.</span
           ></p
         >
@@ -1480,7 +1490,7 @@ body[data-return-base] .topbar {
             <a href="observe/frame_drag.html">
               <span class="voyage-number" aria-hidden="true">02</span>
               <span class="voyage-work"
-                ><strong>FRAME DRAG</strong><span>회전이 남기는 방향의 층</span></span
+                ><strong>FRAME DRAG</strong><span>회전하는 층 사이에 남는 틈</span></span
               >
             </a>
           </li>
@@ -1576,13 +1586,18 @@ body[data-return-base] .topbar {
        * 지도   사이트 전체의 파일 구성과 여정 순서: README.md
        * ════════════════════════════════════════════════════════════════════ */
       (() => {
+        const vehicleNames = {
+          surveyor: "PLANETARY PROBE · 행성 탐사선 TR-Q1",
+          rover: "ROVER · 로버 TR-R01",
+          fleet: "MIGRATION FLEET · 이주선 함대",
+        };
         var vehicleContexts = {
           terra: "행성 1",
           desert: "행성 2",
           granite: "행성 3",
           candidate: "행성 4",
-          migration: "이주 항해",
-          arrival: "목적지 도착",
+          migration: "이주",
+          arrival: "첫 새벽",
         };
         var vehicleFields = {
           role: "임무",
@@ -1599,8 +1614,8 @@ body[data-return-base] .topbar {
           voyageDays: "항해 경과 일수",
           surfaceHistory: "표면 손상 이력",
           shot: "촬영 구도",
-          ships: "함대 기체 수",
-          ringPeriodSeconds: "고리 1회전 주기",
+          ships: "함선 수",
+          ringPeriodSeconds: "거주 고리 회전 주기",
           sceneSeconds: "장면 경과 시간",
         };
         var names = {
@@ -1609,30 +1624,35 @@ body[data-return-base] .topbar {
           "TRANSPORT / SUPPLY": "로버 운송 · 탐사 지원",
           "HABITATION / CONTINUOUS LOAD": "장기 항해 · 거주 설비 운용",
           landing: "착륙",
-          deploy: "출입 경사로 전개",
+          deploy: "탐사선 경사로 전개 중",
           egress: "로버 지상 이동",
           survey: "지표 탐사",
-          return: "로버 귀환",
-          align: "출입구 정렬",
-          dock: "로버 수납실 진입",
-          stow: "로버 수납·고정",
+          return: "자동 관측 · 탐사선 복귀",
+          align: "격납실 입구 정렬",
+          dock: "로버 격납실 진입",
+          stow: "로버 격납 및 고정",
           uplink: "함대에 자료 송신",
           decision: "정착 조건 검토",
           complete: "임무 완료",
           "surface standby": "지상 대기",
           idle: "대기",
-          returning: "로버 귀환",
-          lowering: "출입 경사로 전개",
-          approach: "로버 수납실 진입",
+          returning: "로버 복귀",
+          lowering: "탐사선 경사로 전개 중",
+          dust: "센서창과 방열 루버 청소 중",
+          approach: "로버, 탐사선에 접근 중",
+          turn: "격납실 턴테이블 · 로버 180° 회전",
           secure: "로버 고정",
-          closing: "출입문 폐쇄",
-          docked: "로버 수납 완료",
-          "compress-out": "귀환 전환",
-          "compress-in": "기체 재구성",
-          "ring-passage": "환형 이주선 근접 통과",
-          "ring-rear": "환형 이주선 후면",
-          "escort-closeup": "함대 정면",
-          "spine-flank": "TR-X04 측면 · 이주 편대",
+          closing: "격납실 문 닫는 중",
+          docked: "로버 격납 완료",
+          "compress-out": "로버 복귀 시작",
+          "compress-in": "로버가 격납실 앞에 도착",
+          arrival: "이주선 함대 접근",
+          hull: "수송 모선 TR-X01 선체",
+          "lead-underpass": "수송 모선 TR-X01 하부 통과",
+          "ring-passage": "환형 이주선 TR-X06 근접 통과",
+          "ring-rear": "환형 이주선 TR-X06 후면",
+          "escort-closeup": "이주선 함대 정면",
+          "spine-flank": "거주 모듈 수송선 TR-X04 측면",
           "opening-underpass": "선체 하부 통과",
         };
         function vehicleValue(key, value) {
@@ -1690,10 +1710,10 @@ body[data-return-base] .topbar {
             body: "candidate",
             planet: "PLANET 04",
             world: "CANDIDATE BASIN",
-            label: "WATER · H · O / HYDRATED MINERALS",
-            ko: "물 — 수화광물 H · O",
+            label: "POTENTIAL WATER SOURCE · HYDRATED MINERALS",
+            ko: "물 공급원 후보 · 수화광물",
             elements: ["H", "O"],
-            compounds: "수화광물 · 가열하면 물을 얻을 수 있음",
+            compounds: "수화광물 · 가열 시 수분 회수 가능성",
             x: -1320,
             z: 3280,
             radius: 8,
@@ -1712,10 +1732,10 @@ body[data-return-base] .topbar {
             body: "candidate",
             planet: "PLANET 04",
             world: "CANDIDATE BASIN",
-            label: "AIR · C · N / CARBONATE AND NITRATE",
-            ko: "대기 원료 — 탄산염·질산염 C · N",
+            label: "POTENTIAL SOURCES OF CARBON AND NITROGEN · CARBONATES AND NITRATES",
+            ko: "탄소·질소 공급원 후보 · 탄산염과 질산염",
             elements: ["C", "N"],
-            compounds: "탄산염 · 질산염 · 이산화탄소와 질소 공급원",
+            compounds: "탄산염과 질산염 · 이산화탄소와 질소 공급원 후보",
             x: -1410,
             z: 3300,
             radius: 8,
@@ -1734,10 +1754,10 @@ body[data-return-base] .topbar {
             body: "candidate",
             planet: "PLANET 04",
             world: "CANDIDATE BASIN",
-            label: "FOOD · P · S / PHOSPHATE AND SULFATE",
-            ko: "작물 양분 — 인산염·황산염 P · S",
+            label: "POTENTIAL CROP NUTRIENTS · PHOSPHATES AND SULFATES",
+            ko: "작물 양분 후보 · 인산염과 황산염",
             elements: ["P", "S"],
-            compounds: "인산염 · 황산염 · 비료 원료",
+            compounds: "인산염과 황산염 · 비료 원료 후보",
             x: -1450,
             z: 3220,
             radius: 8,
@@ -2481,8 +2501,12 @@ body[data-return-base] .topbar {
               const readVehicle = archiveImageReader("vehicles");
               for (const r of vehicles) {
                 const figure = el("figure");
-                const img = photograph(r, `${r.kind} · ${r.context}`);
-                figure.append(img, el("figcaption", `${r.status?.role || r.kind} · ${r.context}`));
+                const name = vehicleNames[r.kind] || r.kind;
+                const context = vehicleContexts[r.context] || r.context;
+                const role = r.status?.role ? vehicleValue("role", r.status.role) : "";
+                const label = [name, context, role].filter(Boolean).join(" · ");
+                const img = photograph(r, label);
+                figure.append(img, el("figcaption", label));
                 details.append(figure);
                 whenNearArchiveView(figure, () => showPhotograph(img, r, readVehicle));
               }
@@ -2565,7 +2589,7 @@ body[data-return-base] .topbar {
               const last = frames.at(-1);
               const regions = el(
                 "p",
-                "개입이 적은 경계 지역과 물 회수 설비 주변을 함께 기록합니다. 설비의 대기 상태는 고장이 아닙니다. 여기서 다루는 것은 밀폐된 거주 시설의 운전 조건이며, 행성 전체의 거주 가능성을 뜻하지 않습니다.",
+                "사람의 손이 덜 닿은 경계 지역과 물 회수 설비 주변을 함께 기록합니다. ‘설비 대기’는 가동을 기다리는 상태입니다. 이 기록은 밀폐된 거주 시설의 운전 조건을 보여 줍니다. 행성 전체에 사람이 살 수 있는지는 아직 알 수 없습니다.",
               );
               section.append(regions);
               const operation = last.resources?.operation;
@@ -2583,7 +2607,7 @@ body[data-return-base] .topbar {
                 detail.append(
                   el(
                     "p",
-                    "첫 번째 행성의 지형과 경사, 두 번째 행성의 수화광물 신호, 세 번째 행성의 암반 균열을 비교했습니다. 네 번째 행성에서 정착 예정지의 좌표를 함대에 송신했습니다. 화물 착륙 플랫폼이 거주 모듈을 내려놓으면 TR-Q2가 전력을 공급하고 TR-Q3가 설비를 연결합니다. 거주 모듈의 기밀과 생명유지 장치를 확인한 뒤에 유인 착륙선 H-01이 첫 정착 인원을 데려옵니다. 이 작품에서는 앞선 관측 기록을 바탕으로 설비의 운전 조건을 정합니다.",
+                    "이번 여정에서 확보한 지표 자료를 바탕으로 설비 운전 조건을 정했습니다. 네 번째 행성에 거주 모듈을 설치하면 전력 중계기 TR-Q2가 전력을 공급하고 설비 연결기 TR-Q3가 각 설비를 연결합니다. 기밀과 환기 상태를 점검한 뒤 물 회수 설비를 시험합니다. 설비가 안정적으로 작동하면 유인 착륙선 H-01이 첫 정착 대원을 태우고 내려옵니다.",
                   ),
                 );
                 detail.append(
@@ -2818,10 +2842,10 @@ body[data-return-base] .topbar {
               body: "candidate",
               planet: "PLANET 04",
               world: "CANDIDATE BASIN",
-              label: "WATER · H · O / HYDRATED MINERALS",
-              ko: "물 — 수화광물 H · O",
+              label: "POTENTIAL WATER SOURCE · HYDRATED MINERALS",
+              ko: "물 공급원 후보 · 수화광물",
               elements: ["H", "O"],
-              compounds: "수화광물 · 가열하면 물을 얻을 수 있음",
+              compounds: "수화광물 · 가열 시 수분 회수 가능성",
               x: -1320,
               z: 3280,
               radius: 8,
@@ -2840,10 +2864,10 @@ body[data-return-base] .topbar {
               body: "candidate",
               planet: "PLANET 04",
               world: "CANDIDATE BASIN",
-              label: "AIR · C · N / CARBONATE AND NITRATE",
-              ko: "대기 원료 — 탄산염·질산염 C · N",
+              label: "POTENTIAL SOURCES OF CARBON AND NITROGEN · CARBONATES AND NITRATES",
+              ko: "탄소·질소 공급원 후보 · 탄산염과 질산염",
               elements: ["C", "N"],
-              compounds: "탄산염 · 질산염 · 이산화탄소와 질소 공급원",
+              compounds: "탄산염과 질산염 · 이산화탄소와 질소 공급원 후보",
               x: -1410,
               z: 3300,
               radius: 8,
@@ -2862,10 +2886,10 @@ body[data-return-base] .topbar {
               body: "candidate",
               planet: "PLANET 04",
               world: "CANDIDATE BASIN",
-              label: "FOOD · P · S / PHOSPHATE AND SULFATE",
-              ko: "작물 양분 — 인산염·황산염 P · S",
+              label: "POTENTIAL CROP NUTRIENTS · PHOSPHATES AND SULFATES",
+              ko: "작물 양분 후보 · 인산염과 황산염",
               elements: ["P", "S"],
-              compounds: "인산염 · 황산염 · 비료 원료",
+              compounds: "인산염과 황산염 · 비료 원료 후보",
               x: -1450,
               z: 3220,
               radius: 8,
@@ -4413,7 +4437,7 @@ body[data-return-base] .topbar {
           for (const [id, entry] of new Map([...storedRecords, ...registered])) {
             const record = storedRecords.get(id);
             const fallback = fallbackById.get(id);
-            const historical = /^P(?:02-00[27]|03-00[245])-LEGACY$/.test(id);
+            const historical = /^P(?:02-00[27]|03-00[245]|04-00[123])-LEGACY$/.test(id);
             const legacy = historical || /^P01-0(?:0[1-9]|1[0-2])$/.test(id);
             if (
               !fallback &&
@@ -4421,13 +4445,25 @@ body[data-return-base] .topbar {
             )
               continue;
             const station = registered.get(id) || record;
+            // Only apply the new resource wording to matching observations. Older
+            // surveys reused P04 IDs for other locations. Never relabel those photos.
+            const elements = record?.data?.elements;
+            const earlierSite =
+              fallback?.body === "candidate" &&
+              record &&
+              !(Array.isArray(elements) && fallback.elements.every((el) => elements.includes(el)));
+            const observation = earlierSite ? record : fallback;
             storedStations.push({
               ...fallback,
               ...station,
-              body: fallback?.body ?? station.body,
-              planet: fallback?.planet ?? station.planet,
-              world: fallback?.world ?? station.world,
-              label: archiveEnglish(station.label, fallback?.label ?? "HISTORICAL SURVEY SITE"),
+              body: observation?.body ?? station.body,
+              planet: observation?.planet ?? station.planet,
+              world: observation?.world ?? station.world,
+              x: earlierSite ? record.x : station.x,
+              z: earlierSite ? record.z : station.z,
+              label: fallback?.body === "candidate"
+                ? observation.label
+                : archiveEnglish(station.label, fallback?.label ?? "HISTORICAL SURVEY SITE"),
               order:
                 fallback?.order ?? (historical ? 10 + station.order : 2 + Number(id.slice(-3))),
             });
@@ -4455,18 +4491,13 @@ body[data-return-base] .topbar {
           vehicleSection.className = "vehicle-archive";
           vehicleSection.id = "vehicle-history";
           vehicleSection.setAttribute("aria-label", "기체 운용 기록");
-          const names2 = {
-            surveyor: "PLANETARY PROBE · 행성 탐사선",
-            rover: "ROVER · 로버",
-            fleet: "MIGRATION FLEET · 이주선 함대",
-          };
           vehicleSection.innerHTML =
-            `<h2>VEHICLE LOG · 기체 운용 기록</h2><p>작품 실행 중 자동으로 선택해 저장한 화면과 당시 기체의 상태</p>` +
+            `<h2>VEHICLE LOG · 기체 운용 기록</h2><p>작품에서 자동으로 저장한 장면과 촬영 당시의 기체 상태</p>` +
             (vehicles.length
               ? vehicles
                   .map(
                     (r) =>
-                      `<details><summary>${escape(names2[r.kind])} / ${escape(vehicleContexts[r.context] || r.context)} / ${r.seconds.toFixed(1)}초</summary><img loading="lazy" src="${escape(r.image)}" alt="${escape(names2[r.kind])} 실제 장면 기록"><dl>${Object.entries(
+                      `<details><summary>${escape(vehicleNames[r.kind])} / ${escape(vehicleContexts[r.context] || r.context)} / ${r.seconds.toFixed(1)}초</summary><img loading="lazy" src="${escape(r.image)}" alt="${escape(vehicleNames[r.kind])} 실제 장면 기록"><dl>${Object.entries(
                         r.status,
                       )
                         .map(
@@ -4666,7 +4697,13 @@ body[data-return-base] .topbar {
                               ? "frame recorded"
                               : "data recorded, image unavailable"
                             : "frame not captured";
-                  return `<button class="record" type="button" data-id="${escape(station.id)}" data-role="${role}" aria-label="${escape(`${number2} ${station.planet} ${station.label} ${coord(station)} ${spoken}`)}" aria-pressed="false"><span class="record-number">${number2}</span><span class="record-planet">${escape(station.planet)}</span><span class="record-label">${escape(station.label)}</span><span class="status ${role}">${status}</span></button>`;
+                  // Keep the list legible in the narrow site column. The full
+                  // finding remains available in the preview, accessible name and export.
+                  const site = station.body === "candidate" &&
+                    station.label === fallbackById.get(station.id)?.label
+                    ? station.label.split(" · ").pop()
+                    : station.label;
+                  return `<button class="record" type="button" data-id="${escape(station.id)}" data-role="${role}" aria-label="${escape(`${number2} ${station.planet} ${station.label} ${coord(station)} ${spoken}`)}" aria-pressed="false"><span class="record-number">${number2}</span><span class="record-planet">${escape(station.planet)}</span><span class="record-label">${escape(site)}</span><span class="status ${role}">${status}</span></button>`;
                 })
                 .join("") || `<p class="empty-ledger">NO COORDINATE RECORDS</p>`;
             recordNodes = new Map(
@@ -4691,8 +4728,9 @@ body[data-return-base] .topbar {
               });
             }
             count.textContent = `${String(records.length).padStart(2, "0")} / ${String(stations.length).padStart(2, "0")} OBSERVATIONS RECORDED`;
+            const imageCount = records.filter((r) => archiveImage(r.image)).length;
             document.getElementById("fa-footer").textContent = records.length
-              ? `${records.length} records / ${records.filter((r) => archiveImage(r.image)).length} images retained for this session.${source.transmission?.status === "received" ? " · DATA RECEIVED BY FLEET" : ""}`
+              ? `${records.length} ${records.length === 1 ? "record" : "records"} / ${imageCount} ${imageCount === 1 ? "image" : "images"} saved for this session.${source.transmission?.status === "received" ? " The fleet has received the data." : ""}`
               : "No field observations in this session.";
             if (selected) select(selected, recordNodes.get(selected.id));
             else clearPreview();

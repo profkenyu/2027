@@ -2,6 +2,7 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
+    <script defer src="assets/runtime/journey-audio-bc447fcf5a546d8d.js"></script>
     <script src="venue.js"></script><script src="site-ui.js" defer></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#030507" />
@@ -281,6 +282,25 @@ html body footer nav:is(.series-nav, .series) {
 body[data-return-base] .topbar {
   padding-inline: max(var(--pad), calc((100% - 1320px) / 2 + var(--pad)));
 }
+/* Keep the skip action and both navigation labels inside narrow screens. */
+@media (max-width: 660px) {
+  body footer { flex-direction: column-reverse; gap: 2px; }
+  html body footer nav:has(#vehicle-preview-link) {
+    width: 100%; flex-wrap: wrap; justify-content: center; column-gap: 10px;
+  }
+  html body footer nav:has(#vehicle-preview-link) :is(a, #passage-skip):not([hidden]) {
+    font-size: 11px; letter-spacing: .025em;
+  }
+  body footer #sound { width: 40px; padding-inline: 6px; }
+}
+@media (max-width: 360px) {
+  body footer #passage-skip:not([hidden]) { flex-basis: 100%; }
+}
+@media (max-height: 420px) {
+  body footer { bottom: max(2px, env(safe-area-inset-bottom)); }
+  body footer #credit { display: none; }
+  body footer nav { margin-left: auto; }
+}
 </style>
 </head>
   <body data-passage="2">
@@ -305,12 +325,12 @@ body[data-return-base] .topbar {
           id="vehicle-preview-link"
           href="preview.html?from=space-02.html"
           aria-label="행성 운용체와 이주선 함대 도감 보기"
-          >PREVIEW</a
-        ><a id="return" href="index.html">RETURN</a>
+          >VEHICLE GUIDE</a
+        ><a id="return" href="index.html">BACK TO START</a>
       </nav>
     </footer>
 
-    <script type="application/json" id="transit-runtime" data-src="assets/transit-runtime/runtime-4b25e67f1025d1ac.js"></script>
+    <script type="application/json" id="transit-runtime" data-src="assets/transit-runtime/runtime-d5dceccfb8b8971e.js"></script>
     <script id="passage-entry">(() => {
   // exhibition-source/engine/core/planet-state.js
   var TRANSFER_KEY = "beyond-known:transfer:v1";
@@ -510,7 +530,6 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     NoColorSpace,
     SRGBColorSpace,
     MathUtils,
-    Quaternion,
     Vector3,
     Matrix3,
     Matrix4,
@@ -866,6 +885,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     }
   };
   function installJourneyControls(audio2, button) {
+    if (window.TIJourneyAudio?.manual) return window.TIJourneyAudio.bindButton(audio2, button);
     let chosen = () => {
       try {
         return sessionStorage.getItem("ti_audio_muted");
@@ -2288,54 +2308,6 @@ vHullPosition=position;`,
       }
     };
   }
-  const inspectionEye = new Vector3();
-  const inspectionFocus = new Vector3();
-  const recordedEye = new Vector3();
-  const recordedView = new Quaternion();
-  const finalDirection = new Vector3();
-
-  function framePassageTrace(camera, ship, seconds, passage) {
-    const ease = MathUtils.smootherstep;
-    const first = passage === 1;
-    const weight = first
-      ? ease(seconds, 3, 13) * (1 - ease(seconds, 17, 32))
-      : ease(seconds, 2, 13) * (1 - ease(seconds, 26, 43));
-    if (weight === 0) return;
-    recordedEye.copy(camera.position);
-    recordedView.copy(camera.quaternion);
-    const previousDistance = camera.position.distanceTo(camera.userData.focus);
-    if (first) {
-      // Look along one sill as the already-folded ramp passes. Local coordinates
-      // keep the actual hinge and both rover lanes in frame on desktop and mobile.
-      const progress = ease(seconds, 4, 26);
-      inspectionEye
-        .set(3.8 + 2.6 * progress, 3.45 - 1.9 * progress, -13.5 + 0.9 * progress)
-        .applyQuaternion(ship.quaternion)
-        .add(ship.position);
-      inspectionFocus.set(0.1, 2.45, -2.85).applyQuaternion(ship.quaternion).add(ship.position);
-    } else {
-      // Retain the original sweep around the keel; reduce viewing distance over
-      // its central span so the panel shadows can be compared with the fixed rim.
-      inspectionEye.copy(camera.position).sub(ship.position);
-      const progress = ease(seconds, 2, 32);
-      inspectionEye.setLength(18.5 + 4 * progress);
-      inspectionEye.y = -0.85 - 1.5 * (1 - progress);
-      inspectionEye.add(ship.position);
-      inspectionFocus.copy(ship.position);
-      inspectionFocus.y += 1.6;
-    }
-    const inspectDistance = inspectionEye.distanceTo(inspectionFocus);
-    camera.position.copy(inspectionEye);
-    camera.lookAt(inspectionFocus);
-    camera.quaternion.slerp(recordedView, 1 - weight);
-    camera.position.lerpVectors(recordedEye, inspectionEye, weight);
-    camera.getWorldDirection(finalDirection);
-    camera.userData.focus
-      .copy(camera.position)
-      .addScaledVector(finalDirection, MathUtils.lerp(previousDistance, inspectDistance, weight));
-    camera.updateMatrixWorld();
-  }
-
   // Packed survey geometry keeps the two end faces of each folded cassette
   // together. Identify them by their opposite winding and the formed edge,
   // so the coating stops at the actual joint, including on older model files.
@@ -2408,7 +2380,7 @@ vHullPosition=position;`,
   //     shared by inertia (T1 ~8,400 t m2, Q1 ~410 t m2) and mass (42 t / 18 t),
   //     so the lighter probe does most of the moving. Mode frequencies and
   //     damping are assumed. The observer keeps Q1's pre-contact frame.
-  // (B) Burns and the turnover are authored, time-compressed motion.
+  // (B) Cruise distances and engine timing are compressed for the shot.
   // (C) The violet plume is a reading aid: hot hydrogen is nearly invisible.
   // (C) At the artist's request the stack never rotates: no 180 degree turnover
   //     before arrival and no tilt at separation. A real stack would turn its
@@ -2417,10 +2389,17 @@ vHullPosition=position;`,
   // (C) At the artist's request the main engine stays lit for the whole cruise,
   //     easing to a low setting as the speed runs down, and shuts down at rest
   //     (stackThrust). A rear plume while slowing is a reading aid, not physics.
-  // The stack comes to rest, Q1 separates from TR-T1 (post 12 s, passages 1-2),
-  // then the page fades to black.
-  var STACK = Object.freeze({ cut: 32.4, resume: 0, post: 12, flight: 64, axisY: 3.6, face: 4.25 });
-  // Docking clock on page time T: contact, ring alignment and retraction, hooks.
+  // Trim the head of the docking film, never the physical capture or spring clock.
+  // T denotes uncut scene time. The page and the saved route use elapsed time t.
+  const DOCK_IN = 12.4;
+  const STACK = Object.freeze({
+    cut: 32.4, flight: 64, hold: 1.2, post: 14, axisY: 3.6, face: 4.25,
+  });
+  const STOP_AT = STACK.cut + STACK.flight;
+  const RELEASE_AT = STOP_AT + STACK.hold;
+  // Q1's share of translation for both capture and release (18 t vs 42 t).
+  const Q1_SHARE = 42 / (18 + 42);
+  // Docking clock on scene time T: contact, ring alignment and retraction, hooks.
   const STACK_DOCK = Object.freeze({
     pulses: [5.0, 10.5],
     contact: 16,
@@ -2429,13 +2408,13 @@ vHullPosition=position;`,
     hooks: 27.3,
   });
   // Time ellipsis after docking: push in on the latched joint, fade to black, and
-  // come back in the cruise: the flight clock resumes at f = STACK.resume.
+  // come back in the cruise. The cut is entirely under black.
   const STACK_FADE = Object.freeze({ out: 29.6, black: 31.4, back: 33.4, clear: 35.2 });
   function stackFlight(T) {
-    return T < STACK.cut ? 0 : Math.min(STACK.flight, STACK.resume + T - STACK.cut);
+    return MathUtils.clamp(T - STACK.cut, 0, STACK.flight);
   }
   function stackEpilogue(T) {
-    return Math.max(0, T - STACK.cut - (STACK.flight - STACK.resume));
+    return Math.max(0, T - RELEASE_AT);
   }
   function stackEllipsis(T) {
     return (
@@ -2445,9 +2424,6 @@ vHullPosition=position;`,
   }
   const STACK_PIVOT = new Vector3(0, 3.3, 9.7);
   const StackQuaternion = window.BTKTransitLibraries.Quaternion;
-  function stackTotal(passage) {
-    return STACK.cut + STACK.flight - STACK.resume + (passage === 3 ? 0 : STACK.post);
-  }
   // Free response of a damped oscillator from x0 with rate v0 (t from release).
   function stackDamped(t, x0, v0, hz, zeta) {
     if (t <= 0) return x0;
@@ -2997,12 +2973,13 @@ vHullPosition=position;`,
     };
     // Share of the relative motion taken by Q1: inertia about the ring for
     // rotation (T1 ~8,400 t m2, Q1 ~410 t m2), mass for translation (42 t / 18 t).
-    const SHARE = { turn: 0.95, shift: 0.7 };
+    const SHARE = { turn: 0.95, shift: Q1_SHARE };
     // After capture the pair drifts on at the common speed (momentum); T1's
     // forward jets null it 2.2 s later.
     const drift = SHARE.shift * approach.contactSpeed,
       nullAt = 2.2;
-    const rock = { active: false, pitch: 0, yaw: 0, roll: 0, x: 0, y: 0, z: 0 };
+    const noRock = { active: false, pitch: 0, yaw: 0, roll: 0, x: 0, y: 0, z: 0 };
+    const rock = { ...noRock };
     function docking(T) {
       // Relative pose of T1 to Q1 and the attenuator stroke. The soft ring first
       // conforms and holds the error (compliant), the bodies nod and bounce on
@@ -3033,13 +3010,13 @@ vHullPosition=position;`,
     const burn = (T, f) => stackThrust(T, f);
     let heat = 0,
       state = { gap: 0, docked: true, phase: "flight", speed: 0, rock };
-    function reactorHeat(T, f, e) {
+    function reactorHeat(T, f) {
       // Cold while docking; in the cruise the core glows for the whole burn,
       // then decay heat after the shutdown at rest.
       let floor;
       if (T < STACK.cut) floor = 0;
       else if (f < STACK.flight) floor = 1;
-      else floor = Math.exp(-e / 3.5);
+      else floor = Math.exp(-(T - STOP_AT) / 3.5);
       return Math.max(Math.sqrt(burn(T, f)), 0.22 * floor);
     }
     return {
@@ -3049,7 +3026,7 @@ vHullPosition=position;`,
       approachDistance: approach.d0,
       // Q1-local pose of the stage and its jets for page clock T.
       update(T, f, e) {
-        const gap = T < STACK.cut ? approach.gap(T) : 0;
+        let gap = T < STACK.cut ? approach.gap(T) : 0;
         const ringOut =
           T < STACK.cut ? 0.25 * (1 - ease(T, ...STACK_DOCK.retract)) : 0.25 * ease(e, 0.3, 1.3);
         let x = 0,
@@ -3084,12 +3061,13 @@ vHullPosition=position;`,
         } else if (e > 0) {
           // Springs push the stage off; a jet pulse then drops it below Q1's path.
           // Pure translation: the stage keeps its attitude.
-          z += 0.3 * Math.max(0, e - 0.8) - q1Separation(e);
+          gap = (1 - Q1_SHARE) * springTravel(e) - q1Separation(e);
+          z += gap;
           y -= stackRamp(e, 2.4, 0.8, 0.25);
         }
         group.position.set(x, y, z);
         group.rotation.set(pitch, yaw, roll);
-        heat = reactorHeat(T, f, e);
+        heat = reactorHeat(T, f);
         wall.material.uniforms.heat.value = heat;
         throat.material.uniforms.heat.value = heat;
         const thrust = burn(T, f);
@@ -3134,14 +3112,16 @@ vHullPosition=position;`,
               ? "ellipsis"
               : e > 0
                 ? "separation"
-                : thrust > 0
-                  ? "burn"
-                  : "flight";
+                : T >= STOP_AT
+                  ? "stopped"
+                  : thrust > 0
+                    ? "burn"
+                    : "flight";
         return state;
       },
       snapshot: () => ({
         ...state,
-        rock: { ...rock },
+        rock: { ...(rock.active ? rock : noRock) },
         heat,
         approachSpeed: approach.speed(0),
         approachDistance: approach.d0,
@@ -3155,8 +3135,7 @@ vHullPosition=position;`,
   // the whole cruise, the authored anchor's at f = 0, so the slow yaw of the
   // original flight clock (f 40-48) is not applied either.
   const stackYaw0 = btkTransitYaw(0);
-  const stackTurn = new StackQuaternion(),
-    stackAxisY = new Vector3(0, 1, 0);
+  const stackAxisY = new Vector3(0, 1, 0);
   const stackAttitude = new StackQuaternion()
     .setFromAxisAngle(new Vector3(1, 0, 0), 0.045)
     .multiply(new StackQuaternion().setFromAxisAngle(stackAxisY, stackYaw0))
@@ -3165,10 +3144,16 @@ vHullPosition=position;`,
   function stackTurnover(f) {
     return 0;
   }
+  // Model the release as a short spring impulse. The chosen relative speed
+  // is illustrative. Equal and opposite impulses keep the mass centre still
+  // until the first jet pulse, with no change in attitude.
+  function springTravel(e) {
+    return stackRamp(e, 0.6, 0.4, 0.8);
+  }
   // Q1 drifts off the stage after separation and opens the gap with its own
   // canted aft outlets (e 5.5-8.0 s, 1.2 m/s).
   function q1Separation(e) {
-    const drift = 0.12 * Math.max(0, e - 0.8);
+    const drift = Q1_SHARE * springTravel(e);
     return -(drift + stackRamp(e, 5.5, 2.5, 1.2));
   }
   function poseStack(anchor, q1, f, e) {
@@ -3183,11 +3168,8 @@ vHullPosition=position;`,
   // Prologue and epilogue observers, in Q1 coordinates, blended into the
   // authored flight camera so every original shot keeps its framing.
   const stackEye = new Vector3(),
-    stackAim = new Vector3(),
-    stackFlightEye = new Vector3();
-  const stackFlightView = new StackQuaternion(),
-    stackView = new StackQuaternion(),
-    stackFocus = new Vector3();
+    stackAim = new Vector3();
+  const stackFocus = new Vector3();
   // The observer settles by the final metre so the slow closing reads on its
   // own; it is still through contact and capture, then pushes in on the joint.
   const STACK_VIEWS = {
@@ -3234,64 +3216,9 @@ vHullPosition=position;`,
       ],
     },
   };
-  // Cruise observers (2026-12-11). After the fade every change of camera speed
-  // or turn rate is a long C2 glide: speed and acceleration start and end at
-  // zero and the rate holds flat in between, so nothing suddenly quickens.
-  // P1 keeps its authored arc and glides into the separation view (f 30-66).
-  // P2 opens below the port side (keel and plume in view), then rises, drifts
-  // aft and out and turns ahead to a view that holds the stack and the destination
-  // together through the stop and the separation.
-  // P3 rides with the stack, showing the burn, then turns once, slowly, from the
-  // stack to the destination's limb (the turn itself is set by frameLimb).
-  function stackGlide(x, a, b, ramp) {
-    const r = Math.min(ramp, (b - a) / 2),
-      area = b - a - r;
-    const lift = (u) => u * u * u * u * (2.5 + u * (u - 3));
-    if (x <= a) return 0;
-    if (x >= b) return 1;
-    if (x < a + r) return (r * lift((x - a) / r)) / area;
-    if (x > b - r) return 1 - (r * lift((b - x) / r)) / area;
-    return (x - a - r / 2) / area;
-  }
-  const STACK_EXIT_GLIDE = [30, 66, 12];
-  // P2 port-side orbit, in the stack's rest frame: angle about the stack's long
-  // axis (atan2(x, z)), radius, height and aim, each with its own glide. It opens
-  // below the port side, looking up along the keel with the whole stack and its
-  // plume in view, rises, drifts aft and out, and turns ahead to a view behind the stack's port
-  // quarter where the stack and the destination share the frame (rest-frame
-  // planet bearing ~19.5 deg left of the axis) and Q1 is seen pulling away.
-  const STACK_KEEL = Object.freeze({
-    angle: [-1.0, -0.6, 6, 64, 18],
-    radius: [40, 52, 6, 64, 18],
-    height: [-14, 1.0, 6, 64, 18],
-    aim: [[0, 2, 19], [-22.4, -0.8, -6.6], 4, 66, 20],
-    // A portrait frame is too narrow for both; it keeps Q1 centred and lets the
-    // destination fill in behind as it grows.
-    portraitAim: [-3, 2, -4],
-  });
-  const STACK_CRUISE = {
-    3: [
-      [40, 14, 20],
-      [0, 3.3, 17],
-    ],
-  };
-  // P3: one turn from the riding view to the limb (frameLimb's weight).
-  const STACK_LIMB = [10, 58, 14];
-  function stackLimbWeight(f) {
-    return stackGlide(f, ...STACK_LIMB);
-  }
-  // P1 separation observer beside the stack, looking past it to the planet. It is
-  // fixed in the stack's rest frame (T1 stays, Q1 leaves the frame's centre).
-  const STACK_EXIT = {
-    1: [
-      [40, 10, 14],
-      [0, 2.6, -15],
-    ],
-  };
   const stackRest = new Matrix4(),
     stackRestAt = new Vector3(),
     stackUnit = new Vector3(1, 1, 1);
-  const stackKeelAim = new Vector3();
   function stackLook(camera, eye, aim, q1, portrait, frame = q1.matrixWorld) {
     if (portrait) eye.sub(aim).multiplyScalar(2).add(aim);
     eye.applyMatrix4(frame);
@@ -3301,89 +3228,46 @@ vHullPosition=position;`,
     camera.lookAt(aim);
     return eye.distanceTo(aim);
   }
-  function frameCruise(camera, q1, T, e, passage, portrait, flightFov) {
-    const x = T - STACK.cut;
-    // Rest frame: Q1's pose with its separation offset taken out.
+  function frameCruise(camera, q1, T, e, portrait, flightFov, progress) {
+    // Frame of the coupled pair, independent of either body's release displacement.
     stackRestAt.set(0, 0, e > 0 ? q1Separation(e) : 0).applyQuaternion(q1.quaternion);
     stackRest.compose(stackRestAt.negate().add(q1.position), q1.quaternion, stackUnit);
-    const wide =
-      (360 / Math.PI) *
-      Math.atan(Math.tan((46 * Math.PI) / 360) * Math.min(1, 1.9 / camera.aspect));
-    if (passage === 1) {
-      if (x <= STACK_EXIT_GLIDE[0]) return;
-      const weight = stackGlide(x, ...STACK_EXIT_GLIDE);
-      const view = STACK_EXIT[1];
-      stackEye.fromArray(view[0]);
-      stackAim.fromArray(view[1]);
-      if (portrait) stackEye.sub(stackAim).multiplyScalar(2).add(stackAim);
-      stackEye.applyMatrix4(stackRest).lerp(stackFlightEye, 1 - weight);
-      stackAim.applyMatrix4(stackRest).lerp(camera.userData.focus ?? q1.position, 1 - weight);
-      camera.position.copy(stackEye);
-      camera.up.set(0, 1, 0);
-      camera.lookAt(stackAim);
-      camera.fov = MathUtils.lerp(flightFov, portrait ? 66 : 40, weight);
-    } else if (passage === 2) {
-      const { angle, radius, height, aim, portraitAim } = STACK_KEEL;
-      const g = (k) => stackGlide(x, k[2], k[3], k[4]);
-      const theta = MathUtils.lerp(angle[0], angle[1], g(angle));
-      const r = MathUtils.lerp(radius[0], radius[1], g(radius));
-      stackEye.set(
-        Math.sin(theta) * r,
-        MathUtils.lerp(height[0], height[1], g(height)),
-        Math.cos(theta) * r,
-      );
-      const look = g(aim);
-      stackAim
-        .fromArray(aim[0])
-        .lerp(stackKeelAim.fromArray(portrait ? portraitAim : aim[1]), look);
-      stackLook(camera, stackEye, stackAim, q1, portrait, stackRest);
-      camera.fov = portrait ? 66 : wide;
-    } else {
-      const view = STACK_CRUISE[3];
-      stackEye.fromArray(view[0]);
-      stackAim.fromArray(view[1]);
-      stackLook(camera, stackEye, stackAim, q1, portrait, stackRest);
-      camera.fov = portrait ? 64 : 40;
-    }
+    // A low, offset tracking camera. It falls behind along the line of travel
+    // as Q1 passes it. Distance drives both the bearing and the height so the
+    // drift is present on the first visible frame and dies away with the ship.
+    const f = stackFlight(T);
+    const lead = stackArrivalDistance(Math.min(STACK.flight, f + 1.5)) - stackArrivalDistance(f);
+    const reveal = MathUtils.smootherstep(progress, 0.51, 1);
+    stackEye.set(-64, -27 + 28 * progress, -46 + 134 * progress);
+    stackAim.set(-10.8 * reveal, 3.3, 18 - 13.6 * reveal + 7.5 * lead);
+    stackLook(camera, stackEye, stackAim, q1, false, stackRest);
+    // Hold the horizontal field on phones, including the full release gap.
+    const halfField = Math.tan((26 * Math.PI) / 360) * 1.78;
+    camera.fov = (360 / Math.PI) * Math.atan(halfField / Math.min(2.1, camera.aspect));
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     (camera.userData.focus ??= new Vector3()).copy(stackAim);
   }
-  function frameStack(camera, q1, T, e, passage) {
+  function frameStack(camera, q1, T, e, passage, progress) {
     const portrait = camera.aspect < 1;
-    let weight = 0,
-      distance = 0;
-    stackFlightEye.copy(camera.position);
-    stackFlightView.copy(camera.quaternion);
-    const flightFov = camera.fov;
-    const flightDistance = camera.position.distanceTo(camera.userData.focus ?? q1.position);
-    if (T < STACK.cut) {
-      const view = STACK_VIEWS[passage];
-      const u = MathUtils.clamp(T / 15, 0, 1);
-      const k = 1 - (1 - u) ** 3;
-      stackEye.fromArray(view.from[0]).lerp(stackAim.fromArray(view.to[0]), k);
-      stackAim.fromArray(view.from[1]).lerp(stackFocus.fromArray(view.to[1]), k);
-      // After hard dock: a slow push in on the latched joint, still moving as
-      // the picture goes; the cut to the cruise happens in the black.
-      const p = MathUtils.smootherstep(T, 21.5, STACK_FADE.black);
-      stackEye.lerp(stackFocus.fromArray(view.joint[0]), p);
-      stackAim.lerp(stackFocus.fromArray(view.joint[1]), p);
-      distance = stackLook(camera, stackEye, stackAim, q1, portrait);
-      weight = 1;
-      camera.fov = portrait ? 66 - 8 * p : 44 - 9 * p;
-    } else return frameCruise(camera, q1, T, e, passage, portrait, flightFov);
-    const fov = camera.fov;
-    stackView.copy(camera.quaternion);
-    stackEye.copy(camera.position);
-    camera.quaternion.slerpQuaternions(stackFlightView, stackView, weight);
-    camera.position.lerpVectors(stackFlightEye, stackEye, weight);
-    camera.fov = MathUtils.lerp(flightFov, fov, weight);
+    if (T >= STACK.cut) {
+      return frameCruise(camera, q1, T, e, portrait, camera.fov, progress);
+    }
+    const view = STACK_VIEWS[passage];
+    const u = MathUtils.clamp(T / 15, 0, 1);
+    const k = 1 - (1 - u) ** 3;
+    stackEye.fromArray(view.from[0]).lerp(stackAim.fromArray(view.to[0]), k);
+    stackAim.fromArray(view.from[1]).lerp(stackFocus.fromArray(view.to[1]), k);
+    // After hard dock: a slow push in on the latched joint, still moving as
+    // the picture goes; the cut to the cruise happens in the black.
+    const p = MathUtils.smootherstep(T, 21.5, STACK_FADE.black);
+    stackEye.lerp(stackFocus.fromArray(view.joint[0]), p);
+    stackAim.lerp(stackFocus.fromArray(view.joint[1]), p);
+    stackLook(camera, stackEye, stackAim, q1, portrait);
+    camera.fov = portrait ? 66 - 8 * p : 44 - 9 * p;
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
-    camera.getWorldDirection(stackFocus);
-    (camera.userData.focus ??= new Vector3())
-      .copy(camera.position)
-      .addScaledVector(stackFocus, MathUtils.lerp(flightDistance, distance, weight));
+    (camera.userData.focus ??= new Vector3()).copy(stackAim);
   }
   // After capture Q1 swings about the docking ring (applied after framing, so
   // the observer does not swing with it).
@@ -3414,22 +3298,14 @@ vHullPosition=position;`,
     q1.quaternion.multiply(stackRockTurn);
     q1.updateMatrixWorld();
   }
-  // The departure planet is not depicted (C, at the artist's request). The one
-  // planet in the scene is the destination: absent while docking, then seen far
-  // ahead as a small disc that swells as the stack closes in.
-  // (A) Apparent size goes as 1/distance. (B) The distance is compressed: the
-  // remaining distance D (in units of the final one) falls at a constant coast
-  // rate, then over f 48-64 the closing speed runs down to rest by a smootherstep
-  // (C: the rear plume keeps burning, see stackThrust), so the visible expansion rate rises to
-  // ~0.09/s and settles to zero with no step. The
-  // authored ship motion is divided out, so only this law sets the planet's size.
-  // The page fades to black over its last seconds (after separation in P1/P2).
+  // Compressed arrival law. The integral of a smooth slowdown sets the
+  // remaining distance, the changing bearing and the engine cut together.
   const STACK_ARRIVAL = Object.freeze({
     coast: 0.2,
     slow: 0,
     brake: 48,
-    end: 64,
-    fade: [5.5, 0.4],
+    end: STACK.flight,
+    fade: [4.0, 0.4],
   });
   function stackArrivalDistance(f) {
     const { coast, slow, brake, end } = STACK_ARRIVAL,
@@ -3439,38 +3315,37 @@ vHullPosition=position;`,
     const u = MathUtils.clamp((f - brake) / span, 0, 1);
     return 1 + (along(1) - along(u)) * span + coast * Math.max(0, brake - f);
   }
+  const startDistance = stackArrivalDistance(0);
   // Main engine (C, at the artist's request): TR-T1 burns for the whole cruise
   // and shuts down as the stack comes to rest. It is lit under the black, so
   // the cruise opens with the engine running; full power while coasting, then
   // the setting follows the closing speed down to a low level (the plume stays
-  // visible) and is cut over the last 1.6 s before rest (f 64). A real stack
+  // visible) and is cut over the last 1.6 flight units before rest. A real stack
   // would coast, or turn its nozzle forward to brake: a rear-facing plume while
   // slowing is a reading aid for "under power until it stops", not physics.
-  const STACK_BURN = Object.freeze({ ignite: [0, 1.2], low: 0.5, cut: [62.4, 64] });
+  const STACK_BURN = Object.freeze({ ignite: [0, 1.2], low: 0.5, cut: [STACK.flight - 1.6, STACK.flight] });
+  function cruiseSpeed(f) {
+    return 1 - MathUtils.smootherstep(f, STACK_ARRIVAL.brake, STACK_ARRIVAL.end);
+  }
   function stackThrust(T, f) {
     if (T < STACK.cut || f >= STACK_BURN.cut[1]) return 0;
-    const { brake, end } = STACK_ARRIVAL,
-      { ignite, low, cut } = STACK_BURN;
-    const speed = 1 - MathUtils.smootherstep(f, brake, end);
+    const { ignite, low, cut } = STACK_BURN;
+    const speed = cruiseSpeed(f);
     return (
       MathUtils.smootherstep(f, ignite[0], ignite[1]) *
       (low + (1 - low) * speed) *
       (1 - MathUtils.smootherstep(f, cut[0], cut[1]))
     );
   }
-  function stackArrival(T, f, ratio) {
-    if (T < STACK.cut) return 0;
-    return ratio / stackArrivalDistance(f);
-  }
   function stackEndFade(T, total) {
     const [lead, hold] = STACK_ARRIVAL.fade;
     return MathUtils.smootherstep(T, total - lead, total - hold);
   }
-  function stackArrivalPlanet(voidScene, fill, T, f, shipZ, endZ) {
+  function stackArrivalPlanet(voidScene, fill, T, remaining, shipPosition, endPosition) {
     const { planet, atmosphere } = voidScene,
       c = planet.position;
-    const ratio = Math.hypot(c.x, c.y, c.z - shipZ) / Math.hypot(c.x, c.y, c.z - endZ);
-    const s = stackArrival(T, f, ratio);
+    const ratio = c.distanceTo(shipPosition) / c.distanceTo(endPosition);
+    const s = T < STACK.cut ? 0 : ratio / remaining;
     atmosphere.userData.shell ??= atmosphere.scale.x;
     fill.userData.base ??= fill.intensity;
     planet.visible = atmosphere.visible = s > 0;
@@ -3544,14 +3419,10 @@ vHullPosition=position;`,
     );
   }
   var DURATION = 64,
-    CUTS = [20, 40],
-    target = new Vector3(),
-    offset = new Vector3(),
     smooth = (a, b, t2) => {
       const x = MathUtils.clamp((t2 - a) / (b - a), 0, 1);
       return x * x * x * (x * (x * 6 - 15) + 10);
     },
-    travel = (a, b, t2) => MathUtils.clamp((t2 - a) / (b - a), 0, 1),
     integratedEase = (u) => u ** 4 * (2.5 + u * (-3 + u));
   function displacement(t2) {
     t2 = MathUtils.clamp(t2, 0, DURATION);
@@ -3559,10 +3430,6 @@ vHullPosition=position;`,
     if (t2 < 52) return 32 + 8 * (t2 - 8);
     const u = (t2 - 52) / 12;
     return 384 + 96 * (u - integratedEase(u));
-  }
-  function closingDistance(t2, passage2) {
-    const start = passage2 === 2 ? 44 : 40;
-    return (passage2 === 2 ? 900 : 1100) * smooth(start, DURATION, t2);
   }
   function shotAt(t2, passage2 = 1) {
     return passage2 === 2
@@ -3577,71 +3444,6 @@ vHullPosition=position;`,
           ? "structure"
           : "destination";
   }
-  function cruiseFov(aspect, t2, passage2) {
-    if (aspect < 1) return 66;
-    const narrow = passage2 === 3 ? 0 : smooth(passage2 === 2 ? 50 : 48, 62, t2);
-    const panoramicFov =
-      (360 / Math.PI) * Math.atan(Math.tan((46 * Math.PI) / 360) * Math.min(1, 1.9 / aspect));
-    return MathUtils.lerp(46, panoramicFov, narrow);
-  }
-  // One continuous tracking arc: gently accelerate, coast, then settle aft.
-  // Radius and height are independent C2 curves; neither the clock nor the
-  // look direction resets at the descriptive shot boundaries.
-  function trackingProgress(t2, duration, ramp = 0.16) {
-    const u = travel(0, duration, t2);
-    if (u < ramp) return (ramp * integratedEase(u / ramp)) / (1 - ramp);
-    if (u > 1 - ramp) return 1 - (ramp * integratedEase((1 - u) / ramp)) / (1 - ramp);
-    return (u - ramp * 0.5) / (1 - ramp);
-  }
-  function trackingPose(camera2, ship, t2, passage2 = 1) {
-    t2 = MathUtils.clamp(t2, 0, DURATION);
-    ship.position.set(0, 0, -displacement(t2) - closingDistance(t2, passage2));
-    ship.rotation.set(0.045, btkTransitYaw(t2), 0.06);
-    const portrait = camera2.aspect < 1;
-    const second = passage2 === 2;
-    const arc = trackingProgress(t2, second ? 52 : 50);
-    const approach = smooth(0, second ? 24 : 28, t2);
-    const release = smooth(second ? 24 : 28, DURATION, t2);
-    const startAngle = second
-      ? Math.atan2(portrait ? -36 : -30, -37)
-      : Math.atan2(portrait ? 38 : 58, -215);
-    const endAngle = second
-      ? Math.atan2(portrait ? -5 : -22, 122.5)
-      : Math.atan2(portrait ? 2.5 : 20, 96);
-    const angle = MathUtils.lerp(startAngle, endAngle, arc);
-    const startRadius = second ? 72 : Math.hypot(portrait ? 38 : 58, 215);
-    const nearRadius = second ? 48 : 52;
-    const endRadius = second
-      ? Math.hypot(portrait ? 5 : 22, 122.5)
-      : Math.hypot(portrait ? 2.5 : 20, 96);
-    const radius =
-      MathUtils.lerp(startRadius, nearRadius, approach) + (endRadius - nearRadius) * release;
-    const height = second ? -12 + 16 * approach + 17 * release : 21 - 14 * approach + 9 * release;
-    camera2.position
-      .copy(ship.position)
-      .add(offset.set(Math.sin(angle) * radius, height, Math.cos(angle) * radius));
-    // Allow a little lead room; hold the spacecraft steadily during the arc.
-    const framing = smooth(34, 60, t2);
-    target
-      .copy(ship.position)
-      .add(
-        offset.set(
-          second ? (portrait ? -3 : -9) * framing : (portrait ? 3 : 7) * framing,
-          3 + (second ? 0.5 : 1.5) * framing,
-          (second ? -20 : -18) * framing,
-        ),
-      );
-    camera2.up.set(0, 1, 0);
-    camera2.fov = cruiseFov(camera2.aspect, t2, passage2);
-    camera2.lookAt(target);
-    camera2.updateProjectionMatrix();
-    camera2.updateMatrixWorld();
-    (camera2.userData.focus ??= new Vector3()).copy(target);
-    return shotAt(t2, passage2);
-  }
-  function pose(camera2, ship, t2, passage2 = 1) {
-    return trackingPose(camera2, ship, t2, passage2);
-  }
   function spaceLensResponse(camera2, ship, t2) {
     const proximity = 1 - smooth(85, 220, camera2.position.distanceTo(ship.position));
     const brightHull = proximity * (1 - smooth(52, 62, t2));
@@ -3649,12 +3451,6 @@ vHullPosition=position;`,
       stars: 0.9 * (1 - 0.4 * brightHull),
       exposure: 1.05 - 0.12 * brightHull,
     };
-  }
-  // Small bank through coasting: genuine panel shadows change relative to both
-  // fixed horizons. Restore the recorded attitude by terminal approach.
-  function coastBank(seconds) {
-    const drift = MathUtils.smootherstep(seconds, 2, 38);
-    return 0.078 * drift * (1 - MathUtils.smootherstep(seconds, 43, 60));
   }
   function createVoid(scene2, tier2, passage2 = 1) {
     let stars = new Group(),
@@ -4243,11 +4039,14 @@ vHullPosition=position;`,
       distance = 0,
       envelope = 1;
     const migration = phase === "migration";
+    const mobileGate =
+      window.TIJourneyAudio?.manual === true ? window.TIJourneyAudio.createGate() : null;
     const smooth = (a, b, value) => {
       const p = Math.max(0, Math.min(1, (value - a) / (b - a)));
       return p * p * (3 - 2 * p);
     };
     const preference = (muted) => {
+      if (mobileGate) return;
       try {
         sessionStorage.setItem("ti_audio_muted", muted ? "1" : "0");
       } catch {}
@@ -4315,7 +4114,8 @@ vHullPosition=position;`,
       seconds = Math.max(0, Math.min(duration, time));
       distance = range;
       envelope = Math.max(0, Math.min(1, level));
-      if (!graph) return;
+      // Keep the scene clock current while the mobile audio graph sleeps.
+      if (!graph || (mobileGate && (!enabled || paused))) return;
       const now = context.currentTime;
       const set = (param, value, decay = 0.08) => param.setTargetAtTime(value, now, decay);
       const coast = migration ? 0 : smooth(8, 14, seconds) * (1 - smooth(48, 54, seconds));
@@ -4327,6 +4127,7 @@ vHullPosition=position;`,
     }
     async function enable() {
       if (disposed) return false;
+      mobileGate?.cancel();
       enabled = true;
       preference(false);
       try {
@@ -4359,12 +4160,17 @@ vHullPosition=position;`,
       mute() {
         enabled = false;
         preference(true);
-        update(seconds, distance, envelope);
+        if (mobileGate && graph) {
+          graph.master.gain.setTargetAtTime(0, context.currentTime, 0.03);
+          mobileGate.mute(context, 300);
+        } else update(seconds, distance, envelope);
         notify();
       },
       pause() {
         paused = true;
-        update(seconds, distance, envelope);
+        mobileGate?.cancel();
+        if (mobileGate && graph) graph.master.gain.setValueAtTime(0, context.currentTime);
+        else update(seconds, distance, envelope);
         context?.suspend().catch(() => {});
         notify();
       },
@@ -4380,6 +4186,7 @@ vHullPosition=position;`,
       },
       dispose() {
         disposed = true;
+        mobileGate?.cancel();
         graph?.sources.forEach((source) => source.stop());
         if (context) {
           context.onstatechange = null;
@@ -4514,18 +4321,6 @@ vHullPosition=position;`,
     (x = Math.max(0, Math.min(1, x))),
     Math.max(0, Math.min(1, x * x * x * (x * (x * 6 - 15) + 10)))
   );
-  function passageEdit(t2, cuts2) {
-    let enter = 1 - easeEdit((t2 - 0.12) / 1.65),
-      exit = easeEdit((t2 - 62) / 1.75);
-    return {
-      veil: Math.max(enter, exit),
-      audio:
-        easeEdit(t2 / 3) *
-        (1 - easeEdit((t2 - 60) / 3.6)) *
-        (1 - easeEdit((t2 - 32) / 2) + easeEdit((t2 - 42) / 2)),
-      thrust: 1 - easeEdit((t2 - 8) / 4) + easeEdit((t2 - 48) / 4),
-    };
-  }
   var clamp5 = (x, a, b) => Math.max(a, Math.min(b, x)),
     defaults = {
       terra: { temperature: 246, radiation: 0.32 },
@@ -4581,7 +4376,6 @@ vHullPosition=position;`,
     passage = route.passage,
     source = route.source,
     arrive = route.arrive,
-    cuts = passage === 2 ? [26, 44] : CUTS,
     tier = performanceTier(params),
     quality = {
       high: { dpr: 1.65, shadow: 1024 }, // 12-11: was 2048
@@ -4613,8 +4407,9 @@ vHullPosition=position;`,
     keyLight,
     fillLight,
     recovery,
-    TOTAL = stackTotal(passage),
+    TOTAL = RELEASE_AT + STACK.post - DOCK_IN,
     anchor = new Group(),
+    flightEnd = new Vector3(0, 0, -displacement(DURATION)),
     stage,
     shadowHalf = 0,
     t = test
@@ -4653,31 +4448,31 @@ vHullPosition=position;`,
     Object.assign(keyLight.shadow.camera, { left: -half, right: half, top: half, bottom: -half });
     keyLight.shadow.camera.updateProjectionMatrix();
   }
-  function stackVeil(T) {
-    const enter = 1 - easeEdit((T - 0.12) / 1.65);
-    return Math.max(enter, stackEllipsis(T), stackEndFade(T, TOTAL));
+  function stackVeil(t) {
+    const enter = 1 - easeEdit((t - 0.12) / 1.65);
+    return Math.max(enter, stackEllipsis(t + DOCK_IN), stackEndFade(t, TOTAL));
+  }
+  function passageShot(t) {
+    const T = t + DOCK_IN;
+    if (T < STACK.cut) return "docking";
+    if (T < STOP_AT) return shotAt(stackFlight(T), passage);
+    return T < RELEASE_AT ? "stopped" : "separation";
   }
   function render(seconds) {
     t = MathUtils.clamp(seconds, 0, TOTAL);
-    const f = stackFlight(t, passage);
-    const e = stackEpilogue(t, passage);
-    // The authored flight moves an anchor; the docked stack turns over
-    // about its centre of mass inside that frame.
-    pose(camera, anchor, f, passage);
-    passage === 2 && (anchor.rotation.z += coastBank(f));
-    framePassageTrace(camera, anchor, f, passage);
+    const T = t + DOCK_IN;
+    const f = stackFlight(T);
+    const e = stackEpilogue(T);
+    const remaining = stackArrivalDistance(f);
+    const progress = (startDistance - remaining) / (startDistance - 1);
+    // Traverse the fixed stack axis. The stop point stays in world space.
+    anchor.position.set(0, 0, 40 * (remaining - 1))
+      .applyQuaternion(stackAttitude).add(flightEnd);
     poseStack(anchor, surveyor.group, f, e);
-    const docking = stage.update(t, f, e);
-    frameStack(camera, surveyor.group, t, e, passage);
+    const docking = stage.update(T, f, e);
+    frameStack(camera, surveyor.group, T, e, passage, progress);
     rockStack(surveyor.group, docking);
-    stackArrivalPlanet(
-      voidScene,
-      fillLight,
-      t,
-      f,
-      anchor.position.z,
-      -displacement(DURATION) - closingDistance(DURATION, passage),
-    );
+    stackArrivalPlanet(voidScene, fillLight, T, remaining, anchor.position, flightEnd);
     surveyor.update(f, response, e > 0 ? e : -1);
     const centre = stackShadowCentre(surveyor.group, docking.gap);
     fitStackShadow(docking.gap);
@@ -4695,7 +4490,7 @@ vHullPosition=position;`,
       audio.update(
         f,
         undefined,
-        cabinCoastGain(f) * (1 - stackEllipsis(t)) * (1 - stackEndFade(t, TOTAL)),
+        cabinCoastGain(f) * (1 - stackEllipsis(T)) * (1 - stackEndFade(t, TOTAL)),
       ),
       shadowBudget.update(f, shotAt(f, passage)),
       renderer.render(scene, camera));
@@ -4967,11 +4762,14 @@ vHullPosition=position;`,
             passage,
             seconds: t,
             duration: TOTAL,
-            flight: stackFlight(t, passage),
+            cruiseAt: STACK.cut - DOCK_IN,
+            fadeAt: TOTAL - STACK_ARRIVAL.fade[0],
+            flight: stackFlight(t + DOCK_IN),
+            cruiseSpeedFraction: t + DOCK_IN < STACK.cut ? 0 : cruiseSpeed(stackFlight(t + DOCK_IN)),
             phase: stage.snapshot().phase,
             stack: stage.snapshot(),
-            turnover: stackTurnover(stackFlight(t, passage)),
-            shot: shotAt(stackFlight(t, passage), passage),
+            turnover: stackTurnover(stackFlight(t + DOCK_IN)),
+            shot: passageShot(t),
             tier,
             modelLoad: modelAsset.info,
             performance: pacer.snapshot(),
@@ -4988,7 +4786,12 @@ vHullPosition=position;`,
             position: surveyor.group.position.toArray(),
             cameraPosition: camera.position.toArray(),
             cameraFov: camera.fov,
-            lensResponse: spaceLensResponse(camera, surveyor.group, stackFlight(t, passage)),
+            observationHold: {
+              start: STOP_AT - DOCK_IN,
+              end: RELEASE_AT - DOCK_IN,
+              duration: STACK.hold,
+            },
+            lensResponse: spaceLensResponse(camera, surveyor.group, stackFlight(t + DOCK_IN)),
             cameraFocus: camera.userData.focus.toArray(),
           }),
           ...(test ? { seek: render, arrive } : {}),

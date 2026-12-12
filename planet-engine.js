@@ -52398,7 +52398,7 @@ var<${access}> ${name} : ${structName};`;
             '<small>TR-Q1 → MIGRATION FLEET</small><b></b><span></span><i><em></em></i><small class="uplink-detail"></small>'));
         let style = document.createElement("style");
         ((style.textContent =
-          "body.ti-fleet-return #fh-cap-line{opacity:1!important}#ti-fleet-uplink{position:fixed;z-index:22;top:max(90px,14vh);right:5vw;width:min(270px,80vw);color:#b4c7ca;pointer-events:none;font:10px/1.8 monospace;letter-spacing:.08em}#ti-fleet-uplink[hidden]{display:none}#ti-fleet-uplink b,#ti-fleet-uplink span,#ti-fleet-uplink small{display:block}#ti-fleet-uplink b{font-weight:400;font-size:12px;margin:10px 0 2px}#ti-fleet-uplink i{display:block;height:1px;background:#354448;margin:12px 0}#ti-fleet-uplink em{display:block;height:1px;background:#b4c7ca;transform-origin:left}"),
+          "#ti-fleet-uplink{position:fixed;z-index:22;top:max(90px,14vh);right:5vw;width:min(270px,80vw);color:#b4c7ca;pointer-events:none;font:10px/1.8 monospace;letter-spacing:.08em}#ti-fleet-uplink[hidden]{display:none}#ti-fleet-uplink b,#ti-fleet-uplink span,#ti-fleet-uplink small{display:block}#ti-fleet-uplink b{font-weight:400;font-size:12px;margin:10px 0 2px}#ti-fleet-uplink i{display:block;height:1px;background:#354448;margin:12px 0}#ti-fleet-uplink em{display:block;height:1px;background:#b4c7ca;transform-origin:left}"),
           document.head.append(style),
           document.body.append(this.panel),
           (this.phaseLabel = this.panel.querySelector("b")),
@@ -60439,7 +60439,7 @@ body.tx-active #fh-keys {
         let keys = document.createElement("div");
         ((keys.id = "fh-keys"),
           (keys.innerHTML =
-            '<span class="mode">MANUAL</span><b>WASD / ARROWS</b> DRIVE · <b>C</b> CAMERA<br><span class="mode">AUTO</span><b>SPACE</b> RETURN · <b>H</b> ENGINEERING · <b>M</b> SOUND'),
+            '<span class="mode">MANUAL</span><b>WASD / ARROWS</b> DRIVE · <b>C</b> CAMERA<br><b>SPACE</b> RESUME AUTO · <b>=</b> END SURVEY · <b>H</b> DATA · <b>M</b> SOUND'),
           document.body.appendChild(keys));
         let wakeKeys = () => {
           (keys.classList.add("awake"),
@@ -60566,8 +60566,9 @@ body.tx-active #fh-keys {
     ui-monospace,
     monospace;
   opacity: 0;
-  transition: opacity 1.9s cubic-bezier(.4, 0, .2, 1);
-  max-width: min(74vw, 720px);
+  transition: opacity 0.85s cubic-bezier(.4, 0, .2, 1);
+  width: min(74vw, 720px);
+  text-wrap: balance;
 }
 #fh-cap-line.on {
   opacity: 1;
@@ -60590,10 +60591,10 @@ body.tx-active #fh-keys {
   display: block;
   margin-top: 9px;
   font-size: 10px;
-  letter-spacing: .20em;
-  line-height: 1.8;
-  color: #6d737b;
-  text-transform: uppercase;
+  letter-spacing: .12em;
+  line-height: 1.65;
+  color: #8b959e;
+  text-transform: none;
 }
 #fh-cap-line.amber .ko,
 #fh-cap-line.amber .en {
@@ -60610,7 +60611,7 @@ body.tx-active #fh-keys {
 @media (max-width: 760px) {
   #fh-cap-line {
     bottom: calc(var(--frame-bottom) + 94px);
-    max-width: 84vw;
+    width: 84vw;
   }
   #fh-cap-line .ko {
     font-size: 12px;
@@ -60659,7 +60660,7 @@ body.tx-active #fh-keys {
       }
       show(line, now2) {
         (this.el.classList.toggle("amber", line.tone === "amber"),
-          (this.el.innerHTML = `<span class="ko">${line.ko}</span><span class="en">${line.en}</span><span class="bar"></span>`),
+          (this.el.innerHTML = `<span class="ko" lang="ko">${line.ko}</span><span class="en" lang="en">${line.en}</span><span class="bar"></span>`),
           this.el.classList.add("on"),
           (this.hideAt = now2 + 9200));
       }
@@ -60725,8 +60726,11 @@ body.tx-active #fh-keys {
   var Ambient = class {
     constructor() {
       this.ctx = null;
+      this.manual = window.TIJourneyAudio?.manual === true;
+      this.gate = this.manual ? window.TIJourneyAudio.createGate() : null;
+      this.cues = new Set();
       try {
-        this.muted = sessionStorage.getItem("ti_audio_muted") === "1";
+        this.muted = this.manual || sessionStorage.getItem("ti_audio_muted") === "1";
       } catch {
         this.muted = !1;
       }
@@ -60743,28 +60747,31 @@ body.tx-active #fh-keys {
         (this.audioSessionType = "default"),
         (this.control = null),
         (this.silenceUntil = 0),
-        (this.voyageActive = !1),
-        addEventListener(
-          "pointerup",
-          (e) => {
-            this.started &&
-              this.needsGesture &&
-              !this.muted &&
-              !this.control?.contains(e.target) &&
-              this.activateFromGesture();
-          },
-          { passive: !0 },
-        ),
-        addEventListener("keydown", (e) => {
-          e.code === "KeyM"
-            ? this.handleSoundGesture()
-            : this.started && this.needsGesture && !this.muted && this.activateFromGesture();
-        }));
+        (this.voyageActive = !1));
+      // On touch devices the native sound button is the only audio gesture.
+      if (this.manual) return;
+      addEventListener(
+        "pointerup",
+        (e) => {
+          this.started &&
+            this.needsGesture &&
+            !this.muted &&
+            !this.control?.contains(e.target) &&
+            this.activateFromGesture();
+        },
+        { passive: !0 },
+      );
+      addEventListener("keydown", (e) => {
+        e.code === "KeyM"
+          ? this.handleSoundGesture()
+          : this.started && this.needsGesture && !this.muted && this.activateFromGesture();
+      });
     }
     start() {
       return this.activateFromGesture();
     }
     activateFromGesture({ forceAudible = !1 } = {}) {
+      if (this.manual && (!forceAudible || this.lifecycleSuspended || document.hidden)) return;
       return (
         forceAudible && this._setMuted(!1),
         this.ctx?.state === "closed" && this._resetClosedContext(),
@@ -60921,6 +60928,12 @@ body.tx-active #fh-keys {
         });
     }
     _onStateChange() {
+      if (this.manual) {
+        if (!this.muted && this.ctx?.state === "interrupted") this._setMuted(!0);
+        // A resume requested just before pagehide may finish after the pause.
+        if (this.muted && this.ctx?.state === "running")
+          this.gate.mute(this.ctx, this.lifecycleSuspended ? 0 : 120);
+      }
       (this.ctx?.state === "running"
         ? (this.needsGesture = !1)
         : !this.lifecycleSuspended && !this.muted && (this.needsGesture = !0),
@@ -60949,14 +60962,30 @@ body.tx-active #fh-keys {
           this._syncControl()));
     }
     suspend() {
-      ((this.lifecycleSuspended = !0),
-        this.ctx?.state === "running" &&
-          this.ctx.suspend().catch((e) => {
-            this.lastError = `suspend: ${e?.message ?? e}`;
-          }),
-        this._syncControl());
+      if (this.manual && !this.lifecycleSuspended)
+        this.restoreOnShow = !this.muted && this.ctx?.state === "running" && !this.needsGesture;
+      this.lifecycleSuspended = !0;
+      if (this.manual) this._setMuted(!0);
+      if (this.ctx?.state === "running")
+        this.ctx.suspend().catch((e) => {
+          this.lastError = `suspend: ${e?.message ?? e}`;
+        });
+      this._syncControl();
     }
     resume() {
+      if (this.manual) {
+        if (document.hidden) return;
+        this.lifecycleSuspended = !1;
+        // Only this page's last audible state survives a temporary interruption.
+        if (this.restoreOnShow && this.ctx && this.ctx.state !== "closed") {
+          this.restoreOnShow = !1;
+          this.activateFromGesture({ forceAudible: !0 });
+        } else {
+          this.restoreOnShow = !1;
+          this._syncControl();
+        }
+        return;
+      }
       if (((this.lifecycleSuspended = !1), !this.ctx || this.muted)) {
         this._syncControl();
         return;
@@ -60964,6 +60993,7 @@ body.tx-active #fh-keys {
       (this.ctx.state !== "running" && this._requestResume(), this._syncControl());
     }
     update(rO, sensory = null) {
+      if (this.manual && this.muted) return 0;
       if (!this.ctx || !this.graphReady || this.ctx.state !== "running") return 0;
       let A = cfg().audio,
         q = Math.min(1, nuRatioCPU(A.droneEmitR, rO)),
@@ -61018,6 +61048,7 @@ body.tx-active #fh-keys {
     }
     beginFinale() {
       if ((this.endFinale(), (this.finaleActive = !0), !this.ctx || !this.master)) return;
+      if (this.manual && this.muted) return;
       let ctx = this.ctx,
         bus = ctx.createGain();
       bus.gain.value = 0;
@@ -61042,6 +61073,7 @@ body.tx-active #fh-keys {
     }
     updateFinale(seconds) {
       if (
+        (this.manual && this.muted) ||
         !this.finaleActive ||
         !this.ctx ||
         (!this.finaleBus && (this.beginFinale(), !this.finaleBus))
@@ -61068,7 +61100,7 @@ body.tx-active #fh-keys {
     }
     setVoyage(active) {
       ((this.voyageActive = !!active),
-        !(!this.ctx || !this.voyageGain) &&
+        !(this.manual && this.muted) && this.ctx && this.voyageGain &&
           (active &&
             (this.voyageOsc[0].frequency.setTargetAtTime(43, this.ctx.currentTime, 0.3),
             this.voyageOsc[1].frequency.setTargetAtTime(67.3, this.ctx.currentTime, 0.3),
@@ -61099,6 +61131,7 @@ body.tx-active #fh-keys {
     }
     setFlightEdit(value) {
       ((this.flightEdit = Math.max(0, Math.min(1, value))),
+        !(this.manual && this.muted) &&
         this.ctx &&
           this.editGain &&
           this.editGain.gain.setTargetAtTime(this.flightEdit, this.ctx.currentTime, 0.025));
@@ -61148,6 +61181,8 @@ body.tx-active #fh-keys {
         edge.addEventListener(
           "ended",
           () => {
+            this.cues.delete(low);
+            this.cues.delete(edge);
             (low.disconnect(), edge.disconnect(), filter.disconnect(), bus.disconnect());
           },
           { once: !0 },
@@ -61156,11 +61191,21 @@ body.tx-active #fh-keys {
         edge.start(t),
         low.stop(t + duration + 0.05),
         edge.stop(t + duration + 0.05));
+      if (this.manual) {
+        this.cues.add(low);
+        this.cues.add(edge);
+      }
     }
     toggle() {
       return this.handleSoundGesture();
     }
     handleSoundGesture() {
+      if (this.manual) {
+        if (!this.muted && this.ctx?.state === "running" && !this.needsGesture)
+          this._setMuted(!0);
+        else this.activateFromGesture({ forceAudible: !0 });
+        return this.muted;
+      }
       return (
         this.muted
           ? (this._setMuted(!1), this.activateFromGesture({ forceAudible: !0 }))
@@ -61171,6 +61216,32 @@ body.tx-active #fh-keys {
       );
     }
     _setMuted(muted) {
+      if (this.manual) {
+        this.muted = muted;
+        this.gate.cancel();
+        const ctx = this.ctx;
+        if (ctx && ctx.state !== "closed" && this.master) {
+          const gain = this.master.gain, now = ctx.currentTime, level = gain.value;
+          gain.cancelScheduledValues(now);
+          gain.setValueAtTime(level, now);
+          if (muted) {
+            const fade = !this.lifecycleSuspended && ctx.state === "running";
+            if (fade) gain.linearRampToValueAtTime(0, now + 0.08);
+            else gain.setValueAtTime(0, now);
+            // Do not replay a stale event when the audio clock starts again.
+            for (const voice of this.cues) voice.stop(fade ? now + 0.08 : now);
+            this.cues.clear();
+            if (!this.lifecycleSuspended) this.gate.mute(ctx, fade ? 120 : 0);
+          } else {
+            this.lastAudioControl = this.lastPowerControl = -Infinity;
+            this.setVoyage(this.voyageActive);
+            this.setFlightEdit(this.flightEdit);
+          }
+        }
+        this.needsGesture = !muted && ctx?.state !== "running";
+        this._syncControl();
+        return;
+      }
       ((this.muted = !!muted),
         this.master &&
           this.ctx &&
@@ -61200,7 +61271,7 @@ body.tx-active #fh-keys {
           resume: ["RESUME SOUND", "눌러서 소리 다시 재생 · Tap to resume ambient sound"],
         }[state];
       ((this.control.dataset.audioState = state),
-        this.control.setAttribute("aria-pressed", String(!this.muted)),
+        this.control.setAttribute("aria-pressed", String(state === "on")),
         this.control.setAttribute("aria-label", copy[1]));
       let label3 = this.control.querySelector("[data-sound-label]");
       label3 && (label3.textContent = copy[0]);
@@ -64305,14 +64376,14 @@ body.ti-voyage #ti-transfer-trigger {
           : this.voyage.active
             ? "FLIGHT SEQUENCE"
             : this.docking.started
-              ? "STOW SEQUENCE"
+              ? "STOWAGE SEQUENCE"
               : this.restoration.event || this.mission?.event
                 ? "ACTIVE SCAN"
                 : this.mission?.state === "complete"
                   ? "FINAL TABLEAU"
                   : this.restoration.group.visible && this.restoration.complete
                     ? "SURFACE SURVEY COMPLETE"
-                    : "AUTHORED SHOT";
+                    : "CINEMATIC SHOT";
       }
       _announce(message, locked = !1) {
         ((this.cue.textContent = message),
@@ -64394,7 +64465,14 @@ body.ti-voyage #ti-transfer-trigger {
         ((this.introActive = !!active), active && (this.manualShot = null));
       }
       setOpening(active) {
-        ((this.openingActive = !!active), active && (this.manualShot = null));
+        this.openingActive = !!active;
+        if (active) {
+          this.manualShot = null;
+          this.openingProgress = 0;
+          this.openingHeading = this.rover.heading;
+          this.openingSide = 0;
+          this.openingOrbit = null;
+        }
       }
       desiredShot() {
         if (this.introActive) return "rear";
@@ -64505,6 +64583,7 @@ body.ti-voyage #ti-transfer-trigger {
           } else (this.lowSide(now2), this.edsShot(now2));
         else shot === "ascent" ? this.underside(now2) : this.ultrawide(now2);
         (this.applyPortraitSafeFrame(shot),
+          shot === "wide" && this.openingActive && !this.reducedMotion && this.openingWheel(),
           this.camera.position.copy(this._camera),
           this.camera.up.set(0, 1, 0),
           this.camera.lookAt(this._aim),
@@ -64537,6 +64616,50 @@ body.ti-voyage #ti-transfer-trigger {
           this.focus.copy(this._aim),
           (this.rover.group.visible = !1));
       }
+      // The landing site is selected from the terrain, so the ship can be far
+      // from the rover at first light. Match the bay's outgoing mast axis and
+      // lens beside a front wheel, then reveal the established exterior shot.
+      openingWheel() {
+        const p = this.openingProgress;
+        const r = this.rover.group.position;
+        const fx = -Math.sin(this.openingHeading), fz = -Math.cos(this.openingHeading);
+        const dx = this._camera.x - r.x, dz = this._camera.z - r.z;
+        if (!this.openingSide) this.openingSide = -fz * dx + fx * dz < 0 ? -1 : 1;
+        const sx = -fz * this.openingSide, sz = fx * this.openingSide;
+        // Move on an arc about the rover. Interpolating two camera targets in
+        // world space can flip the lens if the ship lands behind the viewer.
+        const startX = sx * 1.18 - fx * 1.5, startZ = sz * 1.18 - fz * 1.5;
+        const firstYaw = Math.atan2(startX, startZ);
+        const orbit = Math.atan2(dx * startZ - dz * startX, dx * startX + dz * startZ);
+        const previous = this.openingOrbit ?? orbit;
+        this.openingOrbit = previous + Math.atan2(Math.sin(orbit - previous), Math.cos(orbit - previous));
+        const yaw = firstYaw + this.openingOrbit * p;
+        const startRadius = Math.hypot(startX, startZ);
+        const radius = Math.max(startRadius + 1, Math.hypot(dx, dz));
+        const distance = startRadius * Math.pow(radius / startRadius, p);
+        const pull = (distance - startRadius) / (radius - startRadius);
+        const x = r.x + Math.sin(yaw) * distance;
+        const z = r.z + Math.cos(yaw) * distance;
+        const y = Math.max(
+          this.heightAt(x, z) + 0.42,
+          MathUtils.lerp(this.rover.deckY + 0.12, this._camera.y, pull),
+        );
+        const viewX = this._aim.x - this._camera.x, viewZ = this._aim.z - this._camera.z;
+        const range = Math.hypot(viewX, viewZ);
+        const finalBias = Math.atan2(viewZ * dx - viewX * dz, -viewX * dx - viewZ * dz);
+        const firstBias = -this.openingSide * (Math.atan2(1.18, 1.5) - 0.065);
+        const bias = firstBias * (1 - MathUtils.smootherstep(p, 0, 0.55))
+          + finalBias * MathUtils.smootherstep(p, 0.2, 1);
+        const pitch = MathUtils.lerp(-0.2, Math.atan2(this._aim.y - this._camera.y, range), p);
+        const look = MathUtils.lerp(3, range, pull);
+        this._camera.set(x, y, z);
+        this._aim.set(
+          x - Math.sin(yaw + bias) * look,
+          y + Math.tan(pitch) * look,
+          z - Math.cos(yaw + bias) * look,
+        );
+        this.camera.fov = MathUtils.lerp(this.camera.aspect < 1 ? 84 : 72, this.camera.fov, p);
+      }
       ultrawide(now2) {
         let l = this.lander.group.position,
           r = this.rover.group.position,
@@ -64547,7 +64670,7 @@ body.ti-voyage #ti-transfer-trigger {
         let sideX = -dz,
           sideZ = dx,
           // A continuous distance band prevents a framing cut at the old 52-unit boundary.
-          landerWeight = this.openingActive ? 1 : 1 - MathUtils.smootherstep(separation, 44, 64),
+          landerWeight = 1 - MathUtils.smootherstep(separation, 44, 64),
           midX = MathUtils.lerp(r.x - dx * 5.5, (l.x + r.x) * 0.5, landerWeight),
           midZ = MathUtils.lerp(r.z - dz * 5.5, (l.z + r.z) * 0.5, landerWeight),
           breadth = MathUtils.lerp(27, Math.max(25, separation * 0.72), landerWeight),
@@ -64635,6 +64758,14 @@ body.ti-voyage #ti-transfer-trigger {
         let aspect2 = this.camera.aspect || 16 / 9;
         if (aspect2 >= 1) return;
         let scale2 = Math.min(1.66, 0.88 / Math.max(0.42, aspect2));
+        if (shot === "wide") {
+          // Keep the rover in frame as the two vehicles span a portrait shot.
+          const r = this.rover.group.position;
+          const span = Math.hypot(this._aim.x - r.x, this._aim.z - r.z) + 1.5;
+          const standoff = Math.hypot(this._camera.x - this._aim.x, this._camera.z - this._aim.z);
+          const halfWidth = standoff * aspect2 * Math.tan(this.camera.fov * Math.PI / 360);
+          scale2 = Math.max(1, scale2, Math.min(3.5, span / Math.max(1, 0.84 * halfWidth)));
+        }
         (this._camera.sub(this._aim).multiplyScalar(scale2).add(this._aim),
           shot !== "tele" &&
             (shot !== "ascent" || this.voyage.phase !== "transit") &&
@@ -71970,7 +72101,7 @@ body.ti-voyage #ti-transfer-trigger {
           c.fillText("LOCAL SURVEY ATLAS", 12, 19),
           (c.font = "10px DM Mono, monospace"),
           (c.fillStyle = phosphor("mid", 0.24)),
-          c.fillText(`${this.id} · ${this.label} · ${this.cell} M CELL`, 12, 38),
+          c.fillText(`${this.id} · ${this.label} · ${this.cell} m CELL`, 12, 38),
           (c.fillStyle = phosphor("black", 0.97)),
           c.fillRect(mx, my, mw, mh),
           (c.strokeStyle = phosphor("mid", 0.1)),
@@ -72117,14 +72248,14 @@ body.ti-voyage #ti-transfer-trigger {
           (c.font = "13px DM Mono, monospace"),
           (c.fillStyle = phosphor("bright", 0.78 * glow)));
         let speed = Number.isFinite(v.speed) ? v.speed : 0;
-        (c.fillText(`LIVE · HDG ${degrees3}° · ${speed.toFixed(1)} M/S`, labelX + 12, labelY + 36),
+        (c.fillText(`LIVE · HDG ${degrees3}° · ${speed.toFixed(1)} m/s`, labelX + 12, labelY + 36),
           c.restore(),
           (c.globalAlpha = 1));
         let st = this.stats;
         ((c.font = "10px DM Mono, monospace"),
           (c.fillStyle = phosphor("bright", 0.24)),
           c.fillText(
-            `MEASURED ${st.detail + st.coarse} CELLS · ${(st.area / 1e3).toFixed(1)}K M²`,
+            `MEASURED ${st.detail + st.coarse} CELLS · ${st.area} m²`,
             12,
             H - 61,
           ));
@@ -72707,7 +72838,7 @@ body.ti-voyage #ti-transfer-trigger {
       ) &&
       Number.isInteger(value.geological) &&
       value.geological >= 0 &&
-      value.geological <= 3 &&
+      value.geological <= 5 &&
       !!memory
     );
   }
@@ -72914,10 +73045,10 @@ body.ti-voyage #ti-transfer-trigger {
         body: "candidate",
         planet: "PLANET 04",
         world: "CANDIDATE BASIN",
-        label: "WATER · H · O / HYDRATED MINERALS",
-        ko: "물 — 수화광물 H · O",
+        label: "POTENTIAL WATER SOURCE · HYDRATED MINERALS",
+        ko: "물 공급원 후보 · 수화광물",
         elements: ["H", "O"],
-        compounds: "수화광물 · 가열하면 물을 얻을 수 있음",
+        compounds: "수화광물 · 가열 시 수분 회수 가능성",
         x: -1320,
         z: 3280,
         radius: 8,
@@ -72936,10 +73067,10 @@ body.ti-voyage #ti-transfer-trigger {
         body: "candidate",
         planet: "PLANET 04",
         world: "CANDIDATE BASIN",
-        label: "AIR · C · N / CARBONATE AND NITRATE",
-        ko: "대기 원료 — 탄산염·질산염 C · N",
+        label: "POTENTIAL SOURCES OF CARBON AND NITROGEN · CARBONATES AND NITRATES",
+        ko: "탄소·질소 공급원 후보 · 탄산염과 질산염",
         elements: ["C", "N"],
-        compounds: "탄산염 · 질산염 · 이산화탄소와 질소 공급원",
+        compounds: "탄산염과 질산염 · 이산화탄소와 질소 공급원 후보",
         x: -1410,
         z: 3300,
         radius: 8,
@@ -72958,10 +73089,10 @@ body.ti-voyage #ti-transfer-trigger {
         body: "candidate",
         planet: "PLANET 04",
         world: "CANDIDATE BASIN",
-        label: "FOOD · P · S / PHOSPHATE AND SULFATE",
-        ko: "작물 양분 — 인산염·황산염 P · S",
+        label: "POTENTIAL CROP NUTRIENTS · PHOSPHATES AND SULFATES",
+        ko: "작물 양분 후보 · 인산염과 황산염",
         elements: ["P", "S"],
-        compounds: "인산염 · 황산염 · 비료 원료",
+        compounds: "인산염과 황산염 · 비료 원료 후보",
         x: -1450,
         z: 3220,
         radius: 8,
@@ -73274,137 +73405,108 @@ body.ti-voyage #ti-transfer-trigger {
       LINES = [
         {
           r: 540,
-          ko: "통신 신호 미검출 · 왕복 통신 시간 계산 불가",
-          en: "COMMS · RETURN CARRIER NOT ACQUIRED",
+          ko: "응답 신호 미수신 · 왕복 시간 측정 대기",
+          en: "COMMS · AWAITING REPLY",
         },
         {
           r: 500,
-          ko: "광물층이 한 방향으로 밀린 흔적 감지 · 중심에서 고르게 퍼진 형태와 다름",
-          en: "GEOLOGY · ANISOTROPIC SHEAR LAMINAE",
+          ko: "광물층이 한 방향으로 밀린 흔적 관측",
+          en: "GEOLOGY · OFFSET MINERAL LAYERS",
         },
         {
           r: 380,
-          ko: "미량의 대기 성분 감지 · 잡음이 커서 성분 확인이 어려움",
-          en: "ATMOSPHERE · TRACE BELOW CONFIDENCE THRESHOLD",
-        },
-        {
-          r: 312.97,
-          ko: "퍼텐셜 모형의 국소 극값 · r = 312.97 m",
-          en: "EFFECTIVE POTENTIAL MODEL · LOCAL EXTREMUM / R 312.97 M",
+          ko: "미약한 대기 신호 · 성분 미확인",
+          en: "WEAK ATMOSPHERIC SIGNAL · COMPOSITION UNKNOWN",
         },
         {
           r: 250,
-          ko: "생명 징후 관측 자료 없음 · 확인 불가",
-          en: "ASTROBIOLOGY · NO BIOSIGNATURE DATA / INCONCLUSIVE",
+          ko: "생명 징후를 판단할 관측 자료 없음",
+          en: "ASTROBIOLOGY · NO BIOSIGNATURE DATA",
         },
         {
           r: 150,
           ko: "단위 면적당 방사선 유입량 증가 · 태양전지 출력 유지",
-          en: "RADIATION · FLUX RISING / ARRAY OUTPUT NOMINAL",
-        },
-        {
-          r: 74.23,
-          ko: "퍼텐셜 모형 · 불안정 원궤도 r = 74.23 m",
-          en: "EFFECTIVE POTENTIAL MODEL · UNSTABLE CIRCULAR ORBIT / R 74.23 M",
-        },
-        {
-          r: 60,
-          ko: "광자구 모형 반경 · r = 60.00 m",
-          en: "OPTICS · PHOTON SPHERE / MODEL RADIUS 60.00 M",
-        },
-        {
-          r: 45,
-          ko: "모형 광도 1.4% · 중력 적색편이 증가",
-          en: "OPTICS · MODELLED BRIGHTNESS 1.4% / GRAVITATIONAL REDSHIFT",
-        },
-        {
-          r: 41,
-          ko: "원거리 관측자 기준 시간 지연 · 모형 경계 접근",
-          en: "RELATIVITY · DISTANT-OBSERVER TIME DILATION / MODEL LIMIT",
+          en: "RADIATION FLUX RISING · SOLAR ARRAY OUTPUT STEADY",
         },
       ],
       TERRA_SURVEY = [
-        [540, "COMMS · RETURN CARRIER / NOT ACQUIRED"],
-        [500, "GEOLOGY · ANISOTROPIC SHEAR LAMINAE"],
-        [380, "ATMOSPHERE · TRACE / BELOW THRESHOLD"],
-        [313, "EFFECTIVE POTENTIAL · MODEL EXTREMUM"],
-        [250, "ASTROBIOLOGY · BIOSIGNATURE DATA / INCONCLUSIVE"],
+        [540, "COMMS · AWAITING REPLY"],
+        [500, "GEOLOGY · OFFSET MINERAL LAYERS"],
+        [380, "ATMOSPHERE · WEAK SIGNAL"],
+        [250, "ASTROBIOLOGY · NO BIOSIGNATURE DATA"],
         [150, "RADIATION · FLUX RISING"],
-        [74.23, "GRAVITY · ANGULAR BARRIER"],
-        [60, "OPTICS · PHOTON SPHERE / MODEL"],
-        [45, "OPTICS · REDSHIFT INCREASING"],
       ],
       DESERT_SURVEY = [
-        [500, "COMMS · RETURN CARRIER / NOT ACQUIRED"],
-        [460, "ELECTROSTATIC · DUST TRANSPORT"],
-        [350, "THERMAL · LOW SURFACE THERMAL INERTIA"],
+        [500, "COMMS · AWAITING REPLY"],
+        [460, "ELECTROSTATIC DUST TRANSPORT"],
+        [350, "LOW THERMAL INERTIA · RAPID NIGHTTIME COOLING"],
         [245, "GEOMORPHOLOGY · WIND-ERODED YARDANGS"],
         [140, "SURFACE · PATCHY REFLECTANCE"],
-        [90, "ASTROBIOLOGY · BIOSIGNATURE DATA / INCONCLUSIVE"],
+        [90, "ASTROBIOLOGY · NO BIOSIGNATURE DATA"],
       ],
       DESERT_LINES = [
         {
           r: 500,
           ko: "통신 신호 미검출 · 원격 조작 연결 대기",
-          en: "COMMS · RETURN CARRIER NOT ACQUIRED",
+          en: "COMMS · AWAITING REPLY",
         },
         {
           r: 460,
-          ko: "정전기성 분진 이동 신호 · 표면 이동 경로 계산",
-          en: "ELECTROSTATIC · DUST TRANSPORT SIGNATURE",
+          ko: "정전기로 이동하는 먼지의 흔적 감지",
+          en: "SIGNS OF ELECTROSTATIC DUST TRANSPORT",
         },
         {
           r: 350,
-          ko: "표면 열관성 저하 · 야간 열 방출 증가",
-          en: "THERMAL · LOW SURFACE THERMAL INERTIA",
+          ko: "지표의 열관성이 낮음 · 밤에 빠르게 냉각",
+          en: "LOW THERMAL INERTIA · RAPID NIGHTTIME COOLING",
         },
         {
           r: 245,
           ko: "바람에 깎인 야르당 능선 확인 · 지표 모형 갱신",
           en: "GEOMORPHOLOGY · WIND-ERODED YARDANGS",
         },
-        { r: 140, ko: "지표 반사율 편차", en: "SURFACE · PATCHY REFLECTANCE" },
+        { r: 140, ko: "지표의 반사율이 고르지 않음", en: "SURFACE · PATCHY REFLECTANCE" },
         {
           r: 90,
-          ko: "생명 징후 관측 자료 없음 · 확인 불가",
-          en: "ASTROBIOLOGY · NO BIOSIGNATURE DATA / INCONCLUSIVE",
+          ko: "생명 징후를 판단할 관측 자료 없음",
+          en: "ASTROBIOLOGY · NO BIOSIGNATURE DATA",
         },
       ],
       GRANITE_SURVEY = [
-        [520, "SURVEY MODEL · PRIOR RECORDS CORRELATED"],
-        [410, "SPECTROSCOPY · REFLECTANCE FEATURES"],
+        [520, "SURVEY MODEL · FIVE CANDIDATE SITES SELECTED"],
+        [410, "SPECTROSCOPY · REFLECTANCE VARIES"],
         [300, "BEDROCK · DISCONTINUOUS FRACTURES"],
-        [190, "WEATHERING · EXFOLIATION DOMES"],
+        [190, "WEATHERING · ROUNDED ROCK SURFACES"],
       ],
       GRANITE_LINES = [
         {
           r: 520,
-          ko: "선행 탐사 기록 대조 · 관측 후보지 5곳 선정",
+          ko: "암반 관측 후보지 다섯 곳 선정",
           en: "SURVEY MODEL · FIVE CANDIDATE SITES SELECTED",
         },
         {
           r: 410,
           ko: "반사 스펙트럼의 차이 기록 · 광물 종류 미확정",
-          en: "SPECTROSCOPY · DISTINCT REFLECTANCE FEATURES",
+          en: "REFLECTANCE VARIES · MINERALS UNIDENTIFIED",
         },
         {
           r: 300,
-          ko: "기반암의 균열이 끊어진 형태로 분포",
+          ko: "기반암의 균열이 곳곳에서 끊김",
           en: "BEDROCK · DISCONTINUOUS FRACTURES",
         },
-        { r: 190, ko: "풍화 구조 검출", en: "WEATHERING · EXFOLIATION DOMES / TORS" },
+        { r: 190, ko: "풍화된 바위의 둥근 표면 관측", en: "WEATHERING · ROUNDED ROCK SURFACES" },
       ],
       DOCKING_LINES = Object.freeze({
         recall: {
           r: 0,
-          ko: "탐사 종료 · 로버 귀환 경로 계산",
-          en: "SURVEY CLOSED · ROVER RETURN ROUTE COMPUTED",
+          ko: "탐사 종료 · 로버 복귀 경로 계산 완료",
+          en: "SURVEY ENDED · RETURN ROUTE CALCULATED",
         },
-        ramp: { r: 0, ko: "착륙선 적재 경사로 전개", en: "LANDER · STOWAGE RAMP DEPLOYING" },
+        ramp: { r: 0, ko: "탐사선 경사로 전개 중", en: "LANDER RAMP DEPLOYING" },
         approach: {
           r: 0,
-          ko: "착륙선 최종 접근 · 6륜 구동 유지",
-          en: "FINAL APPROACH · SIX CONTACTS LIVE",
+          ko: "로버, 탐사선에 접근 중 · 6륜 구동",
+          en: "ROVER APPROACHING LANDER · SIX-WHEEL DRIVE ACTIVE",
         },
         turn: {
           r: 0,
@@ -73413,29 +73515,29 @@ body.ti-voyage #ti-transfer-trigger {
         },
         secure: {
           r: 0,
-          ko: "탐사 로버 고정 · 유도등 소등",
+          ko: "로버 고정 완료 · 유도등 소등",
           en: "ROVER SECURED · GUIDANCE LIGHTS OFF",
         },
         dust: {
           r: 0,
-          ko: "먼지 차폐 전극 작동 · 센서창과 방열 루버의 먼지 제거",
-          en: "DUST SHIELD ACTIVE · OPTICS AND RADIATOR CLEARED",
+          ko: "먼지 차폐 전극 작동 · 센서창과 방열 루버 청소 중",
+          en: "DUST SHIELD ACTIVE · CLEANING OPTICS AND RADIATOR LOUVRES",
         },
         docked: {
           r: 0,
-          ko: "탐사 로버 격납 완료 · 비행 잠금",
-          en: "ROVER STOWED · FLIGHT INTERLOCK",
+          ko: "로버 격납 완료 · 발사 안전 잠금 유지",
+          en: "ROVER STOWED · LAUNCH INTERLOCK ENGAGED",
         },
       }),
       VOYAGE_LINES = Object.freeze({
         "flight-lock": {
           r: 0,
-          ko: "탐사 로버 고정 · 발사 안전 잠금 해제",
-          en: "STOW MASS LOCKED · FLIGHT INTERLOCK RELEASED",
+          ko: "로버 고정 완료 · 발사 안전 잠금 해제",
+          en: "ROVER SECURED · LAUNCH INTERLOCK RELEASED",
         },
         ignition: { r: 0, ko: "엔진 점화 · 추력 상승", en: "ENGINE IGNITION · THRUST BUILD-UP" },
-        fold: { r: 0, ko: "착륙 다리 4개 수납", en: "FOUR LANDING LEGS RETRACTING" },
-        lift: { r: 0, ko: "이륙 · 제어 상승", en: "LIFTOFF · CONTROLLED ASCENT" },
+        fold: { r: 0, ko: "착륙 다리 4개 수납 중", en: "FOUR LANDING LEGS RETRACTING" },
+        lift: { r: 0, ko: "이륙 · 상승 중", en: "LIFTOFF · CONTROLLED ASCENT" },
         transit: {
           r: 0,
           ko: "관성항법 가동 · 행성 간 이동",
@@ -73443,12 +73545,12 @@ body.ti-voyage #ti-transfer-trigger {
         },
         descent: {
           r: 0,
-          ko: "착륙 후보지 확인 · 동력 하강",
+          ko: "착륙 지점 확인 · 동력 하강 중",
           en: "LANDING SITE ACQUIRED · POWERED DESCENT",
         },
         touchdown: {
           r: 0,
-          ko: "착륙 확인 · 착륙 다리 4개 지면 접촉",
+          ko: "착륙 다리 4개 모두 접지",
           en: "TOUCHDOWN · FOUR LANDING LEGS IN CONTACT",
         },
         hatch: {
@@ -73463,8 +73565,8 @@ body.ti-voyage #ti-transfer-trigger {
         },
         epilogue: {
           r: 0,
-          ko: "두 번째 표면에 첫 좌표가 남는다",
-          en: "PLANET 02 · THE FIRST COORDINATE REMAINS",
+          ko: "두 번째 행성의 지표에 첫 좌표가 남는다.",
+          en: "THE FIRST COORDINATES ARE RECORDED ON PLANET 02",
         },
       }),
       DESERT_START = [96, 520],
@@ -73595,7 +73697,7 @@ body.ti-voyage #ti-transfer-trigger {
       COMPLETION_TABLEAU_MS = 5400,
       COMPLETION_CAPTION = Object.freeze({
         r: 0,
-        ko: "지표 관측 기록 전송 완료 · 로버 복귀",
+        ko: "지표 관측 기록 전송 완료 · 로버 복귀 중",
         en: "SURFACE OBSERVATIONS TRANSMITTED · ROVER RETURNING",
       }),
       OPENING_CAMERA_MS = 6e3,
@@ -73982,19 +74084,15 @@ body.ti-voyage #ti-transfer-trigger {
                     r: 0,
                     ko:
                       waterMission.state === "skipped"
-                        ? "관측 종료 · 로버 복귀"
-                        : `분광 기록 ${waterMission.readings.length}곳 전송 · 물 공급원 미확인 · 로버 복귀`,
+                        ? "관측 종료 · 로버 복귀 중"
+                        : `${waterMission.readings.length}곳의 분광 기록 전송 · 물 공급원 미확인 · 로버 복귀 중`,
                     en:
                       waterMission.state === "skipped"
                         ? "SURVEY ENDED · ROVER RETURNING"
-                        : "SPECTRAL TRANSECT TRANSMITTED · ROVER RETURNING",
+                        : "SPECTRA SENT · WATER SOURCE UNCONFIRMED · ROVER RETURNING",
                   }
                 : world === "granite" && phase === "recall"
-                  ? {
-                      r: 0,
-                      ko: "암반 조사 기록 전송 · 로버 복귀",
-                      en: "BEDROCK SURVEY TRANSMITTED · ROVER RETURNING",
-                    }
+                  ? bedrockReturnCaption()
                   : DOCKING_LINES[phase];
             (line && captions.force(line, now2, phase === "docked" ? 12e3 : 4600),
               phase === "recall" && (kiosk.last = now2));
@@ -74062,7 +74160,7 @@ body.ti-voyage #ti-transfer-trigger {
               captions.force(
                 {
                   r: 0,
-                  ko: `${planet.id} · 착륙선 자세 안정화 중`,
+                  ko: `${planet.id} · 탐사선 자세 안정화 중`,
                   en: `${planet.id} · LANDER ATTITUDE STABILISING`,
                 },
                 now2,
@@ -74404,17 +74502,17 @@ body.ti-voyage #ti-transfer-trigger {
         ? waterMission.sites.find((item) => item.stationId === reading.id)
         : null;
       const next = waterMission.site;
-      const reach = Math.max(1, Math.round(extent?.extentM ?? 0));
+      const bandDepth = ((reading?.bandDepth ?? 0) * 100).toFixed(1);
       const ko = skipped
-        ? "탐사 종료 · 관측한 지점의 기록만 전송합니다"
+        ? (observations.length ? "관측한 지점의 기록만 전송" : "관측 없이 탐사 종료")
         : completed
-          ? `수화 신호는 ${extent?.peak.id === "P02-007" ? "바람그늘" : "한 지점"} 반경 약 ${reach} m 안에서만 강함 · 정착에 쓸 물은 미확인`
-          : `${site?.title ?? "분광"} 기록 · 흡수대 깊이 ${((reading?.bandDepth ?? 0) * 100).toFixed(1)}% · 다음 ${next.title}`;
+          ? "수화 신호 관측 · 물 공급원 미확인"
+          : `${site?.title ?? "반사 스펙트럼"} · 흡수대 깊이 ${bandDepth}% · 다음 지점 ${next.title}`;
       const en = skipped
-        ? "SURVEY ENDED · AVAILABLE RECORDS ONLY"
+        ? (observations.length ? "AVAILABLE RECORDS SENT" : "SURVEY ENDED WITHOUT OBSERVATIONS")
         : completed
-          ? `HYDRATION SIGNAL CONFINED TO ${reach} M · WATER SUPPLY UNCONFIRMED`
-          : `${site?.label ?? "SPECTRUM"} RECORDED · ${observations.length}/${total}`;
+          ? "HYDRATION DETECTED · WATER SOURCE UNCONFIRMED"
+          : `${site?.label ?? "SPECTRUM"} · BAND DEPTH ${bandDepth}% · ${observations.length}/${total}`;
       captions.force({ r: 0, ko, en }, now, completed ? 6200 : 4200);
       kiosk.last = now;
     }
@@ -74533,21 +74631,26 @@ body.ti-voyage #ti-transfer-trigger {
       finalTableau.phase = "survey-hold";
       finalTableau.t0 = now;
       fieldArchive.setMission("granite", bedrockReport());
-      captions.force(
-        selectedId
-          ? {
-              r: 0,
-              ko: "후속 지반 조사 좌표 전송 · 설비 하중 지지 미확인 · 로버 복귀",
-              en: "FOLLOW-UP SITE SENT · LOAD-BEARING ROCK UNCONFIRMED · ROVER RETURNING",
-            }
-          : {
-              r: 0,
-              ko: "현재까지의 관측 기록 전송 · 로버 복귀",
-              en: "AVAILABLE FIELD RECORDS TRANSMITTED · ROVER RETURNING",
-            },
-        now,
-        2600,
-      );
+      captions.force(bedrockReturnCaption(), now, 2600);
+    }
+    function bedrockReturnCaption() {
+      if (geologicalMemory.followUpId)
+        return {
+          r: 0,
+          ko: "후속 조사 좌표 전송 · 지반 지지력 미확인 · 로버 복귀 중",
+          en: "SITE COORDINATES SENT · BEARING CAPACITY UNKNOWN · ROVER RETURNING",
+        };
+      return geologicalMemory.bedrockObservations.length
+        ? {
+            r: 0,
+            ko: "현재까지의 관측 기록 전송 · 로버 복귀 중",
+            en: "AVAILABLE FIELD RECORDS SENT · ROVER RETURNING",
+          }
+        : {
+            r: 0,
+            ko: "관측 없이 탐사 종료 · 로버 복귀 중",
+            en: "SURVEY ENDED WITHOUT OBSERVATIONS · ROVER RETURNING",
+          };
     }
     function reviewBedrockSites() {
       const survey = geologicalMemory;
@@ -74565,7 +74668,7 @@ body.ti-voyage #ti-transfer-trigger {
       finalTableau.reviewShown = window.BTKSurveyReview.choose({
         title: "어느 암반을 더 조사할까요?",
         detail:
-          "다섯 노두의 사진에서 균열이 이어지거나 끊기는 모습을 비교하고 후속 조사 지점을 선택하세요.\n설비 하중을 받칠 균열 없는 암반은 아직 확인되지 않았습니다.",
+          "다섯 곳의 사진에서 균열이 이어지거나 끊긴 부분을 비교해 보세요.\n설비의 무게를 견딜 수 있는지 더 조사할 곳을 고르세요.",
         options,
         autoId: auto ? options[0].id : undefined,
         onSelect: (id) => finishBedrockReview(id, performance.now()),
@@ -74763,7 +74866,7 @@ body.ti-voyage #ti-transfer-trigger {
         setControlAttribute(
           cameraControl,
           "aria-label",
-          `카메라 시점 이동 · 현재 ${shotDirector.label}`,
+          `카메라 시점 전환 · 현재 ${shotDirector.label}`,
         );
         if (cameraControl.disabled !== locked) cameraControl.disabled = locked;
       }
@@ -75073,8 +75176,8 @@ body.ti-voyage #ti-transfer-trigger {
             captions.force(
               {
                 r: 0,
-                ko: "능선에서 바람그늘까지 여섯 지점에 멈춰 반사 스펙트럼을 기록합니다",
-                en: "SIX STOPS FROM THE RIDGE INTO THE WIND SHADOW · RECORD REFLECTANCE",
+                ko: "능선에서 바람이 잦아드는 곳까지 여섯 지점의 반사 스펙트럼을 기록합니다.",
+                en: "REFLECTANCE SURVEY · SIX SITES FROM RIDGE TO LEE",
               },
               now2,
               5200,
@@ -75096,8 +75199,8 @@ body.ti-voyage #ti-transfer-trigger {
           captions.force(
             {
               r: 0,
-              ko: "다섯 암반의 균열을 촬영하고 후속 조사 지점을 선택하세요.",
-              en: "PHOTOGRAPH FIVE OUTCROPS · SELECT A FOLLOW-UP SITE",
+              ko: "로버가 다섯 곳에서 균열을 촬영합니다. 사진을 보고 다음 조사 지점을 선택하세요.",
+              en: "REVIEW THE FIVE OUTCROP PHOTOS · SELECT A FOLLOW-UP SITE",
             },
             now2,
             7200,
@@ -75435,7 +75538,7 @@ body.ti-voyage #ti-transfer-trigger {
         return waterMission.state === "skipped"
           ? "탐사 종료"
           : waterMission.complete
-            ? `분광 횡단 완료 · ${sites} / ${sites}`
+            ? `반사 스펙트럼 관측 완료 · ${sites} / ${sites}`
             : waterMission.site.title +
               (waterMission.state === "scanning"
                 ? " · 분광 측정 중"
@@ -75454,7 +75557,7 @@ body.ti-voyage #ti-transfer-trigger {
       if (world === "desert")
         return `분광 관측 · ${waterMission.readings.length} / ${waterMission.sites.length}`;
       let total = geologicalMemory.model?.sites?.length ?? 5;
-      return `survey sites · ${geologicalMemory.current} / ${total}`;
+      return `암반 관측 · ${geologicalMemory.current} / ${total}`;
     }
     async function frame() {
       let now2 = performance.now();
@@ -75837,7 +75940,7 @@ body.ti-voyage #ti-transfer-trigger {
           : 0),
         ambient.setPower(pw.dead ? 0 : pw.charge));
       let q = ambient.update(v.radius, sensoryState);
-      if ((captions.update(v.radius, now2), (acc += frameMs), frames++, acc >= 320)) {
+      if ((captions.update(docking.started || voyage.active || finalTableau ? Infinity : v.radius, now2), (acc += frameMs), frames++, acc >= 320)) {
         (hud.frame(frameMs),
           hud.set("fps", ((frames * 1e3) / acc).toFixed(1)),
           hud.set("cpu", `${frameMs.toFixed(2)} ms`),
@@ -75942,7 +76045,7 @@ body.ti-voyage #ti-transfer-trigger {
         !cue.dataset.glFallback &&
         ((cue.dataset.glFallback = "1"),
         (cue.innerHTML =
-          '<b>Mission Archive</b><span style="text-transform:none;letter-spacing:.02em">이 기기에서는 지표를 낮은 해상도로 계산해 탐사 기록으로 이어집니다.</span><br />Surface computed at low resolution · Archive mode')),
+          '<b>Mission Archive</b><span style="text-transform:none;letter-spacing:.02em">이 기기에서는 지표 해상도를 낮춰 탐사를 계속합니다.</span><br />Reduced terrain resolution · Archive mode')),
         cue &&
           (cue.setAttribute("aria-hidden", "false"),
           cue.classList.add("on"),
@@ -76201,11 +76304,12 @@ body.ti-voyage #ti-transfer-trigger {
       return t * t * t * (t * (t * 6 - 15) + 10);
     }
     function updateOpeningCamera(now2) {
-      openingShot &&
-        (world !== "terra" ||
-          !lander.group.visible ||
-          now2 - openingShot.t0 >= OPENING_CAMERA_MS) &&
-        ((openingShot = null), shotDirector.setOpening(!1));
+      if (!openingShot) return;
+      const elapsed = now2 - openingShot.t0;
+      if (world !== "terra" || !lander.group.visible || elapsed >= OPENING_CAMERA_MS) {
+        openingShot = null;
+        shotDirector.setOpening(false);
+      } else shotDirector.openingProgress = orbitEase(elapsed / OPENING_CAMERA_MS);
     }
     function passageLampGain(now2) {
       return voyage.active
@@ -76237,29 +76341,29 @@ body.ti-voyage #ti-transfer-trigger {
     function surfaceMeasureText(row, site) {
       if (site.measure === "sun" && Number.isFinite(row.horizonDeg))
         return row.sunlit
-          ? `태양 고도 ${row.sunDeg.toFixed(1)}° · 지평 ${row.horizonDeg.toFixed(1)}° · 수평면 일사 ${Math.round((row.insolation ?? 0) * 100)}%`
-          : `지평 ${row.horizonDeg.toFixed(1)}° > 태양 고도 ${row.sunDeg.toFixed(1)}° · 그늘 · 태양전지 출력 없음`;
+          ? `태양 고도 ${row.sunDeg.toFixed(1)}° · 지평선 고도 ${row.horizonDeg.toFixed(1)}° · 수평면 상대 일사량 ${Math.round((row.insolation ?? 0) * 100)}%`
+          : `지평선 고도 ${row.horizonDeg.toFixed(1)}° · 태양 고도 ${row.sunDeg.toFixed(1)}° · 직사광 없음`;
       if (site.measure === "shear" && Number.isFinite(row.laminaM))
-        return `기울기 ${row.slopeDeg.toFixed(1)}° · 층 어긋남 ${row.laminaM.toFixed(2)} m`;
+        return `경사 ${row.slopeDeg.toFixed(1)}° · 지층 어긋남 ${row.laminaM.toFixed(2)} m`;
       if (site.measure === "footprint" && Number.isFinite(row.reliefM))
-        return `지름 20 m 안의 높이차 ${row.reliefM.toFixed(1)} m`;
-      return `기울기 ${row.slopeDeg.toFixed(1)}° · 요철 ${row.roughnessM.toFixed(2)} m`;
+        return `지름 20 m 구역의 높이 차 ${row.reliefM.toFixed(1)} m`;
+      return `경사 ${row.slopeDeg.toFixed(1)}° · 요철 ${row.roughnessM.toFixed(2)} m`;
     }
     function surfaceMeasureEnglish(row, site) {
       if (site.measure === "sun" && Number.isFinite(row.horizonDeg))
-        return `HORIZON ${row.horizonDeg.toFixed(1)}° / SUN ${row.sunDeg.toFixed(1)}° · ${row.sunlit ? `LEVEL ARRAY ${Math.round((row.insolation ?? 0) * 100)}%` : "ARRAY SHADED"}`;
+        return `SUN ${row.sunDeg.toFixed(1)}° · HORIZON ${row.horizonDeg.toFixed(1)}° · ${row.sunlit ? `RELATIVE HORIZONTAL IRRADIANCE ${Math.round((row.insolation ?? 0) * 100)}%` : "NO DIRECT SUNLIGHT"}`;
       if (site.measure === "shear" && Number.isFinite(row.laminaM))
-        return `LAMINA OFFSET ${row.laminaM.toFixed(2)} M`;
+        return `SLOPE ${row.slopeDeg.toFixed(1)}° · LAYER OFFSET ${row.laminaM.toFixed(2)} m`;
       if (site.measure === "footprint" && Number.isFinite(row.reliefM))
-        return `RELIEF ${row.reliefM.toFixed(1)} M ACROSS 20 M`;
-      return `SLOPE ${row.slopeDeg.toFixed(1)}°`;
+        return `ELEVATION RANGE · ${row.reliefM.toFixed(1)} m WITHIN A 20 m CIRCLE`;
+      return `SLOPE ${row.slopeDeg.toFixed(1)}° · ROUGHNESS ${row.roughnessM.toFixed(2)} m`;
     }
     function surfaceShortfalls(rows) {
       const out = [];
       if (rows.some((row) => row.sunlit === false)) out.push("일조 차단");
       else if (rows.some((row) => Number.isFinite(row.insolation) && row.insolation < 0.3))
         out.push("일조 부족");
-      if (rows.some((row) => row.reliefM > 0.5)) out.push("부지 높이차");
+      if (rows.some((row) => row.reliefM > 0.5)) out.push("부지 내 높이 차");
       if (rows.some((row) => row.laminaM > 0.05)) out.push("지층 어긋남");
       if (rows.some((row) => row.slopeDeg > 15)) out.push("급경사");
       return out;
@@ -76270,20 +76374,27 @@ body.ti-voyage #ti-transfer-trigger {
       if (!rows.length)
         return {
           r: 0,
-          ko: "지표 관측 없이 탐사 종료 · 로버 복귀",
+          ko: "지표 관측 없이 탐사 종료 · 로버 복귀 중",
           en: "SURVEY ENDED WITHOUT OBSERVATIONS · ROVER RETURNING",
         };
-      const gaps = surfaceShortfalls(rows).slice(0, 2);
+      const issue = surfaceShortfalls(rows)[0];
+      const results = {
+        "일조 차단": "DIRECT SUNLIGHT BLOCKED",
+        "일조 부족": "LIMITED SUNLIGHT",
+        "부지 내 높이 차": "UNEVEN GROUND",
+        "지층 어긋남": "OFFSET ROCK LAYERS",
+        "급경사": "STEEP SLOPE",
+      };
       return rows.length < total
         ? {
             r: 0,
-            ko: `지표 관측 ${rows.length}/${total}곳 전송 · 로버 복귀`,
+            ko: `${total}곳 중 ${rows.length}곳의 관측 기록 전송 · 로버 복귀 중`,
             en: `${rows.length} OF ${total} SURFACE RECORDS SENT · ROVER RETURNING`,
           }
         : {
             r: 0,
-            ko: `${gaps.length ? gaps.join(" · ") : "후속 조사 필요"} · 정착 조건 미충족 · 로버 복귀`,
-            en: "SURFACE RECORDS SENT · SETTLEMENT CONDITIONS NOT MET · ROVER RETURNING",
+            ko: `${issue ?? "네 지점 관측 완료"} · 설비 부지 적합성 미확인 · 로버 복귀 중`,
+            en: `${results[issue] ?? "FOUR SITES SURVEYED"} · SITE SUITABILITY UNCONFIRMED · ROVER RETURNING`,
           };
     }
     function collectSurfaceObservation(row, now) {
@@ -76340,7 +76451,7 @@ body.ti-voyage #ti-transfer-trigger {
       const gaps = surfaceShortfalls(restoration.observations);
       restoration.reviewOpen = window.BTKSurveyReview.choose({
         title: "어느 지표를 다시 조사할까요?",
-        detail: `네 지점의 사진과 측정값을 비교해 후속 조사 좌표를 선택하세요.${gaps.length ? "\n확인된 제약: " + gaps.join(" · ") : ""}`,
+        detail: `네 지점의 사진과 측정값을 비교해 다음에 조사할 곳을 고르세요.${gaps.length ? "\n관측 결과 · " + gaps.join(" · ") : ""}`,
         options,
         autoId: experienceMode === "observer" ? lower.id : undefined,
         onSelect(id) {

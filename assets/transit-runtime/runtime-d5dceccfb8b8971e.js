@@ -44518,15 +44518,15 @@ var version = "15.1.22";
       function now() {
         return getContext().now();
       }
-      var Transport = getContext().transport;
-      var Destination = getContext().destination,
-        Master = getContext().destination;
+
+
+
       function getDestination() {
         return getContext().destination;
       }
-      var Listener = getContext().listener;
-      var Draw = getContext().draw;
-      var context = getContext();
+
+
+
       var events = [14.5, 19, 46, 52, 65, 74, 81, 98];
 return { ACESFilmicToneMapping, Analyser, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, Compressor, CylinderGeometry, DataTexture, DirectionalLight, DoubleSide, EquirectangularReflectionMapping, FeedbackDelay, Filter, Float32BufferAttribute, FloatType, Gain, Group, HemisphereLight, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, MathUtils, Matrix3, Matrix4, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, NoColorSpace, Noise, Oscillator, PCFShadowMap, PMREMGenerator, Panner, PerspectiveCamera, PlaneGeometry, Points, PointsMaterial, Quaternion, RGBAFormat, Raycaster, RepeatWrapping, Reverb, SRGBColorSpace, Scene, ShaderMaterial, SphereGeometry, TorusGeometry, Vector3, WebGLRenderer, events, getContext, getDestination, now, start };
 })();

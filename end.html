@@ -2,10 +2,11 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
+    <script defer src="assets/runtime/journey-audio-bc447fcf5a546d8d.js"></script>
     <script src="venue.js"></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#030507" />
-    <title>BEYOND THE KNOWN - A Terraforming Project · BEYOND THE KNOWN</title>
+    <title>BEYOND THE KNOWN — A Terraforming Project · EPILOGUE</title>
     <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" sizes="any" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180" />
@@ -419,6 +420,18 @@ html body footer nav:is(.series-nav, .series) {
 body[data-return-base] .topbar {
   padding-inline: max(var(--pad), calc((100% - 1320px) / 2 + var(--pad)));
 }
+
+/* Keep complete link labels and the full touch targets on narrow screens. */
+@media (max-width: 500px) {
+  html body footer nav:has(#vehicle-preview-link) {
+    column-gap: 12px;
+    justify-content: center;
+  }
+  html body footer nav:has(#vehicle-preview-link) a:is(#return, #archive, #vehicle-preview-link):not([hidden]) {
+    font-size: 11px;
+    letter-spacing: .02em;
+  }
+}
 </style>
 </head>
   <body data-phase="ending">
@@ -426,14 +439,11 @@ body[data-return-base] .topbar {
     <div class="frame top"></div>
     <div class="frame bottom"></div>
     <header>
-      BEYOND THE KNOWN
-      <span>BEYOND THE KNOWN - A Terraforming Project / EPILOGUE</span>
+      EPILOGUE
+      <span>BEYOND THE KNOWN — A Terraforming Project</span>
     </header>
     <div id="loading">불러오는 중</div>
     <div id="error" hidden></div>
-    <div id="arrival-intro" aria-label="A Terraforming Project, 테라포밍 프로젝트">
-      <span lang="en">A Terraforming Project</span><span lang="ko">테라포밍 프로젝트</span>
-    </div>
     <div id="line">
       <span lang="en">Here and now, we begin.</span><span lang="ko">지금, 이곳에서 우리는 시작한다.</span>
     </div>
@@ -451,10 +461,10 @@ body[data-return-base] .topbar {
           id="vehicle-preview-link"
           href="preview.html?from=end.html"
           aria-label="행성 운용체와 이주선 함대 도감 보기"
-          >PREVIEW</a
+          >VEHICLE GUIDE</a
         ><button id="replay" hidden>REPLAY</button
         ><a id="archive" href="field-archive.html" hidden>FIELD ARCHIVE</a
-        ><a id="return" href="index.html">RETURN</a>
+        ><a id="return" href="index.html">BACK TO START</a>
       </nav>
     </footer>
 
@@ -4840,10 +4850,10 @@ function createInstallation(
       caption = "";
     } else if (t < 168) {
       stage = "support-landing";
-      caption = "지원 탐사선 TR-Q2 · TR-Q3 착륙";
+      caption = "정착 지원 기체 TR-Q2·TR-Q3 착륙";
     } else if (t < CARGO_TOUCHDOWN) {
       stage = "cargo-landing";
-      caption = "X04 · X05 화물 하강";
+      caption = "TR-X04·TR-X05에서 보낸 화물 하강 중";
     } else if (t < placements[0].start) {
       stage = "carrier-deployment";
       caption = t < CARRIER_RELEASE ? "" : "운반차 전개";
@@ -4858,25 +4868,41 @@ function createInstallation(
     } else if (!ready) {
       stage = "connection";
       caption = !checks.power
-        ? "배관과 전력선 연결"
-        : !checks.seal
-          ? "거주 모듈 전원 공급 · 기밀 시험"
-          : "생명유지장치 환기 시험";
+        ? "배관과 전력선 연결 중"
+        : !connected || hold === 0
+          ? "전력 공급 확인 · 기밀 시험 준비"
+          : !checks.seal
+            ? "거주 모듈 기밀 시험 중"
+            : "기밀 시험 통과 · 환기 시험 중";
     } else if (crewAt === null || t < crewAt) {
       stage = "commissioning";
-      caption = model.state.stored > 0 ? "무인 시험 가동 · 물 회수 중" : "무인 시험 가동";
+      // Convert the live grid sum with the same cell area used by the archive.
+      // A coarse readout stays quiet as the pump starts and stops.
+      const kilograms = model.state.stored * (SITE.size / (GRID - 1)) ** 2;
+      const tenths = Math.floor(kilograms / 100);
+      caption =
+        kilograms <= 0
+          ? "환기 시험 통과 · 물 회수 설비 시험 가동"
+          : tenths < 3
+            ? "물 회수 시작 · 저수조로 유입 중"
+            : `저수량 ${(tenths / 10).toFixed(1)} t · ${model.state.stableFor > 0 ? "축전지 충전율과 온도 확인 중" : "물 회수 설비 시험 중"}`;
     } else if (!crewLanded) {
       stage = "crew-landing";
-      caption = "네 번째 행성 · H-01 유인 착륙선 하강";
+      caption =
+        t < crewAt + 2.5
+          ? "생명유지 설비 시험 통과"
+          : t < crewAt + 8.5
+            ? "유인 착륙선 H-01 하강"
+            : "H-01 · 첫 정착 대원을 태우고 하강 중";
     } else if (hatchOpen < 1) {
       stage = "crew-access";
-      caption = "H-01 · 승하선 계단 고정 및 외부 기밀문 개방";
+      caption = "H-01 착륙 · 계단 고정 및 외부 기밀문 개방";
     } else if (serviceTime >= MAINTENANCE_SHOT.begin && serviceTime < MAINTENANCE_SHOT.end) {
       stage = "crew-maintenance";
       caption =
         serviceTime < MAINTENANCE_SHOT.parked
-          ? "TR-W01 · TR-W02 · 거주 모듈로 이동"
-          : "TR-W01 · TR-W02 · 외부 연결부 점검";
+          ? "TR-W01·TR-W02 · 거주 모듈로 이동"
+          : "TR-W01·TR-W02 · 외부 연결부 점검";
     } else {
       stage = "operating";
       caption = "";
@@ -33748,7 +33774,12 @@ function createEndingVista(scene, surface, tier2, savedView, revisit = false) {
   function frame(camera, seconds2) {
     const portrait = camera.aspect < 1;
     const scale = portrait ? 1.38 : 1;
-    if (validView) {
+    if (eastRidge) {
+      // Rest on the same two landmarks as the end of installation, then pull
+      // back on this side of the basin without reversing through the valley.
+      start2.copy(eastRidge.position);
+      startRotation.copy(eastRidge.quaternion);
+    } else if (validView) {
       start2.fromArray(savedView.position);
       startRotation.fromArray(savedView.quaternion).normalize();
       startAim
@@ -33781,8 +33812,20 @@ function createEndingVista(scene, surface, tier2, savedView, revisit = false) {
       MathUtils.clamp(direction2.set(0, 0, -1).applyQuaternion(startRotation).y, -1, 1),
     );
     const sightProgress = reducedMotion ? 1 : ease((seconds2 - 4) / 58);
-    const pitch = MathUtils.lerp(initialPitch, -Math.atan2(200, 3200), sightProgress);
     const distance = Math.hypot(camera.position.x - center.x, camera.position.z - center.z);
+    const finalPitch = -Math.atan2(200, 3200);
+    let pitch = MathUtils.lerp(initialPitch, finalPitch, sightProgress);
+    if (eastRidge) {
+      // Track the angle above the settlement, keeping the habitat and the crest
+      // in frame as the camera starts climbing faster than it retreats.
+      const startSlope = Math.atan2(
+        center.y - start2.y,
+        Math.hypot(start2.x - center.x, start2.z - center.z),
+      );
+      const endSlope = -Math.atan2(1700, 3200);
+      const slope = Math.atan2(center.y - camera.position.y, distance);
+      pitch = slope + MathUtils.lerp(initialPitch - startSlope, finalPitch - endSlope, sightProgress);
+    }
     aim.copy(center);
     aim.y = camera.position.y + Math.tan(pitch) * distance;
     skyUniforms.bearing.value = Math.atan2(center.x - start2.x, center.z - start2.z);
@@ -33794,18 +33837,17 @@ function createEndingVista(scene, surface, tier2, savedView, revisit = false) {
       reducedMotion ? 1 : ease((seconds2 - 4) / 16),
     );
     camera.fov = MathUtils.lerp(
-      validView ? savedView.fov : portrait ? 50 : 42,
+      eastRidge
+        ? MathUtils.radToDeg(
+            2 * Math.atan(Math.tan(MathUtils.degToRad(eastRidge.fov / 2)) * Math.max(1, 0.85 / camera.aspect)),
+          )
+        : validView ? savedView.fov : portrait ? 50 : 42,
       portrait ? 58 : 54,
       reducedMotion ? 1 : progress,
     );
     camera.near = 0.5;
     camera.updateProjectionMatrix();
-    if (eastRidge) {
-      ridgeWeight = reducedMotion
-        ? Number(seconds2 >= 7 && seconds2 < 12)
-        : ease((seconds2 - 2) / 5) * (1 - ease((seconds2 - 12) / 10));
-      frameEastRidge(camera, eastRidge, ridgeWeight, surface);
-    }
+    ridgeWeight = eastRidge ? 1 - movement : 0;
     skyUniforms.time.value = reducedMotion ? Math.min(seconds2, 78) * 0.3 : seconds2;
     skyUniforms.night.value = ease((seconds2 - 12) / 38);
     skyUniforms.emergence.value = ease((seconds2 - 22) / 24);
@@ -37118,10 +37160,10 @@ var CANDIDATE_STATIONS = Object.freeze([
     body: "candidate",
     planet: "PLANET 04",
     world: "CANDIDATE BASIN",
-    label: "H \xB7 O / HYDRATED MINERALS",
-    ko: "H \xB7 O \u2014 \uC218\uC18C\xB7\uC0B0\uC18C \uD568\uC720 \uAD11\uBB3C",
+    label: "POTENTIAL WATER SOURCE · HYDRATED MINERALS",
+    ko: "물 공급원 후보 · 수화광물",
     elements: ["H", "O"],
-    compounds: "\uC218\uD654\uAD11\uBB3C \xB7 \uBB3C \uCD94\uCD9C \uD6C4\uBCF4",
+    compounds: "수화광물 · 가열 시 수분 회수 가능성",
     x: -1320,
     z: 3280,
     radius: 8,
@@ -37140,10 +37182,10 @@ var CANDIDATE_STATIONS = Object.freeze([
     body: "candidate",
     planet: "PLANET 04",
     world: "CANDIDATE BASIN",
-    label: "C \xB7 N / CARBONATE AND NITRATE",
-    ko: "C \xB7 N \u2014 \uD0C4\uC18C\xB7\uC9C8\uC18C \uD568\uC720 \uBB3C\uC9C8",
+    label: "POTENTIAL SOURCES OF CARBON AND NITROGEN · CARBONATES AND NITRATES",
+    ko: "탄소·질소 공급원 후보 · 탄산염과 질산염",
     elements: ["C", "N"],
-    compounds: "\uD0C4\uC0B0\uC5FC \xB7 \uC9C8\uC0B0\uC5FC",
+    compounds: "탄산염과 질산염 · 이산화탄소와 질소 공급원 후보",
     x: -1410,
     z: 3300,
     radius: 8,
@@ -37162,10 +37204,10 @@ var CANDIDATE_STATIONS = Object.freeze([
     body: "candidate",
     planet: "PLANET 04",
     world: "CANDIDATE BASIN",
-    label: "P \xB7 S / PHOSPHATE AND SULFATE",
-    ko: "P \xB7 S \u2014 \uC778\xB7\uD669 \uD568\uC720 \uAD11\uBB3C",
+    label: "POTENTIAL CROP NUTRIENTS · PHOSPHATES AND SULFATES",
+    ko: "작물 양분 후보 · 인산염과 황산염",
     elements: ["P", "S"],
-    compounds: "\uC778\uC0B0\uC5FC \xB7 \uD669\uC0B0\uC5FC",
+    compounds: "인산염과 황산염 · 비료 원료 후보",
     x: -1450,
     z: 3220,
     radius: 8,
@@ -57354,15 +57396,10 @@ var Compressor = class _Compressor extends ToneAudioNode {
 function now() {
   return getContext().now();
 }
-var Transport = getContext().transport;
-var Destination = getContext().destination;
-var Master = getContext().destination;
+
 function getDestination() {
   return getContext().destination;
 }
-var Listener = getContext().listener;
-var Draw = getContext().draw;
-var context = getContext();
 
 // ────── [전시 코드] ────── 이 작품을 위해 쓴 코드
 // works/shared/voyage-resonance.js
@@ -57499,7 +57536,12 @@ function createJourneyAudio({
   onState = () => {},
   response = null,
 }) {
-  const quality2 = TIERS[tier2] || TIERS.low;
+  const mobile = window.TIJourneyAudio?.manual === true;
+  // The ending always sets the habitat state before sound is available.
+  // Its music bus stays at zero, so only the environmental sources are needed.
+  const ambienceOnly = mobile && phase === "ending";
+  const quality2 = mobile ? { decay: ambienceOnly ? 0 : 2, echo: false } : TIERS[tier2] || TIERS.low;
+  const gate = window.TIJourneyAudio?.createGate();
   let environment = null;
   let graph = null,
     pending = null,
@@ -57512,15 +57554,16 @@ function createJourneyAudio({
     level = 1,
     lastUpdate = -Infinity,
     suspendTimer;
-  const context2 = getContext();
+  let context2 = mobile ? null : getContext();
   const preference = (muted) => {
+    if (mobile) return;
     try {
       sessionStorage.setItem("ti_audio_muted", muted ? "1" : "0");
     } catch {}
   };
   const snapshot = () => ({
     enabled,
-    ready: !!graph,
+    ready: !!graph && (!mobile || !paused2),
     state: graph ? context2.state : "locked",
     context: graph ? context2.state : "locked",
     phase,
@@ -57549,7 +57592,7 @@ function createJourneyAudio({
   const notify = () => {
     if (!disposed) onState(snapshot());
   };
-  context2.on("statechange", notify);
+  context2?.on("statechange", notify);
   async function build(token) {
     const nodes = [],
       own = (node) => {
@@ -57570,63 +57613,66 @@ function createJourneyAudio({
       master.chain(highpass, compressor, getDestination());
       const meter = inspect ? own(new Analyser("waveform", 2048)) : null;
       if (meter) compressor.connect(meter);
-      const dry = own(new Gain(0.68)).connect(master);
-      const wet = own(new Gain(0)).connect(master);
-      const reverb = own(new Reverb({ decay: quality2.decay, preDelay: 0.16, wet: 1 })).connect(
-        wet,
-      );
-      const colour = own(
-        new Filter({
-          type: "lowpass",
-          frequency: 1200,
-          rolloff: -24,
-          Q: 0.4,
-        }),
-      );
-      colour.connect(dry);
-      colour.connect(reverb);
-      if (quality2.echo) {
-        const echo = own(
-          new FeedbackDelay({
-            delayTime: 2.8,
-            maxDelay: 3,
-            feedback: 0.16,
-            wet: 1,
+      let gates, wet, colour;
+      if (!ambienceOnly) {
+        const dry = own(new Gain(0.68)).connect(master);
+        wet = own(new Gain(0)).connect(master);
+        const reverb = own(new Reverb({ decay: quality2.decay, preDelay: 0.16, wet: 1 })).connect(
+          wet,
+        );
+        colour = own(
+          new Filter({
+            type: "lowpass",
+            frequency: 1200,
+            rolloff: -24,
+            Q: 0.4,
           }),
         );
-        const echoGain = own(new Gain(0.14));
-        colour.chain(echo, echoGain, reverb);
+        colour.connect(dry);
+        colour.connect(reverb);
+        if (quality2.echo) {
+          const echo = own(
+            new FeedbackDelay({
+              delayTime: 2.8,
+              maxDelay: 3,
+              feedback: 0.16,
+              wet: 1,
+            }),
+          );
+          const echoGain = own(new Gain(0.14));
+          colour.chain(echo, echoGain, reverb);
+        }
+        gates = Object.fromEntries(
+          BANDS.map((name) => [name, own(new Gain(0)).connect(colour)]),
+        );
+        const voice = (hz, type, gain, band, pan = 0) => {
+          const oscillator = own(new Oscillator({ frequency: hz, type }));
+          const amplitude = own(new Gain(gain));
+          const position = own(new Panner(pan));
+          oscillator.chain(amplitude, position, gates[band]);
+          oscillator.start();
+        };
+        if (!mobile) voice(36.708, "sine", 0.14, "sub");
+        voice(73.416, "sine", 0.1, "sub");
+        voice(response?.toneHz ?? 73.416, "triangle", 0.05, "body");
+        if (!mobile) voice(110, "sine", 0.08, "resonance", -0.28);
+        voice(146.832, "triangle", 0.045, "resonance", 0.28);
+        voice(147.13, "sine", 0.023, "resonance", -0.38);
+        voice(155.563, "sine", 0.027, "tension", -0.32);
+        if (!mobile) voice(156.01, "sine", 0.018, "tension", 0.32);
+        if (!mobile) voice(220, "triangle", 0.05, "horizon", -0.25);
+        voice(293.665, "sine", 0.06, "horizon", 0.25);
+        voice(185, "triangle", 0.065, "third", -0.12);
+        if (!mobile) voice(369.994, "sine", 0.035, "third", 0.12);
+        voice(440, "sine", 0.045, "crown", -0.3);
+        if (!mobile) voice(587.33, "sine", 0.032, "crown", 0.3);
+        const noise2 = own(new Noise("brown"));
+        const noiseFilter = own(new Filter({ type: "bandpass", frequency: 180, Q: 0.6 }));
+        const noiseGain = own(new Gain(0.09));
+        noise2.chain(noiseFilter, noiseGain, gates.air);
+        noise2.start();
+        await reverb.ready;
       }
-      const gates = Object.fromEntries(
-        BANDS.map((name) => [name, own(new Gain(0)).connect(colour)]),
-      );
-      const voice = (hz, type, gain, band, pan = 0) => {
-        const oscillator = own(new Oscillator({ frequency: hz, type }));
-        const amplitude = own(new Gain(gain));
-        const position = own(new Panner(pan));
-        oscillator.chain(amplitude, position, gates[band]);
-        oscillator.start();
-      };
-      voice(36.708, "sine", 0.14, "sub");
-      voice(73.416, "sine", 0.1, "sub");
-      voice(response?.toneHz ?? 73.416, "triangle", 0.05, "body");
-      voice(110, "sine", 0.08, "resonance", -0.28);
-      voice(146.832, "triangle", 0.045, "resonance", 0.28);
-      voice(147.13, "sine", 0.023, "resonance", -0.38);
-      voice(155.563, "sine", 0.027, "tension", -0.32);
-      voice(156.01, "sine", 0.018, "tension", 0.32);
-      voice(220, "triangle", 0.05, "horizon", -0.25);
-      voice(293.665, "sine", 0.06, "horizon", 0.25);
-      voice(185, "triangle", 0.065, "third", -0.12);
-      voice(369.994, "sine", 0.035, "third", 0.12);
-      voice(440, "sine", 0.045, "crown", -0.3);
-      voice(587.33, "sine", 0.032, "crown", 0.3);
-      const noise2 = own(new Noise("brown"));
-      const noiseFilter = own(new Filter({ type: "bandpass", frequency: 180, Q: 0.6 }));
-      const noiseGain = own(new Gain(0.09));
-      noise2.chain(noiseFilter, noiseGain, gates.air);
-      noise2.start();
-      await reverb.ready;
       if (disposed || token !== generation) {
         nodes.forEach((node) => node.dispose());
         return;
@@ -57664,26 +57710,32 @@ function createJourneyAudio({
     seconds2 = Math.max(0, environment ? t : Math.min(duration, t));
     distance = d;
     level = Math.max(0, Math.min(1, envelope));
+    // Track the visual clock even when no AudioParam work is necessary.
+    if (mobile && (!enabled || paused2 || context2?.state !== "running")) return;
     if (!graph || (Math.abs(seconds2 - lastUpdate) < 0.075 && seconds2 !== duration)) return;
     lastUpdate = seconds2;
-    const score = journeyScore(
+    const score = ambienceOnly ? null : journeyScore(
         phase,
         environment ? Math.min(seconds2, 53) : seconds2,
         environment ? (phase === "arrival" ? 64 : 18) : duration,
         distance,
       ),
       now2 = now();
-    const eventFade =
-      environment?.eventAt != null
-        ? Math.max(0, 1 - (environment.time - environment.eventAt) / 8)
-        : 1;
-    const music = environment ? (phase === "ending" ? 0 : eventFade) : 1;
-    for (const band of BANDS)
-      ramp(
-        graph.gates[band].gain,
-        score[band] * music * (phase === "migration" ? migrationListeningGain(band, seconds2) : 1),
-        now2,
-      );
+    if (score) {
+      const eventFade =
+        environment?.eventAt != null
+          ? Math.max(0, 1 - (environment.time - environment.eventAt) / 8)
+          : 1;
+      const music = environment ? (phase === "ending" ? 0 : eventFade) : 1;
+      for (const band of BANDS)
+        ramp(
+          graph.gates[band].gain,
+          score[band] * music * (phase === "migration" ? migrationListeningGain(band, seconds2) : 1),
+          now2,
+        );
+      ramp(graph.wet.gain, score.wet, now2);
+      ramp(graph.colour.frequency, score.cutoff, now2);
+    }
     if (environment) {
       const fade = Math.min(1, Math.max(0, (environment.time - 20) / 16));
       ramp(
@@ -57698,11 +57750,9 @@ function createJourneyAudio({
       );
       ramp(graph.environmentGates.pump.gain, environment.pumpPower * 0.024 * fade, now2);
     }
-    ramp(graph.wet.gain, score.wet, now2);
-    ramp(graph.colour.frequency, score.cutoff, now2);
     ramp(
       graph.master.gain,
-      enabled && !paused2 ? 0.85 * (environment ? 1 : score.envelope) * level : 0,
+      enabled && !paused2 ? 0.85 * (environment ? 1 : score?.envelope ?? 0) * level : 0,
       now2,
     );
     if (!enabled || (seconds2 >= duration && !environment)) {
@@ -57722,24 +57772,49 @@ function createJourneyAudio({
     update(seconds2, distance, level);
   }
   function enable() {
-    if (disposed) return Promise.resolve(false);
+    if (disposed || (mobile && paused2)) return Promise.resolve(false);
     enabled = true;
     preference(false);
+    gate?.cancel();
     clearTimeout(suspendTimer);
-    const unlocked = start();
-    if (pending) return pending;
+    suspendTimer = null;
+    // Request the unlock inside the tap. A rapid re-enable may arrive while
+    // the existing reverb is still being prepared, so reuse that graph.
+    let unlocked;
+    try {
+      if (!context2) {
+        context2 = getContext();
+        context2.on("statechange", notify);
+      }
+      unlocked = start();
+    } catch (error2) {
+      enabled = false;
+      notify();
+      console.warn("Journey audio unavailable", error2);
+      return Promise.resolve(false);
+    }
+    if (pending) {
+      unlocked.catch(() => {});
+      return pending;
+    }
     const token = generation;
     pending = (async () => {
       try {
         await unlocked;
         if (disposed || token !== generation) return false;
+        if (mobile && (!enabled || paused2)) {
+          gate.mute(context2.rawContext, 0);
+          return false;
+        }
         if (!graph) await build(token);
         if (disposed || token !== generation) return false;
-        if (paused2) await context2.rawContext.suspend();
+        if (paused2 || (mobile && !enabled)) await context2.rawContext.suspend();
         refresh();
         notify();
         return context2.state === "running";
       } catch (error2) {
+        if (disposed || token !== generation) return false;
+        if (mobile) gate.mute(context2.rawContext, 0);
         enabled = false;
         notify();
         console.warn("Journey audio unavailable", error2);
@@ -57753,17 +57828,27 @@ function createJourneyAudio({
   function mute() {
     enabled = false;
     preference(true);
-    refresh();
+    if (mobile) {
+      if (graph) ramp(graph.master.gain, 0, now());
+      gate.mute(context2?.rawContext, 300);
+    } else refresh();
     notify();
   }
   function pause2() {
     paused2 = true;
-    refresh();
-    if (graph) context2.rawContext.suspend().catch(() => {});
+    if (mobile) {
+      gate.cancel();
+      context2?.rawContext.suspend().catch(() => {});
+    } else {
+      refresh();
+      if (graph) context2.rawContext.suspend().catch(() => {});
+    }
     notify();
   }
   function resume2() {
+    if (mobile && !paused2) return;
     paused2 = false;
+    if (mobile && enabled && !graph) return enable();
     if (graph && enabled && (seconds2 < duration || environment))
       context2.rawContext
         .resume()
@@ -57775,6 +57860,8 @@ function createJourneyAudio({
     else notify();
   }
   function destroy() {
+    gate?.cancel();
+    if (mobile && (disposed || !enabled)) context2?.rawContext.suspend().catch(() => {});
     clearTimeout(suspendTimer);
     graph?.nodes.forEach((node) => node.dispose());
     graph = null;
@@ -57805,7 +57892,7 @@ function createJourneyAudio({
       disposed = true;
       generation++;
       enabled = false;
-      context2.off("statechange", notify);
+      context2?.off("statechange", notify);
       destroy();
     },
   };
@@ -57823,6 +57910,7 @@ function migrationListeningGain(band, t) {
 
 // works/shared/journey-controls.js
 function installJourneyControls(audio2, button) {
+  if (window.TIJourneyAudio?.manual) return window.TIJourneyAudio.bindButton(audio2, button);
   const chosen = () => {
     try {
       return sessionStorage.getItem("ti_audio_muted");
@@ -60277,7 +60365,6 @@ var audio = createJourneyAudio({
 });
 document.getElementById("return").href = path("index.html");
 document.getElementById("replay").hidden = true;
-document.getElementById("arrival-intro").hidden = true;
 archive.href = path("field-archive.html") + "#place-history";
 archive.textContent = "BEFORE";
 title.append(archive);
@@ -60760,7 +60847,7 @@ try {
     environment.surface,
     tier,
     state.endingView,
-    habitat.model.equipped && !!habitat.snapshot().settlementDecision,
+    habitat.model.equipped,
   );
   const surfaceSkylight = environment.surface.group.children.find((item) => item.isHemisphereLight);
   const fogColor = new Color(2438984);

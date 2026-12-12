@@ -2,6 +2,7 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
+    <script defer src="assets/runtime/journey-audio-bc447fcf5a546d8d.js"></script>
     <script src="venue.js"></script><script src="site-ui.js" defer></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48" />
@@ -74,6 +75,7 @@
       }
       #readout {
         white-space: pre-line;
+        word-break: keep-all;
         position: fixed;
         left: max(22px, 4vw);
         top: calc(var(--cinema-top, 0px) + max(76px, 10svh));
@@ -118,6 +120,8 @@
         font-size: clamp(19px, 3vw, 32px);
         font-weight: 400;
         letter-spacing: 0.08em;
+        word-break: keep-all;
+        text-wrap: balance;
       }
       #intro p,
       #decision p {
@@ -142,6 +146,7 @@
         transition: opacity 0.5s;
       }
       #decision[data-view] p { color: #e2e8e9; }
+      #decision[data-view="site"] p { white-space: pre-line; text-wrap: balance; word-break: keep-all; }
       #decision[data-view="pan"] #decision-copy { opacity: 0; }
       #decision[data-view="strata"] h1 { display: none; }
       #decision[data-view="review"], #decision[data-view="complete"] {
@@ -203,6 +208,7 @@
       }
       #controls {
         position: fixed;
+        word-break: keep-all;
         left: max(22px, 4vw);
         bottom: calc(var(--cinema-bottom, 0px) + var(--cinema-matte, 64px) + 12px);
         z-index: 5;
@@ -214,6 +220,20 @@
         font-size: 12px;
         line-height: 1.7;
         max-width: min(360px, calc(100vw - 44px));
+      }
+      #auto:disabled {
+        color: #89949b;
+        text-decoration: none;
+        cursor: default;
+      }
+      @media (max-width: 540px) {
+        html body footer nav:has(#vehicle-preview-link) {
+          display: grid;
+          grid-template-columns: 44px max-content max-content;
+          column-gap: 8px;
+          justify-content: center;
+        }
+        footer #sound { grid-row: span 2; }
       }
       .touch {
         display: none;
@@ -459,11 +479,9 @@ body #intro p {
       </div>
     </div>
     <div id="readout" aria-live="polite"></div>
-    <div id="controls">
-      <span class="keyboard">Keyboard (WASD·방향키: 주행 / Space: 자동 탐사 / =: 탐사 완료)</span
-      ><span class="touch"
-        >Touch (상하 드래그: 주행 / 좌우 드래그: 조향 / 3회 터치: 탐사 완료)</span
-      >
+    <div id="controls" hidden>
+      <span class="keyboard">WASD·방향키로 주행 · Space로 자동 탐사<br>= 키로 남은 지점 자동 관측 후 복귀</span>
+      <span class="touch">위아래로 밀어 주행 · 좌우로 밀어 방향 전환<br>세 번 빠르게 탭하면 남은 지점 자동 관측 후 복귀</span>
     </div>
     <section id="decision" hidden aria-live="polite">
       <div id="decision-copy"></div>
@@ -482,9 +500,9 @@ body #intro p {
           id="vehicle-preview-link"
           href="preview.html?from=planet-04.html"
           aria-label="행성 운용체와 이주선 함대 도감 보기"
-          >PREVIEW</a
-        ><button id="auto" aria-pressed="true">AUTO</button
-        ><a href="field-archive.html">FIELD ARCHIVE</a><a id="return" href="index.html">RETURN</a>
+          >VEHICLE GUIDE</a
+        ><button id="auto" aria-pressed="true" disabled>AUTO</button
+        ><a href="field-archive.html">FIELD ARCHIVE</a><a id="return" href="index.html">BACK TO START</a>
       </nav>
     </footer>
     <script type="module">
@@ -31177,11 +31195,11 @@ var CANDIDATE_STATIONS = Object.freeze([
     body: "candidate",
     planet: "PLANET 04",
     world: "CANDIDATE BASIN",
-    label: "WATER · H · O / HYDRATED MINERALS",
-    ko: "물 — 수화광물 H · O",
+    label: "POTENTIAL WATER SOURCE · HYDRATED MINERALS",
+    ko: "물 공급원 후보 · 수화광물",
     elements: ["H", "O"],
-    need: "물",
-    compounds: "수화광물 · 가열하면 물을 얻을 수 있음",
+    need: "물 공급원 후보",
+    compounds: "수화광물 · 가열 시 수분 회수 가능성",
     x: -1320,
     z: 3280,
     radius: 8,
@@ -31200,11 +31218,11 @@ var CANDIDATE_STATIONS = Object.freeze([
     body: "candidate",
     planet: "PLANET 04",
     world: "CANDIDATE BASIN",
-    label: "AIR · C · N / CARBONATE AND NITRATE",
-    ko: "대기 원료 — 탄산염·질산염 C · N",
+    label: "POTENTIAL SOURCES OF CARBON AND NITROGEN · CARBONATES AND NITRATES",
+    ko: "탄소·질소 공급원 후보 · 탄산염과 질산염",
     elements: ["C", "N"],
-    need: "대기 원료",
-    compounds: "탄산염 · 질산염 · 이산화탄소와 질소 공급원",
+    need: "탄소·질소 공급원 후보",
+    compounds: "탄산염과 질산염 · 이산화탄소와 질소 공급원 후보",
     x: -1410,
     z: 3300,
     radius: 8,
@@ -31223,11 +31241,11 @@ var CANDIDATE_STATIONS = Object.freeze([
     body: "candidate",
     planet: "PLANET 04",
     world: "CANDIDATE BASIN",
-    label: "FOOD · P · S / PHOSPHATE AND SULFATE",
-    ko: "작물 양분 — 인산염·황산염 P · S",
+    label: "POTENTIAL CROP NUTRIENTS · PHOSPHATES AND SULFATES",
+    ko: "작물 양분 후보 · 인산염과 황산염",
     elements: ["P", "S"],
-    need: "작물 양분",
-    compounds: "인산염 · 황산염 · 비료 원료",
+    need: "작물 양분 후보",
+    compounds: "인산염과 황산염 · 비료 원료 후보",
     x: -1450,
     z: 3220,
     radius: 8,
@@ -36500,9 +36518,22 @@ var FieldArchive = class {
       "P03-004": "BEDROCK B / OXIDE SIGNATURE",
       "P03-005": "BEDROCK C / Mg-SILICATE SIGNATURE",
     };
-    if (modernLabels[station.id] !== station.label) return false;
     const record = this.data.records.find((entry) => entry.id === station.id);
-    if (!record || record.label === station.label) return false;
+    if (!record) return false;
+    if (station.body === "candidate") {
+      const site = CANDIDATE_STATIONS.find((s) => s.id === station.id);
+      if (!site) return false;
+      // The survey ID survived the change of mission. Retain old photos with their
+      // original labels when they do not contain this site's elemental evidence.
+      const elements = record.data?.elements;
+      if (Array.isArray(elements) && site.elements.every((element) => elements.includes(element))) {
+        if (record.label === site.label) return false;
+        record.label = site.label;
+        return true;
+      }
+    } else if (modernLabels[station.id] !== station.label || record.label === station.label) {
+      return false;
+    }
     const historicalId = station.id + "-LEGACY";
     if (this.data.records.some((entry) => entry.id === historicalId)) return false;
     const previous = this.data.stations.find((entry) => entry.id === station.id);
@@ -54220,27 +54251,24 @@ var Channel = class _Channel extends ToneAudioNode {
 Channel.buses = /* @__PURE__ */ new Map();
 
 // node_modules/tone/build/esm/index.js
-var Transport = getContext().transport;
-var Destination = getContext().destination;
-var Master = getContext().destination;
-var Listener = getContext().listener;
-var Draw = getContext().draw;
-var context = getContext();
 
 // ────── [전시 코드] ────── 이 작품을 위해 쓴 코드
 // works/candidate/audio.js
 function createCandidateAudio(onState = () => {}, { inspect = false } = {}) {
+  const manualSound = window.TIJourneyAudio?.manual === true;
+  const gate = window.TIJourneyAudio?.createGate();
   let graph,
     pending,
+    attempt = 0,
+    context2 = manualSound ? null : getContext(),
     enabled = false,
     paused2 = false,
     phase = "landing",
     time = 0;
-  const context2 = getContext();
   const snapshot = () => ({
-    enabled,
-    context: context2.state,
-    state: context2.state,
+    enabled: enabled && (!manualSound || (!paused2 && !!graph)),
+    context: context2?.state ?? "suspended",
+    state: context2?.state ?? "suspended",
     phase,
     time,
     gain: graph?.master.gain.value ?? 0,
@@ -54249,15 +54277,22 @@ function createCandidateAudio(onState = () => {}, { inspect = false } = {}) {
   });
   const notify = () => onState(snapshot());
   const preference = (value) => {
+    if (manualSound) return;
     try {
       sessionStorage.setItem("ti_audio_muted", value);
     } catch {}
   };
+  function fadeOut() {
+    if (!manualSound) return update2();
+    graph?.master.gain.rampTo(0, 0.06);
+    if (context2) gate?.mute(context2.rawContext, 300);
+  }
   function update2(next = phase, seconds = time) {
+    // Keep the uplink clock current even while its sound graph is idle.
     phase = next;
     time = seconds;
-    if (!graph) return;
     const active = enabled && !paused2;
+    if (!graph || (manualSound && (!active || context2.state !== "running"))) return;
     graph.master.gain.rampTo(active ? 0.48 : 0, 0.06);
     const sending = phase === "uplink" && time < UPLINK_DURATION;
     const edge = Math.min(1, time / 0.15, Math.max(0, (UPLINK_DURATION - time) / 0.25));
@@ -54281,11 +54316,20 @@ function createCandidateAudio(onState = () => {}, { inspect = false } = {}) {
     },
     snapshot,
     async enable() {
+      if (manualSound && paused2) return;
+      gate?.cancel();
       enabled = true;
       preference("0");
-      if (!pending)
+      if (!pending || manualSound) {
+        const request = ++attempt;
         pending = (async () => {
+          if (!context2) {
+            context2 = getContext();
+            context2.on("statechange", notify);
+          }
           await start();
+          if (request !== attempt) return;
+          if (manualSound && (!enabled || paused2)) return fadeOut();
           if (!graph) {
             const master = new Gain(0).toDestination();
             const signal = new Gain(0).connect(master);
@@ -54300,25 +54344,34 @@ function createCandidateAudio(onState = () => {}, { inspect = false } = {}) {
           notify();
         })()
           .catch(() => {
+            if (request !== attempt) return;
+            if (manualSound) {
+              enabled = false;
+              fadeOut();
+            }
             notify();
           })
           .finally(() => {
-            pending = null;
+            if (request === attempt) pending = null;
           });
+      }
       return pending;
     },
     mute() {
       enabled = false;
       preference("1");
-      update2();
+      fadeOut();
       notify();
     },
     pause() {
       paused2 = true;
-      update2();
+      fadeOut();
+      if (manualSound) notify();
     },
     resume() {
+      if (manualSound && !paused2) return;
       paused2 = false;
+      if (manualSound && enabled) return this.enable();
       update2();
     },
     update: update2,
@@ -54327,6 +54380,7 @@ function createCandidateAudio(onState = () => {}, { inspect = false } = {}) {
 
 // works/shared/journey-controls.js
 function installJourneyControls(audio2, button) {
+  if (window.TIJourneyAudio?.manual) return window.TIJourneyAudio.bindButton(audio2, button);
   const chosen = () => {
     try {
       return sessionStorage.getItem("ti_audio_muted");
@@ -54385,10 +54439,6 @@ const limbEntry =
   params.get("entry") === "limb" && state.phase === "landing" && state.seconds === 0;
 if (limbEntry) document.body.dataset.limbEntry = "";
 archive.registerStations(CANDIDATE_STATIONS);
-archive.data.records = archive.data.records.filter(
-  (r) => r.body !== "candidate" || Array.isArray(r.data?.elements),
-);
-archive.persist();
 var keys = /* @__PURE__ */ new Set();
 var renderer;
 var scene;
@@ -54655,6 +54705,7 @@ var lightOffset = new Vector3(-1400, 2600, 1700).normalize().multiplyScalar(220)
 var departureCamera = new Vector3();
 var eastRidgeCamera = createEastRidgeObservation();
 var departureTarget = new Vector3();
+const riseEye = new Vector3(), riseLook = new Vector3();
 var initialCamera = new Vector3();
 var initialTarget = new Vector3();
 var bayCamera = new Vector3();
@@ -54663,6 +54714,7 @@ var edsCamera = new Vector3(),
   edsTarget = new Vector3();
 var readout = document.getElementById("readout");
 var controls = document.getElementById("controls");
+const driveButton = document.getElementById("auto");
 var intro = document.getElementById("intro");
 var chapterHeader = document.querySelector("body > header");
 var decision = document.getElementById("decision");
@@ -54716,6 +54768,9 @@ var audio = createCandidateAudio(
   { tier, passage: 3, inspect: test },
 );
 function message(title, detail) {
+  if (state.completionRequested && entryPhases.has(state.phase)) {
+    detail += "\n하차 후 남은 지점을 자동 관측하고 복귀합니다.";
+  }
   const text = title + "\n" + detail;
   if (text === status) return;
   status = text;
@@ -54725,10 +54780,22 @@ function message(title, detail) {
   readout.append(strong, document.createTextNode(detail));
 }
 function setManual(value) {
-  manual = value;
-  const button = document.getElementById("auto");
-  button.textContent = manual ? "MANUAL" : "AUTO";
-  button.setAttribute("aria-pressed", String(!manual));
+  const enabled = state.phase === "survey";
+  manual = enabled && value;
+  if (!manual) {
+    keys.clear();
+    touch = null;
+  }
+  const mode = manual ? "MANUAL" : "AUTO";
+  if (driveButton.disabled === !enabled && driveButton.textContent === mode &&
+      driveButton.hasAttribute("aria-label")) return;
+  driveButton.disabled = !enabled;
+  driveButton.textContent = mode;
+  driveButton.setAttribute("aria-pressed", String(!manual));
+  driveButton.setAttribute(
+    "aria-label",
+    !enabled ? "수동 주행 불가" : manual ? "수동 주행 중 · 자동 탐사로 전환" : "자동 탐사 중 · 수동 주행으로 전환",
+  );
 }
 function persist() {
   state.rover = { x: position.x, z: position.z };
@@ -54839,22 +54906,35 @@ function observe(s) {
   persist();
 }
 function setPhase(phase) {
+  if (phase === "survey") {
+    // An automatic finish changes the route, not the mast deployment clock.
+    state.mastStartAt = state.seconds;
+    if (state.completionRequested) {
+      state.completionRequested = false;
+      phase = "return";
+    }
+  }
   state.phase = phase;
+  if (phase === "return") setManual(false);
   state.phaseTime = 0;
   if (phase === "align") state.alignHeading = Math.atan2(forward.x, forward.z);
   hold = 0;
   persist();
 }
-var completionRequested = false;
 function complete() {
   if (entryPhases.has(state.phase)) {
-    completionRequested = true;
+    // A request during touchdown must survive a page reload or a trip to the guide.
+    state.completionRequested = true;
+    persist();
     return true;
   }
   if (state.phase !== "survey") return false;
-  completionRequested = false;
-  setManual(false);
+  const next = captureMissing();
+  // Keep an observation in progress if the automatic route starts at that station.
+  const elapsed = next && next === observingStation ? hold : 0;
   setPhase("return");
+  hold = elapsed;
+  reportObservation(next);
   return true;
 }
 function driveToward(x, z, dt, speed = 3.4, tolerance = 1.2) {
@@ -54896,14 +54976,12 @@ function placeRover(dt = 0, snap = false) {
   if (state.phase !== "align") EDS_P4.active.value = 0;
   const phase = state.phase,
     time = state.phaseTime;
-  const deployment =
-    phase === "survey"
-      ? MathUtils.smoothstep(time, 0, 1.4)
-      : phase === "return"
-        ? 1
-        : phase === "align"
-          ? 1 - MathUtils.smoothstep(time, 0, 2.2)
-          : 0;
+  const mastTime = Number.isFinite(state.mastStartAt)
+    ? state.seconds - state.mastStartAt
+    : phase === "survey" ? time : 1.4;
+  const deployment = surveyPhases.has(phase)
+    ? MathUtils.smoothstep(mastTime, 0, 1.4)
+    : phase === "align" ? 1 - MathUtils.smoothstep(time, 0, 2.2) : 0;
   if (observingStation) {
     const { x, z } = observingStation;
     surveyTarget.set(x, surface.heightAt(x, z), z);
@@ -54916,17 +54994,33 @@ function placeRover(dt = 0, snap = false) {
   );
 }
 function captureMissing() {
-  const next = CANDIDATE_STATIONS.find((s) => !state.observations.includes(s.id));
-  return next;
+  return CANDIDATE_STATIONS.find((s) => !state.observations.includes(s.id));
+}
+function reportObservation(next) {
+  const count = state.observations.length;
+  const remaining = CANDIDATE_STATIONS.length - count;
+  const progress = count + "/" + CANDIDATE_STATIONS.length;
+  const route = state.phase !== "return" ? "" : remaining > 0
+    ? "\n남은 " + remaining + "곳을 자동으로 관측한 뒤 탐사선으로 복귀합니다."
+    : "\n관측을 마치고 탐사선으로 복귀합니다.";
+  if (lastConfirmed && state.seconds < lastConfirmed.until) {
+    const { station, slope } = lastConfirmed;
+    message("관측 기록 · " + progress, station.ko + " · 경사 " + slope.toFixed(1) + "°" + route);
+  } else if (next && remaining > 0) {
+    const action = manual ? "수동 탐사" : "자동 관측 중";
+    message(action + " · " + progress, (manual && observingStation ? observingStation : next).ko + route);
+  } else {
+    message("탐사선으로 복귀 중 · " + progress, "관측 영상과 지표 분석 자료를 싣고 돌아갑니다.");
+  }
 }
 function showCandidateReview() {
   const heading = document.createElement("h1");
   heading.textContent =
     state.phase === "complete"
       ? state.settlementAttempt
-        ? "첫 정착 시도지 · 행성 4"
+        ? "첫 정착을 시도할 곳 · 행성 4"
         : "후보지 조사 기록"
-      : "첫 정착을 어디에서 시도할 것인가";
+      : "네 번째 행성에서 첫 정착을 시도할까요?";
   const list = document.createElement("dl");
   list.className = "survey-comparison";
   const add = (name, text) => {
@@ -54936,7 +55030,7 @@ function showCandidateReview() {
     value.textContent = text;
     list.append(term, value);
   };
-  // Planets 1-3 each lacked a condition; the candidate basin is read against the same needs.
+  // Report only what this journey measured, including incomplete transects.
   const labels = { terra: "01 · 지표", desert: "02 · 수화 신호", granite: "03 · 기반암" };
   const required = { terra: 4, desert: 6, granite: 5 };
   const finite = (rows, key) => rows.map((row) => row[key]).filter(Number.isFinite);
@@ -54947,7 +55041,7 @@ function showCandidateReview() {
       add(label, "이번 여정의 비교 기록 없음");
       continue;
     }
-    if (rows.length < required[body]) {
+    if (rows.length < required[body] || entry.status !== "observed") {
       add(label, `${rows.length}/${required[body]}곳 관측 · 조사 미완료`);
       continue;
     }
@@ -54965,29 +55059,22 @@ function showCandidateReview() {
       else if (rows.some((row) => Number.isFinite(row.insolation) && row.insolation < 0.3))
         gaps.push("일조 부족");
       const relief = Math.max(0, ...finite(rows, "reliefM"));
-      if (relief > 0.5) gaps.push(`부지 높이차 ${relief.toFixed(1)} m`);
+      if (relief > 0.5) gaps.push(`부지 높이 차 ${relief.toFixed(1)} m`);
       if (rows.some((row) => row.laminaM > 0.05)) gaps.push("지층 어긋남");
       add(
         label,
-        `${rows.length}곳 관측 · ${gaps.length ? gaps.join(" · ") : "후속 조사 필요"} · 정착 조건 미충족`,
+        `${rows.length}곳 관측 · ${gaps.length ? gaps.join(" · ") : "후속 조사 필요"} · 설비 부지 적합성 미확인`,
       );
     } else if (body === "desert") {
       const depths = finite(rows, "bandDepth");
-      const reference = rows[0].bandDepth;
-      const peak = rows.reduce((best, row) =>
-        (row.bandDepth ?? 0) > (best.bandDepth ?? 0) ? row : best,
-      );
-      let reach = 0;
-      for (const row of rows)
-        if (row.bandDepth >= reference * 2)
-          reach = Math.max(reach, Math.hypot(row.x - peak.x, row.z - peak.z));
-      add(
-        label,
-        `${rows.length}곳 관측 · 흡수대 깊이 최대 ${(Math.max(0, ...depths) * 100).toFixed(1)}% · 신호 반경 약 ${Math.max(1, Math.round(reach))} m · 물 공급원 미확인`,
-      );
+      const signal = depths.length
+        ? " · 흡수대 깊이 최대 " + (Math.max(...depths) * 100).toFixed(1) + "%"
+        : "";
+      add(label, rows.length + "곳 관측" + signal + " · 물 공급원 미확인");
     } else {
-      const breaks = finite(rows, "traceGaps").reduce((sum, value) => sum + value, 0);
-      add(label, `${rows.length}곳 관측 · 균열 끊김 ${breaks}곳 · 설비 하중 지지 미확인`);
+      const gaps = finite(rows, "traceGaps");
+      const breaks = gaps.length ? " · 균열이 끊긴 곳 " + gaps.reduce((sum, v) => sum + v, 0) + "곳" : "";
+      add(label, rows.length + "곳 관측" + breaks + " · 지반 지지력 미확인");
     }
   }
   const observed = CANDIDATE_STATIONS.filter((station) => state.observations.includes(station.id));
@@ -54997,20 +55084,21 @@ function showCandidateReview() {
         archive.data.records.find((record) => record.id === station.id)?.data?.slopeDegrees,
     )
     .filter(Number.isFinite);
-  const slopeText = slopes.length
+  const slopeText = slopes.length > 1
     ? ` · 경사 ${Math.min(...slopes).toFixed(1)}~${Math.max(...slopes).toFixed(1)}°`
-    : "";
+    : slopes.length ? ` · 경사 ${slopes[0].toFixed(1)}°` : "";
   add(
-    "04 · 후보 유역",
+    "04 · 후보 분지",
     observed.length === CANDIDATE_STATIONS.length
-      ? `${observed.map((s) => s.need).join(" · ")} 확인${slopeText} · 이주 필요조건 충족`
+      ? `세 지점에서 정착 자원의 흔적 발견${slopeText} · 회수 가능량 미확인`
       : observed.length
-        ? `${observed.map((s) => s.need).join(" · ")} 확인 · 남은 지점 미관측`
+        ? observed.map((s) => s.need).join(" · ") + " · 남은 지점 미관측"
         : "지표 관측 기록 없음",
   );
   const note = document.createElement("p");
-  note.textContent =
-    "물과 대기 원료, 작물 양분을 한 유역 안에서 얻을 수 있습니다. 밀폐형 생명유지 설비는 저지대에 두고, 동쪽 지층은 보존합니다.";
+  note.textContent = state.settlementAttempt === false
+    ? "이번 여정의 관측 자료를 탐사 기록실에 저장했습니다."
+    : "동쪽 지층은 보존하고 저지대에 거주 모듈을 설치합니다. 무인 기체가 전력 공급과 기밀, 환기 상태를 점검합니다. 물 회수 설비까지 안정적으로 가동되면 첫 정착 대원이 착륙합니다.";
   decisionCopy.replaceChildren(heading, list, note);
   if (state.phase === "complete") {
     const post = state.settlementAttempt !== false ? readPostMission() : null;
@@ -55023,11 +55111,11 @@ function showCandidateReview() {
   }
   const choose = document.createElement("button");
   choose.type = "button";
-  choose.textContent = "이곳을 첫 정착 시도지로 선택";
+  choose.textContent = "이곳에서 정착 시도";
   choose.addEventListener("click", () => go(true));
   const finish = document.createElement("button");
   finish.type = "button";
-  finish.textContent = "기록을 남기고 탐사 종료";
+  finish.textContent = "기록만 남기고 종료";
   finish.addEventListener("click", () => go(false));
   decisionCopy.append(choose, finish);
 }
@@ -55052,8 +55140,8 @@ function updateDecision() {
       const p = document.createElement("p");
       p.textContent =
         view === "site"
-          ? "네 번째 유역에서 이주에 필요한 조건을 확인했습니다."
-          : "동쪽 지층은 보존합니다.";
+          ? "이주선 함대 수신 확인\n이 분지에서 물과 대기 원료, 작물 양분을 얻을 단서를 찾았습니다."
+          : "정착을 시도하더라도 동쪽 지층은 그대로 남겨 둡니다.";
       decisionCopy.replaceChildren(p);
     }
   }
@@ -55063,7 +55151,6 @@ function update(dt, draw = true) {
   observingStation = null;
   state.seconds += dt;
   state.phaseTime += dt;
-  if (completionRequested && state.phase === "survey") complete();
   if (state.phase === "landing") {
     message(
       "\uD589\uC131 4 \xB7 \uD0D0\uC0AC\uC120 \uCC29\uB959",
@@ -55083,10 +55170,10 @@ function update(dt, draw = true) {
     forward.set(0, 0, -1);
     if (state.phaseTime >= BAY_HATCH.end) setPhase("egress");
   } else if (state.phase === "egress") {
-    message("\uB85C\uBC84 \uC9C0\uC0C1 \uC774\uB3D9", "물 \xB7 대기 원료 \xB7 작물 양분 관측 시작");
+    message("\uB85C\uBC84 \uC9C0\uC0C1 \uC774\uB3D9", "세 지점에서 정착에 쓸 자원의 흔적을 찾습니다.");
     if (driveToward(start2.x, start2.z, dt, 0.9, 0.06)) setPhase("survey");
   } else if (state.phase === "survey") {
-    const next = CANDIDATE_STATIONS.find((s) => !state.observations.includes(s.id));
+    const next = captureMissing();
     if (next) {
       if (!manual) {
         if (driveToward(next.x, next.z, dt)) {
@@ -55124,16 +55211,7 @@ function update(dt, draw = true) {
           }
         if (!nearStation) hold = 0;
       }
-      if (lastConfirmed && state.seconds < lastConfirmed.until)
-        message(
-          `${lastConfirmed.station.need} 확인 \xB7 ${state.observations.length}/3`,
-          `${lastConfirmed.station.compounds} \xB7 경사 ${lastConfirmed.slope.toFixed(1)}\xB0`,
-        );
-      else
-        message(
-          `\uAD00\uCE21 ${state.observations.length}/3 \xB7 ${next.ko}`,
-          `${next.compounds} \xB7 지표 성분 관측`,
-        );
+      reportObservation(next);
     } else setPhase("return");
   } else if (state.phase === "return") {
     const missing = captureMissing();
@@ -55149,10 +55227,7 @@ function update(dt, draw = true) {
     } else if (driveToward(start2.x, start2.z, dt, 4, 0.08)) {
       setPhase("align");
     }
-    message(
-      missing ? "남은 지점 자동 관측" : "탐사선으로 복귀",
-      missing ? missing.ko : "관측 영상과 지표 분석 자료를 탐사선으로 가져갑니다.",
-    );
+    reportObservation(missing);
   } else if (state.phase === "align") {
     message(
       "\uCD9C\uC785\uAD6C \uC815\uB82C",
@@ -55176,7 +55251,7 @@ function update(dt, draw = true) {
     }
   } else if (state.phase === "dock") {
     message(
-      "\uB85C\uBC84 \uC218\uB0A9\uC2E4 \uC9C4\uC785",
+      "로버 격납실 진입",
       "\uAD00\uCE21 \uC790\uB8CC \uD1B5\uD569 \xB7 \uB85C\uBC84 \uACE0\uC815 \uC900\uBE44",
     );
     if (driveToward(landing.x, landing.z - 0.58, dt, 0.9, 0.06)) {
@@ -55186,17 +55261,17 @@ function update(dt, draw = true) {
     }
   } else if (state.phase === "stow") {
     message(
-      "\uB85C\uBC84 \uC218\uB0A9 \xB7 \uCD9C\uC785\uBB38 \uD3D0\uC1C4 \uC911",
-      "\uB85C\uBC84 \uACE0\uC815 \xB7 \uAD00\uCE21 \uC790\uB8CC \uAC80\uC99D \xB7 \uD1B5\uC2E0 \uC900\uBE44",
+      "로버 고정 · 격납실 문 닫는 중",
+      "관측 자료 확인 · 전송 준비",
     );
     if (state.phaseTime >= 4) setPhase("uplink");
   } else if (state.phase === "uplink") {
     message(
-      `\uC774\uC8FC\uC120 \uD568\uB300\uC5D0 \uC790\uB8CC \uC1A1\uC2E0 \xB7 ${Math.min(14, Math.floor(state.phaseTime))}/14\uCD08`,
-      `물 · 대기 원료 · 작물 양분 확인: H · O · C · N · P · S
-행성 4 · 이주 필요조건 충족
-TF-NAV-01 / AU \xB7 X +1.2846 \xB7 Y \u22120.0821 \xB7 Z +0.4368
-\uC791\uD488 \uB0B4 \uD56D\uBC95 \uC88C\uD45C \xB7 \uC218\uC2E0 \uD655\uC778 \uB300\uAE30`,
+      `이주선 함대에 자료 전송 중 · ${Math.min(UPLINK_DURATION, Math.floor(state.phaseTime))}/${UPLINK_DURATION}초`,
+      `행성 4 · 세 지점에서 정착 자원의 흔적 발견
+관측 원소 · H · O · C · N · P · S
+TF-NAV-01 / AU · X +1.2846 · Y −0.0821 · Z +0.4368
+작품 내 항법 좌표 · 수신 확인 대기`,
     );
     if (state.phaseTime >= UPLINK_DURATION) {
       archive.setTransmission({
@@ -55210,7 +55285,7 @@ TF-NAV-01 / AU \xB7 X +1.2846 \xB7 Y \u22120.0821 \xB7 Z +0.4368
         navigation: { ...CANDIDATE_NAVIGATION },
         durationSeconds: UPLINK_DURATION,
         roverStowed: true,
-        suitability: "이주 필요조건 충족 · 물 · 대기 원료 · 작물 양분",
+        suitability: "정착 자원의 흔적 발견 · 회수 가능량 미확인",
         simulation: true,
       });
       setPhase("decision");
@@ -55285,18 +55360,31 @@ function render(dt = 0, vehicleStateReady = false) {
       departure,
     );
   }
-  if (state.phase === "decision") {
-    const rise = MathUtils.smootherstep(state.phaseTime, 0, 3.8);
+  const ridgeDecision = finalPhases.has(state.phase);
+  if (ridgeDecision) {
+    // Sample the uplink pose once. A restored session has no previous rendered frame,
+    // so use the same departure view calculated above as its deterministic origin.
+    if (!finalPhases.has(uiPhase)) {
+      riseEye.copy(uiPhase === "uplink" ? camera.position : offset);
+      riseLook.copy(uiPhase === "uplink" ? cameraTarget : target);
+    }
+    const rise = state.phase === "complete" ? 1 : MathUtils.smootherstep(state.phaseTime, 0, 3.8);
     const siteX = (INTERVENTION.minX + INTERVENTION.maxX) / 2;
     const siteZ = (INTERVENTION.minZ + INTERVENTION.maxZ) / 2;
     const cameraX = siteX - 84,
       cameraZ = siteZ - 120;
-    offset.lerp(
-      departureCamera.set(cameraX, surface.heightAt(cameraX, cameraZ) + 66, cameraZ),
-      rise,
-    );
+    departureCamera.set(cameraX, surface.heightAt(cameraX, cameraZ) + 66, cameraZ);
     departureTarget.set(siteX, surface.heightAt(siteX, siteZ) + 3, siteZ);
-    target.lerp(departureTarget, rise);
+    const startRange = riseLook.distanceTo(riseEye);
+    const endRange = departureTarget.distanceTo(departureCamera);
+    // Ease the change in viewing direction independently of the pullback.
+    // Using the geometric mean of the two ranges keeps the near shot from
+    // turning too quickly while the distant basin takes over the frame.
+    const turn = rise / (rise + (1 - rise) * Math.sqrt(startRange / endRange));
+    target.lerpVectors(riseLook, departureTarget, rise);
+    offset.subVectors(riseEye, riseLook).normalize();
+    departureCamera.sub(departureTarget).normalize();
+    offset.lerp(departureCamera, turn).setLength(MathUtils.lerp(startRange, endRange, rise)).add(target);
   }
 
   if (state.phase === "align") {
@@ -55341,7 +55429,8 @@ function render(dt = 0, vehicleStateReady = false) {
   }
   const first = initialCamera,
     look = initialTarget;
-  if (state.phase === "decision" && state.phaseTime >= 3.8) {
+  if (ridgeDecision) {
+    // Do not apply the rover follow damping to this timed camera movement.
     camera.position.copy(offset);
     cameraTarget.copy(target);
   } else if (p < 1) {
@@ -55360,7 +55449,6 @@ function render(dt = 0, vehicleStateReady = false) {
   camera.lookAt(cameraTarget);
   const surveyLens = innerWidth < 700 ? 54 : 46;
   // The distant sky dome must enclose the entire decision frame, including its centre.
-  const ridgeDecision = state.phase === "decision";
   const near = ridgeDecision ? eastRidgeCamera.near : 0.1;
   const far = ridgeDecision ? eastRidgeCamera.far : 30000;
   if (camera.fov !== surveyLens || camera.near !== near || camera.far !== far) {
@@ -55373,7 +55461,7 @@ function render(dt = 0, vehicleStateReady = false) {
     frameEastRidge(
       camera,
       eastRidgeCamera,
-      MathUtils.smootherstep(state.phaseTime, 5.4, 10.8),
+      state.phase === "complete" ? 1 : MathUtils.smootherstep(state.phaseTime, 5.4, 10.8),
       surface,
     );
   }
@@ -55410,7 +55498,8 @@ function render(dt = 0, vehicleStateReady = false) {
   });
   if (uiPhase !== state.phase) {
     uiPhase = state.phase;
-    controls.hidden = !surveyPhases.has(state.phase);
+    controls.hidden = state.phase !== "survey";
+    setManual(manual);
     readout.hidden = finalPhases.has(state.phase);
   }
   const opacity = limbEntry
@@ -55745,14 +55834,15 @@ try {
   renderer.shadowMap.needsUpdate = true;
   document.getElementById("loading").hidden = true;
   render();
-  document.getElementById("auto").addEventListener("click", () => {
+  driveButton.addEventListener("click", () => {
     setManual(!manual);
   });
   addEventListener("keydown", (e) => {
     if (e.target.closest?.("input,textarea,[contenteditable=true]")) return;
     if (e.code === "Space" && e.target.closest?.("a,button")) return;
-    if (finalPhases.has(state.phase)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || finalPhases.has(state.phase)) return;
     if (
+      state.phase === "survey" && !e.repeat &&
       ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(
         e.code,
       )
@@ -55761,7 +55851,7 @@ try {
       keys.add(e.code);
       setManual(true);
     }
-    if (e.code === "Space" && !finalPhases.has(state.phase)) {
+    if (e.code === "Space" && state.phase === "survey") {
       e.preventDefault();
       setManual(false);
     }
@@ -55778,7 +55868,7 @@ try {
   });
   addEventListener("keyup", (e) => keys.delete(e.code));
   renderer.domElement.addEventListener("pointerdown", (e) => {
-    if (e.pointerType === "touch" && !touch) {
+    if (state.phase === "survey" && e.pointerType === "touch" && !touch) {
       touch = {
         id: e.pointerId,
         x: e.clientX,
@@ -55789,7 +55879,7 @@ try {
     }
   });
   renderer.domElement.addEventListener("pointermove", (e) => {
-    if (touch?.id !== e.pointerId) return;
+    if (state.phase !== "survey" || touch?.id !== e.pointerId) return;
     const dx2 = e.clientX - touch.x,
       dy = e.clientY - touch.y;
     if (Math.hypot(dx2, dy) > 18) {

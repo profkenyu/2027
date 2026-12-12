@@ -444,13 +444,13 @@ body[data-return-base] .topbar {
 </style>
 </head
   ><body data-artwork="lambert"
-    ><main id="view" tabindex="0" aria-label="Lambert 성운 관측면"></main
+    ><main id="view" tabindex="0" aria-label="람베르트 성운. 위아래로 끌어 두 갈래의 간격을 바꾸고, 좌우로 끌어 흐름을 비틉니다. 방향키로도 조작할 수 있습니다."></main
     ><header
       ><p class="series-context">관측의 조건 · 01 / 04</p><h1>LAMBERT NEBULA / FOLD</h1
       ><p>두 갈래가 하나의 경계에 닿고, 손을 되돌리면 다시 펼쳐집니다.</p></header
     ><div id="hint"
-      ><span class="control-help">Mouse (상하 드래그: 간격 / 가로 드래그: 비틀림 / 휠: 사이즈)</span
-      ><span class="control-help">Touch (두 손가락의 간격, 회전: 간격, 비틀림)</span></div
+      ><span class="control-help">Mouse (상하 드래그·휠: 간격 / 좌우 드래그: 비틀림)</span
+      ><span class="control-help">Touch (두 손가락 오므리기·벌리기: 간격 / 돌리기: 비틀림)</span></div
     ><aside id="telemetry" aria-label="작품 데이터"
       ><dl
         ><div><dt>경과</dt><dd id="elapsed">00:00</dd></div
@@ -477,17 +477,16 @@ body[data-return-base] .topbar {
     ><dialog id="record" aria-labelledby="record-title"
       ><button id="close" autofocus>닫기</button><h2 id="record-title">서로 다른 두 갈래</h2
       ><p
-        >화면을 누른 채 위로 밀면 두 흐름이 가까워지고, 아래로 끌면 멀어집니다. 좌우로 끌면 흐름이
-        비틀립니다. 두 손가락으로는 오므리거나 벌려 간격을 바꾸고, 비틀어 회전을 조절합니다. 관측
-        시점이 천천히 움직이므로 가까운 흐름과 먼 흐름이 서로 다르게 겹쳐 보입니다.</p
+        >화면을 위로 밀면 두 흐름이 가까워지고, 아래로 끌면 멀어집니다. 마우스 휠로도 간격을 바꿀 수 있습니다. 좌우로 끌면
+        흐름이 비틀립니다. 두 손가락을 오므리면 두 갈래가 모이고, 벌리면 멀어집니다. 두 손가락을 돌리면 흐름이
+        비틀립니다.</p
       ><p
-        >두 갈래가 닿으면 잠시 하나의 경계로 겹칩니다. 두 흐름이 만나는 시점은 조작에 따라
-        달라집니다. 계산된 두 갈래의 간격이 충분히 좁아지면 첫 만남을 기록합니다. 아래로 당기거나
-        휠을 반대로 움직이면 두 분지는 다시 펼쳐집니다. 탐사선은 경계에 남습니다.</p
+        >두 갈래가 가까워지면 잠시 하나의 경계로 겹칩니다. 간격이 충분히 좁아진 순간을 첫 만남으로 기록합니다. 아래로 당기거나
+        휠을 반대로 돌리면 두 갈래가 다시 벌어집니다. 탐사선은 경계에 남습니다.</p
       ><p
-        >방향키로도 간격과 비틀림을 바꿀 수 있습니다. P 또는 Space는 일시 정지, R은 새 관측, M은
-        소리입니다. 소리는 처음에는 꺼져 있습니다. 소리를 켜면 두 갈래의 변화가 짧은 두 음으로
-        들리며, 서로 가까워질수록 소리가 줄어듭니다.</p
+        >위아래 방향키로 간격을, 좌우 방향키로 비틀림을 조절합니다. P 또는 Space로 관측을 잠시 멈추거나 이어 가고, R로
+        새 관측을 시작합니다. M으로 소리를 켜면 두 갈래의 변화가 짧은 두 음으로 들립니다. 두 갈래가
+        가까워질수록 소리는 잦아듭니다.</p
       ><h3>이 관측의 상태</h3><div id="saved-state">아직 화면을 조작하지 않았습니다.</div
       ><img id="saved-image" alt="이 관측에서 실제로 그려진 마지막 경계" /><h3>A · 수학적 관계</h3
       ><p
@@ -496,18 +495,15 @@ body[data-return-base] .topbar {
         실수해가 없습니다.</p
       ><h3>B · 수치 근사</h3
       ><p
-        >두 분지를 구분한 이분법 60회로 계산한 4096개 표본을 CPU와 GPU가 함께 사용합니다. W₋₁의 발산
-        구간은 x = −10⁻⁵에서 절단합니다. GPU는 표본 사이를 선형 보간합니다.</p
+        >두 분지의 함숫값을 구해 4096개 표본으로 수치표를 만듭니다. 표본마다 이분법을 60회 반복합니다. W₋₁(x)가
+        발산하는 0 근처에서는 x = −10⁻⁵까지만 계산합니다. CPU와 GPU는 같은 표를 사용하며, GPU는
+        표본 사이의 값을 선형 보간합니다.</p
       ><h3>C · 예술적 해석</h3
       ><p
-        >두 분지는 절제된 청색과 적갈색의 한 흐름을 이룹니다. voyage 작품의 TR-Q1 탐사선은 같은 W₋₁
-        입력에서 구한 반경과 위상에 놓입니다. 두 분지의 간격이 줄면 탐사선이 안쪽으로 감기지만
-        선체는 사라지지 않습니다. W값은 반경을 만들고, 같은 함수 입력의 연속 각 구간을 잇는 나선은
-        각 분지의 반경 차이와 회전 방향을 드러냅니다. 손짓은 실제 함수의 입력값을 바꾸어 두 분지의
-        반경을 변형합니다. 압축 끝에서는 두 값이 −1로 만나 같은 반경을 공유합니다. 입력은 실수
-        정의역 안에 머무르며, 다시 벌릴 수 있습니다. 나선의 배치와 접근 속도, 자동 회전과 관측
-        시점의 공전, 짧은 침묵은 예술적 해석입니다. 실제 중력이나 물질의 접힘을 계산하지
-        않습니다.</p
+        >두 분지의 함숫값을 청색과 적갈색 나선의 반지름으로 옮겼습니다. 손끝으로 입력값을 바꾸면 두 나선의 간격이 달라집니다.
+        TR-Q1 탐사선은 W₋₁을 따라 안쪽으로 감기며, 두 함숫값이 −1로 만나 반지름이 같아지는 순간에도
+        경계에 남습니다. 입력값은 실수해가 있는 범위에 머물러 언제든 두 갈래를 다시 펼칠 수 있습니다. 나선의
+        배치와 회전, 탐사선의 접근 속도, 시점의 공전과 짧은 침묵은 작품을 위한 연출입니다.</p
       ><p
         ><a href="https://dlmf.nist.gov/4.13" target="_blank" rel="noopener noreferrer"
           >NIST DLMF · Lambert W 함수</a
@@ -1843,7 +1839,7 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
     lastAudio = 0,
     lastInput = 0,
     recordImage = null,
-    recordLabel = "아직 개입하지 않았습니다.";
+    recordLabel = "아직 화면을 조작하지 않았습니다.";
   const uniforms = {
     uTable: { value: texture },
     uTime: { value: 0 },
@@ -1881,7 +1877,7 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
           document.querySelector("#sound").setAttribute("aria-pressed", String(enabled));
           document
             .querySelector("#sound")
-            .setAttribute("aria-label", enabled ? "사운드 끄기" : "사운드 켜기");
+            .setAttribute("aria-label", enabled ? "소리 끄기" : "소리 켜기");
         } catch {
           enabled = false;
           report("이 브라우저에서는 소리를 사용할 수 없습니다.");
@@ -2405,7 +2401,7 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
       paint();
       recordImage = renderer.domElement.toDataURL("image/jpeg", 0.66);
     } catch {}
-    recordLabel = `압축 ${(state.compression * 100).toFixed(1)}% · 분지 간격 ${gap().toFixed(4)} · ${gap() < 0.003 ? "두 분지가 하나의 경계에 닿았습니다." : state.event ? "닿았던 두 분지가 다시 펼쳐졌습니다." : "두 분지는 아직 떨어져 있습니다."}`;
+    recordLabel = `압축 ${(state.compression * 100).toFixed(1)}% · 두 갈래의 간격 ${gap().toFixed(4)} · ${gap() < 0.003 ? "두 갈래가 하나의 경계에 닿았습니다." : state.event ? "겹쳤던 두 갈래가 다시 벌어졌습니다." : "두 갈래는 아직 떨어져 있습니다."}`;
     document.querySelector("#saved-state").textContent = recordLabel;
     if (recordImage) {
       const img = document.querySelector("#saved-image");

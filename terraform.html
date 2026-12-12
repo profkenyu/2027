@@ -2,10 +2,11 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
+    <script defer src="assets/runtime/journey-audio-bc447fcf5a546d8d.js"></script>
     <script src="venue.js"></script><script src="site-ui.js" defer></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#030507" />
-    <title>BEYOND THE KNOWN - A Terraforming Project · TERRAFORM</title>
+    <title>BEYOND THE KNOWN — A Terraforming Project · SETTLEMENT</title>
     <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" sizes="any" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180" />
@@ -419,6 +420,28 @@ html body footer nav:is(.series-nav, .series) {
 body[data-return-base] .topbar {
   padding-inline: max(var(--pad), calc((100% - 1320px) / 2 + var(--pad)));
 }
+
+/* Keep complete link labels and the full touch targets on narrow screens. */
+@media (max-width: 500px) {
+  html body footer nav:has(#vehicle-preview-link) {
+    column-gap: 12px;
+    justify-content: center;
+  }
+  html body footer nav:has(#vehicle-preview-link) a:is(#return, #archive, #vehicle-preview-link):not([hidden]) {
+    font-size: 11px;
+    letter-spacing: .02em;
+  }
+}
+body #line {
+  color: #e4f1f4;
+  text-shadow: 0 1px 4px #030507, 0 1px 14px #030507;
+  font-weight: 500;
+  letter-spacing: .08em;
+  line-height: 1.6;
+  word-break: keep-all;
+  text-wrap: balance;
+  font-variant-numeric: tabular-nums;
+}
 </style>
 </head>
   <body data-phase="terraform">
@@ -426,17 +449,12 @@ body[data-return-base] .topbar {
     <div class="frame top"></div>
     <div class="frame bottom"></div>
     <header>
-      TERRAFORM
-      <span>BEYOND THE KNOWN - A Terraforming Project / EPILOGUE</span>
+      SETTLEMENT
+      <span>BEYOND THE KNOWN — A Terraforming Project</span>
     </header>
     <div id="loading">불러오는 중</div>
     <div id="error" hidden></div>
-    <div id="arrival-intro" aria-label="A Terraforming Project, 테라포밍 프로젝트">
-      <span lang="en">A Terraforming Project</span><span lang="ko">테라포밍 프로젝트</span>
-    </div>
-    <div id="line">
-      <span lang="en">Here and now, we begin.</span><span lang="ko">지금, 이곳에서 우리는 시작한다.</span>
-    </div>
+    <div id="line" lang="ko"></div>
     <footer>
       <span id="credit">© 2026 KIM GUNWOO</span>
       <nav>
@@ -451,13 +469,13 @@ body[data-return-base] .topbar {
           id="vehicle-preview-link"
           href="preview.html?from=terraform.html"
           aria-label="행성 운용체와 이주선 함대 도감 보기"
-          >PREVIEW</a
+          >VEHICLE GUIDE</a
         ><button id="replay" hidden>REPLAY</button
         ><a id="archive" href="field-archive.html" hidden>FIELD ARCHIVE</a
-        ><a id="return" href="index.html">RETURN</a>
+        ><a id="return" href="index.html">BACK TO START</a>
       </nav>
     </footer>
 
-    <script defer src="assets/runtime/settlement-58149fa8db78ea63.js"></script>
+    <script defer src="assets/runtime/settlement-3f7cc11c52261516.js"></script>
   </body>
 </html>

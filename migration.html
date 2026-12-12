@@ -2,10 +2,11 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
+    <script defer src="assets/runtime/journey-audio-bc447fcf5a546d8d.js"></script>
     <script src="venue.js"></script><script src="site-ui.js" defer></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#030507" />
-    <title>BEYOND THE KNOWN - A Terraforming Project · MIGRATION</title>
+    <title>BEYOND THE KNOWN — A Terraforming Project · MIGRATION</title>
     <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" sizes="any" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180" />
@@ -419,6 +420,18 @@ html body footer nav:is(.series-nav, .series) {
 body[data-return-base] .topbar {
   padding-inline: max(var(--pad), calc((100% - 1320px) / 2 + var(--pad)));
 }
+
+/* Keep complete link labels and the full touch targets on narrow screens. */
+@media (max-width: 500px) {
+  html body footer nav:has(#vehicle-preview-link) {
+    column-gap: 12px;
+    justify-content: center;
+  }
+  html body footer nav:has(#vehicle-preview-link) a:is(#return, #archive, #vehicle-preview-link):not([hidden]) {
+    font-size: 11px;
+    letter-spacing: .02em;
+  }
+}
 </style>
 </head>
   <body data-phase="migration">
@@ -426,17 +439,12 @@ body[data-return-base] .topbar {
     <div class="frame top"></div>
     <div class="frame bottom"></div>
     <header>
-      FIRST DAWN
-      <span>BEYOND THE KNOWN - A Terraforming Project / EPILOGUE</span>
+      MIGRATION
+      <span>BEYOND THE KNOWN — A Terraforming Project</span>
     </header>
     <div id="loading">불러오는 중</div>
     <div id="error" hidden></div>
-    <div id="arrival-intro" aria-label="A Terraforming Project, 테라포밍 프로젝트">
-      <span lang="en">A Terraforming Project</span><span lang="ko">테라포밍 프로젝트</span>
-    </div>
-    <div id="line">
-      <span lang="en">Here and now, we begin.</span><span lang="ko">지금, 이곳에서 우리는 시작한다.</span>
-    </div>
+    <div id="line" aria-hidden="true"></div>
     <footer>
       <span id="credit">© 2026 KIM GUNWOO</span>
       <nav>
@@ -451,17 +459,17 @@ body[data-return-base] .topbar {
           id="vehicle-preview-link"
           href="preview.html?from=migration.html#scale-fleet"
           aria-label="이주선 함대 크기 비교와 기체 도감 보기"
-          >PREVIEW</a
+          >VEHICLE GUIDE</a
         ><button id="replay" hidden>REPLAY</button
         ><a id="archive" href="field-archive.html" hidden>FIELD ARCHIVE</a
-        ><a id="return" href="index.html">RETURN</a>
+        ><a id="return" href="index.html">BACK TO START</a>
       </nav>
     </footer>
 
     <script type="module">
       /* ═══════════ 20회 개인전 《BEYOND THE KNOWN》 · migration.html ═══════════
        *
-       * 무엇   이주 — 이주 함대(TR-X01~X06)의 출발과 편대 비행(약 125 초).
+       * 무엇   이주 — 이주 함대(TR-X01~X06)의 항행과 지원 함선의 하강 진입(125초).
        * 순서   planet-04 → [migration] → arrival
        * 함께   venue.js, site-ui.js
        *
@@ -32556,10 +32564,10 @@ var LIFE_ELEMENTS = Object.freeze(["H", "O", "C", "N", "P", "S"]),
       body: "candidate",
       planet: "PLANET 04",
       world: "CANDIDATE BASIN",
-      label: "H · O / HYDRATED MINERALS",
-      ko: "H · O — 수소·산소 함유 광물",
+      label: "POTENTIAL WATER SOURCE · HYDRATED MINERALS",
+      ko: "물 공급원 후보 · 수화광물",
       elements: ["H", "O"],
-      compounds: "수화광물 · 물 추출 후보",
+      compounds: "수화광물 · 가열 시 수분 회수 가능성",
       x: -1320,
       z: 3280,
       radius: 8,
@@ -32578,10 +32586,10 @@ var LIFE_ELEMENTS = Object.freeze(["H", "O", "C", "N", "P", "S"]),
       body: "candidate",
       planet: "PLANET 04",
       world: "CANDIDATE BASIN",
-      label: "C · N / CARBONATE AND NITRATE",
-      ko: "C · N — 탄소·질소 함유 물질",
+      label: "POTENTIAL SOURCES OF CARBON AND NITROGEN · CARBONATES AND NITRATES",
+      ko: "탄소·질소 공급원 후보 · 탄산염과 질산염",
       elements: ["C", "N"],
-      compounds: "탄산염 · 질산염",
+      compounds: "탄산염과 질산염 · 이산화탄소와 질소 공급원 후보",
       x: -1410,
       z: 3300,
       radius: 8,
@@ -32600,10 +32608,10 @@ var LIFE_ELEMENTS = Object.freeze(["H", "O", "C", "N", "P", "S"]),
       body: "candidate",
       planet: "PLANET 04",
       world: "CANDIDATE BASIN",
-      label: "P · S / PHOSPHATE AND SULFATE",
-      ko: "P · S — 인·황 함유 광물",
+      label: "POTENTIAL CROP NUTRIENTS · PHOSPHATES AND SULFATES",
+      ko: "작물 양분 후보 · 인산염과 황산염",
       elements: ["P", "S"],
-      compounds: "인산염 · 황산염",
+      compounds: "인산염과 황산염 · 비료 원료 후보",
       x: -1450,
       z: 3220,
       radius: 8,
@@ -34865,7 +34873,7 @@ function integratedSmootherstep(u) {
   return u ** 4 * (2.5 + u * (-3 + u));
 }
 function migrationFormationTravel(t) {
-  // The world-space flight path is shared by every ship and continuous across cuts.
+  // Every ship shares this along-track motion. Support vessels peel off below it.
   const elapsed = t - MIGRATION_CUTS[0];
   if (elapsed <= 0) return MIGRATION_OPENING_SPEED * elapsed;
   const transition = 14;
@@ -34892,6 +34900,7 @@ function updateHabitatRings(ship, phase2, seconds2) {
       rings[i].rotation.z = (i === 0 ? 1 : -1) * elapsed * HABITAT_RING_RATES[i];
 }
 function installJourneyControls(audio2, button) {
+  if (window.TIJourneyAudio?.manual) return window.TIJourneyAudio.bindButton(audio2, button);
   let chosen = () => {
     try {
       return sessionStorage.getItem("ti_audio_muted");
@@ -42176,55 +42185,70 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
           "escort-closeup"
         );
       }
-      // spine-flank observer (rev 2026-12-10): the observer now stays on the
+      // The observer stays on the
       // formation's +x side, the side the hull and ring-passage shots use, so
       // TR-X04 and the column advance right-to-left without an axis jump at
       // the cut. It rounds X04's stern onto its flank, holds the profile, then
-      // withdraws low and close until the column reads as a procession.
+      // pulls back above the flight path to frame the split against the limb.
       // glide [start, ramp, units/s]: in the final hold the observer falls
       // behind the fleet, so the column itself carries the leftward motion.
       // sun: key-light offset for this shot, mirrored onto the observer's side.
       // That is an authored lighting cheat hidden by the 102 s cut, not a
       // change of the sun's true bearing. Offsets are in a frame that follows
-      // X04's position and the formation heading only; range is interpolated
+      // X04's original course and the formation heading. Range is interpolated
       // logarithmically so the withdrawal reads evenly.
+      // Projected descent cues [start in seconds, final vertical speed].
+      // X02 and X06 keep station. Staging and pitch are cinematic approximations.
+      const supportFlight = [
+        [111.3, 84], null, [111.7, 86], [112.1, 68], [109.3, 81], null,
+      ];
+      function placeSupportFlight(ship, index, clock) {
+        const cue = supportFlight[index];
+        if (!cue || clock <= cue[0]) return;
+        const elapsed = clock - cue[0], ramp = 7;
+        const u = Math.min(1, elapsed / ramp);
+        const drop = cue[1] * (ramp * integratedSmootherstep(u) + Math.max(0, elapsed - ramp));
+        ship.position.y -= drop;
+        ship.rotateX(0.14 * MathUtils.smootherstep(u, 0, 1));
+      }
       var spineFlankKeys = {
         wide: {
           aim: [
             [0, -10, -230],
             [0, 0, 20],
-            [1450, 380, 400],
+            [1350, -150, 1600],
           ],
           dir: [
             [0.47, -0.08, -0.88],
             [1, 0.05, 0.02],
-            [0.9693, -0.2457, 0.0],
+            [1, 0.185, 0],
           ],
-          range: [800, 860, 5210],
+          range: [800, 860, 8550],
           fov: [40, 40, 52.0],
         },
         tall: {
           aim: [
             [0, -10, -230],
             [0, 0, 20],
-            [1300, 200, 1000],
+            [1350, -150, 1600],
           ],
           dir: [
             [0.47, -0.08, -0.88],
             [1, 0.08, -0.3],
-            [0.38, 0.44, -0.81],
+            [1, 0.207, 0],
           ],
-          range: [1500, 1950, 15700],
+          range: [1500, 1950, 12200],
           fov: [56, 56, 62],
         },
         arrive: [-1.5, 9],
-        withdraw: [10.5, 19],
-        glide: [16, 3, 180],
+        withdraw: [9.5, 18.5],
+        glide: [16, 3, 105],
         sun: [1400, 2600, 1700],
       };
       var spineFlankFrame = new Quaternion(),
         spineFlankAxis = new Vector3(0, 1, 0),
         spineFlankDir = new Vector3(),
+        spineFlankView = new Vector3(),
         spineFlankStep = new Vector3(),
         spineFlankSun = new Vector3();
       function spineFlankMix(out, keys, a, b) {
@@ -42247,11 +42271,12 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
           a = MathUtils.smootherstep(elapsed, K.arrive[0], K.arrive[1]),
           b = MathUtils.smootherstep(elapsed, K.withdraw[0], K.withdraw[1]),
           [r0, r1, r2] = keys.range,
-          range = r0 * (r1 / r0) ** a * (r2 / r1) ** b,
+          finalRange = r2 * Math.max(1, (camera2.aspect < 1 ? 1.02 : 1.74) / camera2.aspect),
+          range = r0 * (r1 / r0) ** a * (finalRange / r1) ** b,
           lag = spineFlankLag(elapsed);
         spineFlankFrame.setFromAxisAngle(spineFlankAxis, MIGRATION_HEADING);
         spineFlankMix(target, keys.aim, a, b);
-        const direction = spineFlankMix(new Vector3(), keys.dir, a, b).normalize();
+        const direction = spineFlankMix(spineFlankView, keys.dir, a, b).normalize();
         camera2.position.copy(target).addScaledVector(direction, range);
         camera2.position.z -= lag;
         target.z -= lag;
@@ -59236,15 +59261,10 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
       function now2() {
         return getContext().now();
       }
-      var Transport = getContext().transport;
-      var Destination = getContext().destination,
-        Master = getContext().destination;
+
       function getDestination() {
         return getContext().destination;
       }
-      var Listener = getContext().listener;
-      var Draw = getContext().draw;
-      var context = getContext();
 
       // ────── [전시 코드] ────── 이 작품을 위해 쓴 코드
       var ARRIVAL_HANDOFF = Object.freeze({
@@ -59761,6 +59781,8 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
             distance = 0,
             envelope = 1;
           const migration = phase === "migration";
+          const mobileGate =
+            window.TIJourneyAudio?.manual === true ? window.TIJourneyAudio.createGate() : null;
           const smooth = (a, b, value) => {
             const p = Math.max(0, Math.min(1, (value - a) / (b - a)));
             return p * p * (3 - 2 * p);
@@ -59789,6 +59811,7 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
             return 0;
           }
           const preference = (muted) => {
+            if (mobileGate) return;
             try {
               sessionStorage.setItem("ti_audio_muted", muted ? "1" : "0");
             } catch {}
@@ -59895,7 +59918,8 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
             seconds = Math.max(0, Math.min(duration, time));
             distance = range;
             envelope = Math.max(0, Math.min(1, level));
-            if (!graph) return;
+            // Keep the scene clock current while the mobile audio graph sleeps.
+            if (!graph || (mobileGate && (!enabled || paused))) return;
             const now = context.currentTime;
             const set = (param, value, decay = 0.08) => param.setTargetAtTime(value, now, decay);
             const coast = migration ? 0 : smooth(8, 14, seconds) * (1 - smooth(48, 54, seconds));
@@ -59913,6 +59937,7 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
           }
           async function enable() {
             if (disposed) return false;
+            mobileGate?.cancel();
             enabled = true;
             preference(false);
             try {
@@ -59945,12 +59970,17 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
             mute() {
               enabled = false;
               preference(true);
-              update(seconds, distance, envelope);
+              if (mobileGate && graph) {
+                graph.master.gain.setTargetAtTime(0, context.currentTime, 0.03);
+                mobileGate.mute(context, 300);
+              } else update(seconds, distance, envelope);
               notify();
             },
             pause() {
               paused = true;
-              update(seconds, distance, envelope);
+              mobileGate?.cancel();
+              if (mobileGate && graph) graph.master.gain.setValueAtTime(0, context.currentTime);
+              else update(seconds, distance, envelope);
               context?.suspend().catch(() => {});
               notify();
             },
@@ -59966,6 +59996,7 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
             },
             dispose() {
               disposed = true;
+              mobileGate?.cancel();
               graph?.sources.forEach((source) => source.stop());
               if (context) {
                 context.onstatechange = null;
@@ -61552,6 +61583,10 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
           );
         }
 
+        // Keep the observer on the undisturbed track as X04 begins to descend.
+        if (migration && currentShot === "spine-flank") {
+          for (let i = 0; i < fleet.length; i++) placeSupportFlight(fleet[i], i, seconds);
+        }
         fleet.forEach(updateWingDrives);
         const ringRear = currentShot === "ring-rear";
         if (migration && seconds >= MIGRATION_CUTS[2]) {
