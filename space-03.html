@@ -2377,7 +2377,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
   //     error (2.5 deg pitch, 0.8 deg yaw, 4 cm, 0.3 deg/s), the attenuators take
   //     up the closing speed (~6 cm stroke), the pair nods (~0.5 deg) and drifts
   //     on with the common momentum until T1's jets null it; the ring then
-  //     brings the pair into line, retracts and the hooks close. Motion is
+  //     brings the pair into line, retracts and the sleeve locks. Motion is
   //     shared by inertia (T1 ~8,400 t m2, Q1 ~410 t m2) and mass (42 t / 18 t),
   //     so the lighter probe does most of the moving. Mode frequencies and
   //     damping are assumed. The observer keeps Q1's pre-contact frame.
@@ -2400,13 +2400,16 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
   const RELEASE_AT = STOP_AT + STACK.hold;
   // Q1's share of translation for both capture and release (18 t vs 42 t).
   const Q1_SHARE = 42 / (18 + 42);
-  // Docking clock on scene time T: contact, ring alignment and retraction, hooks.
+  // Docking clock on scene time T: contact, ring alignment and retraction, sleeve rotation.
   const STACK_DOCK = Object.freeze({
     pulses: [5.0, 10.5],
     contact: 16,
     align: [21, 24],
     retract: [24.2, 27.2],
-    hooks: 27.3,
+    lock: [27.3, 29.1],
+    unlock: [STOP_AT + 0.10, RELEASE_AT - 0.26],
+    vent: RELEASE_AT - 0.55,
+    ports: [1, 2, 4, 5],
   });
   // Time ellipsis after docking: push in on the latched joint, fade to black, and
   // come back in the cruise. The cut is entirely under black.
@@ -2500,8 +2503,10 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     return geometry;
   }
   function stackGlow(kind) {
+    const uniforms = { heat: { value: 0 } };
+    if (kind === "plume") uniforms.tailHeat = { value: 0 };
     return new ShaderMaterial({
-      uniforms: { heat: { value: 0 } },
+      uniforms,
       transparent: true,
       depthWrite: false,
       blending: 2,
@@ -2520,6 +2525,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       }`,
       fragmentShader: `
       uniform float heat;
+      ${kind === "plume" ? "uniform float tailHeat;" : ""}
       varying vec3 local; varying vec3 viewNormal; varying vec3 viewRay;
       varying float along;
       void main(){
@@ -2530,7 +2536,9 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
         // exit region stays brighter and whiter; the expanded flow is violet.
         float facing = abs(dot(normalize(viewNormal), normalize(viewRay)));
         float core = pow(along, 7.0);
-        float a = heat * (.15 * pow(along, 2.2) + .16 * core) * pow(facing, 2.0);
+        // The nozzle responds first. The extended tail follows more slowly.
+        float flow = mix(tailHeat, heat, smoothstep(.15, .98, along));
+        float a = flow * (.15 * pow(along, 2.2) + .16 * core) * pow(facing, 2.0);
         gl_FragColor = vec4(mix(vec3(.48,.54,1.), vec3(.80,.84,1.), core)*a, 1.);`
             : kind === "bell"
               ? `
@@ -2547,6 +2555,71 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
         }
       }`,
     });
+  }
+  // A visual cue for venting the small trapped volume at the joint.
+  // Oxygen itself is colourless. The visible mist and its speed are artistic.
+  // One batch of expanding density samples covers both pairs of vents and
+  // uses scene time directly, so scrubbing never leaves a trail behind.
+  function stackVent(steps) {
+    const positions = [], corners = [], streams = [], indices = [];
+    const count = steps * 3;
+    for (const k of STACK_DOCK.ports) {
+      const a = k * Math.PI / 3;
+      for (let i = 0; i < count; i++) {
+        const u = (i + 0.5) / count;
+        const theta = a + 0.12 * Math.sin(i * 2.4 + k);
+        const speed = 4.9 - 1.6 * u + 0.37 * Math.cos(i * 1.7 + k);
+        const base = positions.length / 3;
+        for (const [x, y] of [[-1,-1], [1,-1], [1,1], [-1,1]]) {
+          positions.push(1.084 * Math.cos(a), 1.084 * Math.sin(a), -0.28);
+          corners.push(x, y);
+          streams.push(speed * Math.cos(theta), speed * Math.sin(theta),
+            0.52 * Math.cos(i * 2.1 + k), u);
+        }
+        indices.push(base, base+1, base+2, base, base+2, base+3);
+      }
+    }
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+    geometry.setAttribute("uv", new Float32BufferAttribute(corners, 2));
+    geometry.setAttribute("stream", new Float32BufferAttribute(streams, 4));
+    geometry.setIndex(indices);
+    const mist = new Mesh(geometry, new ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: { age: { value: 0 }, strength: { value: 1.30 / count } },
+      vertexShader: `
+        attribute vec4 stream;
+        uniform float age, strength;
+        varying vec2 offset;
+        varying float density;
+        void main() {
+          float t = max(0., age - 0.52 * stream.w);
+          vec3 travel = t * stream.xyz;
+          float width = 0.19 + 0.53 * length(travel);
+          vec4 eye = modelViewMatrix * vec4(position + travel, 1.);
+          eye.xy += uv * width;
+          offset = uv;
+          // Finite pressure pulse, followed by free expansion and dilution.
+          density = strength * (1. - 0.78 * stream.w)
+            * smoothstep(0., 0.08, t) * (1. - smoothstep(0.46, 1.06, t))
+            / (1. + 1.45 * t + 3.0 * t * t);
+          gl_Position = projectionMatrix * eye;
+        }`,
+      fragmentShader: `
+        varying vec2 offset;
+        varying float density;
+        void main() {
+          float f = max(0., 1. - dot(offset, offset));
+          gl_FragColor = vec4(vec3(0.56, 0.64, 0.69), density * f * f * f);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    }));
+    mist.name = "q1-joint-vent";
+    mist.visible = false;
+    mist.frustumCulled = false;
+    return mist;
   }
   function createTransferStage(tier, q1, passage) {
     const segments = { low: 20, mid: 32, high: 48 }[tier];
@@ -2635,6 +2708,75 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       "t1-capture-ring",
     );
     group.add(capture);
+    // Bayonet coupling. The compliant ring, its guides and both hulls keep
+    // their attitude. Only the sleeve turns by half a tooth pitch.
+    const turn = Math.PI / 6;
+    const receiver = new Group();
+    receiver.name = "q1-lock-receiver";
+    receiver.position.z = STACK.face;
+    collar.add(receiver);
+    const sleeve = new Group();
+    sleeve.name = "t1-bayonet-sleeve";
+    capture.add(sleeve);
+    const ochre = new MeshStandardMaterial({ color: 0xe3a44d, roughness: 0.56, metalness: 0.22 });
+    const keepers = [], dogs = [], fixedMarks = [], movingMarks = [];
+    const rim = stackRevolve([
+      [0.961, -0.381], [1.046, -0.381], [1.082, -0.35],
+      [1.082, -0.228], [1.062, -0.211], [0.961, -0.211],
+    ], segments);
+    const drum = stackRevolve([
+      [0.947, 0.008], [1.049, 0.008], [1.077, 0.029],
+      [1.077, 0.233], [1.052, 0.264], [0.947, 0.264], [0.947, 0.008],
+    ], segments);
+    const bearing = stackRevolve([
+      [0.868, 0.055], [0.946, 0.055], [0.946, 0.308],
+      [0.868, 0.308], [0.868, 0.055],
+    ], segments);
+    const drumParts = [drum];
+    const tab = (r, z, height, width, depth, angle) =>
+      stackBox(height, width, depth, r, 0, z).rotateZ(angle);
+    // The feet enter the gaps first and then draw against the backs of the
+    // stationary lugs. Registration stripes meet at the end of the turn.
+    for (let i = 0; i < 6; i++) {
+      const a = i * 2 * turn;
+      keepers.push(
+        tab(0.975, -0.062, 0.15, 0.302, 0.074, a + turn),
+        tab(1.057, -0.286, 0.118, 0.30, 0.14, a + turn),
+      );
+      dogs.push(
+        tab(1.111, 0.017, 0.086, 0.26, 0.403, a),
+        tab(1.08, -0.158, 0.14, 0.26, 0.082, a),
+        tab(1.088, 0.124, 0.062, 0.38, 0.146, a),
+      );
+      if (tier !== "low") {
+        for (const side of [-1, 1]) {
+          const bolt = new CylinderGeometry(0.019, 0.019, 0.012, 6);
+          drumParts.push(bolt.rotateZ(-Math.PI / 2).translate(1.154, side * 0.084, 0.144).rotateZ(a));
+        }
+      }
+      fixedMarks.push(tab(1.122, -0.281, 0.016, 0.092, 0.119, a + turn));
+      movingMarks.push(tab(1.158, -0.037, 0.014, 0.095, 0.268, a));
+    }
+    // Shallow vent bezels between the lugs, paired across the axis.
+    for (const k of STACK_DOCK.ports) {
+      const a = k * turn * 2;
+      for (const dz of [-0.031, 0.031]) {
+        keepers.push(tab(1.081, -0.28 + dz, 0.026, 0.139, 0.018, a));
+      }
+    }
+    receiver.add(
+      part(rim, shieldSteel, "q1-lock-rim"),
+      part(stackMerge(keepers), titanium, "q1-keepers"),
+      part(stackMerge(fixedMarks), ochre, "q1-lock-index"),
+    );
+    capture.add(part(bearing, titanium, "t1-lock-bearing"));
+    sleeve.add(
+      part(stackMerge(drumParts), cmc, "t1-lock-drum"),
+      part(stackMerge(dogs), white, "t1-lock-dogs"),
+      part(stackMerge(movingMarks), ochre, "t1-lock-index"),
+    );
+    const vent = stackVent(steps);
+    receiver.add(vent);
     group.add(
       part(
         stackRevolve(
@@ -3008,17 +3150,16 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       return { pitch, yaw, roll, x, y, stroke, travel, conform: MathUtils.smoothstep(t, 0, 0.5) };
     }
     const ease = MathUtils.smootherstep;
-    const burn = (T, f) => stackThrust(T, f);
     let heat = 0,
       state = { gap: 0, docked: true, phase: "flight", speed: 0, rock };
-    function reactorHeat(T, f) {
+    function reactorHeat(T, f, thrust) {
       // Cold while docking; in the cruise the core glows for the whole burn,
       // then decay heat after the shutdown at rest.
       let floor;
       if (T < STACK.cut) floor = 0;
       else if (f < STACK.flight) floor = 1;
       else floor = Math.exp(-(T - STOP_AT) / 3.5);
-      return Math.max(Math.sqrt(burn(T, f)), 0.22 * floor);
+      return Math.max(Math.sqrt(thrust), 0.22 * floor);
     }
     return {
       group,
@@ -3066,18 +3207,42 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
           z += gap;
           y -= stackRamp(e, 2.4, 0.8, 0.25);
         }
+        // Seat the claws through the gaps at zero angle. The last part
+        // of the turn takes up 18 mm of clearance behind each keeper.
+        const locked = ease(T, ...STACK_DOCK.lock) * (1 - ease(T, ...STACK_DOCK.unlock));
+        const insertion = ease(T, 26.3, STACK_DOCK.lock[0]) *
+          (1 - ease(T, STACK_DOCK.unlock[1], RELEASE_AT - 0.01));
+        sleeve.rotation.z = turn * locked;
+        sleeve.position.z = 0.213 * (1 - insertion) + 0.018 * ease(locked, 0.68, 1);
+        // The short puff starts as the ring unwinds. Keep the escaping
+        // mist in the original joint frame once the two ships drift apart.
+        const ventAge = T - STACK_DOCK.vent;
+        vent.visible = ventAge > 0 && ventAge < 1.58;
+        if (vent.visible) {
+          vent.material.uniforms.age.value = ventAge;
+          vent.position.z = -q1Separation(e);
+        }
+        state.lockAngleDeg = 30 * locked;
+        state.locked = T >= STACK_DOCK.lock[1] && T <= STACK_DOCK.unlock[0];
+        state.unlocking = T > STACK_DOCK.unlock[0] && T < STACK_DOCK.unlock[1];
+        state.venting = vent.visible;
         group.position.set(x, y, z);
         group.rotation.set(pitch, yaw, roll);
-        heat = reactorHeat(T, f);
-        wall.material.uniforms.heat.value = heat;
-        throat.material.uniforms.heat.value = heat;
-        const thrust = burn(T, f);
+        const thrust = stackThrust(T, f);
         state.thrust = thrust;
-        plume.material.uniforms.heat.value = thrust;
+        heat = reactorHeat(T, f, thrust);
+        // Sample the same curve at two flight times. Multiplying both by
+        // live thrust keeps the cut exact, even on a seek across shutdown.
+        const pulse = thrust > 0 ? stackPlumePulse(f) : 0;
+        const tail = thrust > 0 ? stackPlumePulse(f - 0.55) : 0;
+        wall.material.uniforms.heat.value = heat * (1 + 0.12 * tail);
+        throat.material.uniforms.heat.value = heat * (1 + 0.10 * pulse);
+        plume.material.uniforms.heat.value = thrust * (1 + pulse);
+        plume.material.uniforms.tailHeat.value = thrust * (1 + tail);
         plume.visible = thrust > 0;
-        // The plume lengthens and widens as chamber pressure rises.
         const reach = Math.sqrt(thrust);
-        plume.scale.set(0.75 + 0.25 * reach, 0.75 + 0.25 * reach, 0.3 + 0.7 * reach);
+        const width = 0.75 + 0.25 * reach;
+        plume.scale.set(width, width, (0.3 + 0.7 * reach) * (1 + 0.46 * tail));
         for (const { gas, pulses } of jets) {
           let age = -1,
             duration = 1;
@@ -3104,11 +3269,13 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
               ? "approach"
               : T < STACK_DOCK.retract[0]
                 ? "capture"
-                : T < STACK_DOCK.hooks
+                : T < STACK_DOCK.lock[0]
                   ? "retract"
-                  : T < STACK_FADE.black
-                    ? "docked"
-                    : "ellipsis"
+                  : T < STACK_DOCK.lock[1]
+                    ? "locking"
+                    : T < STACK_FADE.black
+                      ? "docked"
+                      : "ellipsis"
             : T < STACK_FADE.clear
               ? "ellipsis"
               : e > 0
@@ -3122,6 +3289,8 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       },
       snapshot: () => ({
         ...state,
+        plumeLight: plume.material.uniforms.heat.value,
+        plumeLength: plume.visible ? plumeGeometry.parameters.height * plume.scale.z : 0,
         rock: { ...(rock.active ? rock : noRock) },
         heat,
         approachSpeed: approach.speed(0),
@@ -3282,7 +3451,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     const k = 1 - (1 - u) ** 3;
     stackEye.fromArray(view.from[0]).lerp(stackAim.fromArray(view.to[0]), k);
     stackAim.fromArray(view.from[1]).lerp(stackFocus.fromArray(view.to[1]), k);
-    // After hard dock: a slow push in on the latched joint, still moving as
+    // Slow push in on the aligning and locking joint, still moving as
     // the picture goes; the cut to the cruise happens in the black.
     const p = MathUtils.smootherstep(T, 21.5, STACK_FADE.black);
     stackEye.lerp(stackFocus.fromArray(view.joint[0]), p);
@@ -3360,6 +3529,24 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       (low + (1 - low) * speed) *
       (1 - MathUtils.smootherstep(f, cut[0], cut[1]))
     );
+  }
+  // Artistic modulation in cruise seconds, independent of the trajectory
+  // and reactor temperature. Three unequal rises, with two quieter intervals.
+  // Each segment has zero first and second derivative at its ends.
+  const PLUME_KEYS = [
+    [3.2, 0], [7.8, 0.41], [15.6, -0.16], [23.5, 0.55],
+    [33.4, -0.11], [41.8, 0.34], [47.4, 0],
+  ];
+  function stackPlumePulse(f) {
+    if (f <= PLUME_KEYS[0][0]) return 0;
+    for (let i = 1; i < PLUME_KEYS.length; i++) {
+      const end = PLUME_KEYS[i];
+      if (f <= end[0]) {
+        const start = PLUME_KEYS[i - 1];
+        return MathUtils.lerp(start[1], end[1], MathUtils.smootherstep(f, start[0], end[0]));
+      }
+    }
+    return 0;
   }
   function stackEndFade(T, total) {
     const [lead, hold] = STACK_ARRIVAL.fade;
