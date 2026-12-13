@@ -1362,7 +1362,46 @@ body[data-return-base] .topbar {
       .footer #fa-export-status { flex-basis: 100%; order: 3; white-space: normal; overflow-wrap: anywhere; }
       .footer #fa-export-status:empty { display: none; }
     </style>
-</head>
+    <style id="archive-navigation">
+      /* Reserve both fixed rows for the opening content and every section link. */
+      :root { --archive-inset: calc(var(--visitor-header, 56px) + var(--visitor-index, 44px) + 12px); }
+      .archive { padding-top: var(--archive-inset); }
+      #coordinate-records, #vehicle-history, #place-history, #observation-conditions, #voyage-conditions,
+      .archive :is(.record, a, summary), .voyage-list a {
+        scroll-margin-top: var(--archive-inset);
+      }
+      #fa-preview {
+        max-height: max(52px, calc(100dvh - var(--archive-inset) - 24px - env(safe-area-inset-bottom)));
+      }
+      .preview-actions:has(#archive-start){gap:14px}
+      html body .preview-actions #archive-start {color:#375d5a;text-underline-offset:4px}
+      .preview-actions:has(#archive-start) .back {color:#254945}
+      @media(max-width:1000px){
+        html body .preview-actions:has(#archive-start){gap:10px}
+        html body .preview-actions:has(#archive-start) #vehicle-preview-link span{display:none}
+        html body .preview-actions:has(#archive-start) #vehicle-preview-link::after{content:"도감"}
+      }
+      @media(max-width:700px){
+        .site-header {
+          padding-top: calc(14px + env(safe-area-inset-top));
+          height: calc(96px + env(safe-area-inset-top));
+        }
+        .preview-actions {top: calc(2px + env(safe-area-inset-top))}
+        .filters {top: calc(46px + env(safe-area-inset-top))}
+      }
+      @media(max-width:440px){
+        html body .preview-actions:has(#archive-start) a {font-size:11px;letter-spacing:0}
+        html body .preview-actions:has(#archive-start){gap:8px}
+        html body .preview-actions #vehicle-preview-link {min-width:44px}
+        html body nav#archive-sections.visitor-persistent {column-gap:6px;justify-content:space-between}
+        html body nav#archive-sections.visitor-persistent a {min-width:44px;font-size:11px;letter-spacing:0}
+      }
+      @media(max-width:360px){
+        .monogram {grid-template-columns:24px 1fr}
+        .filter-scope {display:none}
+      }
+    </style>
+  </head>
   <body class="has-voyage-series">
     <template id="archive-ground-template">
       <details id="archive-ground-scale">
@@ -1375,10 +1414,10 @@ body[data-return-base] .topbar {
           </span>
         </summary>
         <figure>
-          <figcaption>기체 8종의 측면도를 같은 축척으로 비교합니다. 왼쪽 위에는 로버와 유인 정비차를 함께 확대했습니다.</figcaption>
+          <figcaption>기체의 측면도를 같은 축척으로 비교합니다. TR-Q1은 착륙 지지대를 펼친 모습입니다. 왼쪽 위에는 로버와 유인 정비차를 4배로 확대했습니다.</figcaption>
           <input type="checkbox" id="archive-ground-zoom" aria-controls="archive-ground-viewport"><label for="archive-ground-zoom">이미지 확대</label>
           <div id="archive-ground-viewport" role="region" aria-label="행성 운용체 크기 비교 도판. 확대하면 좌우로 이동할 수 있습니다." tabindex="0">
-            <template><img src="assets/preview/vehicle-scale-ground-4685343c1d04.webp" width="1700" height="380" alt="왼쪽부터 행성 탐사선 TR-Q1, 원자로 전이단 TR-T1, 로버 TR-R01, 유인 착륙선 H-01, 설비 연결기 TR-Q3, 화물 착륙 플랫폼 CRADLE, 8륜 모듈 운반차 PORTER, 유인 정비차 TR-W01의 측면도. 왼쪽 위에는 로버와 유인 정비차를 함께 확대했습니다." loading="lazy" decoding="async"></template>
+            <template><img src="assets/preview/vehicle-scale-ground-c284e3c8fa0e.png" width="1560" height="380" alt="왼쪽부터 착륙 지지대를 펼친 행성 탐사선 TR-Q1, 원자로 전이단 TR-T1, 로버 TR-R01·TR-R02, 유인 착륙선 H-01, 화물 착륙 플랫폼 CRADLE, 8륜 모듈 운반차 PORTER, 유인 정비차 TR-W01·TR-W02의 측면도. 왼쪽 위에는 로버와 유인 정비차를 4배로 확대했습니다." loading="lazy" decoding="async"></template>
           </div>
         </figure>
       </details>
@@ -1418,7 +1457,7 @@ body[data-return-base] .topbar {
         >
       </header>
       <section class="archive" aria-label="Coordinate observation records">
-        <nav class="archive-index" aria-label="아카이브 영역 바로가기">
+        <nav class="archive-index" id="archive-sections" aria-label="아카이브 영역 바로가기">
           <a href="#coordinate-records">좌표 기록</a><a href="#vehicle-history">기체 기록</a
           ><a href="#place-history">장소 기록</a><a href="#observation-conditions">관측</a
           ><a href="#voyage-conditions">항해</a>
@@ -2523,7 +2562,9 @@ body[data-return-base] .topbar {
               "개입 전부터 설비 가동 이후까지 촬영한 분지 기록입니다. 기록은 이 주소와 브라우저에 남습니다.",
             );
             section.append(note);
-            parent.prepend(section);
+            // Keep the reading order aligned with the section index.
+            if (window.TIVenue) parent.prepend(section);
+            else parent.append(section);
             try {
               const data = await readExhibitionIndex();
               const readFrame = archiveImageReader("frames");
@@ -2661,7 +2702,8 @@ body[data-return-base] .topbar {
                 : "이 브라우저의 장소 기록 목록을 열 수 없습니다. 저장소 접근을 확인한 뒤 이 화면을 다시 열어 주세요.";
               section.dataset.storage = "unavailable";
             } finally {
-              if (scrollToPlace && location.hash === "#place-history") {
+              if (scrollToPlace && location.hash === "#place-history" &&
+                  !document.documentElement.dataset.visitorNavigation) {
                 requestAnimationFrame(() => {
                   const header = document.querySelector(".site-header"),
                     navigation = document.querySelector(".archive-index");
@@ -4477,6 +4519,11 @@ body[data-return-base] .topbar {
               mission.observations.some((o) => o?.id === station.id)
             );
           };
+          function followUpLabel(station) {
+            const mode = source.missions?.[station.body]?.selectionMode;
+            return mode === "auto" ? "후속 조사 · 자동 추천" :
+              mode === "visitor" ? "후속 조사 · 직접 선택" : "후속 조사 지점";
+          }
           const stations = [...byId([...FALLBACK, ...storedStations]).values()].sort(
             (a, b) => bodyOrder.indexOf(a.body) - bodyOrder.indexOf(b.body) || a.order - b.order,
           );
@@ -4558,15 +4605,20 @@ body[data-return-base] .topbar {
           function filtered() {
             return stations.filter((station) => filter === "all" || station.body === filter);
           }
+          const archiveTop = () =>
+            document.getElementById("archive-sections").getBoundingClientRect().bottom;
           function positionPreview(node = selected && recordNodes.get(selected.id)) {
             if (!node) return;
+            const topEdge = archiveTop();
+            if (ledger.getBoundingClientRect().bottom <= topEdge) return clearPreview();
             const rect = node.getBoundingClientRect();
             selection.style.top = `${rect.top}px`;
             selection.style.height = `${rect.height}px`;
             selection.classList.toggle("on", rect.bottom > 0 && rect.top < innerHeight);
             if (innerWidth > 700) {
-              const available = Math.max(84, innerHeight - preview.offsetHeight - 24);
-              const top = Math.max(84, Math.min(rect.top - preview.offsetHeight * 0.36, available));
+              const inset = topEdge + 12;
+              const available = Math.max(inset, innerHeight - preview.offsetHeight - 24);
+              const top = Math.max(inset, Math.min(rect.top - preview.offsetHeight * 0.36, available));
               preview.style.setProperty("--preview-top", `${top}px`);
             }
           }
@@ -4582,7 +4634,7 @@ body[data-return-base] .topbar {
             selected = station;
             previewTitle.textContent = `${station.planet} · ${station.label}`;
             previewCoordinates.textContent =
-              coord(station) + (isFollowUp(station) ? " · 후속 조사 지점" : "");
+              coord(station) + (isFollowUp(station) ? " · " + followUpLabel(station) : "");
             const record = recordsById.get(station.id);
             const capture = archiveCaptureProfile(record ?? station);
             for (const [id, recordNode] of recordNodes)
@@ -4685,7 +4737,7 @@ body[data-return-base] .topbar {
                               : "DATA ONLY"
                             : "—";
                   const spoken = isFollowUp(station)
-                    ? "selected for follow-up survey"
+                    ? followUpLabel(station)
                     : station.id.endsWith("-LEGACY")
                       ? "earlier survey record"
                       : role === "evidence"
@@ -4751,6 +4803,11 @@ body[data-return-base] .topbar {
                 .querySelectorAll(".filter")
                 .forEach((button) => button.setAttribute("aria-pressed", String(button === node)));
               render();
+              const heading = document.getElementById("coordinate-records");
+              if (heading.getBoundingClientRect().top < archiveTop()) {
+                if (location.hash === "#coordinate-records") heading.scrollIntoView({ block: "start" });
+                else location.hash = "coordinate-records";
+              }
             }),
           );
           addEventListener("resize", () => {
@@ -4810,6 +4867,10 @@ body[data-return-base] .topbar {
             if (source.origin !== destination.origin || source.protocol !== destination.protocol)
               return;
             if (destination.hash && source.hash !== destination.hash) return;
+            if (
+              destination.searchParams.get("from") === "guide.html" &&
+              source.searchParams.get("from") !== "guide.html"
+            ) return;
             if (source.pathname !== destination.pathname) {
               const localScene =
                 new URL(".", source).pathname === new URL(".", location.href).pathname &&
@@ -4977,6 +5038,63 @@ body[data-return-base] .topbar {
     </script>
     <script id="visitor-navigation">
       (function enhanceVisitorNavigation() {
+        function configureArchiveLinks() {
+          const names = {
+            "guide.html": "관람 가이드",
+            "planet-04.html": "행성 4",
+            "index.html": "시작 화면",
+            "observe/echo.html": "ECHO",
+            "observe/fold.html": "FOLD",
+            "observe/frame_drag.html": "FRAME DRAG",
+            "observe/occlusion.html": "OCCLUSION",
+            "voyage/transfer.html": "TRANSFER",
+            "voyage/delay.html": "DELAY",
+            "voyage/abyss.html": "ABYSS",
+          };
+          const query = new URLSearchParams(location.search);
+          const rawFrom = query.get("from");
+          const origin = rawFrom === "voyage/echo.html" ? "observe/echo.html" : rawFrom;
+          const from = Object.hasOwn(names, origin) ? origin : null;
+          const work = from && /^(observe|voyage)\//.test(from);
+          const viaGuide = work && query.get("via") === "guide";
+          const back = document.querySelector(".site-header [data-return]");
+          // An explicit origin takes precedence over the last planet or saved mission phase.
+          if (from && back) {
+            if (work && !document.getElementById("archive-start")) {
+              const home = document.createElement("a");
+              home.id = "archive-start";
+              home.href = "index.html?intro=skip";
+              home.textContent = "시작 화면";
+              back.before(home);
+            }
+            const target = from === "guide.html" ? "guide.html#resources" :
+              viaGuide ? from + "?from=guide.html" : from;
+            back.setAttribute("href", target);
+            back.querySelector("span").textContent = names[from];
+            const particle = from === "index.html" || from.endsWith("/occlusion.html") ? "으로" : "로";
+            back.title = names[from] + particle + " 돌아가기";
+            back.setAttribute("aria-label", back.title);
+          }
+          if (from === "guide.html" || viaGuide) {
+            for (const link of document.querySelectorAll(".voyage-list a[href]")) {
+              const page = link.getAttribute("href");
+              if (Object.hasOwn(names, page)) link.setAttribute("href", page + "?from=guide.html");
+            }
+          }
+          // Explicit, local parameters also work when a new tab has no navigation history or referrer.
+          const preview = document.getElementById("vehicle-preview-link");
+          const params = new URLSearchParams({ from: "field-archive.html" });
+          if (from) params.set("archiveFrom", from);
+          if (viaGuide) params.set("via", "guide");
+          let lastSection;
+          return (section) => {
+            if (!preview || lastSection === section) return;
+            lastSection = section;
+            if (section) params.set("archiveSection", section);
+            else params.delete("archiveSection");
+            preview.setAttribute("href", "preview.html?" + params);
+          };
+        }
         function trackCurrentLink(links, selectActiveLink) {
           let pending = false;
           function update() {
@@ -4992,15 +5110,13 @@ body[data-return-base] .topbar {
               }
             }
           }
-          addEventListener(
-            "scroll",
-            () => {
-              if (pending) return;
-              pending = true;
-              requestAnimationFrame(update);
-            },
-            { passive: true },
-          );
+          const schedule = () => {
+            if (pending) return;
+            pending = true;
+            requestAnimationFrame(update);
+          };
+          for (const event of ["scroll", "hashchange", "resize", "pageshow"])
+            addEventListener(event, schedule, { passive: true });
           update();
         }
 
@@ -5038,14 +5154,16 @@ body .visitor-vehicle-index a{flex:none;white-space:nowrap}
             header = document.querySelector(".site-header");
           if (archive && header) {
             archive.classList.add("visitor-persistent");
-            document.body.append(archive);
-            const size = () =>
-              document.documentElement.style.setProperty(
-                "--visitor-header",
-                header.getBoundingClientRect().height + "px",
-              );
+            header.after(archive);
+            const size = () => {
+              const style = document.documentElement.style;
+              style.setProperty("--visitor-header", header.getBoundingClientRect().height + "px");
+              style.setProperty("--visitor-index", archive.getBoundingClientRect().height + "px");
+            };
             size();
-            new ResizeObserver(size).observe(header);
+            const measure = new ResizeObserver(size);
+            measure.observe(header);
+            measure.observe(archive);
             const overview = document.createElement("nav");
             overview.className = "archive-overview";
             overview.setAttribute("aria-label", "관람 구성");
@@ -5061,6 +5179,23 @@ body .visitor-vehicle-index a{flex:none;white-space:nowrap}
             }
             document.querySelector(".archive").prepend(overview);
             const links = [...archive.querySelectorAll("a")];
+            const updatePreview = configureArchiveLinks();
+            let initial = links.find((link) => link.hash === location.hash);
+            // A late place record can move both series. Keep the entry anchor until the first gesture.
+            if (initial) {
+              const target = document.getElementById(initial.hash.slice(1));
+              if (target) {
+                const restore = new ResizeObserver(() => target.scrollIntoView({ block: "start" }));
+                restore.observe(document.querySelector(".archive"));
+                const cancel = () => {
+                  initial = null;
+                  restore.disconnect();
+                  for (const type of inputs) removeEventListener(type, cancel, true);
+                };
+                const inputs = ["pointerdown", "keydown", "wheel", "hashchange"];
+                for (const type of inputs) addEventListener(type, cancel, { passive: true, capture: true });
+              }
+            }
             trackCurrentLink(links, () => {
               let active = links[0];
               let closestTop = -Infinity;
@@ -5074,42 +5209,17 @@ body .visitor-vehicle-index a{flex:none;white-space:nowrap}
                   active = link;
                 }
               }
+              // The final heading may never reach the upper edge in a tall window.
+              if (scrollY > 0 && scrollY + innerHeight >= document.documentElement.scrollHeight - 2) {
+                const requested = links.find((link) => link.hash === location.hash);
+                const section = requested && document.getElementById(requested.hash.slice(1));
+                active = section && section.getBoundingClientRect().top >= edge - 24
+                  ? requested : links.at(-1);
+              }
+              const entry = initial || (scrollY > 0 ? active : null);
+              updatePreview(entry ? entry.hash.slice(1) : "");
               return active;
             });
-          }
-          const returnLink = document.querySelector(".site-header [data-return]");
-          if (returnLink) {
-            const names = {
-              "guide.html": "관람 가이드",
-              "index.html": "시작 화면",
-              "observe/echo.html": "ECHO",
-              "voyage/transfer.html": "TRANSFER",
-              "voyage/delay.html": "DELAY",
-              "voyage/abyss.html": "ABYSS",
-              "observe/fold.html": "FOLD",
-              "observe/frame_drag.html": "FRAME DRAG",
-              "observe/occlusion.html": "OCCLUSION",
-            };
-            const rawFrom = new URLSearchParams(location.search).get("from");
-            const from = rawFrom === "voyage/echo.html" ? "observe/echo.html" : rawFrom;
-            if (Object.hasOwn(names, from)) {
-              const apply = () => {
-                const target = from === "guide.html" ? "guide.html#resources" : from;
-                if (returnLink.getAttribute("href") !== target)
-                  returnLink.setAttribute("href", target);
-                const label =
-                  names[from] +
-                  (from === "index.html" || from.endsWith("/occlusion.html")
-                    ? "으로 돌아가기"
-                    : "로 돌아가기");
-                returnLink.setAttribute("aria-label", label);
-              };
-              apply();
-              new MutationObserver(apply).observe(returnLink, {
-                attributes: true,
-                attributeFilter: ["href"],
-              });
-            }
           }
           const series = document.querySelector("footer nav.series-nav,footer nav.series");
           if (series) {

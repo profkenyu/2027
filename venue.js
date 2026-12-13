@@ -1,3 +1,79 @@
+// The guide can play one chapter independently. Its in-memory state is
+// discarded on exit. The normal journey keeps the browser's storage objects.
+(() => {
+  "use strict";
+  if (new URLSearchParams(location.search).get("scene") !== "guide") return;
+  const page = location.pathname.split("/").pop();
+  if (!/^(index|planet-0[1-4]|space-0[1-3]|migration|arrival|terraform|end)\.html$/.test(page)) return;
+  const chapter = page.slice(0, -5);
+  const returnURL = new URL("guide.html#scene-" + chapter, document.baseURI).href;
+  function memory() {
+    const items = new Map();
+    return {
+      get length() { return items.size; },
+      key: i => Array.from(items.keys())[i] ?? null,
+      getItem: key => items.get(String(key)) ?? null,
+      setItem: (key, value) => items.set(String(key), String(value)),
+      removeItem: key => items.delete(String(key)),
+      clear: () => items.clear(),
+    };
+  }
+  const silentRecorder = Object.freeze({
+    sample: () => false, captureBefore: async () => false,
+    flush: async () => {}, update: () => {}, persist: async () => true,
+    snapshot: () => ({ mode: "guide" }),
+  });
+  window.BTKScenePreview = Object.freeze({
+    active: true, session: memory(), local: memory(), recorder: silentRecorder,
+    returnURL, exit: () => location.replace(returnURL),
+  });
+  document.documentElement.dataset.scenePreview = "guide";
+  const style = document.createElement("style");
+  style.textContent = `
+    html[data-scene-preview] body :is(#return, #vehicle-preview-link, #ti-guide-link,
+      #opening-links, #ti-field-archive, #ti-ending-archive, #archive,
+      a[href*="field-archive.html"], a[href*="preview.html"], a[href^="index.html"]) {display:none!important}
+    #btk-guide-exit {
+      position:fixed;z-index:2147483600;right:max(14px,env(safe-area-inset-right));
+      top:max(9px,env(safe-area-inset-top));box-sizing:border-box;
+      display:inline-flex;align-items:center;gap:.65em;min-height:44px;padding:0 13px;
+      border:1px solid #aad6da42;background:#03080bc9;color:#a9e7e5;
+      font:13px/1.4 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;
+      pointer-events:auto;text-decoration:none;touch-action:manipulation
+    }
+    #btk-guide-exit span { color:#b1bcc0;font-size:11px;letter-spacing:.04em }
+    #btk-guide-exit:focus-visible {outline:2px solid currentColor;outline-offset:2px}
+    #btk-guide-exit.guide-in-nav{position:static;min-height:44px;color:#a9e7e5;border:0;background:none;padding:0 3px;font-size:12px}
+    #btk-guide-exit.guide-on-intro{left:max(12px,env(safe-area-inset-left));right:auto}
+    @media(max-width:620px),(max-height:490px) {
+      #btk-guide-exit {right:max(8px,env(safe-area-inset-right));top:max(3px,env(safe-area-inset-top));font-size:12px;padding:0 9px}
+      #btk-guide-exit span {display:none}
+    }
+  `;
+  document.head.append(style);
+  document.addEventListener("DOMContentLoaded", () => {
+    const exit = document.createElement("a");
+    exit.href = returnURL;
+    exit.id = "btk-guide-exit";
+    exit.setAttribute("aria-label", "장면만 보기 종료 · 관람 가이드로 돌아가기");
+    exit.innerHTML = "<span>장면만 보기</span>가이드로 돌아가기";
+    exit.addEventListener("click", e => {
+      if (e.button || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      e.preventDefault();
+      window.BTKScenePreview.exit();
+    });
+    const slot = document.getElementById("vehicle-preview-link");
+    if (slot && chapter !== "index") {
+      exit.className = "guide-in-nav";
+      slot.after(exit);
+      slot.closest("nav")?.setAttribute("aria-label", "장면 조작과 관람 가이드");
+    } else {
+      exit.className = "guide-on-intro";
+      document.body.append(exit);
+    }
+  }, {once:true});
+})();
+
 /* BEYOND THE KNOWN · venue mode (unattended operation)
  *
  * Enter once with ?venue=1 and the mode stays on for the tab (sessionStorage).
@@ -14,6 +90,7 @@
  */
 (() => {
   "use strict";
+  if (window.BTKScenePreview?.active) return;
   const KEY = "btk-venue";
   const AUTONOMOUS_MS = 90e3;
   const RETURN_MS = 180e3;

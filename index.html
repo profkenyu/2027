@@ -2,7 +2,7 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
-    <script src="venue.js"></script>
+    <script src="venue.js?v=ddb06b171a840a88"></script>
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0, viewport-fit=cover"
@@ -1171,7 +1171,18 @@ html.ti-venue #opening-links {
   display: none !important;
 }
 </style>
-</head>
+<style>
+      #mission-check{width:min(420px,90vw);max-height:90vh;max-height:90svh;overflow:auto;border:1px solid #506569;padding:24px;margin:auto;color:#e0eaeb;background:#0c1216;text-align:left;font:15px/1.75 -apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;letter-spacing:0;word-break:keep-all;pointer-events:auto}
+      #mission-check::backdrop{background:rgb(1 4 7/.82)}
+      #mission-check h2{margin:0 0 10px;line-height:1.5;font-family:inherit;font-size:19px;font-weight:600}
+      #mission-check p{color:#c2cbce;margin:0 0 8px}
+      #mission-check a{color:#96d8d6;display:inline-flex;align-items:center;min-height:44px;text-underline-offset:4px;text-decoration:underline}
+      #mission-check form>div{display:flex;justify-content:flex-end;gap:12px;margin-top:20px}
+      #mission-check button{position:static;display:inline-block;background:none;font:inherit;border:1px solid #496064;color:inherit;min-height:44px;min-width:76px;padding:7px 13px;cursor:pointer}
+      #mission-check button[value="restart"]{background:#a1d6ce;color:#0d181a}
+      #mission-check :focus-visible{outline:2px solid #9de2e0;outline-offset:4px}
+    </style>
+  </head>
   <body>
     <div class="bar t"></div>
     <div class="bar b"></div>
@@ -1250,6 +1261,14 @@ html.ti-venue #opening-links {
         </div>
       </div>
     </section>
+    <dialog id="mission-check" aria-labelledby="mission-check-heading" aria-describedby="mission-check-text">
+      <form method="dialog">
+        <h2 id="mission-check-heading">새 탐사를 시작할까요?</h2>
+        <p id="mission-check-text">새로 시작하면 이 탭에서 보던 진행 위치와 이전 탐사의 좌표·기체 기록이 초기화됩니다. 별도로 보관한 장소 기록은 유지됩니다.</p>
+        <a href="field-archive.html?from=index.html#coordinate-records">이전 탐사 기록 보기</a>
+        <div><button value="cancel" autofocus>취소</button><button value="restart">새 탐사 시작</button></div>
+      </form>
+    </dialog>
     <div id="opening-error" role="alert" hidden></div>
 
     <script type="module">
@@ -5326,7 +5345,6 @@ html.ti-venue #opening-links {
             (this.receiverActive = !1),
             (this.completionActive = !1),
             (this.receiverTargets = [
-              ["#ti-monitor", "monitor"],
               ["#survey-log", "monitor"],
               ["#fh-hud", "instruments"],
               ["#fh-mission", "instruments"],
@@ -5503,44 +5521,44 @@ html.ti-venue #opening-links {
       var SCENE_MODEL_ASSETS = Object.freeze({
         opening: {
           high: {
-            file: "high-eac81a9f07ce205f.json",
+            file: "high-13a47779ee034686.json",
             bytes: 867192,
           },
           mid: {
-            file: "mid-2046d1409a9edecd.json",
+            file: "mid-a0849a6e7d144a51.json",
             bytes: 867191,
           },
           low: {
-            file: "low-cef938064dbf2d62.json",
+            file: "low-85666acd1af7d178.json",
             bytes: 588840,
           },
         },
         transit: {
           high: {
-            file: "high-c0b534690ef3749e.json",
+            file: "high-79495a2902a01a78.json",
             bytes: 862769,
           },
           mid: {
-            file: "mid-579b068ec9ea19d9.json",
+            file: "mid-7f3bc0b77dd2954f.json",
             bytes: 652959,
           },
           low: {
-            file: "low-951a91503295e463.json",
+            file: "low-105d30978b4f6e61.json",
             bytes: 404990,
           },
         },
         arrival: {
           high: {
-            file: "high-038cabd0fe405029.json",
-            bytes: 908168,
+            file: "high-247f3348896582a6.json",
+            bytes: 908169,
           },
           mid: {
-            file: "mid-3de8906ba8d11b5f.json",
-            bytes: 693159,
+            file: "mid-b86bfae0d7d69e2a.json",
+            bytes: 693160,
           },
           low: {
-            file: "low-23954d0d953ab84a.json",
-            bytes: 441729,
+            file: "low-f934429838612642.json",
+            bytes: 441730,
           },
         },
       });
@@ -5772,7 +5790,7 @@ html.ti-venue #opening-links {
         finite = (v, min, max) => Number.isFinite(v) && v >= min && v <= max;
       function session() {
         try {
-          return globalThis.sessionStorage;
+          return (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage);
         } catch {
           return null;
         }
@@ -5833,7 +5851,7 @@ html.ti-venue #opening-links {
         TRANSFER_KEY = "beyond-known:transfer:v1";
       function storage() {
         try {
-          return globalThis.sessionStorage;
+          return (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage);
         } catch {
           return null;
         }
@@ -6106,7 +6124,7 @@ html.ti-venue #opening-links {
       }
       function readCandidate(storage2) {
         try {
-          storage2 === void 0 && (storage2 = globalThis.sessionStorage);
+          storage2 === void 0 && (storage2 = (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage));
           let s = JSON.parse(storage2.getItem(CANDIDATE_KEY) || "null");
           return s?.version !== 1 ||
             !/^[0-9a-f]{6}$/i.test(s.seed) ||
@@ -6160,7 +6178,7 @@ html.ti-venue #opening-links {
       }
       function clearCandidate(storage2) {
         try {
-          (storage2 === void 0 && (storage2 = globalThis.sessionStorage),
+          (storage2 === void 0 && (storage2 = (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage)),
             storage2.removeItem(CANDIDATE_KEY));
         } catch {}
       }
@@ -6197,7 +6215,7 @@ html.ti-venue #opening-links {
         });
       function readPostMission() {
         try {
-          let s = JSON.parse(sessionStorage.getItem(POST_KEY) || "null");
+          let s = JSON.parse((globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).getItem(POST_KEY) || "null");
           if (
             (s?.phase === "arrival" &&
               Number.isFinite(s.elapsed) &&
@@ -6241,7 +6259,7 @@ html.ti-venue #opening-links {
       }
       function clearPostMission() {
         try {
-          sessionStorage.removeItem(POST_KEY);
+          (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).removeItem(POST_KEY);
         } catch {}
       }
 
@@ -6277,8 +6295,8 @@ html.ti-venue #opening-links {
         }
         const canResume = !!(post || checkpoint || transfer || candidate);
         buttons.forEach((button) => {
-          button.querySelector("span").textContent = canResume ? "RESUME" : "START";
-          button.setAttribute("aria-label", canResume ? "저장된 지점에서 탐사 재개" : "새 탐사 시작");
+          button.querySelector("span").textContent = window.BTKScenePreview?.active ? "BACK" : canResume ? "RESUME" : "START";
+          button.setAttribute("aria-label", window.BTKScenePreview?.active ? "가이드로 돌아가기" : canResume ? "저장된 지점에서 탐사 재개" : "새 탐사 시작");
         });
         restart.hidden = !canResume;
         restart.disabled = phase !== "start";
@@ -6309,25 +6327,79 @@ html.ti-venue #opening-links {
       skip.addEventListener("click", skipIntro);
       skip.hidden = !1;
       var departureTimer = 0;
-      function start(fresh = !1) {
-        if (phase !== "start" || leaving) return;
+      // A completed record-only visit has no RESUME checkpoint but still has a ledger.
+      const missionCheck = document.getElementById("mission-check");
+      function hasPreviousVisit() {
+        try {
+          for (const key of ["terra-incognita:mission-memory:v3", "terra-incognita:vehicle-archive:v1",
+            "terra-incognita:field-archive:v4", "terra-incognita:field-archive:v3",
+            "terra-incognita:field-archive:v2", "beyond-known:vehicle-history:v1",
+            "beyond-known:candidate-survey:v1",
+            "beyond-known:post-mission:v1"]) {
+            if ((globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).getItem(key)) return true;
+          }
+        } catch {}
+        return !!(post || checkpoint || transfer || candidate);
+      }
+      missionCheck.addEventListener("close", () => {
+        if (missionCheck.returnValue === "restart") start(true, true);
+      });
+      function nextPage(fresh = false) {
+        if (fresh) return PLANET_PAGES.terra;
+        if (post) return POST_PHASES[post.phase].file;
+        if (transfer) return transferPage(transfer);
+        if (candidate) return "planet-04.html";
+        return PLANET_PAGES[checkpoint?.world ?? "terra"];
+      }
+      function journeyURL(path) {
+        const base = location.pathname.includes("/works/opening/") ? "../terra_incognita/" : "";
+        return new URL(base + path, location.href);
+      }
+
+      // The opening has already painted. Warm only the shared script for the
+      // actual destination, without executing it or holding up SKIP or START.
+      let engineRequested = false;
+      async function warmPlanetEngine() {
+        const net = navigator.connection;
+        if (
+          engineRequested || phase !== "blueprints" || !blueprints?.active || document.hidden ||
+          window.BTKScenePreview?.active || window.TIVenue ||
+          !/^https?:$/.test(location.protocol) || navigator.onLine === false ||
+          net?.saveData || /^(slow-2g|2g|3g)$/.test(net?.effectiveType) ||
+          matchMedia("(prefers-reduced-data: reduce)").matches ||
+          !Object.values(PLANET_PAGES).includes(nextPage())
+        ) return;
+        engineRequested = true;
+        const url = journeyURL("planet-engine.js?v=c4f904969c0a6469");
+        const link = document.createElement("link");
+        if (link.relList?.supports?.("prefetch")) {
+          link.rel = "prefetch";
+          link.as = "script";
+          link.fetchPriority = "low";
+          link.href = url.href;
+          document.head.append(link);
+        } else {
+          // Some mobile browsers have no link prefetch. Drain the response
+          // into the HTTP cache without parsing the script on the main thread.
+          const response = await fetch(url, {
+            priority: "low", cache: "force-cache", credentials: "same-origin",
+          });
+          if (response.ok) await response.blob();
+        }
+      }
+      function start(fresh = false, approved = false) {
+        if (phase !== "start" || leaving || missionCheck.open) return;
+        if (window.BTKScenePreview?.active) return window.BTKScenePreview.exit();
+        const beginning = fresh || !(post || checkpoint || transfer || candidate);
+        if (beginning && !approved && !window.TIVenue?.projector && hasPreviousVisit()) {
+          missionCheck.returnValue = "cancel";
+          missionCheck.showModal();
+          return;
+        }
         ((leaving = !0),
           buttons.forEach((button) => (button.disabled = !0)),
           fresh && (clearCheckpoint(), resetPlanetState(), clearPostMission(), clearCandidate()));
-        let page =
-            !fresh && post
-              ? POST_PHASES[post.phase].file
-              : !fresh && transfer
-                ? transferPage(transfer)
-                : !fresh && candidate
-                  ? "planet-04.html"
-                  : !fresh && checkpoint
-                    ? PLANET_PAGES[checkpoint.world]
-                    : "planet-01.html",
-          target = new URL(
-            (location.pathname.includes("/works/opening/") ? "../terra_incognita/" : "") + page,
-            location.href,
-          );
+        const target = journeyURL(nextPage(fresh));
         (fresh || (!post && !checkpoint && !transfer && !candidate)) &&
           target.searchParams.set("fresh", "1");
         for (let key2 of ["quality", "recordQuality", "recordMetrics", "terminal", "full", "test"])
@@ -6361,7 +6433,8 @@ html.ti-venue #opening-links {
             (document.getElementById("depart").style.opacity = "0"),
             buttons.forEach((button) => (button.disabled = phase !== "start"))),
           blueprints?.resume(),
-          rituals.resume?.());
+          rituals.resume?.(),
+          warmPlanetEngine().catch(() => {}));
       }
       addEventListener("pagehide", suspend);
       addEventListener("pageshow", resume);
@@ -6380,7 +6453,7 @@ html.ti-venue #opening-links {
             ((asset.data = null),
               (blueprints = new OpeningBlueprintSequence({ preparedModels, tier })),
               blueprints.start(ready),
-              document.hidden && blueprints.suspend());
+              document.hidden ? blueprints.suspend() : warmPlanetEngine().catch(() => {}));
           }
         }
       } catch (error2) {

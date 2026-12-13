@@ -1,7 +1,8 @@
 <!doctype html>
 <html lang="ko"
   ><head
-    ><meta charset="utf-8" /><script src="../venue.js"></script><script src="../site-ui.js" defer></script>
+    ><meta charset="utf-8" /><script src="../venue.js"></script>
+    <script src="../hull-light.js?v=11"></script><script src="../site-ui.js?v=965dfcef7474dec8" defer></script>
     <meta
       name="viewport"
       content="width=device-width,initial-scale=1,viewport-fit=cover"
@@ -450,7 +451,7 @@ body[data-return-base] .topbar {
       ><p>두 갈래가 하나의 경계에 닿고, 손을 되돌리면 다시 펼쳐집니다.</p></header
     ><div id="hint"
       ><span class="control-help">Mouse (상하 드래그·휠: 간격 / 좌우 드래그: 비틀림)</span
-      ><span class="control-help">Touch (두 손가락 오므리기·벌리기: 간격 / 돌리기: 비틀림)</span></div
+      ><span class="control-help">Touch (한 손가락으로 위아래로 밀어 간격 조절 / 두 손가락을 돌려 비틀기)</span></div
     ><aside id="telemetry" aria-label="작품 데이터"
       ><dl
         ><div><dt>경과</dt><dd id="elapsed">00:00</dd></div
@@ -477,7 +478,7 @@ body[data-return-base] .topbar {
     ><dialog id="record" aria-labelledby="record-title"
       ><button id="close" autofocus>닫기</button><h2 id="record-title">서로 다른 두 갈래</h2
       ><p
-        >화면을 위로 밀면 두 흐름이 가까워지고, 아래로 끌면 멀어집니다. 마우스 휠로도 간격을 바꿀 수 있습니다. 좌우로 끌면
+        >손가락 하나로 화면을 위로 밀면 두 흐름이 가까워지고, 아래로 당기면 멀어집니다. 짧게 여러 번 밀어도 됩니다. 마우스 드래그나 휠로도 간격을 바꿀 수 있습니다. 좌우로 끌면
         흐름이 비틀립니다. 두 손가락을 오므리면 두 갈래가 모이고, 벌리면 멀어집니다. 두 손가락을 돌리면 흐름이
         비틀립니다.</p
       ><p
@@ -509,7 +510,7 @@ body[data-return-base] .topbar {
           >NIST DLMF · Lambert W 함수</a
         ></p
       ><nav
-        ><a href="../field-archive.html#observation-conditions">FIELD ARCHIVE</a
+        ><a href="../field-archive.html?from=observe/fold.html#observation-conditions">FIELD ARCHIVE</a
         ><a href="frame_drag.html">FRAME DRAG</a></nav
       ><p class="credits"
         >HIGH / MID / LOW에서 동일한 함수·입력·사건을 유지합니다. 단일 HTML · 오프라인 실행.
@@ -1804,6 +1805,7 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
     x: 0,
     y: 0,
     press: 0,
+    joined: false,
     event: false,
     eventAt: null,
     paused: false,
@@ -1975,7 +1977,7 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
           "#include <roughnessmap_fragment>\nroughnessFactor=min(1.,roughnessFactor+.20*seal);",
         );
     };
-    const dark = new MeshStandardMaterial({ color: 0x46474a, roughness: 0.78, metalness: 0.12 });
+    const dark = new MeshStandardMaterial({ roughness: 0.78, metalness: 0.12 });
     const metal = new MeshStandardMaterial({ color: 0xa9adb1, roughness: 0.4, metalness: 0.85 });
     const foil = new MeshStandardMaterial({ color: 0xdcdedf, roughness: 0.9, metalness: 0.02 });
     const glass = new MeshStandardMaterial({ color: 0x102630, roughness: 0.28, metalness: 0.35 });
@@ -2082,8 +2084,15 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
           b = rings[r - 1][j];
         const c = rings[r][i],
           d = rings[r][j];
-        shell.push(...a, ...c, ...b, ...b, ...c, ...d);
-        faceUV.push(0, 0, 0, 1, 1, 0, 1, 0, 0, 1, 1, 1);
+        // Reflect the panel diagonal as well as its outline. The UV seam on a
+        // tapered panel then has the same width on both sides of the centreline.
+        if (i < outline.length / 2) {
+          shell.push(...a, ...c, ...b, ...b, ...c, ...d);
+          faceUV.push(0, 0, 0, 1, 1, 0, 1, 0, 0, 1, 1, 1);
+        } else {
+          shell.push(...a, ...c, ...d, ...a, ...d, ...b);
+          faceUV.push(0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0);
+        }
         const tone = coatTone(r, i);
         for (let k = 0; k < 6; k++) coat.push(tone, tone, tone * 0.985);
       }
@@ -2121,11 +2130,24 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
         a,
       );
 
-    // The folded ramp closes the bay at the front, both leaves nested.
-    add(new BoxGeometry(3.14, 2.74, 0.16), dark, 0, 3.41, -3.69);
+    // Recess the bay frame into the nose, with its lip under the folded ramp.
+    add(new BoxGeometry(3.34, 2.78, 1.25), dark, 0, 3.41, -3.025);
+    const slope = outline[0][1] * (sections[6][1] - sections[5][1]) / (sections[6][0] - sections[5][0]);
+    const rake = (outline[1][1] - outline[0][1]) / outline[1][0];
+    const pitch = Math.atan(slope), yaw = Math.atan(rake * Math.cos(pitch));
+    const glassZ = outline[0][1] * sections[5][1] + slope * (5.01 - sections[5][0]) + rake * 0.82;
+    const ramp = new BoxGeometry(3.14, 2.74, 0.16);
+    const { normal: faceNormal, uv: rampUV } = ramp.attributes;
+    // Only the outward (-Z) face carries ink. Other dark surfaces sample bare paint.
+    for (let i = 0; i < rampUV.count; i++) {
+      if (faceNormal.getZ(i) > -0.99) rampUV.setXY(i, 0, 0);
+    }
+    ramp.setAttribute("rampUV", rampUV);
+    add(ramp, dark, 0, 3.41, -3.69);
     for (const side of [-1, 1]) {
       add(new BoxGeometry(0.15, 2.68, 0.21), metal, side * 1.43, 3.41, -3.71);
-      add(new BoxGeometry(1.15, 0.38, 0.11), glass, side * 1.03, 4.92, -2.62, 0, side * 0.28);
+      // Seat the service panels flush on the two sloping facets above the header.
+      add(new BoxGeometry(1.15, 0.25, 0.08), glass, side * 0.82, 5.01, glassZ, pitch, -side * yaw);
     }
     add(new BoxGeometry(3.06, 0.15, 0.2), metal, 0, 2.04, -3.78);
     add(new BoxGeometry(3.86, 0.22, 0.3), metal, 0, 4.86, -3.66);
@@ -2136,7 +2158,8 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
       const c = Math.cos(angle),
         s = Math.sin(angle);
       const at = (radius, y) => [c * radius, y, s * radius];
-      rod(at(3.42, 2.24), at(4.72, 2.62), 0.2, ceramic, 10);
+      // The forward pair meets a narrower part of the pressure hull.
+      rod(at(s < 0 ? 3.24 : 3.42, 2.24), at(4.72, 2.62), 0.2, ceramic, 10);
       rod(at(4.72, 2.62), at(4.94, 3.72), 0.12, metal, 10);
       rod(at(4.6, 2.4), at(4.86, 3.38), 0.065, metal, 6);
       rod(at(4.9, 3.66), at(5.08, 3.66), 0.62, metal, 12);
@@ -2244,11 +2267,13 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
         n = new Float32Array(count * 3);
       const colors = m === white ? new Float32Array(count * 3).fill(1) : null;
       const uv = m === white ? new Float32Array(count * 2).fill(0.5) : null;
+      const panelUV = m === dark ? new Float32Array(count * 2) : null;
       let at = 0;
       for (const g of list) {
         p.set(g.attributes.position.array, at);
         n.set(g.attributes.normal.array, at);
         if (colors && g.attributes.color) colors.set(g.attributes.color.array, at);
+        if (g.attributes.rampUV) panelUV.set(g.attributes.rampUV.array, (at * 2) / 3);
         if (uv && g.attributes.surveyFaceUV) uv.set(g.attributes.surveyFaceUV.array, (at * 2) / 3);
         at += g.attributes.position.array.length;
         g.dispose();
@@ -2258,6 +2283,7 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
       g.setAttribute("normal", new BufferAttribute(n, 3));
       if (colors) g.setAttribute("color", new BufferAttribute(colors, 3));
       if (uv) g.setAttribute("surveyFaceUV", new BufferAttribute(uv, 2));
+      if (panelUV) g.setAttribute("uv", new BufferAttribute(panelUV, 2));
       g.scale(hullScale, hullScale, hullScale);
       g.translate(0, hullOffsetY, 0);
       g.computeBoundingSphere();
@@ -2265,21 +2291,18 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
     }
     const canvas = document.createElement("canvas");
     canvas.width = 256;
-    canvas.height = 64;
+    canvas.height = 224;
     const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#46474a";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = "#b7c1c4";
-    ctx.font = "500 34px sans-serif";
-    ctx.fillText("TR-Q1", 12, 44);
-    const texture = new Texture(canvas);
-    texture.needsUpdate = true;
-    texture.colorSpace = SRGBColorSpace;
-    const label = new Mesh(
-      new PlaneGeometry(0.82, 0.2),
-      new MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }),
-    );
-    label.position.set(0, 0.68, -2.067);
-    label.rotation.y = Math.PI;
-    root.add(label);
+    ctx.font = "600 12px Arial, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("TR-Q1", 128, 64);
+    dark.map = new Texture(canvas);
+    dark.map.colorSpace = SRGBColorSpace;
+    dark.map.needsUpdate = true;
     return root;
   }
 
@@ -2410,10 +2433,14 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
     }
   }
   function complete() {
-    if (state.event || gap() > 0.003) return;
+    const joined = gap() < 0.003;
+    if (joined === state.joined) return;
+    state.joined = joined;
+    if (!joined) return report("두 갈래가 다시 벌어집니다.");
+    report("두 갈래가 하나의 경계에 닿았습니다. 다시 펼칠 수 있습니다.");
+    if (state.event) return;
     state.event = true;
     state.eventAt = state.time;
-    report("두 갈래가 하나의 경계에 닿았습니다. 다시 펼칠 수 있습니다.");
     saveRecord();
   }
   function adjust(amount, twist = 0) {
@@ -2460,7 +2487,8 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
     e.preventDefault();
     const dx = e.clientX - p.x,
       dy = e.clientY - p.y,
-      span = Math.min(innerWidth, innerHeight);
+      span = Math.min(innerWidth, innerHeight),
+      travel = span * 0.625; // Full compression fits between the header and controls.
     if (pointers.size === 2) {
       const previousDistance = pairDistance,
         previousAngle = pairAngle;
@@ -2471,11 +2499,11 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
         Math.sin(pairAngle - previousAngle),
         Math.cos(pairAngle - previousAngle),
       );
-      adjust(((previousDistance - pairDistance) / span) * 1.1, angle * 0.8);
+      adjust((previousDistance - pairDistance) / travel, angle * 0.8);
     } else {
       p.x = e.clientX;
       p.y = e.clientY;
-      adjust((-dy / span) * 0.85, (dx / span) * 2.4);
+      adjust(-dy / travel, (dx / span) * 2.4);
     }
     marks[p.mark].style.left = e.clientX + "px";
     marks[p.mark].style.top = e.clientY + "px";
@@ -2503,6 +2531,7 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
     state.press = state.viewX = state.viewY = state.x = state.y = 0;
     state.compression = state.targetCompression = 0;
     state.twist = 0;
+    state.joined = false;
     state.event = false;
     state.eventAt = null;
     state.paused = false;
@@ -2635,11 +2664,12 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
     build();
     vessel = createVessel();
     nebula.add(vessel);
-    scene.add(new HemisphereLight(11780812, 1450024, 0.85));
+    scene.add(new HemisphereLight(11780812, 1450024, 0.06));
     const key = new DirectionalLight(14477293, 2.2);
     key.position.set(120, 280, 400);
     scene.add(key);
-    const edge = new DirectionalLight(9216944, 0.65);
+    window.TRHullLight(renderer, vessel, key);
+    const edge = new DirectionalLight(9216944, 0.07);
     edge.position.set(-260, -20, -100);
     scene.add(edge);
     resize();

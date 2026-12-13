@@ -17,19 +17,20 @@
 // The flight program supplies field photographs and decides when a survey is complete.
 (() => {
   let active = null;
-  let timer = null;
 
   function close() {
     if (!active) return;
-    clearTimeout(timer);
-    timer = null;
-    const dialog = active;
+    const review = active;
     active = null;
-    dialog.close();
-    dialog.remove();
+    review.dispose();
   }
 
-  function choose({ title, detail, options, onSelect, autoId, autoDelay = 9000 }) {
+  // A cached document keeps its selection and its remaining foreground time.
+  window.addEventListener("pagehide", () => active?.suspend());
+  window.addEventListener("pageshow", () => active?.resume());
+  document.addEventListener("visibilitychange", () => active?.sync());
+
+  function choose({ title, detail, options, onSelect, autoId, autoHint, autoDelay = 9000 }) {
     if (active || !options?.length || typeof onSelect !== "function") return false;
     if (!document.getElementById("btk-survey-review-style")) {
       const style = document.createElement("style");
@@ -53,6 +54,19 @@
           font: inherit; letter-spacing: 0; text-transform: none; color: #e0edeb; cursor: pointer;
         }
         .survey-review button:is(:focus-visible,:hover) { outline: 2px solid #99d7dd; outline-offset: -2px; }
+        .survey-review .survey-clock {
+          position: sticky; top: 0; z-index: 1; display: flex; gap: 10px; align-items: center;
+          justify-content: space-between; margin-bottom: 10px; padding: 4px 0;
+          background: #101719; color: #b9e4e9; font-size: 13px; font-variant-numeric: tabular-nums;
+        }
+        .survey-review .survey-clock button {
+          align-items: center; justify-content: center; flex: none; min-height: 44px;
+          padding: 6px 12px; font-size: 13px; color: #cdedef;
+        }
+        .survey-review .survey-options button { scroll-margin-block-start: 5rem; }
+        .survey-review .survey-options button[data-recommended] small::after {
+          content: "자동 추천"; display: block; color: #a3e4e9; margin-top: .35em;
+        }
         .survey-review button img { display: block; width: 100%; height: clamp(72px, 15vh, 132px); object-fit: contain; background: #0b1011; }
         .survey-review button small { color: #b6c8ca; font-size: 12px; white-space: pre-line; }
         @media (max-width: 420px) { .survey-review .survey-options { grid-template-columns: 1fr; } }
@@ -65,7 +79,21 @@
     const heading = document.createElement("h2");
     heading.id = "survey-review-title";
     heading.textContent = title;
+    // Focusing the heading avoids treating native modal autofocus as a choice.
+    heading.tabIndex = -1;
+    heading.autofocus = true;
     dialog.append(heading);
+    if (window.BTKScenePreview?.active) {
+      const back = document.createElement("a");
+      back.href = window.BTKScenePreview.returnURL;
+      back.textContent = "가이드로 돌아가기";
+      back.style.cssText = "display:inline-flex;align-items:center;min-height:44px;color:#a9e7e5;text-underline-offset:4px";
+      back.addEventListener("click", event => {
+        event.preventDefault();
+        window.BTKScenePreview.exit();
+      });
+      dialog.append(back);
+    }
     if (detail) {
       const description = document.createElement("p");
       description.id = "survey-review-instruction";
@@ -75,14 +103,85 @@
     }
     const choices = document.createElement("div");
     choices.className = "survey-options";
-    function select(id) {
-      if (active !== dialog) return;
+    const auto = autoId != null && options.some((option) => option.id === autoId);
+    let timer = null, due = null, remaining = autoDelay;
+    let suspended = false, comparing = false;
+    const readout = document.createElement("span");
+    const toggle = document.createElement("button");
+    function select(id, mode = "visitor") {
+      if (active !== review) return;
       close();
-      onSelect(id);
+      onSelect(id, mode);
+    }
+    function freeze() {
+      clearTimeout(timer);
+      timer = null;
+      if (due !== null) remaining = Math.max(0, due - performance.now());
+      due = null;
+    }
+    function sync() {
+      if (!auto || active !== review) return;
+      if (suspended || document.hidden || comparing) {
+        freeze();
+        if (comparing) {
+          readout.textContent = "비교 중 · 자동 선택 일시 정지";
+          toggle.textContent = "자동 선택 재개";
+        }
+        return;
+      }
+      const now = performance.now();
+      if (due === null) due = now + remaining;
+      const left = due - now;
+      if (left <= 0) return select(autoId, "auto");
+      const seconds = Math.ceil(left / 1000);
+      readout.textContent = seconds + "초 후 자동 선택";
+      toggle.textContent = "잠시 멈춤";
+      clearTimeout(timer);
+      timer = setTimeout(sync, Math.max(1, left - (seconds - 1) * 1000));
+    }
+    function compare() {
+      if (comparing || suspended || active !== review) return;
+      comparing = true;
+      sync();
+    }
+    const review = {
+      sync,
+      suspend() { suspended = true; freeze(); },
+      resume() {
+        suspended = false;
+        if (!dialog.isConnected) document.body.append(dialog);
+        if (!dialog.open) dialog.showModal();
+        sync();
+      },
+      dispose() {
+        freeze();
+        if (dialog.open) dialog.close();
+        dialog.remove();
+      },
+    };
+    if (auto) {
+      const clock = document.createElement("div");
+      clock.className = "survey-clock";
+      readout.setAttribute("role", "timer");
+      toggle.type = "button";
+      toggle.addEventListener("click", () => {
+        comparing = !comparing;
+        // Give a deliberate restart at least two seconds to be legible.
+        if (!comparing) remaining = Math.max(2000, remaining);
+        sync();
+      });
+      clock.append(readout, toggle);
+      dialog.append(clock);
+      if (autoHint) {
+        const hint = document.createElement("p");
+        hint.textContent = autoHint;
+        dialog.append(hint);
+      }
     }
     for (const option of options) {
       const button = document.createElement("button");
       button.type = "button";
+      if (auto && option.id === autoId) button.setAttribute("data-recommended", "");
       if (
         typeof option.image === "string" &&
         /^data:image\/(?:jpeg|png|webp);base64,/i.test(option.image)
@@ -107,21 +206,30 @@
     // Keep Space/arrow key presses on the native controls while comparing sites.
     for (const type of ["keydown", "keyup"]) {
       dialog.addEventListener(type, (event) => {
+        if (auto && type === "keydown" && event.key === "Tab") compare();
         if (event.key !== "=") event.stopPropagation();
       });
     }
     dialog.addEventListener("cancel", (event) => event.preventDefault());
     document.body.append(dialog);
-    active = dialog;
+    active = review;
     dialog.showModal();
-    if (autoId != null && options.some((option) => option.id === autoId)) {
-      timer = setTimeout(() => select(autoId), autoDelay);
+    if (auto) {
+      // A visitor can take as long as needed. A stationary pointer at opening
+      // does not stop unattended playback. Only an explicit resume restarts it.
+      choices.addEventListener("focusin", compare);
+      choices.addEventListener("pointerdown", compare, { passive: true });
+      choices.addEventListener("pointermove", (event) => {
+        if (event.movementX || event.movementY) compare();
+      }, { passive: true });
+      dialog.addEventListener("wheel", compare, { passive: true });
+      dialog.addEventListener("scroll", compare, { passive: true });
+      sync();
     }
     return true;
   }
 
   window.BTKSurveyReview = Object.freeze({ choose, close });
-  window.addEventListener("pagehide", close);
 })();
 
 (() => {
@@ -52017,6 +52125,7 @@ var<${access}> ${name} : ${structName};`;
       };
     }
     function openExhibition() {
+      if (globalThis.BTKScenePreview?.active) return Promise.reject(new Error("Archive disabled in chapter view"));
       if (blocked)
         return Promise.reject(new Error("Installation storage is blocked by an older tab"));
       if (connection) return connection;
@@ -52196,6 +52305,7 @@ var<${access}> ${name} : ${structName};`;
     }
   }
   function createVehicleRecorder() {
+    if (globalThis.BTKScenePreview?.active) return globalThis.BTKScenePreview.recorder;
     let records,
       storage4,
       disabled = !1,
@@ -52203,7 +52313,7 @@ var<${access}> ${name} : ${structName};`;
       pending = Promise.resolve(),
       low = performanceTier() === "low";
     try {
-      ((storage4 = sessionStorage), (records = null));
+      ((storage4 = (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage)), (records = null));
     } catch {
       ((disabled = !0), (records = []));
     }
@@ -52706,7 +52816,6 @@ var<${access}> ${name} : ${structName};`;
             mix2(mix2(a.z, b.z, fx), mix2(c.z, d.z, fx), fz),
           );
         })),
-        (this.passShelter = AEOLIAN.shelterPass(this)),
         (this.mesh = new Mesh(buildGrid(N2, SPAN), this.buildMaterial(shade, albedo, wake))),
         (this.mesh.frustumCulled = !1),
         (this.stats = { vertices: COUNT, triangles: (N2 - 1) * (N2 - 1) * 2, cell: CELL }));
@@ -52721,7 +52830,6 @@ var<${access}> ${name} : ${structName};`;
         return vec32(positionLocal2.x, t.w, positionLocal2.z);
       })();
       let vT = varying2(this.bufN.element(vertexIndex2)),
-        vAeo = this.bufS ? varying2(this.bufS.element(vertexIndex2)) : vec22(0, 0),
         vEdge = varying2(max2(abs2(positionLocal2.x), abs2(positionLocal2.z)).div(SPAN * 0.5)),
         vWake =
           wake && cfg().wake.relief > 0
@@ -52772,17 +52880,7 @@ var<${access}> ${name} : ${structName};`;
             grounded = this.contactOcclusion
               ? shifted.mul(this.contactOcclusion.factor(positionWorld2))
               : shifted;
-          return vec42(
-            AEOLIAN.veil(
-              mix2(
-                AEOLIAN.drift(grounded, positionWorld2, vAeo),
-                vec32(...C.color.horizon),
-                dissolve,
-              ),
-              positionWorld2,
-            ),
-            1,
-          );
+          return vec42(mix2(grounded, vec32(...C.color.horizon), dissolve), 1);
         })()),
         mat
       );
@@ -52800,9 +52898,8 @@ var<${access}> ${name} : ${structName};`;
           !0);
     }
     async recompute(renderer) {
-      (await renderer.computeAsync(this.passHeight),
-        await renderer.computeAsync(this.passNormal),
-        this.passShelter && (await renderer.computeAsync(this.passShelter)));
+      await renderer.computeAsync(this.passHeight);
+      await renderer.computeAsync(this.passNormal);
     }
     nearestVertex(x, z) {
       let { N: N2, span: S } = this,
@@ -53298,7 +53395,7 @@ var<${access}> ${name} : ${structName};`;
       (this.uTrackA.value.set(ax, az),
         this.uTrackB.value.set(bx, bz),
         this.uContact.value.set(contact?.left ?? 1, contact?.right ?? 1),
-        (this.uDecay.value = Math.exp(-dt * (1 / (contact?.tau ?? W.tau) + AEOLIAN.erode))),
+        (this.uDecay.value = Math.exp(-dt / (contact?.tau ?? W.tau))),
         (this.uGain.value = dt * W.gain),
         await renderer.computeAsync(this.passStep));
     }
@@ -53425,6 +53522,8 @@ var<${access}> ${name} : ${structName};`;
         (this.pos = new Float32Array(this.max * 3)),
         (this.vel = new Float32Array(this.max * 3)),
         (this.life = new Float32Array(this.max)),
+        (this.fadeWindow = new Float32Array(this.max)),
+        (this.colors = new Uint8Array(this.max * 4).fill(255)),
         (this.heightAt = heightAt),
         (this.supportAt = supportAt),
         (this.cursor = 0),
@@ -53434,9 +53533,11 @@ var<${access}> ${name} : ${structName};`;
         attr = new BufferAttribute(this.pos, 3);
       (attr.setUsage(DynamicDrawUsage),
         geo.setAttribute("position", attr),
+        geo.setAttribute("color", new BufferAttribute(this.colors, 4, true).setUsage(DynamicDrawUsage)),
         geo.setDrawRange(0, this.max));
       let mat = new PointsMaterial({
         color: new Color(...D3.color),
+        vertexColors: true,
         size: D3.size,
         sizeAttenuation: !0,
         transparent: !0,
@@ -53465,7 +53566,20 @@ var<${access}> ${name} : ${structName};`;
         (this.vel[p + 1] =
           D3.liftBase + Math.abs(spread) * D3.liftVariance + severity * D3.liftShock),
         (this.vel[p + 2] = -forwardZ * kick + sideZ * spread * D3.lateral),
-        (this.life[i] = dustLife(D3.life)));
+        this.release(i, dustLife(D3.life), D3.releaseHeight));
+    }
+    release(i, life, height) {
+      // Fade in the last 18% of the shorter of the lifetime and estimated
+      // ballistic flight. The local terrain still decides actual contact.
+      const g = dustGravity(), vy = this.vel[i * 3 + 1];
+      const flight = (vy + Math.sqrt(vy * vy + 2 * g * Math.max(0, height - 0.012))) / g;
+      this.life[i] = life;
+      this.fadeWindow[i] = 0.18 * Math.min(life, flight);
+      const a = i * 4 + 3;
+      if (this.colors[a] !== 255) {
+        this.colors[a] = 255;
+        this.points.geometry.attributes.color.needsUpdate = true;
+      }
     }
     clear() {
       (this.life.fill(0), this.vel.fill(0));
@@ -53500,7 +53614,7 @@ var<${access}> ${name} : ${structName};`;
         this.vel[p] = outwardX * strength;
         this.vel[p + 2] = outwardZ * strength;
         this.vel[p + 1] = 0.19 + jitter(seed * 8.31) * 0.85;
-        this.life[i] = Math.min(D.life, 0.22 + 0.46 * jitter(seed * 3.73));
+        this.release(i, Math.min(D.life, 0.22 + 0.46 * jitter(seed * 3.73)), 0.045);
       }
       if (count) this.points.geometry.attributes.position.needsUpdate = true;
     }
@@ -53511,8 +53625,12 @@ var<${access}> ${name} : ${structName};`;
           D3.emitPerMetre *
           (1 + probe.slam * D3.slamBoost);
       this.carry += rate * dt;
-      let count = Math.min(D3.maxEmitPerFrame, Math.floor(this.carry));
-      if (((this.carry -= count), count && probe.wheelContacts?.length))
+      // Discard excess whole grains on capped frames. Carrying a backlog
+      // would leave the wheels ejecting dust after the rover has stopped.
+      const requested = Math.floor(this.carry);
+      const count = Math.min(D3.maxEmitPerFrame, requested);
+      this.carry -= requested;
+      if (count && probe.wheelContacts?.length)
         for (let n = 0; n < count; n++) {
           let source = probe.wheelContacts[this.cursor % probe.wheelContacts.length];
           this.emit(
@@ -53522,223 +53640,45 @@ var<${access}> ${name} : ${structName};`;
             probe.slam,
           );
         }
-      let changed = !1;
+      let changed = false, faded = false;
+      const gravity = dustGravity(), dv = gravity * dt;
       for (let i = 0; i < this.max; i++) {
         if (this.life[i] <= 0) continue;
-        changed = !0;
+        changed = true;
         let p = i * 3;
-        ((this.life[i] -= dt),
-          (this.vel[p + 1] -= dustGravity() * dt),
-          (this.pos[p] += this.vel[p] * dt),
-          (this.pos[p + 1] += this.vel[p + 1] * dt),
-          (this.pos[p + 2] += this.vel[p + 2] * dt));
+        this.life[i] -= dt;
+        this.pos[p] += this.vel[p] * dt;
+        this.pos[p + 1] += (this.vel[p + 1] - 0.5 * dv) * dt;
+        this.vel[p + 1] -= dv;
+        this.pos[p + 2] += this.vel[p + 2] * dt;
         let terrain = this.heightAt(this.pos[p], this.pos[p + 2]),
           support = this.supportAt(this.pos[p], this.pos[p + 2], terrain),
           floor4 = support == null ? terrain : Math.max(terrain, support);
-        (this.life[i] <= 0 || this.pos[p + 1] <= floor4 + 0.012) &&
-          ((this.life[i] = 0), (this.pos[p + 1] = -1e6));
-      }
-      changed && (this.points.geometry.attributes.position.needsUpdate = !0);
-    }
-  };
-  var fract3 = (x) => x - Math.floor(x),
-    hash22 = (x, z, salt) => fract3(Math.sin(x * 127.1 + z * 311.7 + salt * 74.73) * 43758.5453),
-    // PLANET 03 surface blocks (2026-12-11): corestones weathered out of jointed granite (NATURAL). They lie where the
-    // terrain's own fracture field and tors expose joints, in short lines along the joint strike, with power-law sizes,
-    // partly buried, seated on the slope and casting the long shadows of the 6.6° sun.
-    GraniteField = class {
-      constructor(heightAt) {
-        this.heightAt = heightAt;
-        let grid = cfg().clipmap.grid,
-          tier = cfg().tier ?? "mid";
-        ((this.cell = 6),
-          (this.radius = { high: 32, mid: 28, low: 24 }[tier] ?? 28),
-          (this.capacity = { high: 1800, mid: 1200, low: 650 }[tier] ?? 1200),
-          (this.anchorX = 1 / 0),
-          (this.anchorZ = 1 / 0),
-          (this.avoidKey = ""),
-          (this.avoid = null));
-        // cells nearest the observer first, so a full buffer drops the farthest blocks, never one side of the view
-        this.order = [];
-        for (let dz = -this.radius; dz <= this.radius; dz++)
-          for (let dx = -this.radius; dx <= this.radius; dx++)
-            dx * dx + dz * dz <= (this.radius + 0.5) ** 2 &&
-              this.order.push([dx, dz, Math.hypot(dx, dz)]);
-        this.order.sort((a, b) => a[2] - b[2]);
-        let material = NATURAL.rockMaterial(),
-          details = tier === "low" ? [1] : [1, 2];
-        ((this.mesh = new Group()),
-          (this.mesh.name = "granite-corestones"),
-          (this.variants = 8),
-          (this.batches = details.flatMap((detail) =>
-            Array.from({ length: this.variants }, (_, variant) => {
-              let batch3 = new InstancedMesh(
-                NATURAL.corestone(variant, detail),
-                material,
-                this.capacity,
-              );
-              return (
-                batch3.instanceMatrix.setUsage(DynamicDrawUsage),
-                (batch3.frustumCulled = !1),
-                (batch3.count = 0),
-                this.mesh.add(batch3),
-                batch3
-              );
-            }),
-          )),
-          (this.shadows = NATURAL.shadowStrips(this.capacity)),
-          this.mesh.add(this.shadows.mesh),
-          (this.mesh.visible = !1),
-          (this.mesh.count = 0),
-          (this.matrix = new Matrix4()),
-          (this.position = new Vector3()),
-          (this.rotation = new Quaternion()),
-          (this.tilt = new Quaternion()),
-          (this.yaw = new Quaternion()),
-          (this.up = new Vector3(0, 1, 0)),
-          (this.normal = new Vector3()),
-          (this.scale = new Vector3()),
-          (this.active = !1));
-        this.stats = {
-          instances: 0,
-          triangles: this.batches.map((b) => b.geometry.attributes.position.count / 3),
-          syncMs: 0,
-          largest: 0,
-        };
-      }
-      setActive(active, probe) {
-        ((this.active = active),
-          (this.mesh.visible = active),
-          active && probe && this.syncTo(probe.x, probe.z, !0));
-      }
-      syncTo(x, z, force = !1) {
-        if (!this.active) return !1;
-        let stride = 6,
-          ax = Math.floor(x / (this.cell * stride)) * stride + stride / 2,
-          az = Math.floor(z / (this.cell * stride)) * stride + stride / 2,
-          avoid = this.avoid?.() ?? [],
-          avoidKey = avoid.map((a) => `${Math.round(a[0] / 3)},${Math.round(a[1] / 3)}`).join("|");
-        if (!force && ax === this.anchorX && az === this.anchorZ && avoidKey === this.avoidKey)
-          return !1;
-        ((this.anchorX = ax), (this.anchorZ = az), (this.avoidKey = avoidKey));
-        let t0 = performance.now(),
-          CPU = geologyCPU,
-          sm = (a, b, v) => {
-            let t = Math.max(0, Math.min(1, (v - a) / (b - a)));
-            return t * t * (3 - 2 * t);
-          },
-          V = this.variants,
-          fine = this.batches.length > V,
-          counts = new Array(this.batches.length).fill(0),
-          ox = (ax + 0.5) * this.cell,
-          oz = (az + 0.5) * this.cell,
-          n = 0,
-          largest = 0;
-        this.shadows.begin();
-        fill: for (let [dx, dz] of this.order) {
-          let ix = ax + dx,
-            iz = az + dz,
-            cx = (ix + 0.5) * this.cell,
-            cz = (iz + 0.5) * this.cell,
-            // the same joint field and tors that shape the terrain decide where blocks lie
-            f = CPU.fbm(cx * 0.026 + 311.8, cz * 0.026 + 311.8, 3),
-            exposure = sm(0.44, 0.64, CPU.fbm(cx * 0.011 + 73.2, cz * 0.011 + 73.2, 2)),
-            joint = (1 - sm(0.008, 0.06, Math.abs(f - 0.49))) * (0.3 + 0.7 * exposure),
-            tor = sm(
-              G.torLo - 0.12,
-              G.torHi,
-              CPU.fbm(cx * G.torFreq + 404.2, cz * G.torFreq + 404.2, G.torOct),
-            ),
-            h0 = hash22(ix, iz, 2),
-            // where the grus mantle is thin (exposure) blocks and cobbles lie loose; along open joints and on tors they crowd
-            count = Math.min(
-              7,
-              Math.floor((joint * 3.2 + tor * 5 + exposure * 1.7) * (0.35 + h0 * 0.9)) +
-                (hash22(ix, iz, 1) < 0.08 ? 1 : 0),
-            );
-          if (count <= 0) continue;
-          // strike: along the contours of the fracture field
-          let gx = CPU.fbm((cx + 2) * 0.026 + 311.8, cz * 0.026 + 311.8, 3) - f,
-            gz = CPU.fbm(cx * 0.026 + 311.8, (cz + 2) * 0.026 + 311.8, 3) - f,
-            strike = Math.atan2(-gx, -gz),
-            ux = Math.cos(strike),
-            uz = -Math.sin(strike),
-            bx = (ix + 0.15 + hash22(ix, iz, 3) * 0.7) * this.cell,
-            bz = (iz + 0.15 + hash22(ix, iz, 4) * 0.7) * this.cell,
-            spacing = 0.6 + tor * 0.9;
-          for (let j = 0; j < count; j++) {
-            if (n >= this.capacity) break fill;
-            let s1 = hash22(ix * 7 + j, iz * 3 - j, 5),
-              s2 = hash22(ix - j * 5, iz + j * 11, 6),
-              along = (j - (count - 1) / 2) * spacing * (0.7 + s1 * 0.6),
-              across = (s2 - 0.5) * (0.6 + tor * 2),
-              px2 = bx + ux * along - uz * across,
-              pz2 = bz + uz * along + ux * across;
-            if (avoid.some((a) => (px2 - a[0]) ** 2 + (pz2 - a[1]) ** 2 < a[2] * a[2])) continue;
-            // power-law sizes: many cobbles, few blocks; the tors keep the large corestones
-            let middle = 1 - (Math.abs(j - (count - 1) / 2) / Math.max(1, count / 2)) * 0.45,
-              r = Math.min(
-                1.6,
-                0.09 *
-                  Math.pow(1 - hash22(ix + j * 13, iz - j * 7, 7) * 0.985, -1 / 1.8) *
-                  (1 + tor * 0.9) *
-                  middle,
-              ),
-              dist = Math.hypot(px2 - ox, pz2 - oz);
-            // a cobble far away is below a pixel; leave it out rather than draw it
-            if (dist > 55 && r < 0.05 + dist * 0.0028) continue;
-            let sx = r,
-              sz = r * (0.62 + hash22(ix * 3 + j, iz * 5 + j, 8) * 0.5),
-              sy = r * (0.42 + hash22(ix + j, iz - j, 9) * 0.38),
-              bury = 0.16 + hash22(ix - j, iz + j, 10) * 0.24,
-              h = this.heightAt(px2, pz2),
-              e = Math.max(0.6, r),
-              hx = (this.heightAt(px2 + e, pz2) - h) / e,
-              hz = (this.heightAt(px2, pz2 + e) - h) / e;
-            (this.normal.set(-hx, 1, -hz).normalize(),
-              this.tilt.setFromUnitVectors(this.up, this.normal),
-              this.yaw.setFromAxisAngle(
-                this.up,
-                strike +
-                  (hash22(ix + j, iz, 11) < 0.5 ? 0 : Math.PI / 2) +
-                  (hash22(ix, iz + j, 12) - 0.5) * 0.3,
-              ),
-              this.rotation.copy(this.tilt).multiply(this.yaw),
-              this.position.set(px2, h + sy * (0.55 - bury * 1.55), pz2),
-              this.scale.set(sx, sy, sz),
-              this.matrix.compose(this.position, this.rotation, this.scale));
-            let variant =
-              (Math.floor(hash22(ix + j * 3, iz - j * 2, 19) * V) % V) + (fine && r > 0.28 ? V : 0);
-            (this.batches[variant].setMatrixAt(counts[variant]++, this.matrix),
-              this.shadows.add(px2, pz2, (sx + sz) * 0.5, sy * 1.55 * (1 - bury)),
-              (largest = Math.max(largest, r)),
-              n++);
+        const gap = this.pos[p + 1] - floor4 - 0.012;
+        if (this.life[i] <= 0 || gap <= 0) {
+          this.life[i] = 0;
+          this.pos[p + 1] = -1e6;
+          continue;
+        }
+        const fade = this.fadeWindow[i], down = -this.vel[p + 1];
+        let left = this.life[i];
+        if (down > 0 && gap < (down + 0.5 * gravity * fade) * fade)
+          left = Math.min(left, (Math.sqrt(down * down + 2 * gravity * gap) - down) / gravity);
+        if (left < fade) {
+          const t = left / fade, a = 4 * i + 3;
+          const alpha = Math.round(255 * t * t * (3 - 2 * t));
+          if (alpha < this.colors[a]) {
+            this.colors[a] = alpha;
+            faded = true;
           }
         }
-        return (
-          this.batches.forEach((batch3, i) => {
-            ((batch3.count = counts[i]), (batch3.instanceMatrix.needsUpdate = !0));
-          }),
-          this.shadows.end(),
-          (this.stats.instances = n),
-          (this.stats.largest = Math.round(largest * 100) / 100),
-          (this.stats.syncMs = Math.round((performance.now() - t0) * 10) / 10),
-          !0
-        );
       }
-    };
-
-  // NATURAL GROUND MATTER (2026-12-11): the granite blocks and outcrop minerals of PLANET 03 and the damp wind-shadow
-  // fines of PLANET 02. It replaces faceted icosahedra, octahedral "mineral" shards, floating rings and points.
-  //  (A) Granite breaks along joint sets into blocks; weathering attacks corners fastest, then edges, so buried blocks
-  //      round into corestones (spheroidal weathering). Block size follows joint spacing and blocks keep the strike of
-  //      their joints. Under the 6.6° sun a block casts a shadow tan⁻¹ ≈ 8.6 times its height; inside a pit the rim
-  //      shades the sunward wall. Mica cleavage reflects specularly (glints move with the eye). Water in the pores
-  //      darkens fines; evaporation leaves salts at the margin; drying fines split into polygons.
-  //  (B) Superellipsoids (exponent 2.35–4.2) with low-frequency noise and one or two joint planes; strike from the
-  //      gradient of the terrain's own fracture field; power-law block sizes; each shadow is an ellipse draped on the GPU
-  //      height field; crack polygons are Voronoi cells; the damp patch uses the Gaussian of the simulated spectrum.
-  //  (C) Colours, crystal size (~2.4 cm), cluster lengths, vein widths, enclave/megacryst/pit sizes and counts.
+      if (faded) this.points.geometry.attributes.color.needsUpdate = true;
+      if (changed) this.points.geometry.attributes.position.needsUpdate = true;
+    }
+  };
+  // Planet 03 keeps its continuous bedrock, fracture traces and five flush
+  // mineral signatures. Planet 02 shares the noise helpers for its damp fines.
   var NATURAL = (() => {
     const {
       Fn,
@@ -53766,7 +53706,6 @@ var<${access}> ${name} : ${structName};`;
       select,
       cameraPosition,
       positionWorld,
-      positionGeometry,
       normalWorld,
       pow,
       sqrt,
@@ -53798,17 +53737,6 @@ var<${access}> ${name} : ${structName};`;
         u.y,
       );
     };
-    const vn3 = (p) => {
-      const i = floor(p),
-        f = fract(p),
-        u = f.mul(f).mul(float(3).sub(f.mul(2)));
-      const c = (x, y, z) => h3(i.add(vec3(x, y, z)));
-      return mix(
-        mix(mix(c(0, 0, 0), c(1, 0, 0), u.x), mix(c(0, 1, 0), c(1, 1, 0), u.x), u.y),
-        mix(mix(c(0, 0, 1), c(1, 0, 1), u.x), mix(c(0, 1, 1), c(1, 1, 1), u.x), u.y),
-        u.z,
-      );
-    };
     // distance to the nearest Voronoi edge, in cell units (F2 − F1)/2
     const voronoiEdge = (x) => {
       const i = floor(x),
@@ -53836,278 +53764,10 @@ var<${access}> ${name} : ${structName};`;
       saturate(dot(n, sun))
         .mul(1.24)
         .add(float(0.108).mul(n.y.mul(0.5).add(0.5)));
-    // ---------- corestone geometry ----------
     const rnd = (n) => {
       const x = Math.sin(n * 91.345 + 47.13) * 43758.5453;
       return x - Math.floor(x);
     };
-    const lat = (i, j, k, s) => rnd(i * 157.31 + j * 113.97 + k * 271.13 + s * 19.19);
-    const vnoise3 = (x, y, z, s) => {
-      const i = Math.floor(x),
-        j = Math.floor(y),
-        k = Math.floor(z);
-      const f = (t) => t * t * (3 - 2 * t),
-        u = f(x - i),
-        v = f(y - j),
-        w = f(z - k);
-      const m = (a, b, t) => a + (b - a) * t;
-      return m(
-        m(
-          m(lat(i, j, k, s), lat(i + 1, j, k, s), u),
-          m(lat(i, j + 1, k, s), lat(i + 1, j + 1, k, s), u),
-          v,
-        ),
-        m(
-          m(lat(i, j, k + 1, s), lat(i + 1, j, k + 1, s), u),
-          m(lat(i, j + 1, k + 1, s), lat(i + 1, j + 1, k + 1, s), u),
-          v,
-        ),
-        w,
-      );
-    };
-    const EXPONENT = [2.35, 2.7, 3.1, 3.6, 4.2, 2.9, 3.4, 2.55];
-    function smoothNormals(g) {
-      const P = g.attributes.position,
-        N = new Float32Array(P.count * 3),
-        acc = new Map(),
-        keys = new Array(P.count);
-      const a = new Vector3(),
-        b = new Vector3(),
-        c = new Vector3(),
-        e1 = new Vector3(),
-        e2 = new Vector3();
-      for (let i = 0; i < P.count; i++)
-        keys[i] = `${P.getX(i).toFixed(4)},${P.getY(i).toFixed(4)},${P.getZ(i).toFixed(4)}`;
-      for (let i = 0; i + 2 < P.count; i += 3) {
-        a.fromBufferAttribute(P, i);
-        b.fromBufferAttribute(P, i + 1);
-        c.fromBufferAttribute(P, i + 2);
-        e1.subVectors(b, a);
-        e2.subVectors(c, a);
-        e1.cross(e2);
-        for (let k = 0; k < 3; k++) {
-          const s = acc.get(keys[i + k]) ?? [0, 0, 0];
-          s[0] += e1.x;
-          s[1] += e1.y;
-          s[2] += e1.z;
-          acc.set(keys[i + k], s);
-        }
-      }
-      for (let i = 0; i < P.count; i++) {
-        const s = acc.get(keys[i]),
-          l = Math.hypot(s[0], s[1], s[2]) || 1;
-        N[i * 3] = s[0] / l;
-        N[i * 3 + 1] = s[1] / l;
-        N[i * 3 + 2] = s[2] / l;
-      }
-      g.setAttribute("normal", new BufferAttribute(N, 3));
-    }
-    function corestone(variant, detail) {
-      const g = new IcosahedronGeometry(1, detail),
-        P = g.attributes.position,
-        n = EXPONENT[variant % EXPONENT.length];
-      const cuts = [];
-      for (let k = 0; k < (variant % 3 === 0 ? 2 : 1); k++) {
-        const az = rnd(variant * 13 + k * 7) * Math.PI * 2,
-          steep = rnd(variant * 17 + k * 5) < 0.62;
-        // joint faces: steep (cross joints) or gently dipping (sheet joints)
-        const m = steep
-          ? [Math.cos(az), (rnd(variant * 29 + k) - 0.5) * 0.3, Math.sin(az)]
-          : [(rnd(variant * 31 + k) - 0.5) * 0.3, 1, (rnd(variant * 37 + k) - 0.5) * 0.3];
-        const l = Math.hypot(...m);
-        cuts.push([m[0] / l, m[1] / l, m[2] / l, 0.58 + rnd(variant * 41 + k) * 0.22]);
-      }
-      for (let i = 0; i < P.count; i++) {
-        let x = P.getX(i),
-          y = P.getY(i),
-          z = P.getZ(i);
-        const r0 = Math.hypot(x, y, z) || 1;
-        ((x /= r0), (y /= r0), (z /= r0));
-        let r = Math.pow(Math.abs(x) ** n + Math.abs(y) ** n + Math.abs(z) ** n, -1 / n);
-        r *=
-          1 +
-          0.17 * (vnoise3(x * 1.6 + 5, y * 1.6, z * 1.6, variant) - 0.5) +
-          0.06 * (vnoise3(x * 4.2, y * 4.2 + 3, z * 4.2, variant + 9) - 0.5);
-        let px = x * r,
-          py = y * r,
-          pz = z * r;
-        for (const [mx, my, mz, c] of cuts) {
-          const s = px * mx + py * my + pz * mz;
-          if (s > c) {
-            const d = (s - c) * 0.9;
-            ((px -= mx * d), (py -= my * d), (pz -= mz * d));
-          }
-        }
-        P.setXYZ(i, px, Math.max(py, -0.55), pz);
-      }
-      smoothNormals(g);
-      return g;
-    }
-    // ---------- granite surface ----------
-    const FINES = vec3(0.09, 0.086, 0.078);
-    function graniteAlbedo(pw, n, detail) {
-      // ~2.4 cm interlocking grains: lattice cells cut by the surface give polygonal crystals; modal granite
-      // (biotite 8 %, quartz 30 %, K-feldspar 28 %, plagioclase 34 %)
-      const q = pw
-        .mul(42)
-        .add(vec3(sin(pw.z.mul(5.3)), sin(pw.x.mul(4.7)), sin(pw.y.mul(6.1))).mul(0.45));
-      const c = floor(q),
-        h = h3(c),
-        hb = h3(c.add(vec3(17.3, 5.1, 9.7)));
-      const grain = select(
-        h.lessThan(0.08),
-        vec3(0.03, 0.029, 0.028),
-        select(
-          h.lessThan(0.38),
-          vec3(0.16, 0.17, 0.18),
-          select(h.lessThan(0.66), vec3(0.23, 0.17, 0.145), vec3(0.24, 0.235, 0.225)),
-        ),
-      ).mul(hb.mul(0.3).add(0.85));
-      const mottle = vn3(pw.mul(2.3)).sub(0.5).mul(0.18).add(1);
-      return mix(vec3(0.17, 0.158, 0.148), grain, detail.mul(0.85)).mul(mottle);
-    }
-    function rockMaterial() {
-      const m = new MeshBasicNodeMaterial();
-      const local = varying(positionGeometry);
-      m.colorNode = Fn(() => {
-        const n = normalize(normalWorld),
-          pw = positionWorld,
-          sun = SUN();
-        const detail = float(1).sub(smoothstep(2.5, 9, length(pw.sub(cameraPosition))));
-        let albedo = graniteAlbedo(pw, n, detail);
-        // exposed tops carry an oxidised weathering rind; grus settles in the hollows of the top
-        albedo = albedo.mul(
-          mix(vec3(1), vec3(0.8, 0.75, 0.68), smoothstep(0.3, 0.95, n.y).mul(0.55)),
-        );
-        albedo = mix(
-          albedo,
-          FINES,
-          smoothstep(0.6, 0.97, n.y)
-            .mul(smoothstep(0.38, 0.72, vn3(pw.mul(1.6).add(4.2))))
-            .mul(0.75),
-        );
-        // grus banked against the buried base
-        const skirt = float(1).sub(smoothstep(-0.55, -0.12, local.y));
-        albedo = mix(albedo, FINES, skirt.mul(0.7));
-        const lit = saturate(dot(n, sun))
-          .mul(1.24)
-          .add(
-            float(0.108)
-              .mul(n.y.mul(0.5).add(0.5))
-              .mul(float(1).sub(skirt.mul(0.4))),
-          );
-        return vec4(albedo.mul(lit), 1);
-      })();
-      return m;
-    }
-    // ---------- block shadows: one ellipse per block, draped on the GPU height field ----------
-    function shadowStrips(capacity) {
-      const NA = 4,
-        NL = 7,
-        per = NA * NL,
-        tri = (NA - 1) * (NL - 1) * 2;
-      const corner = new Float32Array(capacity * per * 2),
-        data = new Float32Array(capacity * per * 4);
-      const index = new Uint32Array(capacity * tri * 3);
-      for (let k = 0, w = 0; k < capacity; k++) {
-        for (let j = 0; j < NL; j++)
-          for (let i = 0; i < NA; i++) {
-            const v = k * per + j * NA + i;
-            ((corner[v * 2] = (i / (NA - 1)) * 2 - 1),
-              (corner[v * 2 + 1] = -0.32 + 1.32 * (j / (NL - 1))));
-          }
-        for (let j = 0; j < NL - 1; j++)
-          for (let i = 0; i < NA - 1; i++) {
-            const a = k * per + j * NA + i,
-              b = a + 1,
-              c = a + NA,
-              d = c + 1;
-            index.set([a, c, b, b, c, d], w);
-            w += 6;
-          }
-      }
-      const geometry = new BufferGeometry();
-      geometry.setAttribute(
-        "position",
-        new BufferAttribute(new Float32Array(capacity * per * 3), 3),
-      );
-      geometry.setAttribute("shCorner", new BufferAttribute(corner, 2));
-      const rock = new BufferAttribute(data, 4);
-      rock.setUsage(DynamicDrawUsage);
-      geometry.setAttribute("shRock", rock);
-      geometry.setIndex(new BufferAttribute(index, 1));
-      geometry.setDrawRange(0, 0);
-      const s = sunDir(),
-        sl = Math.hypot(s[0], s[2]) || 1,
-        tanE = s[1] / sl;
-      const dir = vec2(-s[0] / sl, -s[2] / sl),
-        side = vec2(s[2] / sl, -s[0] / sl),
-        sunN = vec3(...s);
-      const material = new MeshBasicNodeMaterial({
-        transparent: !0,
-        depthWrite: !1,
-        polygonOffset: !0,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
-      });
-      const C = attribute("shCorner", "vec2"),
-        R = attribute("shRock", "vec4");
-      // R = (x, z, half width, visible height); length along the shadow = height / tan(elevation)
-      const L = R.w.div(tanE);
-      const along = C.y.mul(select(C.y.greaterThan(0), L, R.z));
-      const xz = R.xy.add(dir.mul(along)).add(side.mul(C.x.mul(R.z.mul(1.15))));
-      const hc = graniteGPU(xz),
-        e = 0.35;
-      const nrm = normalize(
-        vec3(
-          hc.sub(graniteGPU(xz.add(vec2(e, 0)))),
-          float(e),
-          hc.sub(graniteGPU(xz.add(vec2(0, e)))),
-        ),
-      );
-      const direct = saturate(dot(nrm, sunN)).mul(1.24),
-        sky = float(0.108).mul(nrm.y.mul(0.5).add(0.5));
-      material.positionNode = vec3(xz.x, hc.add(0.03), xz.y);
-      const vC = varying(C),
-        vShade = varying(direct.div(direct.add(sky).add(1e-4))),
-        vDim = varying(vec2(R.z, L));
-      material.colorNode = Fn(() => {
-        const t = max(vC.y, 0);
-        // ellipse from the base (u = ±1 at t = 0) to the tip (t = 1); the penumbra widens with distance from the block
-        const d = length(vec2(vC.x, select(vC.y.greaterThan(0), vC.y, vC.y.div(0.32))));
-        const soft = float(0.16).add(t.mul(0.3));
-        const shade = float(1)
-          .sub(smoothstep(float(1).sub(soft), float(1), d))
-          .mul(vShade)
-          .mul(0.9);
-        // sky blocked close to the base
-        const m = vec2(
-          vC.x.mul(vDim.x),
-          select(vC.y.greaterThan(0), vC.y.mul(vDim.y), vC.y.mul(vDim.x)),
-        );
-        const ao = exp(dot(m, m).div(vDim.x.mul(vDim.x)).mul(-1.6)).mul(0.28);
-        const fade = float(1).sub(smoothstep(70, 115, length(positionWorld.sub(cameraPosition))));
-        return vec4(0, 0, 0, max(shade, ao).mul(fade));
-      })();
-      const mesh = new Mesh(geometry, material);
-      ((mesh.name = "granite-block-shadows"), (mesh.frustumCulled = !1), (mesh.renderOrder = 1));
-      let n = 0;
-      return {
-        mesh,
-        begin() {
-          n = 0;
-        },
-        add(x, z, half, height) {
-          if (n >= capacity) return;
-          for (let v = n * per; v < (n + 1) * per; v++) data.set([x, z, half, height], v * 4);
-          n++;
-        },
-        end() {
-          rock.needsUpdate = !0;
-          geometry.setDrawRange(0, n * tri * 3);
-        },
-      };
-    }
     // ---------- PLANET 03 outcrops: each signature shown by the rock that carries it ----------
     const KIND = { Si: 0, Fe: 1, Ti: 1, Mg: 2, K: 3, Al: 3, Na: 4, Ca: 4 };
     function decalMaterial(kind, o) {
@@ -54142,7 +53802,7 @@ var<${access}> ${name} : ${structName};`;
           shadowed = float(0);
         if (kind === 0) {
           // Si: a milky quartz vein crossing the joint set at ~35°. Pinch-and-swell (boudinage) breaks it into pods
-          // 4–17 cm wide; grus drifts over it; a thin dark selvage; a few rounded quartz pebbles lie just downslope
+          // 4–17 cm wide with a thin dark selvage partly covered by grus.
           const va = qa.mul(0.819).add(qc.mul(0.574)),
             vc = qc.mul(0.819).sub(qa.mul(0.574));
           const wob = sin(va.mul(0.47).add(S))
@@ -54170,32 +53830,8 @@ var<${access}> ${name} : ${structName};`;
               .mul(0.22)
               .add(0.84),
           );
-          const across = vc.sub(wob).sub(0.35);
-          const cs = 0.21,
-            cell = floor(lp.div(cs)),
-            hv = h22(cell.add(S));
-          const centre = cell.add(hv.mul(0.6).add(0.2)).mul(cs),
-            rad = float(0.008).add(pow(h2(cell.add(3.1)), 2).mul(0.026));
-          const nvd =
-            (-0.819 * sa - 0.574 * ca) * o.down[0] + (0.819 * ca - 0.574 * sa) * o.down[1];
-          const shed = exp(abs(across).div(-0.55)).mul(
-            select(across.mul(nvd).greaterThan(0), float(1), float(0.2)),
-          );
-          const present = step(h2(cell.add(7.7)), shed.mul(0.32));
-          const d = lp.sub(centre),
-            dd = length(d);
-          const peb = float(1)
-            .sub(smoothstep(rad.mul(0.7), rad, dd))
-            .mul(present)
-            .mul(detail);
-          const pn = normalize(vec3(d.x, sqrt(max(rad.mul(rad).sub(dd.mul(dd)), 1e-6)), d.y));
-          albedo = mix(
-            mix(vec3(0.04, 0.038, 0.036), qcol, vein),
-            vec3(0.27, 0.265, 0.25).mul(h2(cell.add(8.8)).mul(0.3).add(0.8)),
-            peb,
-          );
-          alpha = max(max(vein.mul(0.85), selv.mul(0.4)), peb.mul(0.9));
-          nn = normalize(mix(n, pn, peb));
+          albedo = mix(vec3(0.04, 0.038, 0.036), qcol, vein);
+          alpha = max(vein.mul(0.85), selv.mul(0.4));
         } else if (kind === 1) {
           // Fe, Ti: iron-oxide stain bleeding downslope from two seeping joints, and a lens of dark Fe-Ti oxide sand
           // (magnetite, ilmenite) concentrated in the nearest low spot
@@ -54536,10 +54172,7 @@ var<${access}> ${name} : ${structName};`;
       return out;
     });
     API.wetFines = (colour, p, detail, slope) =>
-      AEOLIAN.enabled ? wetFn(colour, p, detail, slope) : colour;
-    API.corestone = corestone;
-    API.rockMaterial = rockMaterial;
-    API.shadowStrips = shadowStrips;
+      entryPlanet === "desert" ? wetFn(colour, p, detail, slope) : colour;
     API.outcropDecal = outcropDecal;
     API.jointMaterial = (colour, opacity, softness) => {
       const material = new MeshBasicNodeMaterial({
@@ -54570,732 +54203,6 @@ var<${access}> ${name} : ${structName};`;
     };
     return API;
   })();
-  // PLANET 02 (YARDANG FIELD) aeolian weather. One wind state drives four things: the drift
-  // of sand over exposed relief (and its absence in the lee), saltating grains near the rover,
-  // track erasure and, once per visit, a dust wall. It replaces the old drifting-point Sandstorm.
-  //  (A) Saltation starts above the fluid threshold and stops below the lower impact threshold
-  //      (hysteresis, ~0.8); flux q ∝ u*³(1 − u*t²/u*²); hop heights are exponentially
-  //      distributed and scale as u*²/g, ballistic period 2√(2H/g) at 0.3 g; light through dust
-  //      follows Beer–Lambert, so with the low sun (6.6°) upwind the wall's shadow crosses the
-  //      field long before the wall arrives.
-  //  (B) Shelter from the upwind horizon angle (Sx, Winstral) and a signed crest speed-up / trough
-  //      slow-down (Jackson–Hunt in spirit), per terrain vertex; streamers as advected, meandering bands; one wall of
-  //      uniform density whose top thins linearly to nothing (exact path integral); single scattering at one point per
-  //      ray (Henyey–Greenstein g 0.62), taken at the camera when the camera is inside; diffuse light through (1 − g)τ;
-  //      settling as a thinning, sinking wall.
-  //  (C) Wall speed, height and density, gust schedule tied to the transect, streak size, exposure and colour.
-  var AEOLIAN = (() => {
-    const {
-      Fn,
-      If,
-      float,
-      int,
-      uint,
-      vec2,
-      vec3,
-      vec4,
-      uniform,
-      attribute,
-      varying,
-      mix,
-      smoothstep,
-      clamp,
-      max,
-      min,
-      exp,
-      sin,
-      fract,
-      floor,
-      abs,
-      dot,
-      normalize,
-      length,
-      select,
-      positionGeometry: corner,
-      cameraPosition,
-      sqrt,
-      log,
-      pow,
-      mod,
-      cross,
-      instanceIndex,
-      attributeArray,
-    } = TSL;
-    const U = {
-      on: uniform(0), // a wall exists (light paths are evaluated)
-      blow: uniform(0), // sand is moving somewhere
-      wind: uniform(new Vector2(1, 0)), // unit; the wind blows toward +wind
-      sun: uniform(new Vector3(0, 1, 0)),
-      front: uniform(-1e7), // wall face, world coordinate along the wind; dust where q·wind < front
-      sigma: uniform(0), // extinction inside the wall, 1/m
-      top: uniform(190), // mean wall height, m
-      soft: uniform(0.4), // upper fraction of the wall over which the dust thins to nothing
-      camIn: uniform(0), // the camera is inside the dust: in-scattering uses the light at the camera (CPU twins)
-      camTs: uniform(1),
-      camTa: uniform(1),
-      billow: uniform(0),
-      dust: uniform(new Vector3(0.62, 0.43, 0.27)),
-      sunE: uniform(0.16),
-      ambE: uniform(0.2),
-      centre: uniform(new Vector2()),
-      radius: uniform(40),
-      s: uniform(0), // u*/u*t (fluid threshold = 1)
-      st: uniform(1), // threshold in force: 1 at rest, 0.8 while saltating
-      hop: uniform(0.2), // mean hop height, m
-      g: uniform(2.94),
-      travel: uniform(0), // ∫ grain speed dt, m
-      hopClock: uniform(0), // ∫ dt / mean hop period
-      speed: uniform(0), // mean grain speed, m/s
-      light: uniform(new Vector3(0.3, 0.25, 0.2)),
-      opacity: uniform(0.6),
-      pixel: uniform(0.0015),
-      debug: uniform(0),
-      origin: null,
-    };
-    const hash1 = (x) => fract(sin(x.mul(127.1).add(11.7)).mul(43758.5453));
-    const noise1 = (x) => {
-      const i = floor(x),
-        f = fract(x);
-      return mix(hash1(i), hash1(i.add(1)), f.mul(f).mul(float(3).sub(f.mul(2))));
-    };
-    const noise2 = (x, y) => {
-      const p = vec2(x, y),
-        i = floor(p),
-        fr = fract(p),
-        w = fr.mul(fr).mul(float(3).sub(fr.mul(2)));
-      const h = (o) => fract(sin(i.add(o).dot(vec2(127.1, 311.7))).mul(43758.5453));
-      return mix(
-        mix(h(vec2(0, 0)), h(vec2(1, 0)), w.x),
-        mix(h(vec2(0, 1)), h(vec2(1, 1)), w.x),
-        w.y,
-      );
-    };
-    // Rounded cells along the outline of the front; they keep their place across the wind and only their heights evolve.
-    const cusp = (v, L, k) => {
-      const u = fract(v.div(L)).mul(2).sub(1);
-      const w = max(float(1).sub(u.mul(u)), float(0));
-      return w.mul(w).mul(
-        noise1(
-          v
-            .div(L * 1.7)
-            .add(U.billow.mul(k))
-            .add(L),
-        ),
-      ); // smooth where cells meet (no creases)
-    };
-    // fine: the cells are part of the outline the eye sees; light paths (sun, sky) use the smooth top, so the caps of the cells
-    // stand above it in sunlight (the wall is an extrusion across the wind, and cells in the light paths would print as stripes).
-    const top = (v, fine) => {
-      const base = float(0.62)
-        .add(noise1(v.div(520).add(U.billow)).mul(0.42))
-        .add(noise1(v.div(170).add(U.billow.mul(1.7)).add(9.3)).mul(0.16));
-      return U.top.mul(
-        fine ? base.add(cusp(v.add(noise1(v.div(380)).mul(110)), 150, 3.1).mul(0.08)) : base,
-      );
-    };
-    // Density-weighted length of the ray o + t d, t ∈ [0, far], inside the wall; returns vec2(length, entry t). The density is 1
-    // up to (1 − soft)·H and falls linearly to 0 at H, so the top is a thinning layer, not a lid (exact integral of the ramp).
-    const makePath = (fine) =>
-      Fn(([o, d, far, shift, hk]) => {
-        const W = U.wind;
-        const dw = d.x.mul(W.x).add(d.z.mul(W.y));
-        const gap = o.x.mul(W.x).add(o.z.mul(W.y)).sub(U.front.sub(shift));
-        const lo = select(
-          dw.lessThan(-1e-4),
-          max(gap, float(0)).div(dw.negate()),
-          select(gap.lessThan(0), float(0), float(1e9)),
-        );
-        const hi = select(dw.greaterThan(1e-4), max(gap.negate(), float(0)).div(dw), float(1e9));
-        const te = min(lo, far);
-        const qx = o.x.add(d.x.mul(te)),
-          qz = o.z.add(d.z.mul(te));
-        const H = top(qz.mul(W.x).sub(qx.mul(W.y)), fine).mul(hk);
-        const dnT = select(
-          o.y.greaterThan(H).and(d.y.lessThan(-1e-4)),
-          o.y.sub(H).div(d.y.negate()),
-          float(0),
-        );
-        const a = lo,
-          b = min(hi, far),
-          wH = max(H.mul(U.soft), float(1));
-        const ua = H.sub(o.y.add(d.y.mul(a))).div(wH),
-          ub = H.sub(o.y.add(d.y.mul(b))).div(wH);
-        const G = (u) =>
-          select(u.lessThan(0), float(0), select(u.lessThan(1), u.mul(u).mul(0.5), u.sub(0.5)));
-        const ady = abs(d.y);
-        const L = select(
-          ady.lessThan(1e-4),
-          clamp(ua, 0, 1).mul(b.sub(a)),
-          abs(G(ub).sub(G(ua)))
-            .mul(wH)
-            .div(max(ady, float(1e-4))),
-        );
-        return vec2(select(b.greaterThan(a), L, float(0)), max(a, dnT));
-      });
-    const path = makePath(false),
-      pathFine = makePath(true);
-    // enabled: set by the engine from the entry page (planet 02 only); when false every hook returns its input unchanged, so
-    // the other planets build the same shaders as before. DBG: debug views exist only on ?test pages.
-    const API = { U, erode: 0, lite: false, enabled: true };
-    const DBG = typeof location !== "undefined" && location.search.includes("test");
-    // One wall on every tier (the look approved in the mockups); the thinning top gives the softness.
-    const opticalDepth = (o, d, far, fine = false) => {
-      const p1 = (fine ? pathFine : path)(o, d, far, float(0), float(1));
-      return vec2(U.sigma.mul(p1.x), p1.y);
-    };
-    const UP = vec3(0, 1, 0);
-    // Direct sunlight reaching a point (1 outside the event). Light paths use the single wall: its thinning top already
-    // softens the shadow, and the second layer only matters for the face the eye sees.
-    const sunTFn = Fn(([p]) => {
-      const t = float(1).toVar();
-      If(U.on.greaterThan(0.5), () => {
-        t.assign(
-          exp(
-            path(p.add(vec3(0, 0.3, 0)), U.sun, float(6000), float(0), float(1))
-              .x.mul(U.sigma)
-              .negate(),
-          ),
-        );
-      });
-      return t;
-    });
-    const sunT = (p) => (API.enabled ? sunTFn(p) : float(1));
-    // Diffuse skylight through the dust above a point: τ' = (1 − g)τ ≈ 0.3τ.
-    const skyTFn = Fn(([p]) => {
-      const t = float(1).toVar();
-      If(U.on.greaterThan(0.5), () => {
-        t.assign(exp(path(p, UP, float(3000), float(0), float(1)).x.mul(U.sigma).mul(-0.3)));
-      });
-      return t;
-    });
-    const skyT = (p) => (API.enabled ? skyTFn(p) : float(1));
-    const phase = (d) => {
-      const g = 0.62,
-        cosT = dot(d, U.sun);
-      return float(1 - g * g).div(pow(float(1 + g * g).sub(cosT.mul(2 * g)), float(1.5)));
-    };
-    const scatter = (d, Ts, Ta) => U.dust.mul(U.sunE.mul(Ts).mul(phase(d)).add(U.ambE.mul(Ta)));
-    const radiance = (e, d) => {
-      const Ts = exp(
-        path(e.add(vec3(0, 0.5, 0)), U.sun, float(6000), float(0), float(1))
-          .x.mul(U.sigma)
-          .negate(),
-      );
-      const Ta = exp(path(e, UP, float(3000), float(0), float(1)).x.mul(U.sigma).mul(-0.3));
-      return scatter(d, Ts, Ta);
-    };
-    // The wall seen from the camera along a direction, out to far (ground, vehicles, sky).
-    const veilDirFn = Fn(([colour, dir, far]) => {
-      const out = vec3(colour).toVar();
-      If(U.on.greaterThan(0.5), () => {
-        const od = opticalDepth(cameraPosition, dir, far, true).toVar();
-        // Rays that never meet dust (the field in front of a distant wall) skip the in-scattering entirely.
-        If(od.x.greaterThan(1e-4), () => {
-          const keep = exp(od.x.negate()).toVar(),
-            L = vec3(0).toVar();
-          // Inside the dust the scattering point is within 20 m of the camera: one CPU evaluation serves every pixel (B).
-          If(U.camIn.greaterThan(0.5).and(od.y.lessThan(1)), () => {
-            L.assign(scatter(dir, U.camTs, U.camTa));
-          }).Else(() => {
-            L.assign(radiance(cameraPosition.add(dir.mul(min(od.y.add(20), far))), dir));
-          });
-          out.assign(out.mul(keep).add(L.mul(float(1).sub(keep))));
-          if (DBG)
-            If(U.debug.greaterThan(0.5), () => {
-              out.assign(
-                select(
-                  U.debug.lessThan(1.5),
-                  vec3(keep),
-                  select(U.debug.lessThan(2.5), vec3(min(od.y, far).div(3000)), L.mul(4)),
-                ),
-              );
-            });
-        });
-      });
-      return out;
-    });
-    const veilDir = (colour, dir, far) => (API.enabled ? veilDirFn(colour, dir, far) : colour);
-    const veil = (colour, p) => {
-      if (!API.enabled) return colour;
-      const d = p.sub(cameraPosition),
-        dist = max(length(d), float(1e-3));
-      return veilDirFn(colour, d.div(dist), dist);
-    };
-    // Sand moving over the ground: flux from the local friction velocity, in streamers.
-    const flux = (sv) => {
-      const sLoc = U.s.mul(float(1).add(sv.y.mul(0.45))).mul(float(1).sub(sv.x.mul(0.75)));
-      return max(sLoc.mul(sLoc.mul(sLoc).sub(U.st.mul(U.st))), float(0)).div(3.07);
-    };
-    // Streamers: bands that meander across the wind (domain warp) and re-form, because the eddies that carry them move
-    // faster than the sand (warp field advected at 1.6× the grain travel, i.e. 0.75 × travel relative to the sand frame).
-    const streamers = (a, b) => {
-      const bw = b.add(
-        noise2(a.div(12).sub(U.travel.mul(0.0625)), b.div(4))
-          .sub(0.5)
-          .mul(1.5),
-      );
-      return smoothstep(
-        0.4,
-        0.84,
-        noise2(a.div(4.5), bw.div(0.5))
-          .mul(0.6)
-          .add(noise2(a.div(30), bw.div(4).add(17)).mul(0.4)),
-      );
-    };
-    const driftFn = Fn(([colour, p, sv]) => {
-      const out = vec3(colour).toVar();
-      If(U.blow.greaterThan(0.5), () => {
-        const W = U.wind,
-          a = p.x.mul(W.x).add(p.z.mul(W.y)).sub(U.travel.mul(0.85)),
-          b = p.z.mul(W.x).sub(p.x.mul(W.y));
-        const r = length(p.sub(cameraPosition));
-        const pat = mix(streamers(a, b), float(0.4), smoothstep(40, 160, r)).mul(
-          smoothstep(3, 14, r),
-        );
-        const d = clamp(flux(sv), 0, 1.3).mul(pat);
-        out.assign(mix(out, U.light, d.mul(0.17)));
-        if (DBG)
-          If(U.debug.greaterThan(4.5), () => {
-            const fl = clamp(flux(sv), 0, 1.3).div(1.3);
-            out.assign(
-              select(
-                U.debug.lessThan(5.5),
-                vec3(sv.x, max(sv.y.mul(3), 0), max(sv.y.mul(-3), 0)).add(0.06),
-                vec3(fl, fl.mul(fl), float(0.15)),
-              ),
-            );
-          });
-      });
-      return out;
-    });
-    const drift = (colour, p, sv) => (API.enabled ? driftFn(colour, p, sv) : colour);
-    // Per terrain vertex: (shelter, crest) from the clipmap heights, once per recentre.
-    const shelterPass = (clip) => {
-      clip.bufS = null;
-      if (!API.enabled) return null;
-      const N = clip.N,
-        SPAN = clip.span,
-        W = U.wind.value;
-      // Same storage rule as the engine's clipmap buffers: on the WebGL fallback a randomly indexed buffer must be a PBO.
-      clip.bufS =
-        globalThis.TI_GL_FALLBACK === true
-          ? TSL.instancedArray(clip.count, "vec2").setPBO(true)
-          : attributeArray(clip.count, "vec2");
-      const H = (lx, lz) => {
-        const gx = clamp(
-            lx
-              .div(SPAN)
-              .add(0.5)
-              .mul(N - 1),
-            0,
-            N - 1.002,
-          ).toVar(),
-          gz = clamp(
-            lz
-              .div(SPAN)
-              .add(0.5)
-              .mul(N - 1),
-            0,
-            N - 1.002,
-          ).toVar();
-        const c0 = int(floor(gx)),
-          r0 = int(floor(gz)),
-          fx = gx.sub(floor(gx)),
-          fz = gz.sub(floor(gz));
-        const i00 = uint(r0.mul(int(N)).add(c0));
-        const e = (k) => clip.bufH.element(k);
-        return mix(
-          mix(e(i00), e(i00.add(uint(1))), fx),
-          mix(e(i00.add(uint(N))), e(i00.add(uint(N + 1))), fx),
-          fz,
-        );
-      };
-      return Fn(() => {
-        const i = instanceIndex,
-          col = float(i.mod(uint(N))),
-          row = float(i.div(uint(N)));
-        const lx = col
-            .div(N - 1)
-            .sub(0.5)
-            .mul(SPAN),
-          lz = row
-            .div(N - 1)
-            .sub(0.5)
-            .mul(SPAN),
-          h0 = clip.bufH.element(i);
-        let slope = float(-1),
-          mean = float(0);
-        for (const d of [2, 4, 8, 14, 22, 32]) {
-          const hu = H(lx.sub(W.x * d), lz.sub(W.y * d));
-          slope = max(slope, hu.sub(h0).div(d));
-          if (d <= 14) mean = mean.add(hu.div(4));
-        }
-        clip.bufS
-          .element(i)
-          .assign(vec2(smoothstep(0.045, 0.14, slope), clamp(h0.sub(mean).div(1.8), -1, 1)));
-      })().compute(clip.count);
-    };
-    const rand = (n) => {
-      let x = Math.sin(n * 91.345 + 47.13) * 43758.5453;
-      return x - Math.floor(x);
-    };
-    const bump = (x) => (x <= 0 || x >= 1 ? 0 : Math.pow(Math.sin(Math.PI * x), 2));
-    const qOf = (s, st) => (s > st ? s * (s * s - st * st) : 0);
-    class Storm {
-      constructor(heightAt) {
-        this.heightAt = heightAt;
-        const tier = cfg().tier ?? "mid";
-        this.tier = tier;
-        API.lite = tier === "low";
-        this.count = { high: 6000, mid: 3000, low: 1000 }[tier] ?? 3000;
-        U.radius.value = { high: 44, mid: 36, low: 26 }[tier] ?? 36;
-        U.wind.value.set(D2.windCos, D2.windSin).normalize();
-        U.sun.value.set(...cfg().sun).normalize();
-        U.g.value = PAD_SOILS.desert.gravity * 9.81;
-        this.points = new Group();
-        this.points.name = "aeolian";
-        this.points.visible = false;
-        this.active = false;
-        this.state = {
-          t: 0,
-          s: 0.42,
-          salt: false,
-          q: 0,
-          erode: 0,
-          seed: 1,
-          plan: this.plan(1),
-          readings: 0,
-          stopTimes: [],
-        };
-        this.frozen = null;
-        this.mesh = null;
-        this.U = U;
-      }
-      attachGround(ground) {
-        this.ground = ground;
-        if (!API.enabled || !ground.bufS) return;
-        U.origin = ground.uOrigin;
-        const geometry = new InstancedBufferGeometry(),
-          plane = new PlaneGeometry(1, 1);
-        (geometry.copy(plane), plane.dispose());
-        const seeds = new Float32Array(this.count * 4);
-        for (let i = 0; i < this.count; i++)
-          seeds.set([rand(i + 1), rand(i + 7.3), rand(i + 13.9), rand(i + 29.1)], i * 4);
-        geometry.setAttribute("aeoSeed", new InstancedBufferAttribute(seeds, 4));
-        geometry.instanceCount = this.count;
-        const A = attribute("aeoSeed", "vec4"),
-          W = U.wind,
-          P = vec2(W.y.negate(), W.x),
-          R = U.radius;
-        const N = ground.N,
-          SPAN = ground.span;
-        const local = (x, z) => {
-          const gx = clamp(
-              x
-                .sub(U.origin.x)
-                .div(SPAN)
-                .add(0.5)
-                .mul(N - 1),
-              0,
-              N - 1,
-            ),
-            gz = clamp(
-              z
-                .sub(U.origin.y)
-                .div(SPAN)
-                .add(0.5)
-                .mul(N - 1),
-              0,
-              N - 1,
-            );
-          return uint(
-            int(floor(gz.add(0.5)))
-              .mul(int(N))
-              .add(int(floor(gx.add(0.5)))),
-          );
-        };
-        const k = log(float(1).sub(A.w.mul(0.97)))
-          .negate()
-          .add(0.08); // exponential hop heights
-        const H = U.hop.mul(k),
-          f = float(0.55).add(sqrt(k).mul(0.45));
-        const ca = U.centre.dot(W),
-          cb = U.centre.dot(P);
-        const aw = A.x.mul(R.mul(2)).add(U.travel.mul(f)),
-          bw = A.y.mul(R.mul(2));
-        const ar = mod(aw.sub(ca).add(R), R.mul(2)).sub(R),
-          br = mod(bw.sub(cb).add(R), R.mul(2)).sub(R);
-        const xz = W.mul(ca.add(ar)).add(P.mul(cb.add(br)));
-        const phase = fract(U.hopClock.div(sqrt(k)).add(A.z));
-        const h0 = ground.sample(xz.x.sub(U.origin.x), xz.y.sub(U.origin.y)).x;
-        const q = flux(ground.bufS.element(local(xz.x, xz.y)));
-        const sa = ca.add(ar).sub(U.travel.mul(0.85)),
-          sb = cb.add(br);
-        const density = clamp(q, 0, 1.3).mul(float(0.2).add(streamers(sa, sb).mul(0.8)));
-        const pick = fract(A.x.mul(17.31).add(A.y.mul(41.7)).add(A.w.mul(5.3)));
-        const edge = float(1).sub(smoothstep(0.8, 1, max(abs(ar), abs(br)).div(R)));
-        const presence = smoothstep(pick.sub(0.06), pick, density).mul(edge);
-        const lift = H.mul(phase.mul(4).mul(float(1).sub(phase)));
-        const centre3 = vec3(xz.x, h0.add(lift).add(0.03), xz.y);
-        const uh = U.speed.mul(f),
-          vy = H.mul(4)
-            .mul(float(1).sub(phase.mul(2)))
-            .div(sqrt(H.mul(8).div(U.g)));
-        const dir = normalize(vec3(W.x.mul(uh), vy, W.y.mul(uh)).add(vec3(W.x, 0, W.y).mul(1e-3)));
-        const len = max(sqrt(uh.mul(uh).add(vy.mul(vy))).mul(1 / 28), float(0.05)).mul(
-          (DBG
-            ? presence.greaterThan(0.002).or(U.debug.greaterThan(3.5).and(U.debug.lessThan(4.5)))
-            : presence.greaterThan(0.002)
-          ).select(1, 0),
-        );
-        const toCam = normalize(cameraPosition.sub(centre3)),
-          side = normalize(cross(dir, toCam));
-        const minW = length(cameraPosition.sub(centre3)).mul(U.pixel),
-          trueW = float(0.028),
-          wdt = max(trueW, minW);
-        const material = new MeshBasicNodeMaterial({
-          transparent: true,
-          depthWrite: false,
-          depthTest: true,
-          side: DoubleSide,
-        });
-        material.positionNode = centre3
-          .add(dir.mul(corner.y.mul(len)))
-          .add(side.mul(corner.x.mul(wdt)));
-        const vUv = varying(corner.xy),
-          vA = varying(presence.mul(clamp(trueW.div(minW), 0.25, 1))),
-          vW = varying(centre3);
-        material.colorNode = Fn(() => {
-          const along = float(1).sub(abs(vUv.y.mul(2))),
-            across = float(1).sub(smoothstep(0.2, 0.5, abs(vUv.x)));
-          // Grains much larger than the wavelength scatter mostly forward (diffraction peak): against the sun they glow.
-          const cosS = dot(normalize(vW.sub(cameraPosition)), U.sun),
-            fwd = float(0.7).add(pow(max(cosS, float(0)), float(6)).mul(1.6));
-          const rgb = veil(U.light.mul(fwd), vW),
-            alpha = vA.mul(along).mul(across).mul(U.opacity);
-          if (!DBG) return vec4(rgb, alpha);
-          const dbg = U.debug.greaterThan(3.5).and(U.debug.lessThan(4.5));
-          return vec4(select(dbg, vec3(1, 0, 0), rgb), select(dbg, float(1), alpha));
-        })();
-        this.mesh = new Mesh(geometry, material);
-        this.mesh.name = "aeolian-saltation";
-        this.mesh.frustumCulled = false;
-        this.mesh.renderOrder = 2;
-        this.points.add(this.mesh);
-      }
-      // One visit: calm first, 2–4 gusts, one wall; times in seconds after the mission starts.
-      plan(seed) {
-        const r = (k) => rand(seed * 7.77 + k);
-        const gusts = [];
-        // The transect takes about two minutes: the first gust comes after ~25–40 s of calm, then one or two more.
-        let t = 25 + 15 * r(1);
-        const n = 2 + Math.floor(r(2) * 2);
-        for (let i = 0; i < n; i++) {
-          const d = 6 + 10 * r(10 + i);
-          gusts.push({ t, d, a: 0.7 + 0.45 * r(20 + i) });
-          t += d + 15 + 25 * r(30 + i);
-        }
-        return {
-          gusts,
-          wallAt: Infinity,
-          wallLatest: 420 + 60 * r(3),
-          wallFrom: 3000,
-          wallSpeed: 15,
-          wallTop: 170 + 40 * r(4),
-          sigma: 0.012,
-        };
-      }
-      setActive(active) {
-        const was = this.active;
-        this.active = !!active && API.enabled && !!this.mesh;
-        this.points.visible = this.active;
-        if (this.active && !was) {
-          const st = this.state;
-          st.seed = (st.seed % 97) + 1;
-          Object.assign(st, {
-            t: 0,
-            s: 0.42,
-            salt: false,
-            q: 0,
-            erode: 0,
-            plan: this.plan(st.seed),
-            wallStart: null,
-            readings: 0,
-            stopTimes: [],
-          });
-          U.travel.value = 0;
-          U.hopClock.value = 0;
-        }
-        if (!this.active) {
-          U.on.value = U.blow.value = U.sigma.value = U.s.value = 0;
-          U.front.value = -1e7;
-          this.state.erode = API.erode = 0;
-        }
-      }
-      // Test hook: freeze the weather at a pose { s, wall: distance upwind (m) or null, sigma, top, t }.
-      pose(p) {
-        this.frozen = p;
-      }
-      update(dt, probe, now2, camera, mission = null) {
-        if (!this.active || !this.mesh) return;
-        dt = Math.min(0.1, Math.max(0, dt));
-        const st = this.state,
-          plan = st.plan,
-          W = U.wind.value;
-        const site = probe ? probe.x * W.x + probe.z * W.y : 0;
-        let s,
-          front = -1e7,
-          sigma = 0,
-          topH = plan.wallTop;
-        if (this.frozen) {
-          const p = this.frozen;
-          s = p.s ?? 0.42;
-          if (p.wall != null)
-            ((front = site - p.wall), (sigma = p.sigma ?? plan.sigma), (topH = p.top ?? topH));
-          st.salt = s > (st.salt ? 0.8 : 1);
-          U.billow.value = p.billow ?? 0;
-          if (p.t != null)
-            ((U.travel.value = p.t * 5.5 * Math.max(s, 0.6)), (U.hopClock.value = p.t * 1.3));
-        } else {
-          st.t += dt;
-          const t = st.t;
-          // The transect runs from the ridge into the wind shadow, one reading per stop. The wall is born after the second
-          // reading and timed from the pace so far to reach the site at the last stop (its shadow ~60 s earlier); a clock
-          // fallback covers a visit without readings.
-          const n = mission?.readings?.length ?? 0,
-            total = mission?.sites?.length ?? 0;
-          if (n > st.readings) ((st.readings = n), st.stopTimes.push(t));
-          if (
-            plan.wallAt === Infinity &&
-            ((total && n >= Math.min(2, total)) || t > plan.wallLatest)
-          ) {
-            const T = st.stopTimes,
-              pace = T.length > 1 ? (T[T.length - 1] - T[0]) / (T.length - 1) : 30;
-            const lead =
-              total && n >= Math.min(2, total)
-                ? Math.min(220, Math.max(80, (total - n) * pace + 8))
-                : 200;
-            ((plan.wallAt = t), (plan.wallFrom = plan.wallSpeed * lead));
-          }
-          let mu = 0.42;
-          for (const g of plan.gusts) if (g.t < plan.wallAt) mu += g.a * bump((t - g.t) / g.d);
-          // The wall: born far upwind, moves with the wind; its outflow front carries the strongest gust.
-          if (t >= plan.wallAt) {
-            st.wallStart ??= site - plan.wallFrom;
-            const tw = t - plan.wallAt;
-            front = st.wallStart + plan.wallSpeed * tw;
-            const gap = site - front; // > 0 while the face is still upwind
-            const pass = Math.max(0, -gap) / plan.wallSpeed; // seconds since the face passed
-            sigma = plan.sigma * Math.min(1, tw / 20) * Math.exp(-Math.max(0, pass - 45) / 32);
-            topH = plan.wallTop * Math.exp(-Math.max(0, pass - 45) / 70);
-            mu +=
-              1.15 * Math.exp(-((gap / 160) ** 2)) + (gap < 0 ? 0.55 * Math.exp(-pass / 60) : 0);
-            if (sigma < 2e-5 && pass > 60) ((sigma = 0), (front = -1e7));
-          }
-          // Mean-reverting friction velocity (Ornstein–Uhlenbeck, θ 0.35/s).
-          const noise = (Math.random() + Math.random() + Math.random() - 1.5) * 2;
-          st.s = Math.max(0, st.s + 0.35 * (mu - st.s) * dt + 0.07 * Math.sqrt(dt) * noise);
-          s = st.s;
-          st.salt = s > (st.salt ? 0.8 : 1);
-          U.billow.value += dt * 0.004;
-        }
-        const thr = st.salt ? 0.8 : 1;
-        st.q = qOf(s, thr) / 3.07;
-        st.erode = API.erode = 0.25 * st.q; // 1/s added to the track decay rate
-        U.s.value = s;
-        U.st.value = thr;
-        U.blow.value = s > 0.7 ? 1 : 0;
-        U.hop.value = 0.05 + 0.16 * s * s * (2.94 / U.g.value); // ∝ u*²/g
-        U.speed.value = 5.5 * s;
-        if (!this.frozen) {
-          U.travel.value += U.speed.value * dt;
-          U.hopClock.value += dt / Math.sqrt((8 * U.hop.value) / U.g.value);
-        }
-        U.front.value = front;
-        U.sigma.value = sigma;
-        U.on.value = sigma > 0 ? 1 : 0;
-        U.top.value = topH;
-        if (camera) {
-          const e = camera.matrixWorld.elements,
-            fx = -e[8],
-            fz = -e[10],
-            n = Math.hypot(fx, fz) || 1;
-          U.centre.value.set(
-            e[12] + (fx / n) * U.radius.value * 0.62,
-            e[14] + (fz / n) * U.radius.value * 0.62,
-          );
-          U.pixel.value =
-            (2 * Math.tan((camera.fov * Math.PI) / 360) * 1.4) / Math.max(1, innerHeight);
-        } else if (probe) U.centre.value.set(probe.x, probe.z);
-        // The camera inside the dust: light at the camera for the in-scattering of every pixel.
-        if (camera && sigma > 0) {
-          const c = camera.position,
-            inside = this.pathCPU([c.x, c.y, c.z], [0, 1, 0], 1, 0, 1) > 0;
-          U.camIn.value = inside ? 1 : 0;
-          if (inside)
-            ((U.camTs.value = this.sunAt(c.x, c.y - 0.5, c.z)),
-              (U.camTa.value = this.skyAt(c.x, c.y, c.z)));
-        } else U.camIn.value = 0;
-        // Grain colour: sand under the sun that reaches the site, plus diffuse sky.
-        const px = probe?.x ?? 0,
-          pz = probe?.z ?? 0,
-          py = this.heightAt(px, pz);
-        U.light.value
-          .set(0.36, 0.25, 0.16)
-          .multiplyScalar(0.95 * this.sunAt(px, py, pz) + 0.28 * this.skyAt(px, py, pz));
-        this.mesh.visible = st.q > 0.001;
-      }
-      // CPU twins of the shader's light paths, at one point (for the grain colour).
-      pathCPU(o, d, far, shift, hk) {
-        const W = U.wind.value,
-          dw = d[0] * W.x + d[2] * W.y,
-          gap = o[0] * W.x + o[2] * W.y - (U.front.value - shift);
-        const lo = dw < -1e-4 ? Math.max(gap, 0) / -dw : gap < 0 ? 0 : 1e9,
-          hi = dw > 1e-4 ? Math.max(-gap, 0) / dw : 1e9;
-        const te = Math.min(lo, far),
-          qx = o[0] + d[0] * te,
-          qz = o[2] + d[2] * te,
-          v = qz * W.x - qx * W.y;
-        const h1 = (x) => {
-          const r = Math.sin(x * 127.1 + 11.7) * 43758.5453;
-          return r - Math.floor(r);
-        };
-        const n1 = (x) => {
-          const i = Math.floor(x),
-            f = x - i;
-          return h1(i) + (h1(i + 1) - h1(i)) * f * f * (3 - 2 * f);
-        };
-        const b = U.billow.value;
-        const H =
-          U.top.value * (0.62 + 0.42 * n1(v / 520 + b) + 0.16 * n1(v / 170 + b * 1.7 + 9.3)) * hk; // smooth top (light paths)
-        const t1 = Math.min(hi, far),
-          wH = Math.max(H * U.soft.value, 1);
-        if (!(t1 > lo)) return 0;
-        const u = (t) => (H - (o[1] + d[1] * t)) / wH,
-          G = (x) => (x < 0 ? 0 : x < 1 ? 0.5 * x * x : x - 0.5);
-        if (Math.abs(d[1]) < 1e-4) return Math.min(1, Math.max(0, u(lo))) * (t1 - lo);
-        return (Math.abs(G(u(t1)) - G(u(lo))) * wH) / Math.abs(d[1]);
-      }
-      sunAt(x, y, z) {
-        if (U.sigma.value <= 0) return 1;
-        const s = U.sun.value,
-          d = [s.x, s.y, s.z],
-          o = [x, y + 0.5, z];
-        return Math.exp(-U.sigma.value * this.pathCPU(o, d, 6000, 0, 1));
-      }
-      skyAt(x, y, z) {
-        if (U.sigma.value <= 0) return 1;
-        return Math.exp(-0.3 * U.sigma.value * this.pathCPU([x, y, z], [0, 1, 0], 3000, 0, 1));
-      }
-    }
-    Object.assign(API, { Storm, veil, veilDir, sunT, skyT, drift, shelterPass });
-    return API;
-  })();
-  var hash3 = (n) => {
-      let x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-      return x - Math.floor(x);
-    },
-    Sandstorm = AEOLIAN.Storm;
   // Material raised where the engine jets reach the ground, on descent and liftoff.
   //   desert  fine sand: a brownout cloud that grows by entrainment, then drifts downwind
   //   terra   fibre torn from the mat: light, high-drag flecks that tumble and settle
@@ -58965,10 +57872,7 @@ var<${access}> ${name} : ${structName};`;
     mat.colorNode = Fn2(() => {
       let dir = normalize3(vDir),
         sky2 = paint2({ dir, elev: dir.y, sunDot: saturate2(dot2(dir, L)), sun: L });
-      return vec42(
-        AEOLIAN.veilDir(redshift(sky2, nuRatio(float2(1e7), uObserverR)), dir, float2(6000)),
-        1,
-      );
+      return vec42(redshift(sky2, nuRatio(float2(1e7), uObserverR)), 1);
     })();
     let sky = new Mesh(new SphereGeometry(C.atmosphere.skyRadius, 48, 32), mat);
     return ((sky.frustumCulled = !1), sky);
@@ -59072,7 +57976,7 @@ var<${access}> ${name} : ${structName};`;
       <details style="font:11px/1.8 'DM Mono',ui-monospace,monospace;color:#6f767e;max-width:60ch">
         <summary style="cursor:pointer;min-height:44px">기술 정보</summary><p>${why}</p></details>
     </div>`;
-    (bindRecovery(), window.TIVenue?.projector || setTimeout(() => location.assign(next), 12e3));
+    (bindRecovery(), window.TIVenue?.projector || setTimeout(() => (globalThis.BTKScenePreview?.active ? globalThis.BTKScenePreview.exit() : location.assign(next)), 12e3));
   }
   function fatal(err, where = "") {
     window.TI_READY = !0;
@@ -60730,7 +59634,7 @@ body.tx-active #fh-keys {
       this.gate = this.manual ? window.TIJourneyAudio.createGate() : null;
       this.cues = new Set();
       try {
-        this.muted = this.manual || sessionStorage.getItem("ti_audio_muted") === "1";
+        this.muted = this.manual || (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).getItem("ti_audio_muted") === "1";
       } catch {
         this.muted = !1;
       }
@@ -61251,7 +60155,7 @@ body.tx-active #fh-keys {
             0.12,
           ));
       try {
-        sessionStorage.setItem("ti_audio_muted", this.muted ? "1" : "0");
+        (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).setItem("ti_audio_muted", this.muted ? "1" : "0");
       } catch {}
       ((this.needsGesture = !this.muted && this.ctx?.state !== "running"), this._syncControl());
     }
@@ -61913,7 +60817,6 @@ body.tx-active #fh-keys {
 body.ti-voyage #ti-voyage {
   opacity: 1;
 }
-body.ti-voyage #ti-monitor,
 body.ti-voyage #fh-hud,
 body.ti-voyage #fh-mission,
 body.ti-voyage #ti-transfer-trigger {
@@ -62043,6 +60946,7 @@ body.ti-voyage #ti-transfer-trigger {
     let angle = Math.atan2(leg.shoulder[2], leg.shoulder[0]),
       cx = Math.cos(angle),
       cz = Math.sin(angle),
+      fork = LANDING_MECHANICS.forkOffset * leg.tangentSide,
       lower = leg.lowerExtension;
     (fitLink(leg.upper, leg.a, leg.b),
       fitLink(leg.lowerCore, leg.b, leg.c),
@@ -62068,10 +60972,10 @@ body.ti-voyage #ti-transfer-trigger {
       fitLink(leg.middle, leg.braceB, leg.sleeveEnd),
       leg.braceA.copy(leg.a),
       leg.braceB.copy(leg.b),
-      (leg.braceA.x -= cz * LANDING_MECHANICS.forkOffset),
-      (leg.braceA.z += cx * LANDING_MECHANICS.forkOffset),
-      (leg.braceB.x -= cz * LANDING_MECHANICS.forkOffset),
-      (leg.braceB.z += cx * LANDING_MECHANICS.forkOffset),
+      (leg.braceA.x -= cz * fork),
+      (leg.braceA.z += cx * fork),
+      (leg.braceB.x -= cz * fork),
+      (leg.braceB.z += cx * fork),
       fitLink(leg.brace, leg.braceA, leg.braceB),
       leg.elbowJoint.position.copy(leg.b),
       leg.pad.quaternion.copy(leg.padRotation).slerp(leg.stowPadRotation, fold),
@@ -62851,7 +61755,7 @@ body.ti-voyage #ti-transfer-trigger {
   function storageOrNull(candidate) {
     if (candidate) return candidate;
     try {
-      return typeof sessionStorage > "u" ? null : sessionStorage;
+      return typeof (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage) > "u" ? null : (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage);
     } catch {
       return null;
     }
@@ -63367,7 +62271,7 @@ body.ti-voyage #ti-transfer-trigger {
   function storageOrNull2(candidate) {
     if (candidate) return candidate;
     try {
-      return typeof sessionStorage > "u" ? null : sessionStorage;
+      return typeof (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage) > "u" ? null : (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage);
     } catch {
       return null;
     }
@@ -63825,7 +62729,9 @@ body.ti-voyage #ti-transfer-trigger {
       waterEdge = [],
       crossSections = 64;
     let longestTraceM = 0,
-      traceGaps = 0;
+      traceGaps = 0,
+      traceEnd = null,
+      nearestEnd = 1.5;
     for (let row = 0; row < model.materialField.length; row++) {
       let harmonic = model.materialField[row],
         across =
@@ -63906,7 +62812,17 @@ body.ti-voyage #ti-transfer-trigger {
             runLength += Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
             longestTraceM = Math.max(longestTraceM, runLength);
           } else {
-            if (!previous.materialCut && section.materialCut) traceGaps++;
+            if (!previous.materialCut && section.materialCut) {
+              traceGaps++;
+              // A visible break near the station makes a useful first close-up.
+              // Keep the photographed feature separate from the recorded coordinates.
+              const [x, , z] = previous.material[0];
+              const distance = Math.hypot(x, z);
+              if (runLength > 0.4 && distance < nearestEnd) {
+                nearestEnd = distance;
+                traceEnd = { x: data.x + x, z: data.z + z };
+              }
+            }
             runLength = 0;
           }
           if (!previous.materialCut && !section.materialCut)
@@ -63973,7 +62889,7 @@ body.ti-voyage #ti-transfer-trigger {
     return (
       (water.name = "BODY03_HYDRATION_STRATA"),
       (water.frustumCulled = !1),
-      { material, water, alignment }
+      { material, water, alignment, traceEnd }
     );
   }
   var GeologicalMemory = class {
@@ -64064,6 +62980,7 @@ body.ti-voyage #ti-transfer-trigger {
       }
       model.sites.splice(0, model.sites.length, ...route);
       this.followUpId = null;
+      this.selectionMode = null;
       this.surveyStatus = "partial";
       this.visitorDrove = false;
       this.bedrockObservations = [];
@@ -64186,6 +63103,7 @@ body.ti-voyage #ti-transfer-trigger {
         finale: this.finale,
         kind: "bedrock-survey",
         selectedId: this.followUpId ?? null,
+        selectionMode: this.selectionMode ?? null,
         status: this.surveyStatus ?? "partial",
         retainedMinerals: this.sites.filter((site) => site.mineralRoot.visible).length,
         current: this.current,
@@ -64739,13 +63657,21 @@ body.ti-voyage #ti-transfer-trigger {
           { wheelBase, track } = cfg().vehicle.chassis,
           wheelX = this.rover.pos.x + fx * wheelBase + sx * track,
           wheelZ = this.rover.pos.z + fz * wheelBase + sz * track,
-          targetX = (wheelX + specimen.x) * 0.5,
-          targetZ = (wheelZ + specimen.z) * 0.5,
+          // Establish the survey surface at the first automatic stop. Ease
+          // into the close-up over the approach, keeping later framing intact.
+          first = this.experience === "observer" && !this.manualShot && data &&
+            (this.mission?.active
+              ? (this.mission.readings?.length ?? this.mission.current) === 0
+              : this.restoration.scanning && this.restoration.count === 0),
+          focus = first ? smooth5((7 - specimenDistance) / (7 - (data.acquireRadius ?? data.radius ?? 3.5))) : 0,
+          detail = (first && this.mission?.current === 0 && this.mission.sites[0]?.strata?.traceEnd) || specimen,
+          targetX = MathUtils.lerp((wheelX + specimen.x) * 0.5, detail.x, focus),
+          targetZ = MathUtils.lerp((wheelZ + specimen.z) * 0.5, detail.z, focus),
           side = this.reducedMotion ? 0 : Math.sin(now2 * 17e-5) * 0.08,
           x = targetX + sx * (2.34 + side) - fx * 0.38,
           z = targetZ + sz * (2.34 + side) - fz * 0.38;
-        (this._camera.set(x, this.heightAt(x, z) + 0.76, z),
-          this._aim.set(targetX, this.heightAt(targetX, targetZ) + 0.3, targetZ),
+        (this._camera.set(x, this.heightAt(x, z) + 0.76 + 0.38 * focus, z),
+          this._aim.set(targetX, this.heightAt(targetX, targetZ) + 0.3 - 0.25 * focus, targetZ),
           (this.camera.fov = 39));
       }
       applyPortraitSafeFrame(shot) {
@@ -65705,80 +64631,58 @@ body.ti-voyage #ti-transfer-trigger {
     };
   }
   function markSurveyor(parent, targets, tier = "mid") {
-    let b = markingBatch(parent, tier);
-    b.project("TR-Q1", targets, [-2.2, 4.79, 0], [-1, 0, 0], [0, 1, 0], 1.25, 0.28, !0, 0.006);
-    for (let side of [-1, 1])
-      (b.project("TR-Q1", targets, [0, 4.18, 1.5], [0, 0, -side], [0, 1, 0], 0.7, 0.19, !0, 0.006),
-        b.project(
-          "TERRAFORMING_PROJECT",
-          targets,
-          [0, 4.03, 1.5],
-          [0, 0, -side],
-          [0, 1, 0],
-          0.7,
-          0.07,
-          !0,
-          0.006,
-        ));
-    for (let side of [-1, 1])
+    const b = markingBatch(parent, tier);
+    // Follow the forward ceramic facet, clear of the hatch jamb and visor.
+    function axes(normal) {
+      const right = new Vector3(0, 1, 0).cross(normal).normalize();
+      const up = normal.cross(right).normalize();
+      return [right.toArray(), up.toArray()];
+    }
+    const front = axes(new Vector3(-0.45, 0.54, -0.71));
+    b.project("TR-Q1", targets, [-3.117, 4.305, -2.509], ...front, 0.69, 0.19, true, 0.003);
+    for (const side of [-1, 1]) {
+      // Keep both dark lines on one tile. Use light ink on the steel skirt below.
+      const [right, up] = axes(new Vector3(side * 0.73, 0.57, 0.374));
+      b.project("TR-Q1", targets, [side * 3.787, 4.341, 1.518], right, up, 0.52, 0.142, true, 0.003);
       b.project(
-        "SUPPLY / SERVICE",
-        targets,
-        [0, 3.88, 1.5],
-        [0, 0, -side],
-        [0, 1, 0],
-        0.6,
-        0.065,
-        !0,
-        0.006,
+        "TERRAFORMING_PROJECT", targets, [side * 3.844, 4.245, 1.548],
+        right, up, 0.52, 0.05, true, 0.003,
       );
+      b.project(
+        "SUPPLY / SERVICE", targets, [side * 3.895, 3.96, 1.55],
+        right, [0, 1, 0], 0.46, 0.05, false, 0.003,
+      );
+    }
     return b.finish();
   }
   function markSurveyorEngine(parent, targets, tier = "mid") {
-    let b = markingBatch(parent, tier);
-    for (let side of [-1, 1])
-      b.project("I77", targets, [0, 0.69, 0], [side, 0, 0], [0, 1, 0], 0.58, 0.18, !1, 0.004);
+    const b = markingBatch(parent, tier);
+    // Use one flat facet of the octagonal heat shield, above the bell.
+    for (const side of [-1, 1])
+      b.project(
+        "I77", targets, [0.48, 1.04, 0],
+        [side, 0, 0], [0, 1, 0], 0.36, 0.112, false, 0.003,
+      );
     return b.finish();
   }
   function markRover(chassis, targets, tier, width, length3) {
-    let b = markingBatch(chassis, tier);
-    for (let side of [-1, 1])
-      (b.project(
-        "TR-R01",
-        targets,
-        [0, 0.075, length3 * 0.12],
-        [0, 0, -side],
-        [0, 1, 0],
-        length3 * 0.3,
-        0.105,
-        !0,
-        0.002,
-      ),
-        b.project(
-          "OBSERVE / SAMPLE",
-          targets,
-          [0, -0.045, length3 * 0.12],
-          [0, 0, -side],
-          [0, 1, 0],
-          length3 * 0.3,
-          0.048,
-          !0,
-          0.002,
-        ));
-    return (
+    const b = markingBatch(chassis, tier);
+    // Keep the stencil within the forward service cover and clear of the suspension pivot.
+    for (const side of [-1, 1]) {
+      const right = [0, 0, -side];
+      const z = length3 * -0.13;
+      b.project("TR-R01", targets, [0, 0.049, z], right, [0, 1, 0], length3 * 0.094, 0.060, true, 0.002);
       b.project(
-        "NO STEP",
-        targets,
-        [0, 0.2, length3 * 0.3],
-        [1, 0, 0],
-        [0, 0, -1],
-        width * 0.32,
-        0.075,
-        !0,
-        0.002,
-      ),
-      b.finish()
+        "OBSERVE / SAMPLE", targets, [0, 0.003, z],
+        right, [0, 1, 0], length3 * 0.094, 0.024, true, 0.002,
+      );
+    }
+    // The aft bumper is fixed even when the solar array unfolds.
+    b.project(
+      "NO STEP", targets, [0, -0.05, length3 * 0.51],
+      [1, 0, 0], [0, 0, -1], width * 0.24, 0.055, true, 0.002,
     );
+    return b.finish();
   }
   var axis = new Vector3(0, 1, 0),
     direction = new Vector3();
@@ -68523,14 +67427,7 @@ body.ti-voyage #ti-transfer-trigger {
             ? lit.add(headlight(positionWorld2.add(n.mul(0.004)), n).mul(surface))
             : lit;
         return vec42(
-          AEOLIAN.veil(
-            mix2(
-              lighting.mul(AEOLIAN.sunT(positionWorld2).mul(0.85).add(0.15)).add(landingFill),
-              vec32(...C.color.horizon),
-              smoothstep3(0, 1, fog3),
-            ),
-            positionWorld2,
-          ),
+          mix2(lighting.add(landingFill), vec32(...C.color.horizon), smoothstep3(0, 1, fog3)),
           1,
         );
       })()),
@@ -69404,8 +68301,9 @@ body.ti-voyage #ti-transfer-trigger {
       for (let [i, mount] of LANDING_MOUNTS.entries()) {
         let a = mount.angle,
           mountRadius = mount.radius,
-          tangentSide = i === 2 ? -1 : 1,
           shoulder = [Math.cos(a) * mountRadius, 2.24, Math.sin(a) * mountRadius],
+          // Keep the actuator, brace and locking pin outboard on both mirrored pairs.
+          tangentSide = shoulder[0] * shoulder[2] < 0 ? 1 : -1,
           elbow = [Math.cos(a) * 4.64, 1.35, Math.sin(a) * 4.64],
           foot = [Math.cos(a) * padRadius, 0.16, Math.sin(a) * padRadius],
           upper = cylinderBetween2(shoulder, elbow, 0.22, ceramic, 8),
@@ -69592,7 +68490,7 @@ body.ti-voyage #ti-transfer-trigger {
       }
       let ports = [
         { x: -3.35, z: 0.25, rz: Math.PI / 2 },
-        { x: 3.35, z: 0.25, rz: Math.PI / 2 },
+        { x: 3.35, z: 0.25, rz: -Math.PI / 2 },
       ];
       for (let p of ports) {
         let collar = new Mesh(new CylinderGeometry(0.55, 0.68, 0.78, 10), graphite);
@@ -69897,7 +68795,7 @@ body.ti-voyage #ti-transfer-trigger {
                 p.sub(middle).multiplyScalar(0.974).add(middle).addScaledVector(normal2, 0.012);
               let tile = fabricatedPanel(quad, 0.012, 0.005);
               if ((add3(3, finish, tile), tier !== "low"))
-                for (let q of [quad[0], quad[2]]) {
+                for (let q of middle.x < 0 ? [quad[3], quad[1]] : [quad[0], quad[2]]) {
                   let bolt = q.clone().lerp(middle, 0.13).addScaledVector(normal2, 0.009);
                   add3(3, dark, new SphereGeometry(0.015, 5, 3), bolt.toArray());
                 }
@@ -70911,7 +69809,9 @@ body.ti-voyage #ti-transfer-trigger {
       : value.status === "skipped" && !observations.length
         ? "skipped"
         : "partial";
-    return { kind: "surface-transect", observations, selectedId, status };
+    const selectionMode =
+      selectedId && ["visitor", "auto"].includes(value.selectionMode) ? value.selectionMode : null;
+    return { kind: "surface-transect", observations, selectedId, selectionMode, status };
   }
 
   class SurfaceTransect {
@@ -70926,6 +69826,7 @@ body.ti-voyage #ti-transfer-trigger {
       const state = readSurfaceSurvey(saved);
       this.observations = state?.observations ?? [];
       this.selectedId = state?.selectedId ?? null;
+      this.selectionMode = state?.selectionMode ?? null;
       this.closed = !!this.selectedId || state?.status === "skipped";
       this.event = null;
       this.reviewOpen = false;
@@ -70980,7 +69881,7 @@ body.ti-voyage #ti-transfer-trigger {
       this.event = null;
       return row;
     }
-    select(id) {
+    select(id, mode = "visitor") {
       if (
         this.count !== this.stations.length ||
         this.closed ||
@@ -70988,6 +69889,7 @@ body.ti-voyage #ti-transfer-trigger {
       )
         return false;
       this.selectedId = id;
+      this.selectionMode = mode;
       this.closed = true;
       return true;
     }
@@ -71000,6 +69902,7 @@ body.ti-voyage #ti-transfer-trigger {
         kind: "surface-transect",
         observations: this.observations.map((row) => ({ ...row })),
         selectedId: this.selectedId,
+        selectionMode: this.selectionMode,
         status: this.selectedId ? "observed" : this.closed && !this.count ? "skipped" : "partial",
       };
     }
@@ -71410,10 +70313,8 @@ body.ti-voyage #ti-transfer-trigger {
           float2(1.24),
           uWorldGranite,
         ),
-        direct = ndl
-          .mul(directStrength.mul(float2(1).sub(shadow3.mul(0.94))))
-          .mul(AEOLIAN.sunT(worldPos2)),
-        bounce = ambient.mul(float2(1).sub(shadow3.mul(0.72))).mul(AEOLIAN.skyT(worldPos2)),
+        direct = ndl.mul(directStrength.mul(float2(1).sub(shadow3.mul(0.94)))),
+        bounce = ambient.mul(float2(1).sub(shadow3.mul(0.72))),
         lit = albedo.mul(direct.add(bounce)),
         band = saturate2(float2(1).sub(abs2(ndl.sub(0.055)).mul(16)));
       return lit.add(
@@ -71490,802 +70391,7 @@ body.ti-voyage #ti-transfer-trigger {
             .mul(0.12);
         return base.mul(ndl.mul(1.55).add(0.06)).add(crim);
       };
-  var REDUCED_MOTION =
-      typeof matchMedia < "u" && matchMedia("(prefers-reduced-motion: reduce)").matches,
-    PHOSPHOR = Object.freeze({
-      black: "1,8,4",
-      glass: "2,15,8",
-      deep: "8,34,17",
-      dim: "49,126,70",
-      mid: "76,218,115",
-      bright: "139,255,169",
-      hot: "211,255,220",
-    }),
-    phosphor = (tone, alpha) => `rgba(${PHOSPHOR[tone]},${alpha})`,
-    MiniMap = class {
-      constructor(canvas, start, options = {}) {
-        ((this.canvas = canvas),
-          (this.ctx = canvas.getContext("2d")),
-          (this.heightAt = options.heightAt ?? (() => 0)),
-          (this.cell = options.cell ?? 8),
-          (this.coarseCell = options.coarseCell ?? 32),
-          (this.span = options.span ?? 1024),
-          (this.detailLimit = options.detailLimit ?? 3072),
-          (this.coarseLimit = options.coarseLimit ?? 1024),
-          (this.trailLimit = options.trailLimit ?? 512),
-          (this.restoration = options.restoration ?? null),
-          this.reset(start, {
-            id: options.id ?? "PLANET 01",
-            label: options.label ?? "TERRA",
-            archives: [],
-          }));
-      }
-      get stats() {
-        return {
-          id: this.id,
-          detail: this.cells.size,
-          coarse: this.coarse.size,
-          trail: this.trail.length,
-          archives: this.archives.length,
-          area: this.cells.size * this.cell ** 2 + this.coarse.size * this.coarseCell ** 2,
-        };
-      }
-      collapse(amount) {
-        this.transfer = Math.max(0, Math.min(1, amount));
-      }
-      reset(start, options = {}) {
-        (Array.isArray(options) &&
-          (options = options.length
-            ? {
-                archives: [
-                  { id: "PLANET 01", label: "LEGACY PATH", cell: 24, cells: [], trail: options },
-                ],
-              }
-            : {}),
-          (this.id = options.id ?? "PLANET 01"),
-          (this.label = options.label ?? "LOCAL FRAME"),
-          (this.archives = (options.archives ?? []).slice(-2).map((a) => ({
-            ...a,
-            cells: (a.cells ?? []).map((p) => ({ ...p })),
-            trail: (a.trail ?? []).map((p) => ({ ...p })),
-            bounds: a.bounds ? { ...a.bounds } : null,
-          }))),
-          (this.start = { x: start[0], z: start[1] }),
-          (this.trail = [{ ...this.start }]),
-          (this.cells = new Map()),
-          (this.coarse = new Map()),
-          (this.lastTrail = performance.now()),
-          (this.lastScan = this.lastTrail - 1e3),
-          (this.transfer = 0));
-        let memory = options.memory;
-        memory &&
-          ((this.start = { ...(memory.start ?? this.start) }),
-          (this.trail = (memory.trail ?? []).map((p) => ({ ...p }))),
-          this.trail.length || (this.trail = [{ ...this.start }]),
-          (this.cells = new Map(
-            (memory.cells ?? []).map((p) => [this.cellKey(p.ix, p.iz), { ...p }]),
-          )),
-          (this.coarse = new Map(
-            (memory.coarse ?? []).map((p) => [this.cellKey(p.ix, p.iz), { ...p }]),
-          )),
-          this.enforceBudget());
-      }
-      cellKey(ix, iz) {
-        return `${ix},${iz}`;
-      }
-      writeCell(ix, iz, now2, confidence = 1) {
-        let key3 = this.cellKey(ix, iz),
-          x = (ix + 0.5) * this.cell,
-          z = (iz + 0.5) * this.cell,
-          h = this.heightAt(x, z),
-          old = this.cells.get(key3),
-          sample3 = old
-            ? {
-                ix,
-                iz,
-                x,
-                z,
-                h: old.h + (h - old.h) / Math.min(12, old.n + 1),
-                n: Math.min(12, old.n + 1),
-                confidence: Math.max(old.confidence, confidence),
-                last: now2,
-              }
-            : { ix, iz, x, z, h, n: 1, confidence, last: now2 };
-        (old && this.cells.delete(key3), this.cells.set(key3, sample3));
-      }
-      compress(cell) {
-        let ix = Math.floor(cell.x / this.coarseCell),
-          iz = Math.floor(cell.z / this.coarseCell),
-          key3 = this.cellKey(ix, iz),
-          old = this.coarse.get(key3),
-          x = (ix + 0.5) * this.coarseCell,
-          z = (iz + 0.5) * this.coarseCell,
-          sample3 = old
-            ? {
-                ix,
-                iz,
-                x,
-                z,
-                h: old.h + (cell.h - old.h) / Math.min(24, old.n + 1),
-                n: Math.min(24, old.n + 1),
-                confidence: Math.max(old.confidence, cell.confidence),
-              }
-            : { ix, iz, x, z, h: cell.h, n: 1, confidence: cell.confidence };
-        for (
-          old && this.coarse.delete(key3), this.coarse.set(key3, sample3);
-          this.coarse.size > this.coarseLimit;
-        )
-          this.coarse.delete(this.coarse.keys().next().value);
-      }
-      enforceBudget() {
-        for (; this.cells.size > this.detailLimit;) {
-          let key3 = this.cells.keys().next().value,
-            cell = this.cells.get(key3);
-          (this.cells.delete(key3), this.compress(cell));
-        }
-      }
-      scan(v, now2, charge) {
-        let range3 = 5 + 9 * Math.max(0, Math.min(1, charge)),
-          x0 = Math.floor((v.x - range3) / this.cell),
-          x1 = Math.floor((v.x + range3) / this.cell),
-          z0 = Math.floor((v.z - range3) / this.cell),
-          z1 = Math.floor((v.z + range3) / this.cell),
-          wrote = !1;
-        for (let ix = x0; ix <= x1; ix++)
-          for (let iz = z0; iz <= z1; iz++) {
-            let x = (ix + 0.5) * this.cell,
-              z = (iz + 0.5) * this.cell,
-              d = Math.hypot(x - v.x, z - v.z);
-            d > range3 ||
-              (this.writeCell(ix, iz, now2, 0.28 + 0.72 * (1 - d / range3)), (wrote = !0));
-          }
-        (wrote || this.writeCell(Math.floor(v.x / this.cell), Math.floor(v.z / this.cell), now2, 1),
-          this.enforceBudget());
-      }
-      record(v, now2, charge) {
-        if (now2 - this.lastTrail > 280) {
-          let p = { x: v.x, z: v.z },
-            last = this.trail.at(-1);
-          ((!last || Math.hypot(p.x - last.x, p.z - last.z) > 1.25) &&
-            (this.trail.push(p), this.trail.length > this.trailLimit && this.trail.shift()),
-            (this.lastTrail = now2));
-        }
-        now2 - this.lastScan > 430 && (this.scan(v, now2, charge), (this.lastScan = now2));
-      }
-      decimate(points, limit) {
-        if (points.length <= limit) return points.map((p) => ({ x: p.x, z: p.z }));
-        let out = [],
-          stride = (points.length - 1) / (limit - 1);
-        for (let i = 0; i < limit; i++) {
-          let p = points[Math.round(i * stride)];
-          out.push({ x: p.x, z: p.z });
-        }
-        return out;
-      }
-      snapshot() {
-        let cells = new Map(),
-          add3 = (p) => {
-            let ix = Math.floor(p.x / 24),
-              iz = Math.floor(p.z / 24),
-              key3 = this.cellKey(ix, iz),
-              old = cells.get(key3);
-            old
-              ? ((old.h += (p.h - old.h) / ++old.n),
-                (old.confidence = Math.max(old.confidence, p.confidence)))
-              : cells.set(key3, {
-                  x: (ix + 0.5) * 24,
-                  z: (iz + 0.5) * 24,
-                  h: p.h,
-                  n: 1,
-                  confidence: p.confidence,
-                });
-          };
-        (this.coarse.forEach(add3), this.cells.forEach(add3));
-        let packed = [...cells.values()]
-            .slice(-1024)
-            .map(({ x, z, h, confidence }) => ({ x, z, h, confidence })),
-          trail = this.decimate(this.trail, 192),
-          pts = [...packed, ...trail],
-          xs = pts.map((p) => p.x),
-          zs = pts.map((p) => p.z),
-          bounds = pts.length
-            ? {
-                minX: Math.min(...xs),
-                maxX: Math.max(...xs),
-                minZ: Math.min(...zs),
-                maxZ: Math.max(...zs),
-              }
-            : { minX: this.start.x, maxX: this.start.x, minZ: this.start.z, maxZ: this.start.z };
-        return {
-          id: this.id,
-          label: this.label,
-          cell: 24,
-          cells: packed,
-          trail,
-          bounds,
-          measuredCells: this.cells.size + this.coarse.size,
-          coverageSqM: this.stats.area,
-        };
-      }
-      state() {
-        return {
-          id: this.id,
-          label: this.label,
-          start: { ...this.start },
-          trail: this.trail.map((p) => ({ ...p })),
-          cells: [...this.cells.values()].map((p) => ({ ...p })),
-          coarse: [...this.coarse.values()].map((p) => ({ ...p })),
-        };
-      }
-      drawArchive(c, memory, x, y, w, h) {
-        ((c.fillStyle = phosphor("glass", 0.88)),
-          c.fillRect(x, y, w, h),
-          (c.strokeStyle = phosphor("mid", 0.09)),
-          c.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1),
-          (c.font = "11px DM Mono, monospace"),
-          (c.fillStyle = phosphor("bright", 0.3)),
-          c.fillText(memory.id ?? "MEMORY", x + 7, y + 13));
-        let b = memory.bounds,
-          cells = memory.cells ?? [];
-        if (b && cells.length) {
-          let bw = Math.max(1, b.maxX - b.minX),
-            bh = Math.max(1, b.maxZ - b.minZ),
-            k = Math.min((w - 14) / bw, (h - 22) / bh),
-            ox = x + w / 2 - (b.minX + b.maxX) * 0.5 * k,
-            oy = y + 17 + (h - 20) / 2 - (b.minZ + b.maxZ) * 0.5 * k;
-          c.fillStyle = phosphor("mid", 0.24);
-          for (let p of cells) c.fillRect(ox + p.x * k, oy + p.z * k, 1.4, 1.4);
-        } else
-          ((c.font = "9px DM Mono, monospace"),
-            (c.fillStyle = phosphor("mid", 0.1)),
-            c.fillText("NO DATA", x + 7, y + h - 7));
-      }
-      drawPhosphorOverlay(now2) {
-        let c = this.ctx,
-          W = this.canvas.width,
-          H = this.canvas.height;
-        (c.save(),
-          (c.globalCompositeOperation = "screen"),
-          (c.fillStyle = phosphor("bright", 0.012)));
-        for (let y = 1; y < H; y += 4) c.fillRect(0, y, W, 1);
-        let sweep = REDUCED_MOTION ? H * 0.38 : ((now2 * 0.024) % (H + 64)) - 32,
-          refresh = c.createLinearGradient(0, sweep - 24, 0, sweep + 24);
-        (refresh.addColorStop(0, phosphor("mid", 0)),
-          refresh.addColorStop(0.5, phosphor("bright", REDUCED_MOTION ? 0.012 : 0.026)),
-          refresh.addColorStop(1, phosphor("mid", 0)),
-          (c.fillStyle = refresh),
-          c.fillRect(0, sweep - 24, W, 48),
-          c.restore());
-      }
-      drawRestoration(now2) {
-        let c = this.ctx,
-          W = this.canvas.width,
-          H = this.canvas.height,
-          source = this.restoration,
-          count = source?.count ?? 0,
-          acquired = source?.acquiredItems ?? [],
-          activeStructure =
-            source?.event?.item?.kind === "structure" ? source.event.item.structure : -1,
-          gauges = source?.rawMaterials ?? [],
-          reducedPulse = REDUCED_MOTION ? 0.62 : 0.5 + Math.sin(now2 * 0.0052) * 0.18,
-          scale2 = 1 - this.transfer * 0.84,
-          alpha = 1 - this.transfer * 0.9,
-          cx = W * 0.5,
-          cy = 174;
-        (c.clearRect(0, 0, W, H),
-          (c.fillStyle = phosphor("glass", 0.9)),
-          c.fillRect(0, 0, W, H),
-          (c.strokeStyle = phosphor("mid", 0.14)),
-          c.strokeRect(0.5, 0.5, W - 1, H - 1),
-          drawDotMatrix(c, "LOADOUT", 12, 9, {
-            dot: 1.45,
-            gap: 0.85,
-            characterGap: 2.3,
-            on: phosphor("hot", 0.72),
-            off: phosphor("mid", 0.075),
-          }),
-          (c.font = "10px DM Mono, monospace"),
-          (c.fillStyle = phosphor("mid", 0.34)),
-          c.fillText("ARK–01 · 4 STRUCTURES / 2 RAW MATERIALS", 12, 39),
-          drawSevenSegment(c, `${count}/${source?.items?.length ?? 6}`, W - 74, 8, {
-            width: 17,
-            height: 30,
-            thickness: 3,
-            spacing: 4,
-            on: phosphor("hot", 0.91),
-            off: phosphor("mid", 0.075),
-          }),
-          c.save(),
-          c.translate(cx, cy),
-          c.scale(scale2, scale2),
-          c.translate(-cx, -cy),
-          (c.globalAlpha = alpha));
-        let modules = [
-            {
-              fill: phosphor("deep", 0.94),
-              paths: [
-                [
-                  [103, 225],
-                  [205, 225],
-                  [193, 258],
-                  [115, 258],
-                ],
-              ],
-            },
-            {
-              fill: phosphor("dim", 0.7),
-              paths: [
-                [
-                  [111, 213],
-                  [122, 219],
-                  [72, 281],
-                  [57, 277],
-                ],
-                [
-                  [197, 213],
-                  [186, 219],
-                  [236, 281],
-                  [251, 277],
-                ],
-                [
-                  [128, 218],
-                  [137, 222],
-                  [104, 291],
-                  [89, 290],
-                ],
-                [
-                  [180, 218],
-                  [171, 222],
-                  [204, 291],
-                  [219, 290],
-                ],
-                [
-                  [49, 276],
-                  [78, 276],
-                  [82, 286],
-                  [45, 286],
-                ],
-                [
-                  [230, 276],
-                  [259, 276],
-                  [263, 286],
-                  [226, 286],
-                ],
-                [
-                  [84, 287],
-                  [111, 287],
-                  [115, 297],
-                  [80, 297],
-                ],
-                [
-                  [197, 287],
-                  [224, 287],
-                  [228, 297],
-                  [193, 297],
-                ],
-              ],
-            },
-            {
-              fill: phosphor("mid", 0.42),
-              paths: [
-                [
-                  [111, 196],
-                  [151, 196],
-                  [148, 220],
-                  [108, 220],
-                ],
-                [
-                  [157, 196],
-                  [197, 196],
-                  [200, 220],
-                  [160, 220],
-                ],
-              ],
-            },
-            {
-              fill: phosphor("dim", 0.82),
-              paths: [
-                [
-                  [88, 132],
-                  [104, 102],
-                  [132, 82],
-                  [176, 82],
-                  [204, 102],
-                  [220, 132],
-                  [210, 195],
-                  [98, 195],
-                ],
-              ],
-            },
-            {
-              fill: phosphor("deep", 0.98),
-              paths: [
-                [
-                  [99, 129],
-                  [112, 109],
-                  [137, 96],
-                  [171, 96],
-                  [196, 109],
-                  [209, 129],
-                  [198, 143],
-                  [110, 143],
-                ],
-              ],
-            },
-            {
-              fill: phosphor("deep", 0.9),
-              paths: [
-                [
-                  [132, 188],
-                  [176, 188],
-                  [188, 239],
-                  [120, 239],
-                ],
-                [
-                  [122, 239],
-                  [186, 239],
-                  [202, 266],
-                  [106, 266],
-                ],
-              ],
-            },
-            {
-              fill: phosphor("dim", 0.88),
-              paths: [
-                [
-                  [129, 80],
-                  [179, 80],
-                  [173, 65],
-                  [135, 65],
-                ],
-                [
-                  [112, 55],
-                  [196, 55],
-                  [196, 66],
-                  [112, 66],
-                ],
-                [
-                  [139, 42],
-                  [146, 42],
-                  [146, 61],
-                  [139, 61],
-                ],
-                [
-                  [162, 42],
-                  [169, 42],
-                  [169, 61],
-                  [162, 61],
-                ],
-              ],
-            },
-            {
-              fill: phosphor("bright", 0.84),
-              paths: [
-                [
-                  [137, 67],
-                  [171, 67],
-                  [168, 82],
-                  [140, 82],
-                ],
-                [
-                  [149, 39],
-                  [159, 39],
-                  [162, 49],
-                  [154, 55],
-                  [146, 49],
-                ],
-              ],
-            },
-          ],
-          assemblyByModule = [0, 1, 2, 2, 3, 3, 3, 3],
-          drawPolygon = (points, moduleIndex, fill) => {
-            let assembly = assemblyByModule[moduleIndex],
-              restored = !!acquired[assembly],
-              materialising = assembly === activeStructure;
-            (c.beginPath(), c.moveTo(points[0][0], points[0][1]));
-            for (let i = 1; i < points.length; i++) c.lineTo(points[i][0], points[i][1]);
-            if (
-              (c.closePath(),
-              (c.fillStyle = restored ? fill : phosphor("black", 0.76)),
-              c.fill(),
-              (c.lineWidth = materialising ? 2.3 : restored ? 1.25 : 1.05),
-              (c.strokeStyle = materialising
-                ? phosphor("hot", 0.62 + reducedPulse * 0.34)
-                : restored
-                  ? phosphor("bright", 0.46)
-                  : phosphor("dim", 0.42)),
-              c.stroke(),
-              !restored || materialising)
-            ) {
-              let mx = 0,
-                my = 0;
-              for (let point of points) ((mx += point[0]), (my += point[1]));
-              ((mx /= points.length),
-                (my /= points.length),
-                (c.lineWidth = 0.65),
-                (c.strokeStyle = materialising
-                  ? phosphor("bright", 0.28 + reducedPulse * 0.2)
-                  : phosphor("dim", 0.2)));
-              for (let i = 0; i < points.length; i += Math.max(1, Math.floor(points.length / 4)))
-                (c.beginPath(), c.moveTo(mx, my), c.lineTo(points[i][0], points[i][1]), c.stroke());
-            }
-          };
-        for (let index of [1, 0, 5, 2, 3, 4, 6, 7])
-          for (let path of modules[index].paths) drawPolygon(path, index, modules[index].fill);
-        (c.restore(), (c.globalAlpha = 1));
-        let next = source?.items?.[source?.target?.item ?? -1],
-          status = source?.complete
-            ? "LANDER HULL ASSEMBLED · RAW MATERIALS LOADED"
-            : source?.event
-              ? `ACQUIRED · ${source.event.item.sample}`
-              : `NEXT · ${next?.sample ?? "RECOVERY KEY"}`;
-        ((c.font = "10px DM Mono, monospace"),
-          (c.fillStyle =
-            !source?.complete && !source?.event ? "rgba(226,168,88,.82)" : phosphor("mid", 0.48)),
-          c.fillText(status, 12, 315));
-        let structureX = 12,
-          structureGap = 3,
-          slotW = 18;
-        for (let i = 0; i < 4; i++) {
-          let x = structureX + i * (slotW + structureGap),
-            done = !!acquired[i],
-            current = i === activeStructure;
-          ((c.fillStyle = phosphor("black", 0.92)), c.fillRect(x, 324, slotW, 20));
-          let dot3 = 3,
-            dotGap = 2,
-            matrixW = dot3 * 4 + dotGap * 3,
-            matrixH = dot3 * 2 + dotGap,
-            dx = x + (slotW - matrixW) * 0.5,
-            dy = 324 + (20 - matrixH) * 0.5;
-          for (let row = 0; row < 2; row++)
-            for (let column = 0; column < 4; column++)
-              ((c.fillStyle = done
-                ? phosphor("bright", current ? 0.72 + reducedPulse * 0.22 : 0.64)
-                : phosphor("mid", 0.095)),
-                c.fillRect(dx + column * (dot3 + dotGap), dy + row * (dot3 + dotGap), dot3, dot3));
-          ((c.strokeStyle = current
-            ? phosphor("hot", 0.46 + reducedPulse * 0.3)
-            : done
-              ? phosphor("bright", 0.26)
-              : phosphor("dim", 0.12)),
-            c.strokeRect(x + 0.5, 324.5, slotW - 1, 19));
-        }
-        let gaugeX = 105,
-          gaugeGap = 4,
-          gaugeW = (W - gaugeX - 12 - gaugeGap) / 2;
-        for (let i = 0; i < 2; i++) {
-          let gauge = gauges[i] ?? { code: ["N₂", "EtOH"][i], value: 0 },
-            x = gaugeX + i * (gaugeW + gaugeGap),
-            value = Math.max(0, Math.min(1, Number(gauge.value) || 0)),
-            current = source?.event?.item?.kind === "raw" && source.event.item.raw === i;
-          ((c.fillStyle = phosphor("black", 0.92)),
-            c.fillRect(x, 324, gaugeW, 20),
-            (c.font = "7px DM Mono, monospace"),
-            (c.fillStyle = current ? phosphor("hot", 0.78) : phosphor("mid", 0.5)),
-            c.fillText(gauge.code, x + 3, 332),
-            (c.textAlign = "right"),
-            c.fillText(`${String(Math.round(value * 100)).padStart(3, "0")}%`, x + gaugeW - 3, 332),
-            (c.textAlign = "left"),
-            (c.fillStyle = phosphor("mid", 0.09)),
-            c.fillRect(x + 3, 336, gaugeW - 6, 5),
-            (c.fillStyle = current ? phosphor("hot", 0.82) : phosphor("bright", 0.62)),
-            c.fillRect(x + 3, 336, (gaugeW - 6) * value, 5),
-            (c.strokeStyle = current ? phosphor("hot", 0.5) : phosphor("dim", 0.14)),
-            c.strokeRect(x + 0.5, 324.5, gaugeW - 1, 19));
-        }
-        this.drawPhosphorOverlay(now2);
-      }
-      draw(v, now2) {
-        if (this.restoration) {
-          this.drawRestoration(now2);
-          return;
-        }
-        let c = this.ctx,
-          W = this.canvas.width,
-          H = this.canvas.height,
-          mx = 12,
-          my = 50,
-          mw = W - 24,
-          mh = H - 124,
-          cx = mx + mw / 2,
-          cy = my + mh / 2,
-          k = mw / this.span,
-          to = (p) => [cx + (p.x - v.x) * k, cy + (p.z - v.z) * k];
-        (c.clearRect(0, 0, W, H),
-          (c.fillStyle = phosphor("glass", 0.88)),
-          c.fillRect(0, 0, W, H),
-          (c.strokeStyle = phosphor("mid", 0.12)),
-          c.strokeRect(0.5, 0.5, W - 1, H - 1),
-          (c.font = "15px DM Mono, monospace"),
-          (c.fillStyle = phosphor("bright", 0.44)),
-          c.fillText("LOCAL SURVEY ATLAS", 12, 19),
-          (c.font = "10px DM Mono, monospace"),
-          (c.fillStyle = phosphor("mid", 0.24)),
-          c.fillText(`${this.id} · ${this.label} · ${this.cell} m CELL`, 12, 38),
-          (c.fillStyle = phosphor("black", 0.97)),
-          c.fillRect(mx, my, mw, mh),
-          (c.strokeStyle = phosphor("mid", 0.1)),
-          c.strokeRect(mx + 0.5, my + 0.5, mw - 1, mh - 1),
-          c.save(),
-          c.beginPath(),
-          c.rect(mx, my, mw, mh),
-          c.clip());
-        let scale2 = 1 - this.transfer * 0.84,
-          alpha = 1 - this.transfer * 0.88;
-        (c.translate(cx, cy),
-          c.scale(scale2, scale2),
-          c.translate(-cx, -cy),
-          (c.globalAlpha = alpha),
-          (c.lineWidth = 0.6),
-          (c.strokeStyle = phosphor("mid", 0.045)));
-        let grid = 128,
-          gx = ((v.x % grid) + grid) % grid,
-          gz = ((v.z % grid) + grid) % grid,
-          step3 = grid * k,
-          gridX = cx - gx * k;
-        for (; gridX > mx;) gridX -= step3;
-        let gridY = cy - gz * k;
-        for (; gridY > my;) gridY -= step3;
-        for (let x = gridX; x < mx + mw; x += step3)
-          (c.beginPath(), c.moveTo(x, my), c.lineTo(x, my + mh), c.stroke());
-        for (let y = gridY; y < my + mh; y += step3)
-          (c.beginPath(), c.moveTo(mx, y), c.lineTo(mx + mw, y), c.stroke());
-        let paintCell = (p, size, base) => {
-          let [x, y] = to(p);
-          if (x < mx - size || x > mx + mw || y < my - size || y > my + mh) return;
-          let relief = Math.max(-1, Math.min(1, (p.h - v.ground) / 14)),
-            a = base * (0.55 + 0.45 * (p.confidence ?? 1)) * (0.72 + Math.abs(relief) * 0.28);
-          ((c.fillStyle = relief >= 0 ? phosphor("bright", a) : phosphor("dim", a)),
-            c.fillRect(x - size / 2, y - size / 2, size, size));
-        };
-        (this.coarse.forEach((p) => paintCell(p, Math.max(1.2, this.coarseCell * k), 0.055)),
-          this.cells.forEach((p) => paintCell(p, Math.max(1.1, this.cell * k), 0.16)),
-          (c.lineWidth = 0.55),
-          (c.strokeStyle = phosphor("bright", 0.13)));
-        for (let p of this.cells.values()) {
-          let band = Math.floor(p.h / 2.5),
-            right = this.cells.get(this.cellKey(p.ix + 1, p.iz)),
-            down = this.cells.get(this.cellKey(p.ix, p.iz + 1)),
-            [x, y] = to(p),
-            d = this.cell * k * 0.5;
-          (right &&
-            Math.floor(right.h / 2.5) !== band &&
-            (c.beginPath(), c.moveTo(x + d, y - d), c.lineTo(x + d, y + d), c.stroke()),
-            down &&
-              Math.floor(down.h / 2.5) !== band &&
-              (c.beginPath(), c.moveTo(x - d, y + d), c.lineTo(x + d, y + d), c.stroke()));
-        }
-        let visibleTrail = this.trail.slice(Math.floor(this.trail.length * this.transfer));
-        if (visibleTrail.length > 1) {
-          c.lineWidth = 1.05;
-          for (let i = 1; i < visibleTrail.length; i++) {
-            let a = to(visibleTrail[i - 1]),
-              b = to(visibleTrail[i]),
-              age = i / (visibleTrail.length - 1);
-            (c.beginPath(),
-              c.moveTo(...a),
-              c.lineTo(...b),
-              (c.strokeStyle = phosphor("mid", 0.035 + age * 0.2)),
-              c.stroke());
-          }
-        }
-        let pulse = REDUCED_MOTION ? 0.5 : 0.5 + 0.5 * Math.sin(now2 / 620),
-          glow = 1 - this.transfer * 0.72,
-          heading = Number.isFinite(v.heading) ? v.heading : 0,
-          fx = -Math.sin(heading),
-          fy = -Math.cos(heading),
-          sideX = -fy,
-          sideY = fx;
-        (c.beginPath(),
-          c.arc(cx, cy, 20, 0, Math.PI * 2),
-          (c.fillStyle = phosphor("black", 0.9 * glow)),
-          c.fill(),
-          (c.lineWidth = 3),
-          (c.strokeStyle = phosphor("bright", 0.28 * glow)));
-        for (let [ax, ay, bx, by] of [
-          [cx - 29, cy, cx - 23, cy],
-          [cx + 23, cy, cx + 29, cy],
-          [cx, cy - 29, cx, cy - 23],
-          [cx, cy + 23, cx, cy + 29],
-        ])
-          (c.beginPath(), c.moveTo(ax, ay), c.lineTo(bx, by), c.stroke());
-        (c.beginPath(),
-          c.arc(cx, cy, 17 + 2 * pulse, 0, Math.PI * 2),
-          (c.strokeStyle = phosphor("mid", (0.52 + 0.34 * pulse) * glow)),
-          c.stroke(),
-          c.beginPath(),
-          c.moveTo(cx + fx * 17, cy + fy * 17),
-          c.lineTo(cx - fx * 8.5 + sideX * 7, cy - fy * 8.5 + sideY * 7),
-          c.lineTo(cx - fx * 3.5, cy - fy * 3.5),
-          c.lineTo(cx - fx * 8.5 - sideX * 7, cy - fy * 8.5 - sideY * 7),
-          c.closePath(),
-          (c.fillStyle = phosphor("bright", 0.98 * glow)),
-          c.fill(),
-          (c.lineWidth = 5),
-          (c.strokeStyle = phosphor("black", 0.98 * glow)),
-          c.stroke(),
-          (c.lineWidth = 2.4),
-          (c.strokeStyle = phosphor("hot", 0.98 * glow)),
-          c.stroke(),
-          c.beginPath(),
-          c.moveTo(cx + fx * 22, cy + fy * 22),
-          c.lineTo(cx + fx * 27, cy + fy * 27),
-          (c.strokeStyle = phosphor("hot", 0.92 * glow)),
-          c.stroke(),
-          c.beginPath(),
-          c.arc(cx, cy, 7.2, 0, Math.PI * 2),
-          (c.fillStyle = phosphor("mid", glow)),
-          c.fill(),
-          (c.lineWidth = 2.4),
-          (c.strokeStyle = phosphor("hot", glow)),
-          c.stroke(),
-          c.beginPath(),
-          c.arc(cx, cy, 2.5, 0, Math.PI * 2),
-          (c.fillStyle = phosphor("hot", glow)),
-          c.fill());
-        let roverTag = "ROVER · LIVE";
-        c.font = "bold 18px DM Mono, monospace";
-        let tagW = c.measureText(roverTag).width + 18,
-          tagX = cx - tagW * 0.5,
-          tagY = cy + 34;
-        ((c.fillStyle = phosphor("black", 0.94 * glow)),
-          c.fillRect(tagX, tagY, tagW, 24),
-          (c.fillStyle = phosphor("mid", glow)),
-          c.fillRect(tagX, tagY, 5, 24),
-          (c.fillStyle = phosphor("hot", glow)),
-          c.fillText(roverTag, tagX + 10, tagY + 18));
-        let coordinate = `RVR ${v.x >= 0 ? "+" : ""}${v.x.toFixed(0)} / ${v.z >= 0 ? "+" : ""}${v.z.toFixed(0)}`,
-          degrees3 = String(Math.round(((heading * 180) / Math.PI + 360) % 360)).padStart(3, "0"),
-          labelX = mx + 7,
-          labelY = my + 7;
-        ((c.fillStyle = phosphor("black", 0.93 * glow)),
-          c.fillRect(labelX, labelY, 206, 44),
-          (c.fillStyle = phosphor("mid", 0.98 * glow)),
-          c.fillRect(labelX, labelY, 5, 44),
-          (c.font = "bold 16px DM Mono, monospace"),
-          (c.fillStyle = phosphor("hot", 0.98 * glow)),
-          c.fillText(coordinate, labelX + 12, labelY + 18),
-          (c.font = "13px DM Mono, monospace"),
-          (c.fillStyle = phosphor("bright", 0.78 * glow)));
-        let speed = Number.isFinite(v.speed) ? v.speed : 0;
-        (c.fillText(`LIVE · HDG ${degrees3}° · ${speed.toFixed(1)} m/s`, labelX + 12, labelY + 36),
-          c.restore(),
-          (c.globalAlpha = 1));
-        let st = this.stats;
-        ((c.font = "10px DM Mono, monospace"),
-          (c.fillStyle = phosphor("bright", 0.24)),
-          c.fillText(
-            `MEASURED ${st.detail + st.coarse} CELLS · ${st.area} m²`,
-            12,
-            H - 61,
-          ));
-        let slots = 2,
-          gap = 6,
-          sw = (W - 24 - gap) / slots,
-          sy = H - 52,
-          sh = 42,
-          memories = this.archives.slice(-slots);
-        for (let i = 0; i < slots; i++) {
-          let memory = memories[i];
-          memory
-            ? this.drawArchive(c, memory, 12 + i * (sw + gap), sy, sw, sh)
-            : ((c.strokeStyle = phosphor("mid", 0.055)),
-              c.strokeRect(12.5 + i * (sw + gap), sy + 0.5, sw - 1, sh - 1),
-              (c.font = "9px DM Mono, monospace"),
-              (c.fillStyle = phosphor("mid", 0.08)),
-              c.fillText(
-                `MEM ${String(i + 1).padStart(2, "0")} · EMPTY`,
-                19 + i * (sw + gap),
-                sy + 24,
-              ));
-        }
-        this.drawPhosphorOverlay(now2);
-      }
-      update(v, now2, charge = 1, record = !0) {
-        (record && this.record(v, now2, charge), this.draw(v, now2));
-      }
-    },
-    Optics = class {
+  var Optics = class {
       update(now2, v) {
         let g = 1 - Math.min(1, v.lapse ?? 1);
         document.body.classList.toggle(
@@ -72494,7 +70600,6 @@ body.ti-voyage #ti-transfer-trigger {
           (this.receiverActive = !1),
           (this.completionActive = !1),
           (this.receiverTargets = [
-            ["#ti-monitor", "monitor"],
             ["#survey-log", "monitor"],
             ["#fh-hud", "instruments"],
             ["#fh-mission", "instruments"],
@@ -72802,7 +70907,7 @@ body.ti-voyage #ti-transfer-trigger {
     finite3 = (v, min3, max3) => Number.isFinite(v) && v >= min3 && v <= max3;
   function session() {
     try {
-      return globalThis.sessionStorage;
+      return (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage);
     } catch {
       return null;
     }
@@ -72877,7 +70982,7 @@ body.ti-voyage #ti-transfer-trigger {
     };
   function storage3() {
     try {
-      return globalThis.sessionStorage;
+      return (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage);
     } catch {
       return null;
     }
@@ -73158,7 +71263,9 @@ body.ti-voyage #ti-transfer-trigger {
           : rows.length
             ? "partial"
             : "unrecorded";
-      survey[body] = { kind, status, observations: rows, selectedId };
+      const selectionMode =
+        selectedId && ["auto", "visitor"].includes(entry?.selectionMode) ? entry.selectionMode : null;
+      survey[body] = { kind, status, observations: rows, selectedId, selectionMode };
     }
     return { protocol: "surface-comparison", survey };
   }
@@ -73180,7 +71287,7 @@ body.ti-voyage #ti-transfer-trigger {
   function saveCandidate(s, storage4) {
     try {
       return (
-        storage4 === void 0 && (storage4 = globalThis.sessionStorage),
+        storage4 === void 0 && (storage4 = (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage)),
         storage4.setItem(CANDIDATE_KEY, JSON.stringify(s)),
         !0
       );
@@ -73190,7 +71297,7 @@ body.ti-voyage #ti-transfer-trigger {
   }
   function clearCandidate(storage4) {
     try {
-      (storage4 === void 0 && (storage4 = globalThis.sessionStorage),
+      (storage4 === void 0 && (storage4 = (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage)),
         storage4.removeItem(CANDIDATE_KEY));
     } catch {}
   }
@@ -73246,7 +71353,7 @@ body.ti-voyage #ti-transfer-trigger {
     });
   function clearPostMission() {
     try {
-      sessionStorage.removeItem(POST_KEY);
+      (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).removeItem(POST_KEY);
     } catch {}
   }
   var planetPages = PLANET_PAGES,
@@ -73254,11 +71361,10 @@ body.ti-voyage #ti-transfer-trigger {
       Object.entries(planetPages).find(([, path]) => location.pathname.endsWith("/" + path))?.[0] ??
       "terra",
     key2 = "terra-incognita:last-planet";
-  AEOLIAN.enabled = entryPlanet === "desert";
   const freshPlanetStart = new URLSearchParams(location.search).get("fresh") === "1";
   if (freshPlanetStart) {
     try {
-      sessionStorage.removeItem(VEHICLE_HISTORY_KEY);
+      (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).removeItem(VEHICLE_HISTORY_KEY);
     } catch {}
     (clearCheckpoint(), resetPlanetState(), clearPostMission(), clearCandidate());
     try {
@@ -73269,7 +71375,7 @@ body.ti-voyage #ti-transfer-trigger {
         "terra-incognita:field-archive:v3",
         "terra-incognita:field-archive:v2",
       ])
-        sessionStorage.removeItem(name);
+        (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).removeItem(name);
     } catch {}
     let clean = new URL(location.href);
     (clean.searchParams.delete("fresh"), history.replaceState(history.state, "", clean.href));
@@ -73278,11 +71384,11 @@ body.ti-voyage #ti-transfer-trigger {
   if (entryCheckpoint?.world === entryPlanet) {
     window.UNIVERSE_SEED = entryCheckpoint.seed;
     try {
-      sessionStorage.setItem("universe_seed", entryCheckpoint.seed);
+      (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).setItem("universe_seed", entryCheckpoint.seed);
     } catch {}
   }
   try {
-    sessionStorage.setItem(key2, planetPages[entryPlanet]);
+    (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).setItem(key2, planetPages[entryPlanet]);
   } catch {}
   function travelToPlanet(planet, memory, environment = null) {
     (clearCheckpoint(), memory.persist());
@@ -73293,7 +71399,7 @@ body.ti-voyage #ti-transfer-trigger {
           ? beginTransfer(window.UNIVERSE_SEED, environment, entryPlanet, planet)
           : null,
       url = new URL(transfer ? transferPage(transfer) : planetPages[planet], location.href);
-    return ((url.search = location.search), location.assign(url.href), new Promise(() => {}));
+    return ((url.search = location.search), (globalThis.BTKScenePreview?.active ? globalThis.BTKScenePreview.exit() : location.assign(url.href)), new Promise(() => {}));
   }
   (async () => {
     // WebGL2 LOW path. A missing core WebGPU adapter no longer ends the voyage:
@@ -73321,7 +71427,7 @@ body.ti-voyage #ti-transfer-trigger {
       vehicleRecorder = createVehicleRecorder(),
       historyStorage = null;
     try {
-      historyStorage = sessionStorage;
+      historyStorage = (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage);
     } catch {}
     let vehicleHistory = createVehicleHistory(
       historyStorage,
@@ -73579,7 +71685,6 @@ body.ti-voyage #ti-transfer-trigger {
           start: BH.start,
           mode: "terra",
           metric: !0,
-          storm: !1,
           initialCharge: 1,
           lines: LINES,
           survey: TERRA_SURVEY,
@@ -73594,7 +71699,6 @@ body.ti-voyage #ti-transfer-trigger {
           start: DESERT_START,
           mode: "desert",
           metric: !1,
-          storm: !0,
           initialCharge: 0.86,
           lines: DESERT_LINES,
           survey: DESERT_SURVEY,
@@ -73609,7 +71713,6 @@ body.ti-voyage #ti-transfer-trigger {
           start: [120, 460],
           mode: "granite",
           metric: !1,
-          storm: !1,
           initialCharge: 0.9,
           lines: GRANITE_LINES,
           survey: GRANITE_SURVEY,
@@ -73886,8 +71989,6 @@ body.ti-voyage #ti-transfer-trigger {
       field,
       wake,
       dust,
-      graniteField,
-      storm,
       jetDebris,
       scatter,
       beam,
@@ -73913,7 +72014,6 @@ body.ti-voyage #ti-transfer-trigger {
       ambient,
       kiosk,
       fieldArchive,
-      minimap,
       optics,
       survey,
       mobileControl,
@@ -73925,7 +72025,7 @@ body.ti-voyage #ti-transfer-trigger {
       greenMonitorManual = !1,
       rawMonitorManual = !1;
     try {
-      let saved = JSON.parse(sessionStorage.getItem("terra-incognita:display") || "null");
+      let saved = JSON.parse((globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).getItem("terra-incognita:display") || "null");
       ((greenMonitorManual = saved?.green === !0), (rawMonitorManual = saved?.raw === !0));
     } catch {}
     let archivePacer = new FramePacer("low", 0.58, (value) => adaptive.lockAt(value), {
@@ -74010,11 +72110,6 @@ body.ti-voyage #ti-transfer-trigger {
                 ? lander.dockingSupport(x, z, terrain)
                 : null,
             )),
-        (graniteField = new GraniteField(heightCPU)),
-        (graniteField.avoid = () =>
-          lander?.group?.visible ? [[lander.group.position.x, lander.group.position.z, 9.5]] : []),
-        (storm = new Sandstorm(heightCPU)),
-        TEST && (window.TI_AEOLIAN = storm),
         (jetDebris = new JetDebris(heightCPU)),
         (ground = new Clipmap({
           contactOcclusion,
@@ -74024,7 +72119,6 @@ body.ti-voyage #ti-transfer-trigger {
           albedo: albedoGround(CFG.color),
           wake,
         })),
-        storm.attachGround(ground),
         (field = CFG.scatter.rings.length ? new Field(ground, { potential }) : null),
         (scatter = new Scatter(ground, field, wake, { shade: shadeBlade(CFG.color) })),
         (beam = off("beam") ? { meshes: [] } : new Beam(ground)),
@@ -74122,14 +72216,9 @@ body.ti-voyage #ti-transfer-trigger {
             for (let mesh of scatter.meshes) mesh.visible = !active && PLANETS[world].metric;
             for (let mesh of beam.meshes) mesh.visible = !active && PLANETS[world].metric;
             ((landmark.visible = !1),
-              (graniteField.mesh.visible = !active && world === "granite"),
               (geologicalMemory.group.visible =
                 !active && world === "granite" && geologicalMemory.state !== "inactive"),
-              active &&
-                (dust?.clear(),
-                storm.setActive(!1),
-                (graniteField.mesh.visible = !1),
-                (geologicalMemory.group.visible = !1)));
+              active && (dust?.clear(), (geologicalMemory.group.visible = !1)));
           },
           onCue: (phase, now2, destination) => {
             phase === "touchdown" && surfaceTraces.stamp(lander, heightCPU, !0);
@@ -74195,12 +72284,6 @@ body.ti-voyage #ti-transfer-trigger {
         }),
         (animeRituals = new AnimeRituals()),
         (power = new Power(heightCPU, solarAccessCPU)),
-        (minimap = new MiniMap(document.getElementById("ti-minimap"), BH.start, {
-          heightAt: heightCPU,
-          id: "PLANET 01",
-          label: "SHEAR WORLD",
-          restoration: null,
-        })),
         (optics = new Optics()),
         (survey = new Survey(heightCPU, TERRA_SURVEY)),
         scene.add(
@@ -74209,14 +72292,12 @@ body.ti-voyage #ti-transfer-trigger {
           ground.mesh,
           ...scatter.meshes,
           ...beam.meshes,
-          graniteField.mesh,
           lander.group,
           restoration.group,
           waterMission.group,
           geologicalMemory.group,
           voyage.group,
           ...(dust ? [dust.points] : []),
-          storm.points,
           jetDebris.mesh,
           rover.group,
           survey.group,
@@ -74537,7 +72618,7 @@ body.ti-voyage #ti-transfer-trigger {
         archive.status === "observed" &&
         valid.some((o) => o.id === archive.selectedId)
       )
-        finishBedrockReview(archive.selectedId, now);
+        finishBedrockReview(archive.selectedId, now, archive.selectionMode);
     }
     function bedrockReport() {
       return {
@@ -74545,6 +72626,7 @@ body.ti-voyage #ti-transfer-trigger {
         status: geologicalMemory.surveyStatus,
         observations: geologicalMemory.bedrockObservations ?? [],
         selectedId: geologicalMemory.followUpId ?? null,
+        selectionMode: geologicalMemory.selectionMode ?? null,
         sources: geologicalMemory.model.source,
       };
     }
@@ -74618,9 +72700,10 @@ body.ti-voyage #ti-transfer-trigger {
       saveMissionCheckpoint(now, true);
       flashArchiveRecord();
     }
-    function finishBedrockReview(selectedId, now) {
+    function finishBedrockReview(selectedId, now, mode) {
       const survey = geologicalMemory;
       survey.followUpId = selectedId;
+      survey.selectionMode = selectedId && ["auto", "visitor"].includes(mode) ? mode : null;
       survey.surveyStatus = selectedId
         ? "observed"
         : survey.bedrockObservations.length
@@ -74652,6 +72735,16 @@ body.ti-voyage #ti-transfer-trigger {
             en: "SURVEY ENDED WITHOUT OBSERVATIONS · ROVER RETURNING",
           };
     }
+    // Select an unbroken fracture trace worth following. This is a survey
+    // heuristic, not a ranking of foundation strength. Preserve the survey order.
+    function traceFollowUp(rows) {
+      return rows.reduce((best, row) =>
+        row.longestTraceM > best.longestTraceM ||
+        (row.longestTraceM === best.longestTraceM && row.traceGaps < best.traceGaps)
+          ? row
+          : best,
+      );
+    }
     function reviewBedrockSites() {
       const survey = geologicalMemory;
       const observations = survey.bedrockObservations;
@@ -74670,8 +72763,13 @@ body.ti-voyage #ti-transfer-trigger {
         detail:
           "다섯 곳의 사진에서 균열이 이어지거나 끊긴 부분을 비교해 보세요.\n설비의 무게를 견딜 수 있는지 더 조사할 곳을 고르세요.",
         options,
-        autoId: auto ? options[0].id : undefined,
-        onSelect: (id) => finishBedrockReview(id, performance.now()),
+        autoId: auto ? traceFollowUp(observations).id : undefined,
+        autoHint: "균열이 가장 길게 이어지는 곳을 추천합니다. 지반의 지지력은 아직 확인되지 않았습니다.",
+        onSelect(id, mode) {
+          const now = performance.now();
+          finishBedrockReview(id, now, mode);
+          saveMissionCheckpoint(now, true, id);
+        },
       });
     }
     function beginFinalTableau(_memory, now) {
@@ -74739,7 +72837,7 @@ body.ti-voyage #ti-transfer-trigger {
         "granite",
         "candidate",
       );
-      location.assign(transferDestination(transit).href);
+      (globalThis.BTKScenePreview?.active ? globalThis.BTKScenePreview.exit() : location.assign(transferDestination(transit).href));
     }
     function observerMayDrive() {
       return (
@@ -74891,37 +72989,46 @@ body.ti-voyage #ti-transfer-trigger {
     let disabledSubsystems = ["beam", "dust", "lens", "wake"].filter(off);
     disabledSubsystems.length &&
       hud.set("backend", `WebGPU · without ${disabledSubsystems.join(", ")}`, !0);
-    let START_HEADING = Math.atan2(BH.start[0], BH.start[1]);
-    (rover.reset(BH.start[0], BH.start[1], START_HEADING),
-      lander.place(
-        BH.start[0],
-        BH.start[1],
-        START_HEADING,
-        !0,
-        entryPlanet === "terra" ? findTerraLandingSite : null,
-      ),
-      entryPlanet === "terra" && field?.centreOn(lander.group.position.x, lander.group.position.z),
-      surfaceTraces.stamp(lander, heightCPU),
-      (rover.auto = !1),
-      rover.setViewMode("rear"),
-      (uObserverR.value = Math.hypot(...BH.start)),
-      ground.syncTo(rover.pos.x, rover.pos.z),
-      window.TI_BOOT?.beat("first-compute"));
+    const START_HEADING = Math.atan2(BH.start[0], BH.start[1]);
+    const resumeCheckpoint = entryCheckpoint?.world === entryPlanet ? entryCheckpoint : null;
+    window.TI_BOOT?.beat("first-compute");
     try {
-      await rebuild();
+      if (entryPlanet === "terra") {
+        rover.reset(BH.start[0], BH.start[1], START_HEADING);
+        lander.place(BH.start[0], BH.start[1], START_HEADING, !0, findTerraLandingSite);
+        field?.centreOn(lander.group.position.x, lander.group.position.z);
+        surfaceTraces.stamp(lander, heightCPU);
+        rover.auto = !1;
+        rover.setViewMode("rear");
+        uObserverR.value = Math.hypot(...BH.start);
+        ground.syncTo(rover.pos.x, rover.pos.z);
+        await rebuild();
+      } else {
+        // Select the destination before the first height and normal passes.
+        await prepareVoyageDestination(PLANETS[entryPlanet], resumeCheckpoint?.rover);
+      }
     } catch (e) {
       (fatal(e, "first compute"), await HALT());
     }
-    (shotDirector.setIntro(!1), window.TI_BOOT?.beat("pipelines"));
-    try {
-      await prewarmPipelines();
-    } catch (e) {
-      (fatal(e, "pipeline prewarm"), await HALT());
+    // LOW uses the actual opening camera and visible draw list for its first
+    // shader builds. The full preflight is retained on MID and HIGH.
+    let firstDraw = true, freshReveal = false;
+    const laterMaterials = [];
+    let compilingLater = false;
+    shotDirector.setIntro(false);
+    if (ARCHIVE_AT_BOOT) {
+      window.TI_BOOT?.beat("first-frame");
+    } else {
+      window.TI_BOOT?.beat("pipelines");
+      try {
+        await prewarmPipelines();
+      } catch (e) {
+        (fatal(e, "pipeline prewarm"), await HALT());
+      }
+      signalReady();
     }
     ((running = !0),
       (tPrev = performance.now()),
-      window.TI_BOOT?.ready(),
-      (window.TI_READY = !0),
       (window.TI_WORLD = world),
       (window.TI_RENDER_MODE = () => ({
         archive: archiveMode,
@@ -74935,7 +73042,7 @@ body.ti-voyage #ti-transfer-trigger {
         performance: archiveMode ? archivePacer.snapshot() : null,
         scatter: scatter?.stats,
         colony: field?.colony,
-        granite: graniteField?.stats,
+        granite: { instances: 0, candidates: 0, triangles: [], syncMs: 0, largest: 0 },
       })),
       (window.TI_AUDIO = () => ambient.snapshot()),
       TEST &&
@@ -75135,7 +73242,7 @@ body.ti-voyage #ti-transfer-trigger {
       soundDisabled: soundControl.disabled,
     });
     function beginPlanetExperience(fresh = false) {
-      window.TI_REVEAL_PLANET?.(fresh);
+      revealPlanet(fresh);
       prologuePhase = "released";
       released = true;
       setExperienceControlsReady(true);
@@ -75172,11 +73279,10 @@ body.ti-voyage #ti-transfer-trigger {
             (rover.auto = !0),
             (rover.missionHold = !1),
             (rover.operatorHold = !1),
-            storm.setActive(planet.storm),
             captions.force(
               {
                 r: 0,
-                ko: "능선에서 바람이 잦아드는 곳까지 여섯 지점의 반사 스펙트럼을 기록합니다.",
+                ko: "능선과 그 뒤편의 여섯 지점에서 반사 스펙트럼을 기록합니다.",
                 en: "REFLECTANCE SURVEY · SIX SITES FROM RIDGE TO LEE",
               },
               now2,
@@ -75215,7 +73321,7 @@ body.ti-voyage #ti-transfer-trigger {
           fieldArchive.persist(),
           planetState.persist());
         try {
-          sessionStorage.setItem(
+          (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).setItem(
             "terra-incognita:display",
             JSON.stringify({ green: greenMonitorManual, raw: rawMonitorManual }),
           );
@@ -75224,18 +73330,17 @@ body.ti-voyage #ti-transfer-trigger {
       window.addEventListener("pageshow", (event) => {
         if (event.persisted && voyage.phase === "departing") {
           let transfer = readTransfer();
-          transfer && location.replace(transferDestination(transfer).href);
+          transfer && (globalThis.BTKScenePreview?.active ? globalThis.BTKScenePreview.exit() : location.replace(transferDestination(transfer).href));
         }
       }),
-      entryCheckpoint?.world === entryPlanet)
+      resumeCheckpoint)
     )
-      await restoreMissionCheckpoint(entryCheckpoint);
+      await restoreMissionCheckpoint(resumeCheckpoint);
     else if (entryPlanet !== "terra") {
-      (await prepareVoyageDestination(PLANETS[entryPlanet]),
-        (released = !0),
+      ((released = !0),
         (prologuePhase = "released"),
         setExperienceControlsReady(!0),
-        window.TI_REVEAL_PLANET?.(),
+        revealPlanet(),
         voyage.resumeArrival(PLANETS[entryPlanet]));
       let incoming = readTransfer();
       incoming?.target === entryPlanet && (power.charge = incoming.environment.energy);
@@ -75245,25 +73350,33 @@ body.ti-voyage #ti-transfer-trigger {
           (prologuePhase = "released"),
           setExperienceControlsReady(!0),
           (rover.auto = !0),
-          window.TI_REVEAL_PLANET?.())
+          revealPlanet())
         : beginPlanetExperience(freshPlanetStart);
     ((window.TI_CHECKPOINT = () => ({ restored: checkpointRestored, saved: readCheckpoint() })),
       queueLoop());
-    function saveMissionCheckpoint(now2, force = !1) {
+    function saveMissionCheckpoint(now2, force = !1, selectedId = null) {
+      // Selection closes the survey before the next frame. Save that one
+      // stationary state so reload won't reopen a completed comparison.
+      const selected = selectedId && !docking.started && !voyage.active && !pendingArrival &&
+        !completionTableau && (
+          (world === "terra" && restoration.selectedId === selectedId) ||
+          (world === "granite" && finalTableau?.phase === "survey-hold" &&
+            geologicalMemory.followUpId === selectedId)
+        );
       return (!force && now2 - lastCheckpointAt < 5e3) ||
         !released ||
         driveReleaseAt ||
-        (authoredExperienceLock() && finalTableau?.phase !== "compare") ||
+        (authoredExperienceLock() && finalTableau?.phase !== "compare" && !selected) ||
         rover.disabled ||
         power.dead ||
         power.charge <= 0.001 ||
         waterMission.event ||
         geologicalMemory.event ||
-        (world === "terra" && restoration.complete) ||
+        (world === "terra" && restoration.complete && !selected) ||
         (world === "desert" && waterMission.complete) ||
         (world === "granite" &&
           (!geologicalMemory.model ||
-            (geologicalMemory.complete && finalTableau?.phase !== "compare")))
+            (geologicalMemory.complete && finalTableau?.phase !== "compare" && !selected)))
         ? !1
         : ((lastCheckpointAt = now2),
           writeCheckpoint({
@@ -75285,7 +73398,6 @@ body.ti-voyage #ti-transfer-trigger {
     async function restoreMissionCheckpoint(saved) {
       let now2 = performance.now();
       (missionMemory.restore(saved.memory),
-        entryPlanet !== "terra" && (await prepareVoyageDestination(PLANETS[entryPlanet])),
         (released = !0),
         (prologuePhase = "released"),
         (driveReleaseAt = 0),
@@ -75311,8 +73423,7 @@ body.ti-voyage #ti-transfer-trigger {
         (rover.lamps = saved.lamps !== !1),
         power.reset(saved.charge),
         saved.mode === "explorer" ? enterExplorer(now2) : enterObserver(now2, { resumeRoute: !0 }),
-        ground.syncTo(rover.pos.x, rover.pos.z),
-        await rebuild(),
+        (ground.syncTo(rover.pos.x, rover.pos.z) || entryPlanet === "terra") && (await rebuild()),
         captions.force(
           {
             r: 0,
@@ -75322,7 +73433,7 @@ body.ti-voyage #ti-transfer-trigger {
           now2,
           4200,
         ),
-        window.TI_REVEAL_PLANET?.(),
+        revealPlanet(),
         (checkpointRestored = !0),
         (kiosk.last = now2));
     }
@@ -75360,7 +73471,6 @@ body.ti-voyage #ti-transfer-trigger {
         shift(captions, ["hideAt", "forcedUntil"]),
         shift(kiosk, ["last", "t0"]),
         shift(survey, ["last", "lastRecord", "completedAt", "t0"]),
-        shift(minimap, ["lastTrail", "lastScan"]),
         shift(rover, ["acquisitionGlowStart"]),
         shift(lander?.purge, ["last", "nextBurst", "burstStart", "forcedUntil"]));
       for (let part of lander?.parts || [])
@@ -75429,6 +73539,60 @@ body.ti-voyage #ti-transfer-trigger {
       rc.field = t2 - t1;
       rc.scatter = performance.now() - t2;
     }
+    function signalReady() {
+      window.TI_BOOT?.ready();
+      window.TI_READY = true;
+    }
+    function revealPlanet(fresh = false) {
+      if (ARCHIVE_AT_BOOT && firstDraw) freshReveal = fresh;
+      else window.TI_REVEAL_PLANET?.(fresh);
+    }
+    // Only queue materials that may enter this shot later. The same paint
+    // can be shared by hundreds of parts, so keep one representative.
+    function queueLaterMaterials() {
+      const seen = new Set();
+      scene.traverseVisible((node) => {
+        if (node.material) seen.add(node.material);
+      });
+      function include(root) {
+        root?.traverse((node) => {
+          if (!node.geometry || !node.material || seen.has(node.material)) return;
+          seen.add(node.material);
+          laterMaterials.push(node);
+        });
+      }
+      include(lander.exhaust?.mesh);
+      include(jetDebris.mesh);
+      include(dust?.points);
+      if (!rover.group.visible) include(rover.group);
+      include(transferFx.group);
+    }
+    function prepareNextMaterial() {
+      if (compilingLater || document.hidden || !running || geologicalMemory.compiling) return;
+      const node = laterMaterials.shift();
+      if (!node) return;
+      // A flight phase may have changed while a previous shader was building.
+      let parent = node;
+      while (parent && parent.visible) parent = parent.parent;
+      if (!parent) return;
+      const { visible, frustumCulled } = node;
+      compilingLater = true;
+      try {
+        // This renderer gathers its draw list synchronously before yielding.
+        // Restore the live mesh immediately, even on a failed compilation.
+        node.visible = true;
+        node.frustumCulled = false;
+        renderer.compileAsync(node, camera, scene)
+          .catch((e) => console.warn("Deferred shader will build on first use", e))
+          .finally(() => { compilingLater = false; });
+      } catch (e) {
+        compilingLater = false;
+        console.warn("Deferred shader will build on first use", e);
+      } finally {
+        node.visible = visible;
+        node.frustumCulled = frustumCulled;
+      }
+    }
     async function compileEverything() {
       // Objects that first appear later (stowed vehicles, jets, debris, archive
       // props) would otherwise build their pipelines on that frame.
@@ -75479,7 +73643,7 @@ body.ti-voyage #ti-transfer-trigger {
     }
     async function prewarmPipelines() {
       await compileEverything();
-      let hidden = [matterPassage.group, graniteField.mesh, geologicalMemory.group];
+      let hidden = [matterPassage.group, geologicalMemory.group];
       for (let object of hidden) {
         if (!object) continue;
         let visible = object.visible;
@@ -75500,8 +73664,8 @@ body.ti-voyage #ti-transfer-trigger {
     function handleGpuFault(err) {
       if (((running = !1), /device lost/i.test(err?.message ?? String(err))))
         try {
-          if (sessionStorage.getItem("ti_device_recovery") !== "1") {
-            (sessionStorage.setItem("ti_device_recovery", "1"), location.reload());
+          if (!globalThis.BTKScenePreview?.active && (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).getItem("ti_device_recovery") !== "1") {
+            ((globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).setItem("ti_device_recovery", "1"), location.reload());
             return;
           }
         } catch {}
@@ -75510,12 +73674,20 @@ body.ti-voyage #ti-transfer-trigger {
     async function loop(now2 = performance.now(), generation = loopGeneration) {
       if (((rafId = 0), !(!running || generation !== loopGeneration || frameInFlight))) {
         if (archiveMode && archivePacer.step(now2) === null) {
+          // Use a skipped display refresh, never the first presented frame.
+          if (laterMaterials.length) prepareNextMaterial();
           queueLoop(generation);
           return;
         }
         frameInFlight = !0;
         try {
           await frame();
+          // On 30 Hz displays the frame pacer may never skip a refresh.
+          // Only use spare time after a draw, and at most once every 5 frames.
+          if (
+            laterMaterials.length && archivePacer.frames % 5 === 0 &&
+            performance.now() - now2 < archivePacer.interval * 0.5
+          ) prepareNextMaterial();
         } catch (e) {
           ((running = !1), fatal(e, "frame"));
         } finally {
@@ -75736,7 +73908,6 @@ body.ti-voyage #ti-transfer-trigger {
         roverReticle.updateGround(camera, rover.pos, heightCPU, !!lens),
         voyage.afterRover(now2),
         optics.update(now2, v),
-        minimap.update(v, now2, power.charge, !voyage.active && !missionEnding),
         (uObserverR.value = PLANETS[world].metric ? v.radius : 1e7));
       let prevX = ground.origin.x,
         prevZ = ground.origin.y;
@@ -75748,7 +73919,6 @@ body.ti-voyage #ti-transfer-trigger {
           await rebuild(),
           adaptive.skip(),
           hud.flash()),
-        !voyage.inSpace && world === "granite" && graniteField.syncTo(rover.pos.x, rover.pos.z),
         !off("wake") && !voyage.inSpace)
       ) {
         let contact = surfaceTraces.trackContacts(
@@ -75765,8 +73935,6 @@ body.ti-voyage #ti-transfer-trigger {
         (surfaceTraces.update(dt),
         voyage.inSpace || dust?.update(dt, v),
         voyage.inSpace ? (jetDebris.mesh.visible = !1) : jetDebris.update(dt, camera, PAD_WORLD),
-        !missionEnding &&
-          storm.update(dt, v, now2, camera, world === "desert" ? waterMission : null),
         lander.update(now2, landerPresent || voyage.active),
         contactOcclusion.update(rover, lander, v, camera, heightCPU, now2, voyage.inSpace),
         updateLampOcclusion(lander),
@@ -75813,6 +73981,19 @@ body.ti-voyage #ti-transfer-trigger {
           lens.setProfile(shotDirector.rendered),
           lens.render());
       } else renderer.render(scene, camera);
+      if (firstDraw) {
+        firstDraw = false;
+        performance.mark?.("btk-planet-first-draw");
+        if (ARCHIVE_AT_BOOT) {
+          // Shader generation must not shorten the opening pan or descent.
+          const presented = performance.now();
+          shiftSceneClocks(presented - now2);
+          tPrev = presented;
+          signalReady();
+          revealPlanet(freshReveal);
+          queueLaterMaterials();
+        }
+      }
       if (
         (captureFieldArchiveObservation(now2, missionEnding),
         released && !document.hidden && now2 >= nextVehicleProbe)
@@ -76454,8 +74635,12 @@ body.ti-voyage #ti-transfer-trigger {
         detail: `네 지점의 사진과 측정값을 비교해 다음에 조사할 곳을 고르세요.${gaps.length ? "\n관측 결과 · " + gaps.join(" · ") : ""}`,
         options,
         autoId: experienceMode === "observer" ? lower.id : undefined,
-        onSelect(id) {
-          if (restoration.select(id)) storeSurfaceSurvey();
+        autoHint: "경사가 가장 완만한 곳을 후속 조사 지점으로 추천합니다.",
+        onSelect(id, mode) {
+          if (restoration.select(id, mode)) {
+            storeSurfaceSurvey();
+            saveMissionCheckpoint(performance.now(), true, id);
+          }
         },
       });
     }
@@ -76518,7 +74703,7 @@ body.ti-voyage #ti-transfer-trigger {
           (completionTableau = null),
           docking.start(now2, { physicalReturn: !0 })));
     }
-    async function prepareVoyageDestination(destination) {
+    async function prepareVoyageDestination(destination, savedRover) {
       let planet = PLANETS[destination.key];
       if (!planet) throw new Error(`Unknown voyage destination: ${destination.key}`);
       (docking.reset(),
@@ -76539,12 +74724,9 @@ body.ti-voyage #ti-transfer-trigger {
         (landmark.visible = !1));
       for (let mesh of scatter.meshes) mesh.visible = !1;
       for (let mesh of beam.meshes) mesh.visible = !1;
-      (storm.setActive(!1),
-        dust?.clear(),
+      (dust?.clear(),
         waterMission.reset(),
         geologicalMemory.reset(),
-        graniteField.setActive(world === "granite", { x: planet.start[0], z: planet.start[1] }),
-        voyage.inSpace && (graniteField.mesh.visible = !1),
         power.reset(planet.initialCharge));
       let heading = Math.atan2(planet.start[0], planet.start[1]);
       (rover.reset(planet.start[0], planet.start[1], heading),
@@ -76564,13 +74746,18 @@ body.ti-voyage #ti-transfer-trigger {
         (captions.lines = planet.lines),
         captions.rearm(),
         survey.reset(planet.survey),
-        (minimap.restoration = null),
-        minimap.reset(planet.start, { id: planet.id, label: planet.label, archives: [] }),
-        (uObserverR.value = planet.metric ? Math.hypot(...planet.start) : 1e7),
-        ground.syncTo(lander.group.position.x, lander.group.position.z),
-        off("wake") || (await wake.clear(renderer)),
-        await rebuild(),
-        lens?.focusAt(camera.position.distanceTo(lander.group.position)));
+        (uObserverR.value = planet.metric ? Math.hypot(...planet.start) : 1e7));
+      if (savedRover) {
+        ground.syncTo(savedRover.x, savedRover.z);
+      } else {
+        // At descent t=0 the rover is stowed at the berth, offset from touchdown.
+        const berth = lander.dockingPoint(lander.dock.turntableZ);
+        const [dx, dz] = flightProfile(planet.key).lateral;
+        ground.syncTo(berth.x + dx, berth.z + dz);
+      }
+      if (!off("wake")) await wake.clear(renderer);
+      await rebuild();
+      lens?.focusAt(camera.position.distanceTo(lander.group.position));
     }
     async function returnToStart() {
       window.BTKSurveyReview?.close();
@@ -76611,8 +74798,6 @@ body.ti-voyage #ti-transfer-trigger {
         (landerPresent = !0),
         (rover.metricEnabled = !0),
         document.body.classList.remove("fh-dead", "ti-desert", "ti-granite"),
-        storm.setActive(!1),
-        graniteField.setActive(!1),
         waterMission.reset(),
         geologicalMemory.reset(),
         (shotDirector.mission = waterMission),
@@ -76642,8 +74827,6 @@ body.ti-voyage #ti-transfer-trigger {
         (captions.lines = LINES),
         captions.rearm(),
         survey.reset(TERRA_SURVEY),
-        (minimap.restoration = null),
-        minimap.reset(BH.start, { id: "PLANET 01", label: "SHEAR WORLD", archives: [] }),
         ground.syncTo(rover.pos.x, rover.pos.z),
         off("wake") || (await wake.clear(renderer)),
         await rebuild(),

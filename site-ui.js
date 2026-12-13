@@ -192,6 +192,30 @@ html.ti-venue.ti-ui footer .ti-ui-away { display: none !important; }
 
   // ----- series links: one line on phones; at the venue only the way back to the station home -----
   const navs = () => [...document.querySelectorAll("footer nav.series-nav, footer nav.series")];
+  // Keep the incoming guide route through sibling works and the archive, including FOLD's dialog.
+  const carryGuideContext = () => {
+    const parent = "../";
+    if (venue || here.searchParams.get("from") !== "guide.html") return;
+    for (const nav of navs()) {
+      let link = nav.querySelector(".series-guide");
+      if (!link) {
+        link = document.createElement("a");
+        link.className = "series-guide";
+        link.href = parent + "guide.html#series";
+        link.textContent = "가이드로 돌아가기";
+      }
+      if (nav.firstElementChild !== link) nav.prepend(link);
+    }
+    for (const a of document.querySelectorAll("footer nav a[href], dialog nav a[href]")) {
+      const href = a.getAttribute("href");
+      const archive = href.startsWith(parent + "field-archive.html?");
+      if (!archive && !/^[a-z_]+\.html(?:[?#]|$)/.test(href)) continue;
+      const to = new URL(href, here);
+      if (to.searchParams.has(archive ? "via" : "from")) continue;
+      const param = archive ? "via=guide" : "from=guide.html";
+      a.setAttribute("href", href.split("#")[0] + (to.search ? "&" : "?") + param + to.hash);
+    }
+  };
   const fitNav = () => {
     for (const nav of navs()) {
       const links = [...nav.querySelectorAll("a")];
@@ -200,7 +224,7 @@ html.ti-venue.ti-ui footer .ti-ui-away { display: none !important; }
         a.hasAttribute("aria-label") || a.setAttribute("aria-label", a.dataset.full);
         a.textContent = a.dataset.full;
       }
-      if (innerWidth > 640 || !links.length) continue;
+      if (!links.length) continue;
       const wraps = () => {
         const tops = new Set(
           links
@@ -209,6 +233,7 @@ html.ti-venue.ti-ui footer .ti-ui-away { display: none !important; }
         );
         return tops.size > 1;
       };
+      if (innerWidth > 640 && !wraps()) continue;
       for (const a of links)
         a.textContent = a.dataset.full.replace(/^(이전|다음) 작품 · /, "$1 · ");
       if (!wraps()) continue;
@@ -216,6 +241,12 @@ html.ti-venue.ti-ui footer .ti-ui-away { display: none !important; }
         a.textContent = a.dataset.full
           .replace(/^(이전|다음) 작품 · .*$/, "$1")
           .replace(/^처음부터 · .*$/, "처음부터");
+      if (!wraps()) continue;
+      for (const a of links)
+        a.textContent = a.textContent
+          .replace(/^가이드로 돌아가기$/, "가이드")
+          .replace(/^FIELD ARCHIVE$/, "기록실")
+          .replace(/^처음부터$/, "처음");
     }
   };
   const venueNav = () => {
@@ -236,7 +267,7 @@ html.ti-venue.ti-ui footer .ti-ui-away { display: none !important; }
 
   // ----- once per visit, in portrait on a phone -----
   function showRotateHint() {
-    if (venue) return;
+    if (venue || window.BTKScenePreview?.active) return;
     const portraitPhone = matchMedia(
       "(orientation: portrait) and (pointer: coarse) and (max-width: 820px)",
     );
@@ -260,10 +291,11 @@ html.ti-venue.ti-ui footer .ti-ui-away { display: none !important; }
     setTimeout(leave, 4200);
   }
 
-  const settle = () => (markHelp(), fitNav(), venueNav());
-  document.readyState === "loading"
-    ? document.addEventListener("DOMContentLoaded", settle, { once: true })
-    : settle();
+  const settle = () => (markHelp(), carryGuideContext(), fitNav(), venueNav());
+  // The work's DOMContentLoaded listener inserts its previous-work link.
+  if (document.readyState !== "complete")
+    addEventListener("DOMContentLoaded", settle, { once: true });
+  if (document.readyState !== "loading") settle();
   addEventListener("load", () => (settle(), setTimeout(settle, 800)), { once: true });
   let resizeTimer = 0;
   addEventListener("resize", () => {
@@ -279,7 +311,7 @@ html.ti-venue.ti-ui footer .ti-ui-away { display: none !important; }
  */
 (() => {
   "use strict";
-  if (!/^https?:$/.test(location.protocol)) return;
+  if (window.BTKScenePreview?.active || !/^https?:$/.test(location.protocol)) return;
   const net = navigator.connection;
   if (net && (net.saveData || /2g/.test(net.effectiveType || ""))) return;
   const NEXT = {
@@ -343,8 +375,8 @@ html.ti-venue.ti-ui footer .ti-ui-away { display: none !important; }
     "end.html": [["canyon-light", "canyonLightFiles = {", null, placeTier]],
   };
   const seen = new Set([
-    new URL("venue.js", location.href).href,
-    new URL("site-ui.js", location.href).href,
+    new URL("venue.js?v=ddb06b171a840a88", location.href).href,
+    (document.querySelector('script[src*="site-ui.js"]')?.src || new URL("site-ui.js", location.href).href),
   ]);
   const hint = (href) => {
     const url = new URL(href, new URL(next, location.href)).href;

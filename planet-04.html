@@ -3,12 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <script defer src="assets/runtime/journey-audio-bc447fcf5a546d8d.js"></script>
-    <script src="venue.js"></script><script src="site-ui.js" defer></script>
+    <script src="venue.js?v=ddb06b171a840a88"></script><script src="site-ui.js?v=965dfcef7474dec8" defer></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" sizes="any" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180" />
     <title>BEYOND THE KNOWN · PLANET 04</title>
+    <link rel="stylesheet" href="assets/fonts/latin-d52358f689f03ce3.css">
     <style>
       * {
         box-sizing: border-box;
@@ -135,6 +136,7 @@
         display: inline-flex;
         align-items: center;
       }
+      #decision a + a { margin-inline-start: 1.25em; }
       #decision[data-view] {
         align-items: flex-end;
         padding-bottom: max(68px, calc(var(--cinema-matte, 0px) + 22px));
@@ -221,19 +223,14 @@
         line-height: 1.7;
         max-width: min(360px, calc(100vw - 44px));
       }
-      #auto:disabled {
-        color: #89949b;
-        text-decoration: none;
-        cursor: default;
-      }
       @media (max-width: 540px) {
-        html body footer nav:has(#vehicle-preview-link) {
+        html:not([data-scene-preview]) body footer nav:has(#vehicle-preview-link) {
           display: grid;
-          grid-template-columns: 44px max-content max-content;
-          column-gap: 8px;
+          grid-template-columns: repeat(2, max-content);
+          justify-items: center;
           justify-content: center;
+          column-gap: 14px;
         }
-        footer #sound { grid-row: span 2; }
       }
       .touch {
         display: none;
@@ -465,6 +462,7 @@ body #intro p {
   }
 }
 </style>
+    <link rel="stylesheet" href="assets/rover-modes-5f5c220f3b87cf92.css">
 </head>
   <body>
     <div class="matte top"></div>
@@ -483,6 +481,18 @@ body #intro p {
       <span class="keyboard">WASD·방향키로 주행 · Space로 자동 탐사<br>= 키로 남은 지점 자동 관측 후 복귀</span>
       <span class="touch">위아래로 밀어 주행 · 좌우로 밀어 방향 전환<br>세 번 빠르게 탭하면 남은 지점 자동 관측 후 복귀</span>
     </div>
+    <button
+      id="auto"
+      class="ti-mode-switch"
+      type="button"
+      aria-pressed="false"
+      aria-label="자동 주행 중 · 수동 주행으로 전환"
+      data-drive-state="auto"
+      disabled
+    >
+      <span class="mode" data-drive-option="auto">AUTO</span
+      ><span class="mode" data-drive-option="manual">MANUAL</span>
+    </button>
     <section id="decision" hidden aria-live="polite">
       <div id="decision-copy"></div>
     </section>
@@ -501,7 +511,6 @@ body #intro p {
           href="preview.html?from=planet-04.html"
           aria-label="행성 운용체와 이주선 함대 도감 보기"
           >VEHICLE GUIDE</a
-        ><button id="auto" aria-pressed="true" disabled>AUTO</button
         ><a href="field-archive.html">FIELD ARCHIVE</a><a id="return" href="index.html">BACK TO START</a>
       </nav>
     </footer>
@@ -29674,8 +29683,9 @@ function createRoverMotion() {
     get speed() {
       return speed;
     },
-    reset() {
-      speed = yawRate = headingError = 0;
+    reset(initialSpeed = 0) {
+      speed = Number.isFinite(initialSpeed) ? clamp2(initialSpeed, -3, 4.2) : 0;
+      yawRate = headingError = 0;
     },
     toward(position2, forward2, x, z, dt, cruise = 3.4, tolerance = 1.2) {
       let heading = Math.atan2(forward2.x, forward2.z),
@@ -30153,6 +30163,7 @@ function createDescentGas(
   tier = "mid",
   outlets = SURVEY_DESCENT_OUTLETS,
   landingSite = null,
+  dustColor = new Color(0xaaa49b),
 ) {
   const quality = descentFlowTiers[tier] ?? descentFlowTiers.mid;
   const gasCount = outlets.length * quality.strips;
@@ -30212,7 +30223,7 @@ function createDescentGas(
     uAfter: { value: 0 },
     uLength: { value: 0 },
     uSoilWeight: { value: (0.55 * 64) / quality.soil },
-    uDustColor: { value: new Color(0x9eacb8) },
+    uDustColor: { value: dustColor },
   };
   const material = new ShaderMaterial({
     uniforms,
@@ -31102,43 +31113,53 @@ function createSurface(scene2, tier2, bakedLight = null) {
   const skyUniforms = {
     elapsed: { value: SURFACE_AT },
     surfaceStart: { value: SURFACE_AT },
+    sunDirection: { value: lightOffset },
   };
   const sky = new Mesh(
-    new SphereGeometry(39e3, 32, 20),
+    new SphereGeometry(1, 32, 20),
     new ShaderMaterial({
       uniforms: skyUniforms,
       side: BackSide,
       depthWrite: false,
-      vertexShader: `varying vec3 skyDirection;void main(){skyDirection=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      vertexShader: `
+      varying vec3 skyDirection;
+      void main() {
+        skyDirection = position;
+        // Keep only the view rotation. Sky fragments stay at the far plane in every shot.
+        vec4 clip = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.);
+        gl_Position = clip.xyww;
+      }`,
       fragmentShader: `
       uniform float elapsed;uniform float surfaceStart;varying vec3 skyDirection;
+      uniform vec3 sunDirection;
       void main(){
         vec3 direction=normalize(skyDirection);
-        float h=max(0.,direction.y),az=atan(direction.x,-direction.z);
+        float h=max(0.,direction.y);
+        float az=dot(direction.xz,direction.xz)>1e-10 ? atan(direction.x,-direction.z) : 0.;
         float age=max(0.,elapsed-surfaceStart);
         float emergence=smoothstep(0.,10.,age);
         float airMass=1./sqrt(h*h+.025);
         vec3 beta=vec3(.12,.17,.235),transmittance=exp(-beta*airMass);
-        vec3 solar=normalize(vec3(-.46,.18,-.87));
+        vec3 solar=normalize(sunDirection);
         float mu=dot(direction,solar),g=.72;
         float mie=(1.-g*g)/pow(max(.08,1.+g*g-2.*g*mu),1.5);
         float rayleigh=.75*(1.+mu*mu);
         vec3 col=vec3(.014,.023,.042)*transmittance;
         col+=(1.-transmittance)*mix(vec3(.30,.205,.125),vec3(.09,.14,.20),smoothstep(.1,.8,h))*(.62+rayleigh*.13);
         col+=vec3(.22,.135,.065)*(1.-transmittance)*mie*.045;
-        float bend=.13+.035*sin(az*3.2+age*.037)+.018*sin(az*7.-age*.022);
+        float bend=.13+.035*sin(az*3.+age*.037)+.018*sin(az*7.-age*.022);
         float envelope=smoothstep(.015,.075,h)*(1.-smoothstep(.32,.58,h));
         float curtain=exp(-abs(h-bend)*12.);
         float folds=.62+.22*sin(az*22.+sin(az*5.+age*.045)*2.5)+.10*sin(az*49.-age*.03);
-        float mist=exp(-pow((h-.22)/.19,2.));
-        float shift=.5+.5*sin(az*1.8+age*.055);
+        float mist=exp(-pow(abs(h-.22)/.19,2.));
+        float shift=.5+.5*sin(az*2.+age*.055);
         vec3 gasTint=mix(vec3(.032,.092,.075),vec3(.077,.047,.088),shift);
         float rays=pow(.5+.5*sin(az*58.+sin(az*6.+age*.025)*1.8),4.);
         col+=gasTint*(curtain*(folds*.46+rays*.075)+mist*.145)*envelope*emergence;
         // Broad horizon strata remain separate from the aurora's luminous folds.
-        float layerBend=.048+.009*sin(az*1.7+age*.009)+.004*sin(az*4.1-age*.006);
-        float lowerGas=exp(-pow((h-layerBend)/.027,2.));
-        float upperGas=exp(-pow((h-layerBend-.075)/.048,2.));
+        float layerBend=.048+.009*sin(az*2.+age*.009)+.004*sin(az*4.-age*.006);
+        float lowerGas=exp(-pow(abs(h-layerBend)/.027,2.));
+        float upperGas=exp(-pow(abs(h-layerBend-.075)/.048,2.));
         float gasDepth=(lowerGas*.085+upperGas*.035)*(1.-smoothstep(.22,.38,h));
         float gasTransmission=exp(-gasDepth*airMass);
         vec3 gasLight=mix(vec3(.29,.205,.145),vec3(.14,.165,.18),smoothstep(.04,.16,h));
@@ -31149,12 +31170,19 @@ function createSurface(scene2, tier2, bakedLight = null) {
       }`,
     }),
   );
-  sky.position.set(850, -760, 1800);
+  sky.frustumCulled = false;
   group.add(sky);
   return {
     group,
     material,
     heightAt,
+    dustTint(x, z) {
+      // Use the basin's neutral dust with a local contribution from the sunlit terrain.
+      const index = axisCell(zs, z) * (segments + 1) + axisCell(xs, x);
+      const soil = new Color().fromBufferAttribute(geometry.attributes.color, index);
+      const light = geometry.attributes.basinSunlight.getX(index);
+      return new Color(0xaaa49b).lerp(soil, 0.18).multiplyScalar(0.88 + 0.12 * light);
+    },
     observerHeight: heightAt(850, 1800),
     update(seconds) {
       skyUniforms.elapsed.value = seconds;
@@ -31342,7 +31370,7 @@ function validDecision(d) {
 }
 function readCandidate(storage2) {
   try {
-    if (storage2 === void 0) storage2 = globalThis.sessionStorage;
+    if (storage2 === void 0) storage2 = (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage);
     const s = JSON.parse(storage2.getItem(CANDIDATE_KEY) || "null");
     if (
       s?.version !== 1 ||
@@ -31399,7 +31427,7 @@ function readCandidate(storage2) {
 }
 function saveCandidate(s, storage2) {
   try {
-    if (storage2 === void 0) storage2 = globalThis.sessionStorage;
+    if (storage2 === void 0) storage2 = (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage);
     storage2.setItem(CANDIDATE_KEY, JSON.stringify(s));
     return true;
   } catch {
@@ -32483,6 +32511,7 @@ function placeRecordsForScene() {
         };
       }
       function openExhibition() {
+        if (globalThis.BTKScenePreview?.active) return Promise.reject(new Error("Archive disabled in chapter view"));
         if (blocked)
           return Promise.reject(new Error("Installation storage is blocked by an older tab"));
         if (connection) return connection;
@@ -33398,6 +33427,7 @@ function writeExhibitionRecord(...args) {
   return placeRecordsForScene().writeExhibitionRecord(...args);
 }
 function createPlaceRecorder(...args) {
+  if (globalThis.BTKScenePreview?.active) return globalThis.BTKScenePreview.recorder;
   return placeRecordsForScene().createPlaceRecorder(...args);
 }
 function placeRenderTier(...args) {
@@ -33415,16 +33445,16 @@ function createRecordStatus(...args) {
 // works/candidate/model-manifest.js
 var CANDIDATE_MODEL_ASSETS = Object.freeze({
   "high": {
-    "file": "high-e041b060b0ca8c4a.json",
-    "bytes": 2551882,
+    "file": "high-10bde2e19950f5eb.json",
+    "bytes": 2551883,
   },
   "mid": {
-    "file": "mid-f705dca8a8a86697.json",
-    "bytes": 2118569,
+    "file": "mid-731ce149b61773b6.json",
+    "bytes": 2118570,
   },
   "low": {
-    "file": "low-a665570e44d6629e.json",
-    "bytes": 1629827,
+    "file": "low-6844dc69ad9aa249.json",
+    "bytes": 1629828,
   },
 });
 
@@ -33499,6 +33529,7 @@ function renderLandingLeg(leg, fold = 0) {
   const angle = Math.atan2(leg.shoulder[2], leg.shoulder[0]),
     cx = Math.cos(angle),
     cz = Math.sin(angle),
+    fork = LANDING_MECHANICS.forkOffset * leg.tangentSide,
     lower = leg.lowerExtension;
   fitLink(leg.upper, leg.a, leg.b);
   fitLink(leg.lowerCore, leg.b, leg.c);
@@ -33524,10 +33555,10 @@ function renderLandingLeg(leg, fold = 0) {
   fitLink(leg.middle, leg.braceB, leg.sleeveEnd);
   leg.braceA.copy(leg.a);
   leg.braceB.copy(leg.b);
-  leg.braceA.x -= cz * LANDING_MECHANICS.forkOffset;
-  leg.braceA.z += cx * LANDING_MECHANICS.forkOffset;
-  leg.braceB.x -= cz * LANDING_MECHANICS.forkOffset;
-  leg.braceB.z += cx * LANDING_MECHANICS.forkOffset;
+  leg.braceA.x -= cz * fork;
+  leg.braceA.z += cx * fork;
+  leg.braceB.x -= cz * fork;
+  leg.braceB.z += cx * fork;
   fitLink(leg.brace, leg.braceA, leg.braceB);
   leg.elbowJoint.position.copy(leg.b);
   leg.pad.quaternion.copy(leg.padRotation).slerp(leg.stowPadRotation, fold);
@@ -34666,77 +34697,55 @@ function markingBatch(parent, tier2 = "mid") {
 }
 function markSurveyor(parent, targets, tier2 = "mid") {
   const b = markingBatch(parent, tier2);
-  b.project("TR-Q1", targets, [-2.2, 4.79, 0], [-1, 0, 0], [0, 1, 0], 1.25, 0.28, true, 6e-3);
+  // Follow the forward ceramic facet, clear of the hatch jamb and visor.
+  function axes(normal) {
+    const right = new Vector3(0, 1, 0).cross(normal).normalize();
+    const up = normal.cross(right).normalize();
+    return [right.toArray(), up.toArray()];
+  }
+  const front = axes(new Vector3(-0.45, 0.54, -0.71));
+  b.project("TR-Q1", targets, [-3.117, 4.305, -2.509], ...front, 0.69, 0.19, true, 0.003);
   for (const side of [-1, 1]) {
-    b.project("TR-Q1", targets, [0, 4.18, 1.5], [0, 0, -side], [0, 1, 0], 0.7, 0.19, true, 6e-3);
+    // Keep both dark lines on one tile. Use light ink on the steel skirt below.
+    const [right, up] = axes(new Vector3(side * 0.73, 0.57, 0.374));
+    b.project("TR-Q1", targets, [side * 3.787, 4.341, 1.518], right, up, 0.52, 0.142, true, 0.003);
     b.project(
-      "TERRAFORMING_PROJECT",
-      targets,
-      [0, 4.03, 1.5],
-      [0, 0, -side],
-      [0, 1, 0],
-      0.7,
-      0.07,
-      true,
-      6e-3,
+      "TERRAFORMING_PROJECT", targets, [side * 3.844, 4.245, 1.548],
+      right, up, 0.52, 0.05, true, 0.003,
+    );
+    b.project(
+      "SUPPLY / SERVICE", targets, [side * 3.895, 3.96, 1.55],
+      right, [0, 1, 0], 0.46, 0.05, false, 0.003,
     );
   }
-  for (const side of [-1, 1])
-    b.project(
-      "SUPPLY / SERVICE",
-      targets,
-      [0, 3.88, 1.5],
-      [0, 0, -side],
-      [0, 1, 0],
-      0.6,
-      0.065,
-      true,
-      6e-3,
-    );
   return b.finish();
 }
 function markSurveyorEngine(parent, targets, tier2 = "mid") {
   const b = markingBatch(parent, tier2);
+  // Use one flat facet of the octagonal heat shield, above the bell.
   for (const side of [-1, 1])
-    b.project("I77", targets, [0, 0.69, 0], [side, 0, 0], [0, 1, 0], 0.58, 0.18, false, 4e-3);
+    b.project(
+      "I77", targets, [0.48, 1.04, 0],
+      [side, 0, 0], [0, 1, 0], 0.36, 0.112, false, 0.003,
+    );
   return b.finish();
 }
 function markRover(chassis, targets, tier2, width, length) {
   const b = markingBatch(chassis, tier2);
+  // Keep the stencil within the forward service cover and clear of the suspension pivot.
   for (const side of [-1, 1]) {
+    const right = [0, 0, -side];
+    const z = length * -0.13;
+    b.project("TR-R01", targets, [0, 0.049, z], right, [0, 1, 0], length * 0.094, 0.060, true, 0.002);
     b.project(
-      "TR-R01",
-      targets,
-      [0, 0.075, length * 0.12],
-      [0, 0, -side],
-      [0, 1, 0],
-      length * 0.3,
-      0.105,
-      true,
-      2e-3,
-    );
-    b.project(
-      "OBSERVE / SAMPLE",
-      targets,
-      [0, -0.045, length * 0.12],
-      [0, 0, -side],
-      [0, 1, 0],
-      length * 0.3,
-      0.048,
-      true,
-      2e-3,
+      "OBSERVE / SAMPLE", targets, [0, 0.003, z],
+      right, [0, 1, 0], length * 0.094, 0.024, true, 0.002,
     );
   }
+  // The aft bumper is fixed even when the solar array unfolds.
   b.project(
-    "NO STEP",
-    targets,
-    [0, 0.2, length * 0.3],
-    [1, 0, 0],
-    [0, 0, -1],
-    width * 0.32,
-    0.075,
-    true,
-    2e-3,
+    "NO STEP", targets, [0, -0.05, length * 0.51],
+    [1, 0, 0], [0, 0, -1], width * 0.24, 0.055, true, 0.002,
   );
   return b.finish();
 }
@@ -35111,7 +35120,7 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
     meshes = [];
   const rigSpec = kind === "rover" ? models[tier2].roverRig : null;
   const wheelRadius = rigSpec?.wheelRadius ?? 0.29;
-  const wheelWidth = rigSpec?.wheelWidth ?? 0.19;
+  const wheelWidth = rigSpec?.wheelWidth ?? 0.285;
   // New settlement vehicles share all geometry. Only the flown probe has a residue film.
   const cleanShellMaterials = new Map();
   const wheelRest = [];
@@ -35438,6 +35447,11 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
         rotation: wheels.get(id).rotation.x,
         offset: wheels.get(id).position.y - rest.y,
       })),
+    restoreWheelAngles(angles) {
+      if (!Array.isArray(angles)) return;
+      for (const [id, wheel] of wheels)
+        if (id < 100 && Number.isFinite(angles[id])) wheel.rotation.x = angles[id];
+    },
     spin(distance, heading = 0, reset = false) {
       const yaw =
         lastHeading === null || reset
@@ -35829,6 +35843,7 @@ function readVehicleArchive(storage2) {
   }
 }
 function createVehicleRecorder() {
+  if (globalThis.BTKScenePreview?.active) return globalThis.BTKScenePreview.recorder;
   let records,
     storage2,
     disabled = false,
@@ -35836,7 +35851,7 @@ function createVehicleRecorder() {
     pending = Promise.resolve();
   const low = performanceTier() === "low";
   try {
-    storage2 = sessionStorage;
+    storage2 = (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage);
     records = null;
   } catch {
     disabled = true;
@@ -35993,7 +36008,7 @@ var POST_PHASES = Object.freeze({
 var clamp6 = (x, a, b) => Math.max(a, Math.min(b, x));
 function readPostMission() {
   try {
-    const s = JSON.parse(sessionStorage.getItem(POST_KEY) || "null");
+    const s = JSON.parse((globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).getItem(POST_KEY) || "null");
     if (
       s?.phase === "arrival" &&
       Number.isFinite(s.elapsed) &&
@@ -36044,7 +36059,7 @@ function readPostMission() {
 }
 function savePostMission(state2) {
   try {
-    sessionStorage.setItem(POST_KEY, JSON.stringify(state2));
+    (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).setItem(POST_KEY, JSON.stringify(state2));
     return true;
   } catch {
     return false;
@@ -36071,8 +36086,7 @@ function beginPostMission(seed, ledger, environment2, geology, decision2 = null)
         settlementDecision: decision2,
       },
     };
-    savePostMission(state);
-    return state;
+    return savePostMission(state) ? state : null;
   }
 
   if (
@@ -36102,8 +36116,7 @@ function beginPostMission(seed, ledger, environment2, geology, decision2 = null)
     },
     outcome: null,
   };
-  savePostMission(state2);
-  return state2;
+  return savePostMission(state2) ? state2 : null;
 }
 
 // engine/core/planet-state.js
@@ -36116,7 +36129,7 @@ var defaults = {
 };
 function storage() {
   try {
-    return globalThis.sessionStorage;
+    return (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage);
   } catch {
     return null;
   }
@@ -36309,7 +36322,7 @@ function archiveCaptureProfile(source = {}) {
 function storageOrNull(candidate) {
   if (candidate) return candidate;
   try {
-    return typeof sessionStorage === "undefined" ? null : sessionStorage;
+    return typeof (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage) === "undefined" ? null : (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage);
   } catch {
     return null;
   }
@@ -36504,7 +36517,7 @@ var FieldArchive = class {
   setMission(body, data) {
     if (!["terra", "desert", "granite", "candidate"].includes(body)) return;
     this.data.missions[body] = archiveData(data);
-    this.persist();
+    return this.persist();
   }
   setTransmission(data) {
     this.data.transmission = archiveData(data);
@@ -54279,7 +54292,7 @@ function createCandidateAudio(onState = () => {}, { inspect = false } = {}) {
   const preference = (value) => {
     if (manualSound) return;
     try {
-      sessionStorage.setItem("ti_audio_muted", value);
+      (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).setItem("ti_audio_muted", value);
     } catch {}
   };
   function fadeOut() {
@@ -54383,7 +54396,7 @@ function installJourneyControls(audio2, button) {
   if (window.TIJourneyAudio?.manual) return window.TIJourneyAudio.bindButton(audio2, button);
   const chosen = () => {
     try {
-      return sessionStorage.getItem("ti_audio_muted");
+      return (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).getItem("ti_audio_muted");
     } catch {
       return null;
     }
@@ -54456,6 +54469,7 @@ var recorder;
 var recovery;
 var paused = false;
 var leaving = false;
+var failedChoice = null;
 var dpr = Math.min(devicePixelRatio, quality.dpr);
 var saveAt = 0;
 var manual = false;
@@ -54656,11 +54670,8 @@ var PAD_GLSL_NORMAL = `
       normal=normalize(normal+(viewMatrix*vec4(-padMark.x,0.,-padMark.y,0.)).xyz);`;
 var padImprint = null;
 var landing = { x: -1456, z: 3190 };
-var position = { ...start2, ...state.rover };
-if (!Number.isFinite(position.x) || !Number.isFinite(position.z)) {
-  position.x = start2.x;
-  position.z = start2.z;
-}
+if (!Number.isFinite(state.rover?.x) || !Number.isFinite(state.rover?.z)) delete state.rover;
+var position = state.rover ? { x: state.rover.x, z: state.rover.z } : { ...start2 };
 var navigation = createSurveyNavigation(landing);
 var roverMotion = createRoverMotion();
 var offset = new Vector3();
@@ -54710,8 +54721,6 @@ var initialCamera = new Vector3();
 var initialTarget = new Vector3();
 var bayCamera = new Vector3();
 var bayTarget = new Vector3();
-var edsCamera = new Vector3(),
-  edsTarget = new Vector3();
 var readout = document.getElementById("readout");
 var controls = document.getElementById("controls");
 const driveButton = document.getElementById("auto");
@@ -54769,7 +54778,8 @@ var audio = createCandidateAudio(
 );
 function message(title, detail) {
   if (state.completionRequested && entryPhases.has(state.phase)) {
-    detail += "\n하차 후 남은 지점을 자동 관측하고 복귀합니다.";
+    const remaining = CANDIDATE_STATIONS.length - state.observations.length;
+    detail += "\n하차 후 남은 " + remaining + "곳을 자동 관측하고 복귀합니다.";
   }
   const text = title + "\n" + detail;
   if (text === status) return;
@@ -54786,26 +54796,34 @@ function setManual(value) {
     keys.clear();
     touch = null;
   }
-  const mode = manual ? "MANUAL" : "AUTO";
-  if (driveButton.disabled === !enabled && driveButton.textContent === mode &&
-      driveButton.hasAttribute("aria-label")) return;
+  const mode = manual ? "manual" : "auto";
+  if (driveButton.disabled === !enabled && driveButton.dataset.driveState === mode &&
+      driveButton.hasAttribute("aria-disabled")) return;
   driveButton.disabled = !enabled;
-  driveButton.textContent = mode;
-  driveButton.setAttribute("aria-pressed", String(!manual));
+  driveButton.dataset.driveState = mode;
+  driveButton.setAttribute("aria-disabled", String(!enabled));
+  driveButton.setAttribute("aria-pressed", String(manual));
   driveButton.setAttribute(
     "aria-label",
     !enabled ? "수동 주행 불가" : manual ? "수동 주행 중 · 자동 탐사로 전환" : "자동 탐사 중 · 수동 주행으로 전환",
   );
 }
-function persist() {
-  state.rover = { x: position.x, z: position.z };
-  saveCandidate(state);
-  archive.persist();
+function roverCheckpoint() {
+  return {
+    x: position.x, z: position.z,
+    heading: Math.atan2(forward.x, forward.z),
+    speed: roverMotion.speed, travel, manual,
+    station: observingStation?.id, hold,
+    wheelAngles: rover?.wheelSnapshot().map((w) => w.rotation),
+  };
 }
-async function go(selected = false) {
-  if (leaving) return;
-  leaving = true;
-  await Promise.allSettled([...captureJobs, vehicleRecorder.flush()]);
+function persist() {
+  if (leaving || state.phase === "complete") return;
+  state.rover = roverCheckpoint();
+  // Never checkpoint an observation ahead of the records it refers to.
+  if (archive.persist()) saveCandidate(state);
+}
+function commitDecision(selected) {
   const policy = selected
     ? {
         ...settlementDecision(state.observations),
@@ -54813,32 +54831,65 @@ async function go(selected = false) {
         basis: surveyEvidence,
       }
     : null;
-  if (selected)
-    beginPostMission(
-      state.seed,
-      state.ledger,
-      { ...baseline("candidate"), energy: state.environment?.energy ?? 1 },
-      state.geology,
-      policy,
-    );
-  archive.setMission("candidate", {
-    status: selected ? "limited-settlement" : "candidate-survey-complete",
-    decision: policy,
-    observations: [...state.observations],
-  });
-  state.settlementAttempt = selected;
-  state.phase = "complete";
-  persist();
+  const completeState = { ...state, rover: roverCheckpoint(), settlementAttempt: selected, phase: "complete" };
+  const priorMission = archive.data.missions.candidate;
+  // The candidate checkpoint is the final write. Roll back earlier writes if any step fails.
+  const undo = [];
+  function write(storage, key, save) {
+    const previous = storage.getItem(key);
+    if (!save()) throw Error("Could not save " + key);
+    undo.push(() => previous === null ? storage.removeItem(key) : storage.setItem(key, previous));
+  }
+  try {
+    archive.storage ??= storageOrNull();
+    if (!archive.storage) return false;
+    write(archive.storage, archive.key, () => archive.setMission("candidate", {
+      status: selected ? "limited-settlement" : "candidate-survey-complete",
+      decision: policy,
+      observations: [...state.observations],
+    }));
+    if (selected) {
+      write((globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage), POST_KEY, () => beginPostMission(
+        state.seed,
+        state.ledger,
+        { ...baseline("candidate"), energy: state.environment?.energy ?? 1 },
+        state.geology,
+        policy,
+      ));
+    }
+    write((globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage), CANDIDATE_KEY, () => saveCandidate(completeState));
+    Object.assign(state, completeState);
+    return true;
+  } catch {
+    if (priorMission === undefined) delete archive.data.missions.candidate;
+    else archive.data.missions.candidate = priorMission;
+    for (const revert of undo.reverse()) {
+      try { revert(); } catch { /* The browser may have disabled storage. */ }
+    }
+    return false;
+  }
+}
+async function go(selected = false) {
+  if (leaving || state.phase !== "decision" || window.BTKScenePreview?.active) return;
+  leaving = true;
+  await Promise.allSettled([...captureJobs, vehicleRecorder.flush()]);
+  if (!commitDecision(selected)) {
+    leaving = false;
+    failedChoice = selected;
+    showCandidateReview();
+    return;
+  }
+  failedChoice = null;
   audio.pause();
+  updateDecision();
   if (!selected) {
-    updateDecision();
     leaving = false;
     return;
   }
   const url = new URL("migration.html", location.href);
   for (const k of ["quality", "recordQuality", "recordMetrics", "full", "terminal"])
     if (params.has(k)) url.searchParams.set(k, params.get(k));
-  location.assign(url.href);
+  (globalThis.BTKScenePreview?.active ? globalThis.BTKScenePreview.exit() : location.assign(url.href));
 }
 function image(profile, station) {
   const canvas = copyFrame(renderer.domElement, tier === "low" ? 360 : 640, 720);
@@ -54905,7 +54956,46 @@ function observe(s) {
   });
   persist();
 }
-function setPhase(phase) {
+// A quintic smootherstep peaks at 1.875 times its mean angular speed.
+function turnDuration() {
+  return Math.max(3, 1.875 * Math.abs(state.alignHeading ?? Math.PI) / ROVER_GUIDANCE.turnRate);
+}
+function alignmentAngle() {
+  return (state.alignHeading ?? Math.PI) * (1 - MathUtils.smootherstep(state.phaseTime, 0, turnDuration()));
+}
+function restoreRover() {
+  const saved = state.rover ?? {};
+  let heading = Number.isFinite(saved.heading) ? saved.heading : state.phase === "egress" ? Math.PI : 0;
+  if (state.phase === "align") {
+    if (!Number.isFinite(state.alignHeading)) state.alignHeading = Math.PI;
+    if (!Number.isFinite(saved.heading)) {
+      // Old saves had a fixed three-second turn. Keep the same point in the turn or dust cycle.
+      const t = state.phaseTime;
+      state.phaseTime = t < 3 ? t * turnDuration() / 3 : turnDuration() + Math.max(0, t - 3.9);
+    }
+    heading = alignmentAngle();
+    updateDustShield(state.phaseTime - turnDuration());
+  }
+  forward.set(Math.sin(heading), 0, Math.cos(heading));
+  travel = Number.isFinite(saved.travel) ? saved.travel : 0;
+  rover.restoreWheelAngles(saved.wheelAngles);
+  roverMotion.reset(saved.speed);
+  manual = state.phase === "survey" && saved.manual === true && !galleryPlayback;
+  if (surveyPhases.has(state.phase) && Number.isFinite(saved.hold) && saved.hold > 0) {
+    const station = CANDIDATE_STATIONS.find((s) => s.id === saved.station);
+    if (station && !state.observations.includes(station.id) &&
+        Math.hypot(station.x - position.x, station.z - position.z) <= station.radius) {
+      observingStation = station;
+      hold = Math.min(4, saved.hold);
+    }
+  }
+}
+function updateDustShield(t) {
+  const active = t >= 0 && t < 4.2;
+  EDS_P4.active.value = active ? 1 : 0;
+  EDS_P4.front.value = active ? -0.1 + 1.4 * MathUtils.smootherstep(t, 0.3, 2.5) : -1;
+}
+function setPhase(phase, elapsed = 0) {
   if (phase === "survey") {
     // An automatic finish changes the route, not the mast deployment clock.
     state.mastStartAt = state.seconds;
@@ -54918,7 +55008,7 @@ function setPhase(phase) {
   if (phase === "return") setManual(false);
   state.phaseTime = 0;
   if (phase === "align") state.alignHeading = Math.atan2(forward.x, forward.z);
-  hold = 0;
+  hold = elapsed;
   persist();
 }
 function complete() {
@@ -54926,14 +55016,14 @@ function complete() {
     // A request during touchdown must survive a page reload or a trip to the guide.
     state.completionRequested = true;
     persist();
+    message("자동 관측 예약", "로버가 지면에 내려설 때까지 기다려 주세요.");
     return true;
   }
   if (state.phase !== "survey") return false;
   const next = captureMissing();
   // Keep an observation in progress if the automatic route starts at that station.
   const elapsed = next && next === observingStation ? hold : 0;
-  setPhase("return");
-  hold = elapsed;
+  setPhase("return", elapsed);
   reportObservation(next);
   return true;
 }
@@ -55000,17 +55090,18 @@ function reportObservation(next) {
   const count = state.observations.length;
   const remaining = CANDIDATE_STATIONS.length - count;
   const progress = count + "/" + CANDIDATE_STATIONS.length;
-  const route = state.phase !== "return" ? "" : remaining > 0
-    ? "\n남은 " + remaining + "곳을 자동으로 관측한 뒤 탐사선으로 복귀합니다."
-    : "\n관측을 마치고 탐사선으로 복귀합니다.";
+  const automatic = state.phase === "return" && remaining > 0;
+  const title = !remaining ? "관측 완료 · 탐사선 복귀 중"
+    : automatic ? "남은 " + remaining + "곳 자동 관측 중"
+    : (manual ? "수동 탐사" : "자동 관측 중") + " · " + progress;
   if (lastConfirmed && state.seconds < lastConfirmed.until) {
     const { station, slope } = lastConfirmed;
-    message("관측 기록 · " + progress, station.ko + " · 경사 " + slope.toFixed(1) + "°" + route);
+    message(title, station.ko + " 관측 완료 · 경사 " + slope.toFixed(1) + "°");
   } else if (next && remaining > 0) {
-    const action = manual ? "수동 탐사" : "자동 관측 중";
-    message(action + " · " + progress, (manual && observingStation ? observingStation : next).ko + route);
+    const current = manual && observingStation ? observingStation : next;
+    message(title, current.ko + (automatic ? " · 관측을 마치면 탐사선으로 복귀합니다." : ""));
   } else {
-    message("탐사선으로 복귀 중 · " + progress, "관측 영상과 지표 분석 자료를 싣고 돌아갑니다.");
+    message(title, "관측 영상과 지표 분석 자료를 싣고 돌아갑니다.");
   }
 }
 function showCandidateReview() {
@@ -55020,7 +55111,7 @@ function showCandidateReview() {
       ? state.settlementAttempt
         ? "첫 정착을 시도할 곳 · 행성 4"
         : "후보지 조사 기록"
-      : "네 번째 행성에서 첫 정착을 시도할까요?";
+      : "전송 완료 · 행성 4에서 첫 정착을 시도할까요?";
   const list = document.createElement("dl");
   list.className = "survey-comparison";
   const add = (name, text) => {
@@ -55096,11 +55187,29 @@ function showCandidateReview() {
         : "지표 관측 기록 없음",
   );
   const note = document.createElement("p");
-  note.textContent = state.settlementAttempt === false
-    ? "이번 여정의 관측 자료를 탐사 기록실에 저장했습니다."
+  const hasRecords = state.observations.every((id) =>
+    archive.data.records.some((record) => record.id === id),
+  );
+  note.textContent = state.phase === "complete" && state.settlementAttempt === false
+    ? hasRecords
+      ? "이번 여정의 관측 자료를 탐사 기록실에 저장했습니다."
+      : "후보지 조사를 마쳤습니다. 탐사 기록실에서 남아 있는 자료를 확인할 수 있습니다."
     : "동쪽 지층은 보존하고 저지대에 거주 모듈을 설치합니다. 무인 기체가 전력 공급과 기밀, 환기 상태를 점검합니다. 물 회수 설비까지 안정적으로 가동되면 첫 정착 대원이 착륙합니다.";
   decisionCopy.replaceChildren(heading, list, note);
+  if (window.BTKScenePreview?.active) {
+    heading.textContent = "행성 4 · 후보지 조사";
+    note.textContent = "‘장면만 보기’에서 관측한 내용은 본편 탐사 기록에 남지 않습니다.";
+    const link = document.createElement("a");
+    link.href = window.BTKScenePreview.returnURL;
+    link.textContent = "가이드로 돌아가기";
+    decisionCopy.append(link);
+    return;
+  }
   if (state.phase === "complete") {
+    const records = document.createElement("a");
+    records.href = "field-archive.html?from=planet-04.html#coordinate-records";
+    records.textContent = "이번 탐사 기록 보기";
+    decisionCopy.append(records);
     const post = state.settlementAttempt !== false ? readPostMission() : null;
     const resume = !!post && post.seed === state.seed;
     const link = document.createElement("a");
@@ -55118,6 +55227,13 @@ function showCandidateReview() {
   finish.textContent = "기록만 남기고 종료";
   finish.addEventListener("click", () => go(false));
   decisionCopy.append(choose, finish);
+  if (failedChoice !== null) {
+    note.setAttribute("role", "alert");
+    note.textContent = "저장하지 못했습니다. 현재 기록을 유지한 채 다시 시도할 수 있습니다.";
+    const retry = failedChoice ? choose : finish;
+    retry.textContent = failedChoice ? "정착 결정 저장 재시도" : "기록 저장 재시도";
+    retry.focus();
+  }
 }
 
 function updateDecision() {
@@ -55140,12 +55256,12 @@ function updateDecision() {
       const p = document.createElement("p");
       p.textContent =
         view === "site"
-          ? "이주선 함대 수신 확인\n이 분지에서 물과 대기 원료, 작물 양분을 얻을 단서를 찾았습니다."
+          ? "전송 완료 · 이주선 함대 수신 확인\n이 분지에서 물과 대기 원료, 작물 양분을 얻을 단서를 찾았습니다."
           : "정착을 시도하더라도 동쪽 지층은 그대로 남겨 둡니다.";
       decisionCopy.replaceChildren(p);
     }
   }
-  if (galleryPlayback && view === "review" && state.phaseTime >= 27) go(true);
+  if (galleryPlayback && failedChoice === null && view === "review" && state.phaseTime >= 27) go(true);
 }
 function update(dt, draw = true) {
   observingStation = null;
@@ -55233,22 +55349,13 @@ function update(dt, draw = true) {
       "\uCD9C\uC785\uAD6C \uC815\uB82C",
       "\uACBD\uC0AC\uB85C \uC911\uC2EC\uC120 \uC815\uB82C \xB7 \uC800\uC18D \uC9C4\uC785 \uC900\uBE44",
     );
-    const angle =
-      (state.alignHeading ?? Math.PI) * (1 - MathUtils.smootherstep(state.phaseTime, 0, 3));
+    const angle = alignmentAngle();
     forward.set(Math.sin(angle), 0, Math.cos(angle));
-    if (state.phaseTime >= 3) {
-      forward.set(0, 0, 1);
-      // M5: the dust shield runs once at the ramp foot, before the rover drives up.
-      const t = state.phaseTime;
-      EDS_P4.active.value = 1;
-      EDS_P4.front.value = -0.1 + 1.4 * MathUtils.smootherstep(t, 4.2, 6.4);
-      message("먼지 차폐 전극 작동", "센서창 · 방열 루버의 먼지 제거 · 경사로 진입 전");
-      if (t >= 7.2) {
-        EDS_P4.active.value = 0;
-        EDS_P4.front.value = -1;
-        setPhase("dock");
-      }
-    }
+    // Keep the shield timing relative to the end of the turn.
+    const t = state.phaseTime - turnDuration();
+    updateDustShield(t);
+    if (t >= 0) message("먼지 차폐 전극 작동", "경사로에 오르기 전 센서창과 방열 루버의 먼지를 제거합니다.");
+    if (t >= 4.2) setPhase("dock");
   } else if (state.phase === "dock") {
     message(
       "로버 격납실 진입",
@@ -55387,21 +55494,22 @@ function render(dt = 0, vehicleStateReady = false) {
     offset.lerp(departureCamera, turn).setLength(MathUtils.lerp(startRange, endRange, rise)).add(target);
   }
 
+  let shieldShot = false;
   if (state.phase === "align") {
-    // M5: hold on the sensor nose and the sky-facing louvres while the shield runs.
-    const w =
-      MathUtils.smootherstep(state.phaseTime, 3, 4.1) *
-      (1 - MathUtils.smootherstep(state.phaseTime, 6.5, 7.2));
+    // Orbit on one side of the rover. Hold a clear view of the sensor glass and radiators
+    // through the full sweep, with the same pose after a reload or a dropped frame.
+    const t = state.phaseTime - turnDuration();
+    const w = MathUtils.smoothstep(t, -1.4, 0.3) * (1 - MathUtils.smoothstep(t, 2.5, 4.2));
     if (w > 0) {
-      const g = surface.heightAt(position.x, position.z);
-      edsCamera.set(
-        position.x + forward.x * 3.4 - forward.z * 2.2,
-        g + 2.0,
-        position.z + forward.z * 3.4 + forward.x * 2.2,
+      shieldShot = true;
+      const yaw = MathUtils.lerp(Math.atan2(9, -18), Math.atan2(3.4, 2.85), w);
+      const range = MathUtils.lerp(Math.hypot(9, 18), Math.hypot(3.4, 2.85), w);
+      target.set(position.x, roverGround + MathUtils.lerp(2.5, 0.8, w), position.z + 0.55 + 4.45 * (1 - w) ** 3);
+      offset.set(
+        target.x + range * Math.sin(yaw),
+        roverGround + MathUtils.lerp(4.8, 3.2, w),
+        target.z + range * Math.cos(yaw),
       );
-      edsTarget.set(position.x + forward.x * 0.45, g + 0.3, position.z + forward.z * 0.45);
-      offset.lerp(edsCamera, w);
-      target.lerp(edsTarget, w);
     }
   }
   if (state.phase === "egress" || state.phase === "dock") {
@@ -55429,7 +55537,7 @@ function render(dt = 0, vehicleStateReady = false) {
   }
   const first = initialCamera,
     look = initialTarget;
-  if (ridgeDecision) {
+  if (ridgeDecision || shieldShot) {
     // Do not apply the rover follow damping to this timed camera movement.
     camera.position.copy(offset);
     cameraTarget.copy(target);
@@ -55448,7 +55556,7 @@ function render(dt = 0, vehicleStateReady = false) {
   );
   camera.lookAt(cameraTarget);
   const surveyLens = innerWidth < 700 ? 54 : 46;
-  // The distant sky dome must enclose the entire decision frame, including its centre.
+  // Keep the original near and far planes for the terrain and vehicles.
   const near = ridgeDecision ? eastRidgeCamera.near : 0.1;
   const far = ridgeDecision ? eastRidgeCamera.far : 30000;
   if (camera.fov !== surveyLens || camera.near !== near || camera.far !== far) {
@@ -55796,8 +55904,11 @@ try {
   lander.group.position.set(lander.site.x, lander.site.y, lander.site.z);
   scene.add(rover.group, lander.group);
   uplink = createUplink(lander.group);
-  descentGas = createDescentGas(scene, lander.group, surface.heightAt, tier);
-  forward.set(0, 0, 1);
+  descentGas = createDescentGas(
+    scene, lander.group, surface.heightAt, tier, SURVEY_DESCENT_OUTLETS, null,
+    surface.dustTint(landing.x, landing.z),
+  );
+  restoreRover();
   applyVehicleState();
   placeRover(0, true);
 
@@ -55817,9 +55928,9 @@ try {
   );
   await recorder.captureBefore();
   try {
-    sessionStorage.setItem("terra-incognita:last-planet", "planet-04.html");
+    (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).setItem("terra-incognita:last-planet", "planet-04.html");
     const t = readTransfer();
-    if (t?.target === "candidate") sessionStorage.removeItem(TRANSFER_KEY);
+    if (t?.target === "candidate") (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).removeItem(TRANSFER_KEY);
   } catch {}
   recovery = installContextRecovery(renderer, pause);
   installCinemaFrame((w, h) => {

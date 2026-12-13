@@ -2,7 +2,8 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
-    <script src="../venue.js"></script><script src="../site-ui.js" defer></script>
+    <script src="../venue.js"></script>
+    <script src="../hull-light.js?v=11"></script><script src="../site-ui.js?v=965dfcef7474dec8" defer></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#000000" />
     <meta
@@ -479,9 +480,9 @@ body[data-return-base] .topbar {
     ></aside>
     <p id="hint"
       ><span class="control-help"
-        >Mouse (좌우 드래그·누르기: 회전력 / 상하 드래그: 높이 / 휠: 거리)</span
+        >Mouse (바깥층 위에서 좌우로 밀어 회전 / 위아래로 밀어 높이 조절 / 휠로 거리 조절)</span
       ><span class="control-help"
-        >Touch (한 손가락 드래그: 회전력·높이 / 두 손가락 간격: 거리 / 돌리기: 회전력)</span
+        >Touch (바깥층 위에서 밀어 회전·높이 조절 / 두 손가락으로 거리 조절·회전)</span
       ></p
     >
     <div id="contact" aria-hidden="true"></div>
@@ -1880,7 +1881,6 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
               );
           };
           const dark = new MeshStandardMaterial({
-            color: 0x46474a,
             roughness: 0.78,
             metalness: 0.12,
           });
@@ -2006,8 +2006,15 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
                 b = rings[r - 1][j];
               const c = rings[r][i],
                 d = rings[r][j];
-              shell.push(...a, ...c, ...b, ...b, ...c, ...d);
-              faceUV.push(0, 0, 0, 1, 1, 0, 1, 0, 0, 1, 1, 1);
+              // Reflect the panel diagonal as well as its outline. The UV seam on a
+              // tapered panel then has the same width on both sides of the centreline.
+              if (i < outline.length / 2) {
+                shell.push(...a, ...c, ...b, ...b, ...c, ...d);
+                faceUV.push(0, 0, 0, 1, 1, 0, 1, 0, 0, 1, 1, 1);
+              } else {
+                shell.push(...a, ...c, ...d, ...a, ...d, ...b);
+                faceUV.push(0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0);
+              }
               const tone = coatTone(r, i);
               for (let k = 0; k < 6; k++) coat.push(tone, tone, tone * 0.985);
             }
@@ -2045,11 +2052,24 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
               a,
             );
 
-          // The folded ramp closes the bay at the front, both leaves nested.
-          add(new BoxGeometry(3.14, 2.74, 0.16), dark, 0, 3.41, -3.69);
+          // Recess the bay frame into the nose, with its lip under the folded ramp.
+          add(new BoxGeometry(3.34, 2.78, 1.25), dark, 0, 3.41, -3.025);
+          const slope = outline[0][1] * (sections[6][1] - sections[5][1]) / (sections[6][0] - sections[5][0]);
+          const rake = (outline[1][1] - outline[0][1]) / outline[1][0];
+          const pitch = Math.atan(slope), yaw = Math.atan(rake * Math.cos(pitch));
+          const glassZ = outline[0][1] * sections[5][1] + slope * (5.01 - sections[5][0]) + rake * 0.82;
+          const ramp = new BoxGeometry(3.14, 2.74, 0.16);
+          const { normal: faceNormal, uv: rampUV } = ramp.attributes;
+          // Only the outward (-Z) face carries ink. Other dark surfaces sample bare paint.
+          for (let i = 0; i < rampUV.count; i++) {
+            if (faceNormal.getZ(i) > -0.99) rampUV.setXY(i, 0, 0);
+          }
+          ramp.setAttribute("rampUV", rampUV);
+          add(ramp, dark, 0, 3.41, -3.69);
           for (const side of [-1, 1]) {
             add(new BoxGeometry(0.15, 2.68, 0.21), metal, side * 1.43, 3.41, -3.71);
-            add(new BoxGeometry(1.15, 0.38, 0.11), glass, side * 1.03, 4.92, -2.62, 0, side * 0.28);
+            // Seat the service panels flush on the two sloping facets above the header.
+            add(new BoxGeometry(1.15, 0.25, 0.08), glass, side * 0.82, 5.01, glassZ, pitch, -side * yaw);
           }
           add(new BoxGeometry(3.06, 0.15, 0.2), metal, 0, 2.04, -3.78);
           add(new BoxGeometry(3.86, 0.22, 0.3), metal, 0, 4.86, -3.66);
@@ -2060,7 +2080,8 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
             const c = Math.cos(angle),
               s = Math.sin(angle);
             const at = (radius, y) => [c * radius, y, s * radius];
-            rod(at(3.42, 2.24), at(4.72, 2.62), 0.2, ceramic, 10);
+            // The forward pair meets a narrower part of the pressure hull.
+            rod(at(s < 0 ? 3.24 : 3.42, 2.24), at(4.72, 2.62), 0.2, ceramic, 10);
             rod(at(4.72, 2.62), at(4.94, 3.72), 0.12, metal, 10);
             rod(at(4.6, 2.4), at(4.86, 3.38), 0.065, metal, 6);
             rod(at(4.9, 3.66), at(5.08, 3.66), 0.62, metal, 12);
@@ -2168,11 +2189,13 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
               n = new Float32Array(count * 3);
             const colors = m === white ? new Float32Array(count * 3).fill(1) : null;
             const uv = m === white ? new Float32Array(count * 2).fill(0.5) : null;
+            const panelUV = m === dark ? new Float32Array(count * 2) : null;
             let at = 0;
             for (const g of list) {
               p.set(g.attributes.position.array, at);
               n.set(g.attributes.normal.array, at);
               if (colors && g.attributes.color) colors.set(g.attributes.color.array, at);
+              if (g.attributes.rampUV) panelUV.set(g.attributes.rampUV.array, (at * 2) / 3);
               if (uv && g.attributes.surveyFaceUV)
                 uv.set(g.attributes.surveyFaceUV.array, (at * 2) / 3);
               at += g.attributes.position.array.length;
@@ -2183,6 +2206,7 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
             g.setAttribute("normal", new BufferAttribute(n, 3));
             if (colors) g.setAttribute("color", new BufferAttribute(colors, 3));
             if (uv) g.setAttribute("surveyFaceUV", new BufferAttribute(uv, 2));
+            if (panelUV) g.setAttribute("uv", new BufferAttribute(panelUV, 2));
             g.scale(hullScale, hullScale, hullScale);
             g.translate(0, hullOffsetY, 0);
             g.computeBoundingSphere();
@@ -2190,21 +2214,18 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
           }
           const canvas = document.createElement("canvas");
           canvas.width = 256;
-          canvas.height = 64;
+          canvas.height = 224;
           const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#46474a";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
           ctx.fillStyle = "#b7c1c4";
-          ctx.font = "500 34px sans-serif";
-          ctx.fillText("TR-Q1", 12, 44);
-          const texture = new Texture(canvas);
-          texture.needsUpdate = true;
-          texture.colorSpace = SRGBColorSpace;
-          const label = new Mesh(
-            new PlaneGeometry(0.82, 0.2),
-            new MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }),
-          );
-          label.position.set(0, 0.68, -2.067);
-          label.rotation.y = Math.PI;
-          root.add(label);
+          ctx.font = "600 12px Arial, sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("TR-Q1", 128, 64);
+          dark.map = new Texture(canvas);
+          dark.map.colorSpace = SRGBColorSpace;
+          dark.map.needsUpdate = true;
           return root;
         }
         return {
@@ -3580,11 +3601,12 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
           ship = T.createVessel();
           vessel.add(ship);
           scene.add(vessel);
-          scene.add(new T.HemisphereLight(0xa5b9c7, 0x020307, 0.55));
+          scene.add(new T.HemisphereLight(0xa5b9c7, 0x020307, 0.05));
           const key = new T.DirectionalLight(0xe4e0ce, 2.5);
           key.position.copy(uniforms.uKeyDirection.value).multiplyScalar(12);
           scene.add(key);
-          const rim = new T.DirectionalLight(0x627e92, 0.55);
+          window.TRHullLight(renderer, ship, key);
+          const rim = new T.DirectionalLight(0x627e92, 0.065);
           rim.position.set(5, -2, -8);
           scene.add(rim);
           state.ready = true;

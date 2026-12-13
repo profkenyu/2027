@@ -1,0 +1,153 @@
+/* The instrument face is 30px tall, with a 44px interactive area. */
+:root {
+  --mode-width: 120px;
+  --mode-gap: 10px;
+  --mode-edge: max(24px, env(safe-area-inset-right, 0px));
+  --mode-size: 11px;
+  --mode-accent: #91f0dc;
+}
+button.ti-mode-switch {
+  position: fixed;
+  z-index: 34;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  width: var(--mode-width);
+  height: 44px;
+  padding: 0;
+  margin: 0;
+  box-sizing: border-box;
+  border: none;
+  border-radius: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  isolation: isolate;
+  color: #b5bdc1;
+  font: 700 var(--mode-size)/1 "Space Mono", ui-monospace, Menlo, monospace;
+  letter-spacing: .02em;
+  white-space: nowrap;
+  text-decoration: none;
+  text-transform: uppercase;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.ti-mode-switch::before, .ti-mode-switch::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+.ti-mode-switch::before {
+  inset: 7px 0;
+  background: rgba(3, 7, 9, .82);
+  border: 1px solid rgba(204, 221, 226, .32);
+}
+.ti-mode-switch::after {
+  inset: 15px auto 15px 50%;
+  width: 1px;
+  background: rgba(204, 221, 226, .38);
+}
+.ti-mode-switch .mode {
+  display: grid;
+  position: relative;
+  place-items: center;
+  height: 100%;
+  pointer-events: none;
+  transition: color 140ms ease;
+}
+.ti-mode-switch:is([data-drive-state="auto"],[data-green-current="green"]) .mode:first-child,
+.ti-mode-switch:is([data-drive-state="manual"],[data-green-current="raw"]) .mode:last-child {
+  color: var(--mode-accent);
+  --bracket: 1;
+}
+.ti-mode-switch .mode::before {
+  content: "";
+  position: absolute;
+  inset: 11px 4px;
+  --ink: linear-gradient(var(--mode-accent), var(--mode-accent));
+  background:
+    var(--ink) left top, var(--ink) left top,
+    var(--ink) right top, var(--ink) right top,
+    var(--ink) left bottom, var(--ink) left bottom,
+    var(--ink) right bottom, var(--ink) right bottom;
+  background-size: 5px 1px, 1px 5px;
+  background-repeat: no-repeat;
+  opacity: var(--bracket, 0);
+  transition: opacity 140ms ease;
+}
+.ti-mode-switch:focus-visible { outline: 1px solid var(--mode-accent); outline-offset: -1px; }
+.ti-mode-switch:disabled { opacity: .46; cursor: default; }
+@media (hover: hover) {
+  .ti-mode-switch:enabled:hover::before { border-color: rgba(204, 221, 226, .66); }
+  .ti-mode-switch:enabled:hover { color: #eef3f4; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ti-mode-switch .mode, .ti-mode-switch .mode::before { transition: none; }
+}
+@media (forced-colors: active) {
+  .ti-mode-switch .mode::before { background: none; border: 1px solid Highlight; }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  :root { --mode-edge: max(14px, env(safe-area-inset-right, 0px)); --mode-gap: 8px; }
+}
+@media (max-width: 440px) {
+  :root { --mode-width: 110px; --mode-size: 10px; }
+}
+@media (max-width: 270px) {
+  :root { --mode-width: 100px; --mode-size: 9px; --mode-gap: 4px; }
+}
+
+/* Planets 01–03 share two controls above the lower mask. */
+#ti-drive-mode, #ti-green { bottom: calc(var(--frame-bottom) + 14px); }
+#ti-green { right: var(--mode-edge); }
+#ti-drive-mode { right: calc(var(--mode-edge) + var(--mode-width) + var(--mode-gap)); }
+body:not(.ti-prologue-released):not(.embed) :is(#ti-green, #ti-drive-mode) {
+  opacity: 0;
+  pointer-events: none;
+}
+body.ti-mobile :is(#ti-green, #ti-drive-mode) { bottom: calc(var(--frame-bottom) + 10px); }
+@media (max-width: 760px) {
+  body:not(.ti-mobile).ti-explorer #fh-keys {
+    bottom: calc(var(--frame-bottom) + 64px);
+    max-width: calc(100vw - 32px);
+  }
+}
+@media (orientation: landscape) and (max-height: 440px) {
+  body.ti-mobile #ti-mobile-drive {
+    width: calc(var(--viewport-width) - max(14px, var(--safe-left)) - var(--mode-edge) - 2 * var(--mode-width) - var(--mode-gap) - 12px);
+  }
+}
+
+/* Planet 04 only has drive control. Its availability follows the survey. */
+#auto.ti-mode-switch {
+  z-index: 5;
+  right: calc(var(--cinema-right, 0px) + var(--mode-edge));
+  bottom: calc(var(--cinema-bottom, 0px) + var(--cinema-matte, 64px) + 8px);
+}
+#auto.ti-mode-switch:disabled { display: none; }
+@media (max-width: 560px) {
+  body #controls {
+    max-width: calc(100vw - 22px - var(--mode-edge) - var(--mode-width) - 16px);
+  }
+}
+@media (max-width: 390px) and (orientation: portrait) {
+  body #controls {
+    bottom: calc(var(--cinema-bottom, 0px) + var(--cinema-matte, 64px) + 56px);
+    max-width: calc(100vw - 44px);
+  }
+}
+@media (max-width: 560px) and (max-height: 680px) {
+  body #journey-links { bottom: max(3px, env(safe-area-inset-bottom)); }
+}
+@media (orientation: landscape) and (max-height: 440px) and (max-width: 540px) {
+  body.ti-mobile #ti-mobile-drive {
+    left: max(14px, var(--safe-left));
+    width: calc(var(--viewport-width) - max(14px, var(--safe-left)) - var(--mode-edge));
+    bottom: calc(var(--frame-bottom) + 60px);
+    transform: none;
+  }
+  body.ti-mobile #ti-mobile-drive button { min-height: 44px; font-size: 9px; padding: 4px; }
+}

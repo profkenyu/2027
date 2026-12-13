@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <script defer src="assets/runtime/journey-audio-bc447fcf5a546d8d.js"></script>
-    <script src="venue.js"></script><script src="site-ui.js" defer></script>
+    <script src="venue.js?v=ddb06b171a840a88"></script><script src="site-ui.js?v=965dfcef7474dec8" defer></script>
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0, viewport-fit=cover"
@@ -175,12 +175,12 @@
         position: fixed;
         z-index: 34;
         right: 20px;
-        top: calc(var(--frame-top) + 243px);
+        top: calc(var(--frame-top) + 22px);
         bottom: auto;
         display: grid;
         width: 208px;
         height: var(--utility-button-height);
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(3, minmax(0, 1fr));
         transition: opacity 1.2s ease;
       }
       #ti-rover-tools > button,
@@ -334,94 +334,6 @@
       #ti-light[data-light-state="off"] {
         color: #4f545b;
       }
-      #ti-green,
-      #ti-drive-mode {
-        position: fixed;
-        z-index: 34;
-        bottom: calc(var(--frame-bottom) + 24px);
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        width: 112px;
-        height: 44px;
-        min-height: 44px;
-        padding: 2px;
-        overflow: hidden;
-        border: 1px solid rgba(217, 221, 226, 0.5);
-        border-radius: 999px;
-        background: rgba(5, 5, 6, 0.84);
-        color: rgba(217, 221, 226, 0.72);
-        font:
-          700 11px/1 "Space Mono",
-          ui-monospace,
-          monospace;
-        letter-spacing: 0.08em;
-        appearance: none;
-        -webkit-appearance: none;
-        cursor: pointer;
-        touch-action: manipulation;
-        text-transform: uppercase;
-        transition:
-          opacity 0.5s ease,
-          border-color 0.25s ease,
-          background 0.25s ease,
-          color 0.25s ease;
-      }
-      #ti-green {
-        right: 24px;
-      }
-      body:not(.ti-prologue-released):not(.embed) #ti-green {
-        opacity: 0;
-        pointer-events: none;
-      }
-      #ti-green .mode,
-      #ti-drive-mode .mode {
-        display: grid;
-        height: 100%;
-        place-items: center;
-        border-radius: 999px;
-        transition:
-          color 0.25s ease,
-          background 0.25s ease;
-      }
-      #ti-green[data-green-state="on"] {
-        border-color: rgba(133, 242, 168, 0.72);
-      }
-      #ti-green[data-green-state="on"] [data-green-option="green"],
-      #ti-green[data-green-state="off"] [data-green-option="raw"] {
-        background: #e9ebe8;
-        color: #060706;
-      }
-      #ti-green[data-green-state="on"] [data-green-option="green"] {
-        background: #86f0a8;
-      }
-      #ti-green:disabled,
-      #ti-drive-mode:disabled {
-        cursor: default;
-        opacity: 0.46;
-      }
-      #ti-green:focus-visible,
-      #ti-drive-mode:focus-visible {
-        outline: 1px solid #85f2a8;
-        outline-offset: 3px;
-      }
-      #ti-drive-mode {
-        right: 142px;
-      }
-      #ti-drive-mode[data-drive-state="auto"] [data-drive-option="auto"] {
-        background: #86f0a8;
-        color: #060706;
-      }
-      #ti-drive-mode[data-drive-state="manual"] {
-        border-color: rgba(192, 21, 42, 0.72);
-      }
-      #ti-drive-mode[data-drive-state="manual"] [data-drive-option="manual"] {
-        background: #e9ebe8;
-        color: #060706;
-      }
-      body:not(.ti-prologue-released):not(.embed) #ti-drive-mode {
-        opacity: 0;
-        pointer-events: none;
-      }
       #ti-sound .ti-utility-icon {
         width: 22px;
         height: 22px;
@@ -453,86 +365,6 @@
         clip: rect(0, 0, 0, 0);
         white-space: nowrap;
       }
-      #ti-monitor {
-        position: fixed;
-        z-index: 31;
-        top: calc(var(--frame-top) + 18px);
-        right: 20px;
-        width: 190px;
-        height: 217px;
-        padding: 6px 6px 8px;
-        pointer-events: none;
-        overflow: hidden;
-        border: 2px dotted rgba(91, 238, 128, 0.58);
-        background:
-          radial-gradient(circle at 6px 6px, rgba(130, 255, 160, 0.36) 0 1px, transparent 1.5px),
-          radial-gradient(
-            circle at calc(100% - 6px) 6px,
-            rgba(130, 255, 160, 0.3) 0 1px,
-            transparent 1.5px
-          ),
-          linear-gradient(145deg, #0d1d13, #030b06 68%);
-        box-shadow:
-          0 0 0 1px rgba(0, 0, 0, 0.9),
-          0 12px 34px rgba(0, 0, 0, 0.42),
-          0 0 16px rgba(82, 226, 115, 0.06),
-          inset 0 0 0 1px rgba(133, 255, 164, 0.12),
-          inset 0 -10px 22px rgba(0, 0, 0, 0.44);
-        transition:
-          opacity 1.2s ease,
-          filter 1.2s ease,
-          box-shadow 1.2s ease;
-      }
-      #ti-minimap {
-        display: block;
-        width: 100%;
-        height: 100%;
-        background: #020b06;
-      }
-      #ti-monitor::before {
-        content: "";
-        position: absolute;
-        z-index: 2;
-        inset: 6px 6px 8px;
-        pointer-events: none;
-        background: radial-gradient(ellipse at center, transparent 62%, rgba(0, 8, 3, 0.24) 100%);
-        box-shadow:
-          inset 0 0 15px rgba(0, 0, 0, 0.4),
-          inset 0 0 4px rgba(157, 255, 178, 0.28);
-      }
-      #ti-monitor::after {
-        content: "";
-        position: absolute;
-        z-index: 3;
-        inset: 7px 7px 9px;
-        pointer-events: none;
-        background: linear-gradient(
-          112deg,
-          transparent 0 18%,
-          rgba(185, 255, 201, 0.022) 31%,
-          transparent 46%
-        );
-        opacity: 0.55;
-        animation: monitor-breathe 8.4s ease-in-out infinite;
-      }
-      body.ti-observer #ti-monitor {
-        opacity: 0.8;
-        filter: saturate(1.04) brightness(1.04) contrast(1.04);
-      }
-      body.ti-explorer #ti-monitor {
-        opacity: 0.8;
-        filter: saturate(1.1) brightness(1.08) contrast(1.04);
-        box-shadow:
-          0 0 0 1px rgba(0, 0, 0, 0.9),
-          0 12px 34px rgba(0, 0, 0, 0.42),
-          0 0 18px rgba(82, 226, 115, 0.055),
-          inset 0 0 0 1px rgba(133, 255, 164, 0.07);
-      }
-      @keyframes monitor-breathe {
-        50% {
-          opacity: 0.82;
-        }
-      }
       #ti-sensor {
         position: fixed;
         inset: 0;
@@ -561,9 +393,6 @@
       body.ti-handheld-crt.ti-prologue-released:not(.ti-raw-monitor) #gl {
         filter: grayscale(1) sepia(1) hue-rotate(68deg) saturate(5.8) contrast(1.22) brightness(0.8) !important;
         image-rendering: pixelated;
-      }
-      body:is(.ti-terminal, .ti-green-monitor):not(.ti-raw-monitor) #ti-monitor {
-        filter: saturate(1.12) contrast(1.06) brightness(1.08);
       }
       #ti-terminal-screen {
         position: fixed;
@@ -595,7 +424,7 @@
         position: fixed;
         z-index: 42;
         right: max(20px, env(safe-area-inset-right));
-        top: calc(var(--frame-top) + 247px);
+        top: calc(var(--frame-top) + 30px + var(--utility-button-height));
         width: min(270px, 68vw);
         padding: 10px 0 9px;
         border-top: 1px solid rgba(118, 255, 158, 0.24);
@@ -1008,7 +837,6 @@
         clip-path: inset(50%);
         white-space: nowrap;
       }
-      #ti-monitor,
       #survey-log,
       #universe-id,
       #ti-rover-tools,
@@ -1053,7 +881,6 @@
       #ti-dawn-title[hidden] {
         display: none;
       }
-      body.ti-completion-tableau #ti-monitor,
       body.ti-completion-tableau #ti-sound,
       body.ti-completion-tableau #survey-log,
       body.ti-completion-tableau #fh-hud,
@@ -1062,7 +889,6 @@
       body.ti-completion-tableau #ti-green,
       body.ti-completion-tableau #ti-drive-mode,
       body.ti-completion-tableau #universe-id,
-      body.ti-memory-tableau #ti-monitor,
       body.ti-memory-tableau #survey-log,
       body.ti-memory-tableau #fh-hud,
       body.ti-memory-tableau #ti-mobile-drive,
@@ -1070,7 +896,6 @@
       body.ti-memory-tableau #ti-green,
       body.ti-memory-tableau #ti-drive-mode,
       body.ti-memory-tableau #universe-id,
-      body.ti-epilogue #ti-monitor,
       body.ti-epilogue #survey-log,
       body.ti-epilogue #fh-hud,
       body.ti-epilogue #ti-mobile-drive,
@@ -1198,7 +1023,6 @@
           filter: none;
         }
       }
-      body.ti-entry-receiver-sync #ti-monitor,
       body.ti-entry-receiver-sync #survey-log,
       body.ti-entry-receiver-sync #fh-hud,
       body.ti-entry-receiver-sync #fh-mission,
@@ -1580,23 +1404,7 @@
         }
         #ti-rover-tools {
           right: max(14px, env(safe-area-inset-right));
-          top: calc(var(--frame-top) + 160px);
           bottom: auto;
-        }
-        #ti-green {
-          right: max(14px, env(safe-area-inset-right));
-          top: auto;
-          bottom: calc(var(--frame-bottom) + 88px);
-        }
-        #ti-drive-mode {
-          right: calc(max(14px, env(safe-area-inset-right)) + 118px);
-          top: auto;
-          bottom: calc(var(--frame-bottom) + 88px);
-        }
-        #ti-monitor {
-          right: max(14px, env(safe-area-inset-right));
-          transform: scale(0.62);
-          transform-origin: top right;
         }
         #ti-terminal-cue {
           left: max(14px, env(safe-area-inset-left));
@@ -1818,34 +1626,17 @@
           line-height: 1.35;
         }
       }
-      body.ti-mobile #ti-monitor {
-        right: max(14px, env(safe-area-inset-right));
-        transform: scale(0.62);
-        transform-origin: top right;
-      }
       body.ti-mobile #ti-rover-tools {
         right: max(14px, env(safe-area-inset-right));
-        top: calc(var(--frame-top) + 160px);
         bottom: auto;
         width: 56px;
         height: auto;
         grid-template-columns: 1fr;
-        grid-template-rows: repeat(4, var(--utility-button-height));
+        grid-template-rows: repeat(3, var(--utility-button-height));
       }
       body.ti-mobile #ti-rover-tools > button,
       body.ti-mobile #ti-rover-tools > a {
         width: 56px;
-      }
-      body.ti-mobile #ti-green {
-        right: max(14px, env(safe-area-inset-right));
-        top: auto;
-        bottom: calc(var(--frame-bottom) + 12px);
-      }
-      body.ti-mobile #ti-drive-mode {
-        display: grid;
-        right: calc(max(14px, env(safe-area-inset-right)) + 118px);
-        top: auto;
-        bottom: calc(var(--frame-bottom) + 12px);
       }
       body.ti-mobile #ti-mobile-drive {
         bottom: calc(var(--frame-bottom) + 64px);
@@ -1870,13 +1661,6 @@
         transform: translate(-50%, 0);
       }
       @media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
-        body.ti-mobile #ti-monitor {
-          transform: scale(0.52);
-        }
-        body.ti-mobile #ti-rover-tools {
-          top: calc(var(--frame-top) + 135px);
-          grid-template-rows: repeat(4, var(--utility-button-height));
-        }
         body.ti-mobile #ti-rover-tools > button,
         body.ti-mobile #ti-rover-tools > a {
           height: var(--utility-button-height);
@@ -1891,12 +1675,6 @@
             )
           );
           transform: none;
-        }
-        body.ti-mobile #ti-green {
-          right: max(68px, calc(var(--safe-right) + 64px));
-        }
-        body.ti-mobile #ti-drive-mode {
-          right: max(186px, calc(var(--safe-right) + 182px));
         }
         body.ti-mobile #ti-prologue {
           place-items: center start;
@@ -1980,13 +1758,11 @@
           margin-top: 7px;
         }
       }
-      /* Short landscape screens cannot contain the former four-button column. */
+      /* Keep the three utilities in one row above the steering area. */
       @media (orientation: landscape) and (max-height: 440px) {
         body.ti-mobile #ti-rover-tools {
-          top: auto;
-          bottom: calc(var(--frame-bottom) + 68px);
-          width: 224px;
-          grid-template-columns: repeat(4, 56px);
+          width: 168px;
+          grid-template-columns: repeat(3, 56px);
           grid-template-rows: var(--utility-button-height);
         }
         body.ti-mobile #ti-rover-tools > button,
@@ -1994,18 +1770,8 @@
           height: var(--utility-button-height);
           min-height: var(--utility-button-height);
         }
-        body.ti-mobile #ti-green {
-          right: max(14px, env(safe-area-inset-right));
-        }
-        body.ti-mobile #ti-drive-mode {
-          right: calc(max(14px, env(safe-area-inset-right)) + 118px);
-        }
         body.ti-mobile #ti-mobile-drive {
-          width: calc(var(--viewport-width) - var(--safe-left) - var(--safe-right) - 268px);
           bottom: calc(var(--frame-bottom) + 12px);
-        }
-        body.ti-mobile #ti-monitor {
-          transform: scale(0.4);
         }
       }
       @media (max-width: 760px) {
@@ -2058,7 +1824,6 @@
       }
       @media (prefers-reduced-motion: reduce) {
         #ti-terminal-screen,
-        #ti-monitor::after,
         #ti-sensor,
         #survey-log div {
           animation: none !important;
@@ -2139,12 +1904,14 @@
         opacity: 0;
         pointer-events: none;
       }
-      #ti-rover-tools {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-      }
-      body.ti-mobile #ti-rover-tools {
-        grid-template-columns: 1fr;
-        grid-template-rows: repeat(3, var(--utility-button-height));
+      /* Narrow non-touch windows also need room for the left status panel. */
+      @media (max-width: 560px) {
+        body:not(.ti-mobile) #ti-rover-tools {
+          width: 56px;
+          height: auto;
+          grid-template-columns: 1fr;
+          grid-template-rows: repeat(3, var(--utility-button-height));
+        }
       }
       @media (max-width: 600px) {
         #journey-links {
@@ -2264,50 +2031,6 @@
       body .ti-rover-reticle .sensor-center text[style] {
         font-size: max(var(--site-type-min), 6px) !important;
       }
-      /* Mode switches use a shared 76 by 24 pixel footprint. */
-      body #ti-green,
-      body #ti-drive-mode {
-        width: 76px;
-        height: 24px;
-        min-width: 0;
-        min-height: 24px;
-        padding: 1px;
-        font-size: 9px;
-        letter-spacing: -0.02em;
-      }
-      body {
-        --ti-mode-edge: 24px;
-      }
-      body.ti-mobile {
-        --ti-mode-edge: max(14px, env(safe-area-inset-right));
-      }
-      body #ti-green,
-      body.ti-mobile #ti-green {
-        right: var(--ti-mode-edge);
-      }
-      body #ti-drive-mode,
-      body.ti-mobile #ti-drive-mode {
-        right: calc(var(--ti-mode-edge) + 79px);
-      }
-      @media (max-width: 760px) {
-        body {
-          --ti-mode-edge: max(14px, env(safe-area-inset-right));
-        }
-      }
-      @media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
-        body.ti-mobile {
-          --ti-mode-edge: max(68px, calc(var(--safe-right) + 64px));
-        }
-      }
-      @media (orientation: landscape) and (max-height: 440px) {
-        body.ti-mobile {
-          --ti-mode-edge: max(14px, env(safe-area-inset-right));
-        }
-      }
-      body #ti-green .mode,
-      body #ti-drive-mode .mode {
-        min-width: 0;
-      }
       @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
         body #fh-cap-line .ko {
           font-size: 10.5px;
@@ -2331,11 +2054,6 @@
         }
         body #ti-prologue .en {
           font-size: 10.5px;
-        }
-        body #ti-green,
-        body #ti-drive-mode {
-          font-size: 7px;
-          letter-spacing: 0;
         }
       }
       @media (max-width: 360px) and (max-height: 620px) and (orientation: portrait) {
@@ -2431,6 +2149,7 @@ body[data-return-base] .topbar {
   padding-inline: max(var(--pad), calc((100% - 1320px) / 2 + var(--pad)));
 }
 </style>
+    <link rel="stylesheet" href="assets/rover-modes-5f5c220f3b87cf92.css">
 </head>
   <body>
     <canvas
@@ -2443,13 +2162,6 @@ body[data-return-base] .topbar {
       <b>Mission Archive</b>통신 대역폭 제한 · 기록 모드로 전환 중<br />Telemetry bandwidth limited · Switching to archive mode
     </div>
     <div id="ti-sensor" aria-hidden="true"></div>
-    <div
-      id="ti-monitor"
-      role="img"
-      aria-label="로버의 현재 위치와 지표 관측 지점을 표시하는 탐사 지도"
-    >
-      <canvas id="ti-minimap" width="308" height="352" aria-hidden="true"></canvas>
-    </div>
     <div id="survey-log" aria-hidden="true"></div>
     <div class="bar t"></div>
     <div class="bar b"></div>
@@ -2476,7 +2188,20 @@ body[data-return-base] .topbar {
       >
     </div>
     <button
+      id="ti-drive-mode"
+      class="ti-mode-switch"
+      type="button"
+      aria-pressed="false"
+      aria-label="자동 주행 중 · 수동 주행으로 전환"
+      data-drive-state="auto"
+      disabled
+    >
+      <span class="mode" data-drive-option="auto">AUTO</span
+      ><span class="mode" data-drive-option="manual">MANUAL</span>
+    </button>
+    <button
       id="ti-green"
+      class="ti-mode-switch"
       type="button"
       aria-pressed="false"
       aria-label="SOURCE 표시 중 · SCOPE로 전환"
@@ -2486,17 +2211,6 @@ body[data-return-base] .topbar {
     >
       <span class="mode" data-green-option="green">SCOPE</span
       ><span class="mode" data-green-option="raw">SOURCE</span>
-    </button>
-    <button
-      id="ti-drive-mode"
-      type="button"
-      aria-pressed="false"
-      aria-label="자동 주행 중 · 수동 주행으로 전환"
-      data-drive-state="auto"
-      disabled
-    >
-      <span class="mode" data-drive-option="auto">AUTO</span
-      ><span class="mode" data-drive-option="manual">MANUAL</span>
     </button>
     <div id="ti-mobile-drive" aria-label="모바일 로버 조작">
       <button id="ti-mobile-tilt" type="button" aria-pressed="false">
@@ -2538,7 +2252,7 @@ body[data-return-base] .topbar {
       (function () {
         var s;
         try {
-          s = sessionStorage.getItem("universe_seed");
+          s = (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).getItem("universe_seed");
         } catch {}
         if (!s) {
           s = Math.floor(Math.random() * 16777216)
@@ -2546,7 +2260,7 @@ body[data-return-base] .topbar {
             .padStart(6, "0")
             .toUpperCase();
           try {
-            sessionStorage.setItem("universe_seed", s);
+            (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).setItem("universe_seed", s);
           } catch {}
         }
         window.UNIVERSE_SEED = s;
@@ -2637,7 +2351,7 @@ body[data-return-base] .topbar {
         window.TI_BOOT.beat("module");
       })();
     </script>
-    <script defer src="./planet-engine.js?v=caa3529f74da2392"></script>
+    <script defer src="./planet-engine.js?v=c4f904969c0a6469"></script>
     <nav id="journey-links" aria-label="소리 설정과 기체 도감"
       ><button id="ti-sound" type="button" aria-pressed="false" data-audio-state="start">
         <svg class="ti-utility-icon" viewBox="0 0 24 24" aria-hidden="true">
