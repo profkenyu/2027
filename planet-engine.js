@@ -52867,8 +52867,10 @@ var<${access}> ${name} : ${structName};`;
             traceTone = this.surfaceTraces
               ? this.surfaceTraces.factor(positionWorld2, vT.z, ctx.grain).mul(trackTone)
               : trackTone,
-            lit = shade(ctx).mul(traceTone).mul(imprint.w).mul(imprint.z),
-            alb = (albedoFn ? albedoFn(ctx) : vec32(...C.color.dust)).mul(traceTone).mul(imprint.w),
+            // Reuse one mineral sample for sun, headlights and landing lights.
+            mineral = (albedoFn ? albedoFn(ctx) : vec32(...C.color.dust)).toVar(),
+            lit = shade(ctx, mineral).mul(traceTone).mul(imprint.w).mul(imprint.z),
+            alb = mineral.mul(traceTone).mul(imprint.w),
             shifted = redshift(lit, nuRatio(length2(positionWorld2.xz), uObserverR))
               .add(
                 this.surfaceTraces ? this.surfaceTraces.scourGlow(positionWorld2) : vec32(0, 0, 0),
@@ -70161,17 +70163,11 @@ body.ti-voyage #ti-transfer-trigger {
       return mix2(core, dunes, outer);
     },
     heightGPU = Fn2(([p]) => {
-      const height = float2(0).toVar();
-      If2(uWorldGranite.greaterThan(0.5), () => {
-        height.assign(graniteGPU(p));
-      })
-        .ElseIf(uWorldMix.greaterThan(0.5), () => {
-          height.assign(desertGPU(p));
-        })
-        .Else(() => {
-          height.assign(terraHeightGPU(p));
-        });
-      return height;
+      // Each planet has its own page. Build only the active surface, even
+      // on devices that compile every branch of a uniform-dependent shader.
+      if (entryPlanet === "desert") return desertGPU(p);
+      if (entryPlanet === "granite") return graniteGPU(p);
+      return terraHeightGPU(p);
     });
   var potential = (p) => {
       let r = max2(length2(p), float2(0.001)),
@@ -70182,7 +70178,7 @@ body.ti-voyage #ti-transfer-trigger {
         terra = fbm(p.mul(0.021), 4).add(orbit),
         desert = fbm(p.mul(vec22(0.004, 0.0017)).add(83.4), 4),
         granite = fbm(p.mul(0.01).add(199.3), 3);
-      return mix2(mix2(terra, desert, uWorldMix), granite, uWorldGranite);
+      return entryPlanet === "desert" ? desert : entryPlanet === "granite" ? granite : terra;
     },
     albedoGround =
       (C) =>
@@ -70294,11 +70290,10 @@ body.ti-voyage #ti-transfer-trigger {
           granite = mix2(oxidisedJoint, vec32(0.09, 0.086, 0.078), fines)
             .add(vec32(0.31, 0.34, 0.39).mul(mica.mul(0.23).mul(detail)))
             .mul(float2(0.91).add(mix2(float2(0.5), grain(p.mul(0.92)), detail).mul(0.11)));
-        return mix2(mix2(terra, desert, uWorldMix), granite, uWorldGranite);
+        return entryPlanet === "desert" ? desert : entryPlanet === "granite" ? granite : terra;
       },
-    shadeGround = (C) => (ctx) => {
+    shadeGround = (C) => (ctx, albedo) => {
       let { normal: normal2, sun, worldPos: worldPos2 } = ctx,
-        albedo = albedoGround(C)(ctx),
         ndl = saturate2(dot2(normal2, sun)),
         ambient = mix2(
           mix2(float2(0.055), float2(0.135), uWorldMix),
@@ -70372,7 +70367,7 @@ body.ti-voyage #ti-transfer-trigger {
               .mul(pow5(float2(1).sub(saturate2(abs2(elev).mul(2))), 5))
               .mul(uFirstDawn),
           );
-      return mix2(mix2(terra, desert, uWorldMix), granite, uWorldGranite);
+      return entryPlanet === "desert" ? desert : entryPlanet === "granite" ? granite : terra;
     },
     shadeBlade =
       (C) =>
@@ -71401,24 +71396,32 @@ body.ti-voyage #ti-transfer-trigger {
       url = new URL(transfer ? transferPage(transfer) : planetPages[planet], location.href);
     return ((url.search = location.search), (globalThis.BTKScenePreview?.active ? globalThis.BTKScenePreview.exit() : location.assign(url.href)), new Promise(() => {}));
   }
+  // An adapter may be available even when a render pipeline cannot be created.
+  // iPadOS may identify itself as desktop macOS when requesting a desktop site.
+  const COMPAT_RENDERER = "btk:planet-renderer:v1";
+  function preferWebGL2(device, mode) {
+    if (mode === "webgl") return true;
+    if (mode === "webgpu") return false;
+    return /iPhone|iPad|iPod/i.test(device.userAgent || "") ||
+      (device.maxTouchPoints > 1 &&
+        (device.platform === "MacIntel" || /Macintosh/i.test(device.userAgent || ""))) ||
+      read(COMPAT_RENDERER) === "webgl";
+  }
   (async () => {
-    // WebGL2 LOW path. A missing core WebGPU adapter no longer ends the voyage:
-    // the same engine runs on three.js' WebGL2 backend at the LOW tier, where the
-    // storage-compute fields are evaluated through transform feedback.
-    {
-      let gpuParam = new URLSearchParams(location.search).get("gpu"),
-        fallback = gpuParam === "webgl";
-      if (!fallback && gpuParam !== "webgpu")
-        try {
-          fallback =
-            !navigator.gpu ||
-            !(await navigator.gpu.requestAdapter({ powerPreference: "high-performance" }));
-        } catch {
-          fallback = !0;
-        }
-      fallback &&
-        ((globalThis.TI_GL_FALLBACK = !0),
-        document.documentElement.classList.add("ti-gl-fallback"));
+    // WebGL2 LOW path. Use transform feedback for terrain and tire tracks.
+    const gpuParam = new URLSearchParams(location.search).get("gpu");
+    let fallback = preferWebGL2(navigator, gpuParam);
+    if (!fallback && gpuParam !== "webgpu") {
+      try {
+        fallback = !navigator.gpu ||
+          !(await navigator.gpu.requestAdapter({ powerPreference: "high-performance" }));
+      } catch {
+        fallback = true;
+      }
+    }
+    if (fallback) {
+      globalThis.TI_GL_FALLBACK = true;
+      document.documentElement.classList.add("ti-gl-fallback");
     }
     let contactOcclusion = new ContactOcclusion(),
       surfaceTraces = new SurfaceTraces(),
@@ -71946,44 +71949,62 @@ body.ti-voyage #ti-transfer-trigger {
       TEST = DEV || location.search.includes("test"),
       OFF = new Set(location.search.replace(/^\?/, "").split(/[&,]/).filter(Boolean)),
       off = (name) => SAFE || OFF.has("no" + name);
-    (addEventListener("error", (e) => fatal(e.error ?? e.message, "window")),
-      addEventListener("unhandledrejection", (e) => fatal(e.reason, "promise")),
-      window.TI_BOOT?.beat("device"));
-    let GL_FALLBACK = globalThis.TI_GL_FALLBACK === !0,
-      fallBackToWebGL = async (error) => {
-        // A core adapter that fails after the probe: reopen this planet on the WebGL2 path once.
-        error && console.warn("WebGPU path unavailable, reopening on WebGL2", error);
-        let url = new URL(location.href);
-        if (url.searchParams.has("gpu")) return !1;
-        (url.searchParams.set("gpu", "webgl"), location.replace(url.href), await HALT());
-      };
+    const GL_FALLBACK = globalThis.TI_GL_FALLBACK === true;
+    let switchingRenderer = false, faultReported = false;
+    function fallBackToWebGL(error) {
+      if (switchingRenderer) return true;
+      if (GL_FALLBACK) return false;
+      // A URL guard works with session storage disabled. Never repeat the
+      // fresh-start reset when retrying the same arrival or checkpoint.
+      const retry = new URL(location.href);
+      retry.searchParams.delete("fresh");
+      retry.searchParams.set("gpu", "webgl");
+      switchingRenderer = true;
+      write(COMPAT_RENDERER, "webgl");
+      console.warn("Retrying this planet in WebGL2", error);
+      try {
+        location.replace(retry.href);
+        return true;
+      } catch (navigationError) {
+        switchingRenderer = false;
+        console.warn("Could not reopen the planet", navigationError);
+        return false;
+      }
+    }
+    function sceneFault(error, stage) {
+      if (switchingRenderer || faultReported) return;
+      const description = (error?.name || "") + " " + (error?.message || String(error));
+      const gpuFailure = stage === "gpu" ||
+        /WebGPU|GPU(?:Validation|Pipeline|OutOfMemory|Internal)Error|GPUDevice|setPipeline|(?:Render|Compute)Pipeline|device lost|\bWGSL\b/i.test(description);
+      if (gpuFailure && fallBackToWebGL(error)) return;
+      faultReported = true;
+      fatal(error, stage);
+    }
+    addEventListener("error", (e) => sceneFault(e.error ?? e.message, "window"));
+    addEventListener("unhandledrejection", (e) => sceneFault(e.reason, "promise"));
+    window.TI_BOOT?.beat("device");
     let canvas = document.getElementById("gl"),
       renderer,
       camera;
     try {
       ({ renderer, camera } = createRenderer(canvas));
-    } catch (e) {
-      (GL_FALLBACK
-        ? (console.error(e), unsupported("webgl"))
-        : (await fallBackToWebGL(e)) === !1 && fatal(e, "renderer"),
-        await HALT());
-    }
-    try {
       await renderer.init();
     } catch (e) {
-      (GL_FALLBACK
-        ? (console.error(e), unsupported("webgl"))
-        : (await fallBackToWebGL(e)) === !1 && fatal(e, "device"),
-        await HALT());
+      if (!fallBackToWebGL(e)) {
+        console.error(e);
+        unsupported("webgl");
+      }
+      await HALT();
     }
-    let GPU_PROFILE = GL_FALLBACK ? describeGLFallback(renderer) : describeAdapter(renderer);
-    GL_FALLBACK ||
-      (renderer.backend?.isWebGPUBackend === !0 && GPU_PROFILE.supported) ||
-      (await fallBackToWebGL(null), unsupported("api"), await HALT());
-    ((renderer.toneMapping = ACESFilmicToneMapping),
-      (renderer.toneMappingExposure = 1.02),
-      captureDeviceErrors(renderer, handleGpuFault),
-      window.TI_BOOT?.beat("world"));
+    const GPU_PROFILE = GL_FALLBACK ? describeGLFallback(renderer) : describeAdapter(renderer);
+    if (!GL_FALLBACK && (!renderer.backend?.isWebGPUBackend || !GPU_PROFILE.supported)) {
+      if (!fallBackToWebGL("Unsupported device profile")) unsupported("api");
+      await HALT();
+    }
+    renderer.toneMapping = ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.02;
+    captureDeviceErrors(renderer, handleGpuFault);
+    window.TI_BOOT?.beat("world");
     let scene,
       ground,
       field,
@@ -72308,7 +72329,7 @@ body.ti-voyage #ti-transfer-trigger {
         (adaptive = new Adaptive(renderer, CFG.dprCeiling())),
         ARCHIVE_AT_BOOT && activateArchive("device", !1));
     } catch (e) {
-      (fatal(e, "build"), await HALT());
+      (sceneFault(e, "build"), await HALT());
     }
     (addEventListener("resize", () => renderer.setPixelRatio(adaptive.dpr)),
       addEventListener("keydown", (e) => {
@@ -72817,6 +72838,12 @@ body.ti-voyage #ti-transfer-trigger {
       for (const key of ["quality", "recordQuality", "recordMetrics", "full", "terminal"]) {
         if (options.has(key)) next.searchParams.set(key, options.get(key));
       }
+      if (transfer.stage === "arrival" && transfer.target === "candidate") {
+        next.searchParams.set("entry", "limb");
+      }
+      if (options.get("gpu") === "webgl" && transfer.target !== "candidate") {
+        next.searchParams.set("gpu", "webgl");
+      }
       return next;
     }
     function departToCandidate() {
@@ -73008,7 +73035,7 @@ body.ti-voyage #ti-transfer-trigger {
         await prepareVoyageDestination(PLANETS[entryPlanet], resumeCheckpoint?.rover);
       }
     } catch (e) {
-      (fatal(e, "first compute"), await HALT());
+      (sceneFault(e, "first compute"), await HALT());
     }
     // LOW uses the actual opening camera and visible draw list for its first
     // shader builds. The full preflight is retained on MID and HIGH.
@@ -73023,14 +73050,16 @@ body.ti-voyage #ti-transfer-trigger {
       try {
         await prewarmPipelines();
       } catch (e) {
-        (fatal(e, "pipeline prewarm"), await HALT());
+        (sceneFault(e, "pipeline prewarm"), await HALT());
       }
       signalReady();
     }
+    if (switchingRenderer || faultReported) await HALT();
     ((running = !0),
       (tPrev = performance.now()),
       (window.TI_WORLD = world),
       (window.TI_RENDER_MODE = () => ({
+        backend: GL_FALLBACK ? "webgl2" : "webgpu",
         archive: archiveMode,
         green:
           !rawMonitorManual &&
@@ -73568,7 +73597,8 @@ body.ti-voyage #ti-transfer-trigger {
       include(transferFx.group);
     }
     function prepareNextMaterial() {
-      if (compilingLater || document.hidden || !running || geologicalMemory.compiling) return;
+      if (compilingLater || document.hidden || !running || switchingRenderer ||
+          faultReported || geologicalMemory.compiling) return;
       const node = laterMaterials.shift();
       if (!node) return;
       // A flight phase may have changed while a previous shader was building.
@@ -73662,14 +73692,22 @@ body.ti-voyage #ti-transfer-trigger {
             await renderer.backend?.device?.queue?.onSubmittedWorkDone?.()));
     }
     function handleGpuFault(err) {
-      if (((running = !1), /device lost/i.test(err?.message ?? String(err))))
+      running = false;
+      if (switchingRenderer || faultReported) return;
+      // A lost WebGL context gets one retry per planet, not a reload loop.
+      if (GL_FALLBACK && /device lost/i.test(err?.message || "") &&
+          !globalThis.BTKScenePreview?.active) {
+        const key = "btk:context-retry:" + entryPlanet;
         try {
-          if (!globalThis.BTKScenePreview?.active && (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).getItem("ti_device_recovery") !== "1") {
-            ((globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).setItem("ti_device_recovery", "1"), location.reload());
+          const store = storage3();
+          if (store && !store.getItem(key)) {
+            store.setItem(key, "1");
+            location.reload();
             return;
           }
         } catch {}
-      fatal(err, "gpu");
+      }
+      sceneFault(err, "gpu");
     }
     async function loop(now2 = performance.now(), generation = loopGeneration) {
       if (((rafId = 0), !(!running || generation !== loopGeneration || frameInFlight))) {
@@ -73689,7 +73727,8 @@ body.ti-voyage #ti-transfer-trigger {
             performance.now() - now2 < archivePacer.interval * 0.5
           ) prepareNextMaterial();
         } catch (e) {
-          ((running = !1), fatal(e, "frame"));
+          running = false;
+          sceneFault(e, "frame");
         } finally {
           frameInFlight = !1;
         }
@@ -73697,7 +73736,7 @@ body.ti-voyage #ti-transfer-trigger {
       }
     }
     function queueLoop(generation = loopGeneration) {
-      running &&
+      running && !switchingRenderer && !faultReported &&
         !rafId &&
         !frameInFlight &&
         (rafId = requestAnimationFrame((now2) => loop(now2, generation)));
@@ -73981,6 +74020,7 @@ body.ti-voyage #ti-transfer-trigger {
           lens.setProfile(shotDirector.rendered),
           lens.render());
       } else renderer.render(scene, camera);
+      if (switchingRenderer || faultReported) return;
       if (firstDraw) {
         firstDraw = false;
         performance.mark?.("btk-planet-first-draw");

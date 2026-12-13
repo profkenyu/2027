@@ -409,7 +409,8 @@ html.ti-venue.ti-ui footer .ti-ui-away { display: none !important; }
     return m && `assets/${folder}/${m[1]}`;
   };
   async function run() {
-    const html = await text(next);
+    // Use the same cache key as the incoming flight, including gpu and entry.
+    const html = await text(window.BTKPassage?.destinationURL || next);
     if (!html) return;
     const sources = [html];
     for (const m of html.matchAll(

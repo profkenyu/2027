@@ -165,6 +165,95 @@ footer { margin-top: 40px; color: var(--dim); font-size: 9px; letter-spacing: .1
   .views { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .vehicle dl { grid-template-columns: minmax(0, 1fr); gap: 16px; }
 }
+/* The printed charts and the continuous comparison share one tab bar. */
+#vehicle-scale [hidden] { display: none !important; }
+.scale-tabs { gap: clamp(10px, 3.2vw, 24px); }
+.scale-tabs button { white-space: nowrap; font-size: 12.5px; }
+#scale-all[aria-selected="true"] { color: #135f62; border-color: #186c70; }
+#chart-all { overflow: visible; --sea: #1c686b; }
+#chart-all .cmp-header {
+  display: flex; justify-content: space-between; align-items: end;
+  gap: 9px; padding: 15px 0 12px;
+}
+#chart-all .eyebrow { font-size: 10px; letter-spacing: .13em; margin: 0 0 6px; color: #516262; }
+#chart-all h2 {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px;
+  font: 500 clamp(20px, 3vw, 30px)/1.2 Arial, Helvetica, sans-serif;
+  letter-spacing: .02em; margin: 0;
+}
+#chart-all #cmp-name { font: 400 14px/1.4 Arial, "Noto Sans KR", sans-serif; letter-spacing: normal; }
+#chart-all .cmp-readout {
+  display: flex; flex-direction: column; align-items: end; flex: none;
+  color: #4c5c5b; font-size: 12px; line-height: 1.5; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#chart-all .cmp-readout b { font-weight: 400; color: var(--sea); }
+#cmp-ratio { font: 400 clamp(21px, 3vw, 32px)/1.1 Arial, Helvetica, sans-serif; }
+#cmp-field { width: 100%; display: block; overflow: hidden; background: #f5f7f5; }
+#chart-all .cmp-transport {
+  display: grid; grid-template-columns: 112px minmax(0,1fr) auto;
+  gap: 0 clamp(12px, 2vw, 26px); align-items: center;
+  padding-top: 10px; color: #233538; font-variant-numeric: tabular-nums;
+}
+#chart-all button {
+  font: inherit; color: inherit; background: transparent; border: 0;
+  padding: 0; min-height: 44px; cursor: pointer; touch-action: manipulation;
+}
+#chart-all #cmp-play {
+  display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+  color: #175b5c; border: 1px solid #abc4c1; font-size: 12px;
+}
+#cmp-play svg { width: 14px; height: 14px; flex: none; fill: currentColor; }
+#chart-all #cmp-play:hover { background: #eaf1ef; border-color: #669896; }
+#chart-all :is(button, input):focus-visible { outline: 2px solid var(--sea); outline-offset: 2px; }
+#cmp-scrub {
+  display: block; margin: 0; padding: 0; width: 100%; min-width: 0;
+  height: 44px; cursor: pointer; touch-action: pan-y;
+  -webkit-appearance: none; appearance: none; border: none;
+  background: linear-gradient(to right, var(--sea) var(--filled,0%), #bfcdca var(--filled,0%)) left center / 100% 2px no-repeat;
+}
+#cmp-scrub::-webkit-slider-thumb {
+  -webkit-appearance: none; height: 14px; width: 14px; border-radius: 50%;
+  background: var(--paper); border: 3px solid var(--sea);
+}
+#cmp-scrub::-moz-range-track { background: transparent; }
+#cmp-scrub::-moz-range-thumb {
+  box-sizing: border-box; height: 14px; width: 14px; border-radius: 50%;
+  background: var(--paper); border: 3px solid var(--sea);
+}
+#cmp-time { font: 11.5px/1.4 ui-monospace, Menlo, Consolas, monospace; color: #4f6666; white-space: nowrap; }
+#chart-all .cmp-stops { display: flex; justify-content: space-between; gap: 4px; margin: 2px 0 6px; }
+#chart-all .cmp-stops button {
+  flex: 1; color: #546464; font-size: 12px; white-space: nowrap;
+  border-bottom: 1px solid #d8dfdd;
+}
+#chart-all .cmp-stops button:is(:hover,[aria-current="step"]) { color: #135b5e; border-color: #286e6f; }
+#chart-all .cmp-stops button[aria-current="step"] { font-weight: 600; }
+#chart-all .cmp-foot { margin: 12px 0 0; color: #535f5f; font-size: 12px; line-height: 1.7; }
+#chart-all .cmp-foot + .cmp-foot { margin-top: 3px; }
+.cmp-reader {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  clip-path: inset(50%); overflow: hidden; white-space: nowrap;
+}
+@media (max-width: 530px) {
+  .scale-chart:not([hidden]) { grid-template-columns: 1fr auto auto; }
+  .scale-tabs { grid-column: 1/-1; gap: 0; justify-content: space-between; }
+  .scale-tabs button { font-size: clamp(11px, 3.45vw, 12.5px); }
+  .scale-chart #scale-zoom { grid-column: 2; }
+  #chart-all h2 { flex-direction: column; align-items: start; }
+  #chart-all #cmp-name { font-size: 12px; }
+  #chart-all .cmp-header { padding: 9px 0 12px; }
+  #chart-all .eyebrow { font-size: 9px; }
+  #chart-all .cmp-readout { font-size: 11px; }
+  #chart-all .cmp-transport { grid-template-columns: 84px minmax(0,1fr) auto; gap: 10px; }
+  #cmp-time { font-size: 10.5px; }
+  #chart-all .cmp-stops { gap: 2px; }
+  #chart-all .cmp-stops button { font-size: 11px; }
+  #chart-all .cmp-foot { font-size: 11.5px; }
+}
+@media (max-width: 366px) {
+  #chart-all .cmp-stops { display: grid; grid-template-columns: repeat(3, 1fr); }
+}
 </style>
 <title>기체 도감 · 행성 운용체와 이주선 함대</title
     >
@@ -249,20 +338,266 @@ body[data-return-base] .topbar {
       >
 <section class="intro"><p class="eyebrow" lang="en">VEHICLE GUIDE</p><h1>행성 운용체 · 이주선 함대 도감</h1><p>행성 탐사선 TR-Q1은 주 임무 로버 TR-R01을, 예비 탐사선 TR-Q4는 예비 로버 TR-R02를 싣습니다. 두 탐사선과 두 로버, 원자로 전이단 한 기, 정착 지원 장비 여섯 종을 행성 운용체로 묶었습니다. 이주선 함대는 성간 이주선 두 척과 지원 함선 네 척으로 구성됩니다.</p><details id="vehicle-scale">
 <summary>기체 크기 비교</summary>
-<p class="scale-note">두 도판의 축척은 서로 다릅니다. 양쪽에 표시한 원자로 전이단 TR-T1을 기준으로 크기를 비교해 보세요.</p>
+<p class="scale-note">행성 운용체와 이주선 함대의 도판은 축척이 다릅니다. ‘전체 크기 비교’에서 로버부터 환형 이주선까지 같은 축척으로 살펴보세요.</p>
 <div class="scale-chart" hidden>
-  <div class="scale-tabs" role="tablist" aria-label="비교할 기체"><button type="button" role="tab" id="scale-ground" aria-controls="chart-ground" aria-selected="true" tabindex="0">행성 운용체</button><button type="button" role="tab" id="scale-fleet" aria-controls="chart-fleet" aria-selected="false" tabindex="-1">이주선 함대</button></div>
+  <div class="scale-tabs" role="tablist" aria-label="비교할 기체"><button type="button" role="tab" id="scale-ground" aria-controls="chart-ground" aria-selected="true" tabindex="0">행성 운용체</button><button type="button" role="tab" id="scale-fleet" aria-controls="chart-fleet" aria-selected="false" tabindex="-1">이주선 함대</button><button type="button" role="tab" id="scale-all" aria-controls="chart-all" aria-selected="false" tabindex="-1">전체 크기 비교</button></div>
   <input type="checkbox" id="scale-zoom" aria-controls="chart-ground chart-fleet"><label for="scale-zoom">이미지 확대</label>
   <div id="chart-ground" class="scale-viewport" role="tabpanel" aria-labelledby="scale-ground" tabindex="0">
-  <header class="scale-caption"><p class="eyebrow" lang="en">01 / SCALE COMPARISON</p><h2 lang="en">PLANETARY UNITS</h2><p class="scale-name">행성 운용체</p><p class="scale-scope">행성 탐사선 · 원자로 전이단 · 로버 · 정착 지원 장비 <span class="scale-detail">TR-Q1은 착륙 지지대를 펼친 모습입니다. 왼쪽 위에는 로버와 유인 정비차를 4배로 확대했습니다.</span></p></header>
-  <template><img src="assets/preview/vehicle-scale-ground-c284e3c8fa0e.png" width="1560" height="380" alt="왼쪽부터 착륙 지지대를 펼친 행성 탐사선 TR-Q1, 원자로 전이단 TR-T1, 로버 TR-R01·TR-R02, 유인 착륙선 H-01, 화물 착륙 플랫폼 CRADLE, 8륜 모듈 운반차 PORTER, 유인 정비차 TR-W01·TR-W02의 측면도. 왼쪽 위에는 로버와 유인 정비차를 4배로 확대했습니다." decoding="async"></template>
+  <header class="scale-caption"><p class="eyebrow" lang="en">01 / SCALE COMPARISON</p><h2 lang="en">PLANETARY UNITS</h2><p class="scale-name">행성 운용체</p><p class="scale-scope">로버 · 유인 정비차 · 행성 탐사선 · 유인 착륙선 · 원자로 전이단 · 모듈 운반차 · 화물 착륙 플랫폼 <span class="scale-detail">왼쪽부터 측면 길이가 짧은 순으로 배치했습니다. TR-Q1은 착륙 지지대를 펼친 모습입니다. 왼쪽 위에는 로버와 유인 정비차를 4배로 확대했습니다.</span></p></header>
+  <template><img src="assets/preview/vehicle-scale-ground-c05c03ac68c5.svg" width="1560" height="380" alt="측면 길이가 짧은 순으로 로버 TR-R01·TR-R02, 유인 정비차 TR-W01·TR-W02, 지지대를 펼친 행성 탐사선 TR-Q1, 유인 착륙선 H-01, 원자로 전이단 TR-T1, 8륜 모듈 운반차 PORTER, 화물 착륙 플랫폼 CRADLE. 왼쪽 위에는 로버와 유인 정비차의 4배 확대도가 있습니다." decoding="async"></template>
 </div>
   <div id="chart-fleet" class="scale-viewport" role="tabpanel" aria-labelledby="scale-fleet" tabindex="0" hidden>
-  <header class="scale-caption"><p class="eyebrow" lang="en">02 / SCALE COMPARISON</p><h2 lang="en">MIGRATION FLEET</h2><p class="scale-name">이주선 함대</p><p class="scale-scope">성간 이주선 · 지원 함선 <span class="scale-detail">TR-T1은 함대와 같은 축척으로 표시하고 20배 확대도를 덧붙였습니다.</span></p></header>
-  <template><img src="assets/preview/vehicle-scale-fleet-4a12a9789228.webp" width="1700" height="400" alt="이주선 함대 여섯 척(TR-X01~TR-X06)과 원자로 전이단 TR-T1의 측면도. 위쪽 작은 칸에는 함대와 같은 축척의 TR-T1과 20배 확대도가 있습니다. 오른쪽에는 TR-X06의 측면도 위에 후방 거주 고리를 중심으로 정면도를 반투명 선으로 겹쳐 그렸습니다." decoding="async"></template>
+  <header class="scale-caption"><p class="eyebrow" lang="en">02 / SCALE COMPARISON</p><h2 lang="en">MIGRATION FLEET</h2><p class="scale-name">이주선 함대</p><p class="scale-scope">성간 이주선 · 지원 함선 <span class="scale-detail">TR-X01부터 TR-X06까지 함번순으로 배치했습니다. TR-X06은 측면도에 정면도를 반투명 선으로 겹쳐 표시했습니다.</span></p></header>
+  <template><img src="assets/preview/vehicle-scale-fleet-c7425492014c.svg" width="1700" height="400" alt="함번순으로 배치한 이주선 함대 여섯 척의 측면도. 왼쪽 위에 TR-X01, 왼쪽 아래에 TR-X02부터 TR-X05까지, 오른쪽에는 정면도를 반투명 선으로 겹친 TR-X06이 있습니다." decoding="async"></template>
 </div>
+  <div id="chart-all" class="scale-viewport" role="tabpanel" aria-labelledby="scale-all" hidden>
+    <header class="cmp-header">
+      <div>
+        <p class="eyebrow" lang="en">03 / RELATIVE SCALE</p>
+        <h2><span id="cmp-code">TR-Q1</span><span id="cmp-name">행성 탐사선</span></h2>
+      </div>
+      <div class="cmp-readout">로버 길이의<b>약 <span id="cmp-ratio">3.9</span>배</b></div>
+    </header>
+    <template id="cmp-template">
+      <svg id="cmp-field" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 405" role="img"
+        aria-labelledby="cmp-title cmp-desc" focusable="false">
+        <title id="cmp-title">로버에서 환형 이주선까지</title>
+        <desc id="cmp-desc">행성 운용체 일곱 종류와 이주선 함대 여섯 척을 같은 축척으로 비교합니다. 왼쪽부터 측면 길이가 짧은 순이며, 좁은 화면에서는 다음 줄로 이어집니다. 확대창에는 로버와 탐사선, 원자로 전이단이 표시됩니다.</desc>
+        <defs>
+          <symbol id="cmp-r01" viewBox="0 0 90 60">
+            <g fill="#21292c">
+              <path d="M15.8 31.8h13v-5.2h2.7V32h30v-4h4.7v-2.8h3V29h4.2V27h2.5v8h3.7v3.1H5V35h11Z"/>
+              <path d="M3 36h74.7v3.1h3v5.3H74l-3.5 4.1H16L9 45H1.5v-7Z" fill="#1a2125"/>
+              <path d="M1.5 37h74v3H1.5zM22.2 32h38.2v4.2H22.2z" fill="#333d3f"/>
+              <path d="M27 22.6h45l.7-1.2H75l1 1.2h.8v2.8H29.5Z"/>
+              <path d="M34 25.3l6.8 7.6h2.6l-5.8-7.6m20 0-3 4.7h2l3.3-4.7" fill="#374144"/>
+              <path d="M31 22h44M32.5 24.6H75" stroke="#515b5d" stroke-width=".45"/>
+              <circle cx="54.6" cy="29.2" r="3.2" fill="#171e20"/>
+              <path d="M15.2 34V26h3v8zm14 1-9.6-14.6L22.1 7l-3.8-.6-3.6 14.7L24 35Z"/>
+              <path d="M26 30l-3 1-5.2-10.5L19.7 9" fill="none" stroke="#495455" stroke-width="1.2"/>
+              <circle cx="16.6" cy="20.7" r="2.8" fill="#1c2326"/><circle cx="16.6" cy="20.7" r="1.3" fill="#414c4e"/>
+              <path d="M17.5 0h6v4.6h-6zm-1 3.9h7V10h-7.7V8.5h-1.3V5h2z"/>
+              <path d="M17 4.3h6.5M21 6.4h2.5" stroke="#657071" stroke-width=".6"/>
+              <path d="M4 34h7v5H4zM61 29h11v5H61z" fill="#131b1d"/>
+              <path d="M3 36.2h9m16-2.4h19m17-3.3h5" stroke="#576264" stroke-width=".65"/>
+              <g fill="none" stroke="#20282a" stroke-width="3.4"><path d="M10.3 49.7 18 42l24-1 3 8.7L51 41h20l8.7 8.7"/></g>
+              <g transform="translate(10.3 49.7)"><g id="cmp-r01-wheel">
+                <circle r="8.7" fill="#2b3437" stroke="#172023" stroke-width="2.2"/>
+                <circle r="9.7" fill="none" stroke="#20282b" stroke-dasharray="1.15 .81" stroke-width="1.2"/>
+                <circle r="6.4" fill="none" stroke="#b0bbba" stroke-width="2.45" stroke-dasharray="3.05 1.98"/>
+                <circle r="7.72" fill="none" stroke="#536063" stroke-width=".38"/>
+                <circle r="4.7" fill="#192124"/><circle r="2.7" fill="#364044"/><circle r="1.7" fill="#20282b"/>
+              </g><use href="#cmp-r01-wheel" x="34.7"/><use href="#cmp-r01-wheel" x="69.4"/></g>
+              <path d="M13 38l5.7 2h22.5l8-1h21" fill="none" stroke="#40494b" stroke-width=".65"/>
+              <path d="M22 38h12v5H22zM55 38h11v5H55z" fill="#222a2d" stroke="#495456" stroke-width=".42"/>
+            </g>
+          </symbol>
+          <symbol id="cmp-q1" viewBox="0 0 88 61">
+            <g fill="#192124">
+              <path d="M25 39h38v12H25zM21 49h46l2.4 6H18.6zM31 54h4v3h-4zm22 0h4v3h-4z"/>
+              <path d="M12 38H9v7h1l5 3H22V39m54-1h3v7h-1l-5 3h-7V39"/>
+              <g id="cmp-q1-leg">
+                <path d="M14.2 41.8 8 53.6 6.4 58.3h3.3l2.1-4.5 6-9.6ZM3.3 58H10l3.6 2.1v.9H0v-.9Z"/>
+                <path d="m15 46 5-7.7M11 52.7l-2.7 5" stroke="#535d5f" fill="none" stroke-width=".72"/>
+                <circle cx="13.2" cy="48.1" r="2.6"/><circle cx="13.2" cy="48.1" r="1.3" fill="#475254"/>
+              </g>
+              <g transform="translate(88 0) scale(-1 1)"><use href="#cmp-q1-leg"/></g>
+              <path d="M7.5 24.5Q12 15.4 28 12l8-3h16l9 3q13.5 3.7 17.5 12.5v12L76 43l-12 6H24L12 45l-4.5-8Z" fill="#252d31"/>
+              <path d="M8 24.4Q13 15 29 12l7-3h16l9 3q13.5 3.6 17.5 12.4Z" fill="#374043"/>
+              <path d="M8 24.4h70.6V37L70 39H16l-8-2Z" fill="#20272a"/>
+              <path d="M14 42h60l-11 7H25Z" fill="#141c1e"/>
+              <g stroke="#151d20" stroke-width=".7" fill="none"><path d="M11.1 20h64.4m-56-4h47.2M8 24.4h70M16 38.6h54M28 12l-9.8 12.5v12.2l7 8M36 11l-3.7 13.4v14L35 45m16-34 3.5 13.4v14L52 45m9-33 8.8 12.5v12.2l-7 8"/></g>
+              <path d="M7 17h13v23H7zM38 3h2v8h-2m-1-10h4v2h-4zm8 3h2V1h2v10h-4zm-2 4h10v3H34V8h2V6h7Z"/>
+              <path d="M48.2 1.8h18L63 17.4H46Z" fill="#1d2528"/>
+              <path d="M51.3 3h13m-15 6h14m-9-6-2.6 12M59 3l-2.5 12M8.2 19h10M8.2 29h10M10 18v21M16 18v21" stroke="#434d50" stroke-width=".54" fill="none"/>
+              <path d="M22 28h7.6v4H22zM57 28h8v4h-8zM75 26h4v10h-4z" fill="#10191b"/>
+              <path d="M37 28h12v7H37zM26 42h36" fill="#252f31" stroke="#394345" stroke-width=".8"/>
+            </g>
+          </symbol>
+          <symbol id="cmp-t1" viewBox="0 0 254 50">
+            <g fill="#21292c">
+              <path d="M0 16h4v4.5h9v10H4V35H0v-2h2V18H0ZM5 19h6v13H5Z"/>
+              <path d="M0 21h3v2H0zm0 7h3v2H0z" fill="#455052"/>
+              <path d="M11 19 26 1h152q6 0 10 7l3 6v23l-3 6q-4 7-10 7H26L11 32Z"/>
+              <path d="M11 19 26 1h153q7 1 11 11H26L11 24Z" fill="#343d40"/>
+              <path d="M11 31 26 43h161q-2 6-8 7H26Z" fill="#171e20"/>
+              <path d="M26 1h7v49h-7zm158 4 4 4v33l-4 4Z" fill="#1a2225"/>
+              <path d="M32.5 3H180m-147.5 7H182M32.5 44h147" stroke="#485255" stroke-width=".56" fill="none"/>
+              <path d="M73 1.5v48M146 1.5v48" stroke="#151d20" stroke-opacity=".63" stroke-width=".85"/>
+              <path d="M74 2v47M147 2v47" stroke="#3c4749" stroke-width=".55"/>
+              <path d="M29 7h4v4h-4zm0 32h4v4h-4zM190 0h6v3h-6zm0 46h6v4h-6zM190 22h7v7h-7z"/>
+              <path d="M188 6h5l13 12v13l-13 14h-5m5-43v46m-3-31 16 7m-16 11 16-8m-13-21-4 7m4 32-4-7" fill="none" stroke="#21292c" stroke-width="1.25"/>
+              <path d="M204 17.3h4v.7h15l3 3h1l11-3 16-2.8v18L238 30l-11-2h-1l-3 3h-15v.7h-4Z"/>
+              <path d="M209 19h14l2 2h-16zm18 3 12-3.2 15-2.5v3.3Z" fill="#3b4547"/>
+              <path d="M206 29h17l4-2 27 3.1v3.1L227 28h-1l-3 3h-17Z" fill="#151b1e"/>
+              <path d="M208 17v15m17-12.5v10" stroke="#11191c" fill="none" stroke-width="1.25"/>
+            </g>
+          </symbol>
+          <symbol id="cmp-h01" viewBox="0 0 100 51">
+            <g fill="#21292c">
+              <path d="M32 18q3-8 10-9l10-2h11l10 3 8 5 3 6v9l-3 7-9 3H45l-12-5Z"/>
+              <path d="M32 18q3-9 11-9l11-3h9l12 5 8 7Z" fill="#394345"/>
+              <path d="M49 7h20l2 2H47zM55 0h10v13H55zM51 1h2v5h-2zm-3 39-4 5h11l-2-5m13 0-2 5h10l-4-5M33 32h49l-4 6-7 2H43l-8-3Z" fill="#192124"/>
+              <path d="M28 16h4v18h-4zm8 6h9v5h-9zm13 0h10v5H49zm14 0h10v5H63zm13 0h6v5h-6Z" fill="#121a1c"/>
+              <path d="M33 29h48M37 14h39M48 9l-4 9v11m20-19 4 8v11M34 32h46" fill="none" stroke="#171d1f" stroke-width=".7"/>
+              <path d="m32 30-6 6-6 13h3l6-10 6-5m44-3 6 5 8 13h3l-7-14-6-5Z"/>
+              <path d="M20 49h6l3 2H16zm70 0h6l4 2H86z"/>
+              <circle cx="28" cy="37" r="2.7"/><circle cx="86" cy="37" r="2.7"/>
+              <path d="M30 33 4 50H0v1h6l25-16Z"/>
+              <path d="m4 49-3-6 22-13 4 5m-16 9-3-5m11 1-3.5-5" stroke="#273235" stroke-width=".8" fill="none"/>
+            </g>
+          </symbol>
+          <symbol id="cmp-cradle" viewBox="0 0 431 246">
+            <g fill="#222b2e">
+              <path d="M24 0h383v13H24zM23 12h14v178H23zm371 0h14v178h-14zM5 184h420v22H5z"/>
+              <path d="M290 12h27v4h-6v9h-5v5h-6v-5h-4v-9h-6zm-142 167h13v4h-13zm150-1h12v5h-12zm0-9h12v4h-12z"/>
+              <path d="M22 41h15v151H22zm372 0h15v151h-15zM58 204l-14 23 51-22h5l-57 25-7 12H25l24-46Zm315 0 14 23-51-22h-5l57 25 7 12h10l-23-46Z" fill="#192124"/>
+              <path d="M18 242h24l7 4H11zm371 0h24l7 4h-38zM0 176h6l2-11h11l3 11h3v26h-5l6 35H3l4-35H2zm431 0h-6l-2-11h-11l-3 11h-3v26h5l-6 35h23l-4-35h5Z"/>
+              <path d="M26 1h379M38 12h355M31 185h369M27 147v35m376-35v35" fill="none" stroke="#465053" stroke-width="1.3"/>
+              <path d="M103 205h224v4H103zM99 188h5v20h-5zm76 0h5v21h-5zm76 0h5v21h-5zm76 0h5v20h-5z" fill="#151d20"/>
+            </g>
+          </symbol>
+          <symbol id="cmp-porter" viewBox="0 0 279 131">
+            <g fill="#21292c">
+              <path d="M0 95h3v-7h6l8-16h30v11l13-7h24l10 8h9l16-8h21l18 8h5l15-8h22l16 8h8l14-8h21l15 8h5v21H35v-2H0Z"/>
+              <path d="M83 0h11v4h129V0h11v11h-2v76h-8V11h-1V8H94v3h-2v76h-8V11h-2V4h1Z"/>
+              <path d="M15 79h23m23 1h20m39 0h19m40 0h19m41 0h17" stroke="#485355" stroke-width="2"/>
+              <g transform="translate(70.5 105.5)"><g id="cmp-porter-wheel">
+                <circle r="25.5" fill="#151d20"/><circle r="22.5"/><circle r="19.7" fill="none" stroke="#303a3b"/>
+                <circle r="11.7" fill="#182124"/><circle r="8.8" fill="#333e40"/><circle r="6.5" fill="#222b2e"/>
+              </g><use href="#cmp-porter-wheel" x="59"/><use href="#cmp-porter-wheel" x="118"/><use href="#cmp-porter-wheel" x="177"/></g>
+            </g>
+          </symbol>
+          <symbol id="cmp-w01" viewBox="0 0 152 74">
+            <g fill="#21292c">
+              <path d="M0 28 18 5l6-3h52l4 6v25h10v-5h55v5h5v15h-3v9H9V45H2Z"/>
+              <path d="M2 28 21 6l9-3h46v4H31L14 28Z" fill="#353e40"/>
+              <path d="M5 25 19 8h11L18 25ZM23 24 35 9h15v15Zm69 3h52v4H92Z" fill="#141c1d"/>
+              <path d="M80 3h39l16 2 3 3h-25l-10 3-17-2-5 2zM99 9l18 3 6 8v3H97v-5h10zm18-1 22-4h12v4l-15 1zM85 10h-5l-2-3 1-5 5-1 3 2-2 2h-3v2h3Z"/>
+              <path d="M12 30h35m43 3h54M6 34h6" stroke="#475356" stroke-width="1.5"/>
+              <g transform="translate(28 57)"><g id="cmp-w01-wheel">
+                <circle r="16" fill="#182023" stroke="#20282b" stroke-width="2" stroke-dasharray="2.4 1.2"/>
+                <circle r="12"/><circle r="9" fill="#151b1f"/><circle r="6.7" fill="#343f41"/><circle r="4.4" fill="#192124"/>
+              </g><use href="#cmp-w01-wheel" x="99"/></g>
+              <path d="M56 10h19v25H56zM60 35h5v28h-6zm8 0h5v28h-6Z" fill="#192124"/>
+              <rect x="56" y="6" width="17" height="27" rx="3" fill="#343f41"/>
+              <rect x="58" width="13" height="11" rx="5" fill="#2b3537"/>
+              <path d="M58 4h9v4h-9zm0 11h11v6H58Z" fill="#171e20"/>
+            </g>
+          </symbol>
+          <symbol id="cmp-x01" viewBox="0 0 355 62">
+            <g fill="#192124">
+              <path d="M153 45h13l4-6h5v4h88v2h9v4h-3v11h-3v2h-16v-1h-71v1h-6v-1h-5v1h-4v-1h-8v-2h2V49h-5Z"/>
+              <path d="M257 4l1-4h19l1 4-2 1v6h7V6h23v2h4v4h-50V5Z"/>
+              <path d="M0 23Q158 12 223 11l24-1h55l43 5v5h4v-2h2v3l4-2v15l-4-3v2h-2v-1h-4v7l-32 3-39 1-44-1-85-2L0 31Z"/>
+            </g>
+            <path fill="#30393b" d="M0 23Q178 10 252 10h49l44 5v5l-89-1L0 26ZM258 0h19v2h-19ZM283 6h23v2h-23ZM153 45h114v3H153Z"/>
+            <path fill="#232b2e" d="M1 26l255-7 89 1v5l-81 1-2 4L1 29ZM159 49h108v6H159Z"/>
+            <path fill="#10191c" d="M0 30l164 5 100-1 81-2v3l-92 3-84-1ZM230 23h73l-14 2h-44l-4 4h-4v-4Z"/>
+            <path fill="none" stroke="#414b4d" stroke-width=".65" d="M64 20v9m41-12v14m42-16v17m43-19v20m41-21v8m80-8v8m16-6v6M174 44v16m7-16v16m69-16v16m13-16v16M349 21v10"/>
+          </symbol>
+          <symbol id="cmp-x02" viewBox="0 0 144 17">
+            <path fill="#192124" d="M0 8Q61 4 105 3h1V2h-1V0h8v2h-1v1h4V1.5h9v2l15 2V8h2l2-1.4v6.8l-2-1.4h-2v3l-16 1.6L106 17l-47-2L0 12Z"/>
+            <path fill="#343d40" d="M0 8Q61 4 105 3l20 .5 15 2v2l-37-.4L0 10Z"/>
+            <path fill="#242d30" d="M0 10l92-2.6 14 1.2h19l15-.6v2.4l-22 1L0 11Z"/>
+            <path fill="#10191c" d="M18 12l81 .4h41v1.2l-40 1ZM89 8h33l-3 .9H95l-2 1.1h-1V9Z"/>
+            <path fill="none" stroke="#424b4f" stroke-width=".4" d="M43 6v5m18-6v6m16-7v7m29-7v2m21-2v3m14 1v4"/>
+          </symbol>
+          <symbol id="cmp-x03" viewBox="0 0 194 37">
+            <g fill="#21292c">
+              <path d="M0 2h5V0h7v2H7v2h34v12h5v4h-5v13H16v1H9v-1H5v1H0ZM1 3v30h3V3ZM6 5v5h16V5Z" fill-rule="evenodd"/>
+              <path d="M44 18.5q0-6 4-8.5h22q4 3 4 8.5T70 27H48q-4-2-4-8.5"/>
+              <path d="M72 16h8v-5h-4V0l37 8.4V11h-3v5h72v1h5l7-1v5l-7-1h-5v1h-72v5h3v2.6L76 37V26h4v-5h-8ZM82 11v5h20v-5Zm22 0v5h4v-5ZM82 21v5h20v-5Zm22 0v5h4v-5ZM111 17v3h68v-3Z" fill-rule="evenodd"/>
+            </g>
+            <path fill="#3c4648" d="M7 10h15v3H7ZM24 4h16v2H24ZM48 10h22l2 3H46ZM76 0l37 8.4V10L76 2ZM76 26h37v1H76Z"/>
+            <path fill="#161e21" d="M7 28h33v4H7ZM45 21h28l-3 6H48ZM76 9h37v2H76ZM76 34l37-7v1.6L76 37Z"/>
+            <path stroke="#485254" stroke-width=".65" fill="none" d="M6 18h34M23 5v28M52 11v15m15-15v15m20-22v5m12-3v3m-12 18v6m12-6v3M111 20l5-3 5 3 5-3 5 3 5-3 5 3 5-3 5 3 5-3 5 3 5-3 5 3 5-3 4 3"/>
+          </symbol>
+          <symbol id="cmp-x04" viewBox="0 0 158 54">
+            <path fill="#192124" fill-rule="evenodd" d="M0 16h3v-2h5v2h3v1h7v-4h-6V0l46 9v4h-7v4h19l3 8h2l2-6 31 6h36v1h6l8-2v6l-8-2h-6v1h-36l-31 6-2-6h-2l-3 8H51v4h7v4l-46 9V41h6v-4H6v-2h63l2-7h-2v-2h2l-2-7H6v-2H1v21H0ZM20 13v4h24v-4Zm26 0v4h3v-4ZM20 37v4h24v-4Zm26 0v4h3v-4Zm62-11v2h33v-2Z"/>
+            <path fill="#21292c" d="M3 27q0-5 4-7h61l2 7-2 7H7q-4-1-4-7M77 19l31 6v4l-31 6-2-8ZM12 0l46 9v4H12ZM12 41h46v4l-46 9Z"/>
+            <path fill="#3c4648" d="M7 20h61v3H4ZM77 19l31 6v1l-32-3ZM12 0l46 9v1L12 2ZM12 41h46v1H12Z"/>
+            <path fill="#141c1f" d="M4 30h65l-1 4H7ZM12 20h2v14h-2Zm25 0h2v14h-2Zm24 0h2v14h-2ZM76 31l32-3v1l-31 6Z"/>
+            <path fill="none" stroke="#495356" stroke-width=".55" d="M15 21v12m21-12v12m4-12v12m20-12v12M23 3v9m12-7v7m11-4v4M23 42v9m12-9v7m11-7v5m62-19 5-2 5 2 5-2 5 2 5-2 5 2 4-2"/>
+          </symbol>
+          <symbol id="cmp-x05" viewBox="0 0 162 35">
+            <path fill="#21292c" fill-rule="evenodd" d="M0 10h4V7h5v4h8V7h-3V0l37 5v2h-5v4h21v5h4l1-5h26l2 5h53l2-2h7v2h-6l-2 1v1l2 1h6v2h-7l-2-2h-53l-2 5H72l-1-5h-4v5H46v4h5v2l-37 5v-7h3v-4H8v-2h8v-1h10v-6H10v-2h50v2H45v6h1v-5h14v6h5V12H2v13H0ZM19 7v4h24V7Zm0 17v4h24v-4Zm8-9v6h16v-6Zm73 2v1h51v-1Z"/>
+            <path fill="#3c4648" d="M72 11h26l1 3H71ZM14 0l37 5v1L14 2ZM14 28h37v1H14Z"/>
+            <path fill="#161e21" d="M71 21h28l-1 3H72ZM14 6h37v1H14ZM14 33l37-4v1l-37 5ZM75 13h1v9h-1Zm20 0h1v9h-1Z"/>
+            <path stroke="#465154" stroke-width=".6" fill="none" d="M25 2v4m12-2v2M25 29v4m12-4v2M8 15v6m1-1H3m5-6H3m97 4 6-1 6 1 6-1 6 1 6-1 6 1 6-1 6 1"/>
+          </symbol>
+          <symbol id="cmp-x06" viewBox="0 0 630 324">
+            <g transform="translate(406 162)" opacity=".62" stroke="#397b80" stroke-width="1.2" fill="none">
+              <circle r="161.4"/><circle r="159"/><circle r="157" stroke-width=".8"/><circle r="134"/>
+              <circle r="145.5" stroke-width="23" stroke-dasharray=".8 18.2464"/>
+              <circle r="40"/><circle r="33"/>
+              <path d="M19-35l46-82 5 3-47 81Zm-38 0-46-82-5 3 47 81ZM19 35l46 82 5-3-47-81Zm-38 0-46 82-5-3 47-81ZM-40-3h-93v6h93Zm80 0h93v6H40ZM-23-67h46v9h-46ZM-103-108l5 5-5 5-5-5Zm206 0 5 5-5 5-5-5Zm-206 216 5-5-5-5-5 5Zm206 0 5-5-5-5-5 5Z"/>
+            </g>
+            <g fill="#1a2225">
+              <path d="M92 144h431v5H92Zm0 14h431v8H92Zm0 17h431v3H92ZM128 97h13v-5h13v5h14v11h-14v36h-13v-36h-13Z"/>
+              <path d="M452 133h63v11h-63Z"/>
+            </g>
+            <path stroke="#21292c" stroke-width="2.5" fill="none" d="M97 150l21 26 41-28 15 25m-56-25v28m41-28v28m79-28 42 28 25-28m-21 0v28m91-28 25 28 24-28m-39 0v28m32-28v28m81-28 24 17-22 10m5-28v28m10-28v28"/>
+            <path fill="#21292c" d="M0 152l2-4 22-11 36-12 21-1 16 10v56l-16 10-21-1-36-12-22-11-2-4ZM519 140l17-11 27-3 22 2 12 10v48l-12 10-22 2-27-3-17-11Z"/>
+            <path fill="#313a3d" d="M2 148l22-11 36-12 21-1 16 10v9l-36-6-37 7-22 10ZM519 140l17-11 27-3 22 2 12 10v5l-35-6-28 4-15 6ZM128 97h40v3h-40Z"/>
+            <path fill="#161e21" d="M2 171l23 10 37 8 35-5v6l-16 10-21-1-36-12-22-11ZM519 178l18 6 25 3 35-6v5l-12 10-22 2-27-3-17-11Z"/>
+            <path fill="#0f171a" d="M0 152h2v20H0Zm583-24h5v68h-5Z"/>
+            <circle cx="49" cy="162" r="2.8" fill="#121a1c" stroke="#3c4648"/>
+            <path stroke="#3c4648" fill="none" d="M81 125v74m464-70v66m17-68v70m17-68v66m-116-62v11m10-11v11m10-11v11m10-11v11m11-11v11"/>
+            <path fill="#192124" d="M587 113h6v5h6l12-2v14l-12-3h-6v6h-6ZM587 191h6v6h6l12-3v14l-12-2h-6v5h-6ZM590 142h8l11-2 21-7v58l-21-7-11-2h-8Z"/>
+            <path fill="#30393b" d="M593 142h5l11-2 21-7v11l-21 4-16 1ZM593 118h7l11-2v3l-11 2h-7ZM593 197h7l11-3v3l-11 2h-7Z"/>
+            <path fill="none" stroke="#3c4648" d="M597 143v38m13-41v44m10-47v50m7-52v54"/>
+            <g fill="#21292c">
+              <rect x="163" y="145" width="78" height="39" rx="11"/>
+              <rect x="298" y="145" width="78" height="39" rx="11"/>
+              <rect x="420" y="145" width="78" height="39" rx="11"/>
+            </g>
+            <path fill="#303a3c" d="M164 154q1-8 11-9h55q9 0 10 9ZM299 154q1-8 11-9h55q9 0 10 9ZM421 154q1-8 11-9h55q9 0 10 9Z"/>
+            <path fill="#161e21" d="M163 173q1 11 11 11h56q10 0 11-11ZM298 173q1 11 11 11h56q10 0 11-11ZM420 173q1 11 11 11h56q10 0 11-11Z"/>
+            <path stroke="#182024" stroke-width="1.5" d="M173 145v39m58-39v39m77-39v39m58-39v39m64-39v39m58-39v39"/>
+            <path fill="#222a2d" d="M260 4l2-2h7l2-2 2 2h6l2 2v316l-2 2h-6l-2 2-2-2h-7l-2-2ZM395 4l2-2h7l2-2 2 2h6l2 2v316l-2 2h-6l-2 2-2-2h-7l-2-2Z"/>
+            <path fill="#333d40" d="M261 3h19v35h-19Zm135 0h19v35h-19ZM261 38h2v221h-2Zm135 0h2v221h-2Z"/>
+            <path fill="#192124" d="M260 260h21v61h-21Zm135 0h21v61h-21Z"/>
+            <path stroke="#121a1d" stroke-width="1.8" d="M271 1v322M406 1v322"/>
+            <path fill="none" stroke="#121b1e" stroke-width="20" stroke-dasharray="2 26" opacity=".6" d="M270.5 13v300M405.5 13v300"/>
+            <path stroke="#3c4648" stroke-width=".85" d="M260 65h21m-21 36h21m-21 31h21m-21 59h21m-21 30h21m-21 37h21m-21 52h21M395 65h21m-21 36h21m-21 31h21m-21 59h21m-21 30h21m-21 37h21m-21 52h21"/>
+          </symbol>
+        </defs>
+        <g id="cmp-rules" fill="none" stroke="#a7bcb8" stroke-width="1"></g>
+        <g id="cmp-ships"></g>
+        <g id="cmp-labels" fill="#213739" text-anchor="middle" font-family="ui-monospace,Menlo,Consolas,monospace"></g>
+        <g id="cmp-inset">
+          <path id="cmp-leader" fill="none" stroke="#458989" stroke-width="1"/>
+          <rect id="cmp-box" fill="#edf3f1" stroke="#9ab9b5" rx="4"/>
+          <g id="cmp-refs"></g>
+          <g id="cmp-ids" fill="#233d3d" font-family="ui-monospace,Menlo,Consolas,monospace" text-anchor="middle"></g>
+          <text id="cmp-factor" fill="#176668" font-family="Arial, 'Noto Sans KR', sans-serif" font-size="11">확대</text>
+        </g>
+      </svg>
+    </template>
+    <div class="cmp-transport">
+      <button id="cmp-play" type="button" aria-controls="cmp-field">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path id="cmp-icon" d="M3 2L14 8L3 14Z"/></svg>
+        <span id="cmp-action">재생</span>
+      </button>
+      <input type="range" id="cmp-scrub" min="0" max="9" step="0.01" value="0"
+        aria-label="비교 축척 조절" aria-describedby="cmp-help" aria-controls="cmp-field">
+      <span id="cmp-time" aria-hidden="true">0.0 / 9 s</span>
+    </div>
+    <div class="cmp-stops" role="group" aria-label="비교할 기체로 이동">
+      <button type="button" data-at="0" aria-current="step">탐사선</button>
+      <button type="button" data-at="3">전이단</button>
+      <button type="button" data-at="4">지상 장비</button>
+      <button type="button" data-at="5.1">TR-X02</button>
+      <button type="button" data-at="6.2">TR-X01</button>
+      <button type="button" data-at="9">TR-X06</button>
+    </div>
+    <p class="cmp-foot" id="cmp-help">슬라이더를 움직이거나 기체 이름을 선택하면 재생이 멈춥니다. 확대창 밖의 기체는 모두 같은 축척입니다.</p>
+    <p class="cmp-foot" id="cmp-source">기체는 측면 길이가 짧은 순으로 배치했습니다. 길이 비율은 기존 도판에서 환산한 근삿값입니다. 크기가 같은 기체는 한 대만 표시했습니다.</p>
+    <span class="cmp-reader" id="cmp-status" role="status"></span>
+  </div>
 </div>
-<noscript><p><a href="assets/preview/vehicle-scale-ground-c284e3c8fa0e.png">01 / PLANETARY UNITS · 행성 운용체</a><br>행성 탐사선 · 원자로 전이단 · 로버 · 정착 지원 장비 <span class="scale-detail">TR-Q1은 착륙 지지대를 펼친 모습입니다. 왼쪽 위에는 로버와 유인 정비차를 4배로 확대했습니다.</span></p><p><a href="assets/preview/vehicle-scale-fleet-4a12a9789228.webp">02 / MIGRATION FLEET · 이주선 함대</a><br>성간 이주선 · 지원 함선 <span class="scale-detail">TR-T1은 함대와 같은 축척으로 표시하고 20배 확대도를 덧붙였습니다.</span></p></noscript>
+<noscript><p><a href="assets/preview/vehicle-scale-ground-c05c03ac68c5.svg">01 / PLANETARY UNITS · 행성 운용체</a><br>로버 · 유인 정비차 · 행성 탐사선 · 유인 착륙선 · 원자로 전이단 · 모듈 운반차 · 화물 착륙 플랫폼 <span class="scale-detail">왼쪽부터 측면 길이가 짧은 순으로 배치했습니다. TR-Q1은 착륙 지지대를 펼친 모습입니다. 왼쪽 위에는 로버와 유인 정비차를 4배로 확대했습니다.</span></p><p><a href="assets/preview/vehicle-scale-fleet-c7425492014c.svg">02 / MIGRATION FLEET · 이주선 함대</a><br>성간 이주선 · 지원 함선 <span class="scale-detail">TR-X01부터 TR-X06까지 함번순으로 배치했습니다. TR-X06은 측면도에 정면도를 반투명 선으로 겹쳐 표시했습니다.</span></p></noscript>
 </details><nav class="index" aria-label="기체 선택"><a href="#tr-q1">TR-Q1 · TR-Q4</a><a href="#tr-t1">TR-T1</a><a href="#tr-r01">TR-R01 · TR-R02</a><a href="#ferry">H-01 FERRY</a><a href="#tr-q2">TR-Q2</a><a href="#tr-q3">TR-Q3</a><a href="#cradle">CRADLE</a><a href="#porter">PORTER</a><a href="#tr-w01">TR-W01 · TR-W02</a><a href="#tr-x01">TR-X01</a><a href="#tr-x02">TR-X02</a><a href="#tr-x03">TR-X03</a><a href="#tr-x04">TR-X04</a><a href="#tr-x05">TR-X05</a><a href="#tr-x06">TR-X06</a></nav></section><section class="catalog-group" aria-labelledby="planetary-heading"><h2 id="planetary-heading">행성 운용체</h2>
 <article id="tr-q1" class="vehicle"><header><p class="eyebrow">TR-Q1 · TR-Q4</p><h3>행성 탐사선 2대</h3><p class="role">후보 행성 탐사 · 예비 임무</p></header><div class="views"><figure><img src="assets/preview/tr-q1-stowed-d253611d2ed5.webp" width="1320" height="864" alt="뒤쪽 위에서 본 TR-Q1. 착륙 다리 네 개를 접고 로버를 격납한 비행 상태로, 후면 도킹 링과 무게중심 쪽으로 기울인 전이 분사구가 보입니다" loading="eager" fetchpriority="high" decoding="async"><figcaption>TR-Q1 · 접힌 착륙 다리와 후면 도킹 링</figcaption></figure><figure><img src="assets/preview/tr-q4-bay-18faa55fe1dd.webp" width="1320" height="864" alt="TR-Q4 격납실의 위아래 점검문과 덮개가 달린 예비 접속구 (청록색 구조선 중첩)" loading="eager" decoding="async"><figcaption>TR-Q4 예비 탐사선 · TR-R02 탑재</figcaption></figure></div><dl><div><dt>역할</dt><dd>TR-Q1은 로버 TR-R01을 싣고 네 행성을 탐사합니다. 예비 탐사선 TR-Q4에는 예비 로버 TR-R02가 실려 있습니다. 행성 1~3의 표면 중력은 각각 지구의 0.2배, 0.3배, 0.1배로 설정했습니다. 이 세 행성에서 TR-Q1은 자체 화학 엔진으로 이륙해 궤도에 오른 뒤 원자로 전이단 TR-T1과 결합합니다.</dd></div><div><dt>외장</dt><dd>착륙할 때는 둥근 선체 아래로 다리 네 개를 펼칩니다. 밝은 외장판 사이로 회색 교체판이 보입니다. TR-Q1의 격납실 문이 열리면 앞쪽으로 짧은 경사로가 펼쳐집니다. 로버가 격납실에 들어오면 바닥의 턴테이블이 로버를 180도 돌려 출구 쪽을 향하게 하고, 고정장치가 바퀴를 잡습니다. 경사로를 접고 격납실 문을 닫은 뒤 이륙하면서 착륙 다리를 접습니다. 선체 위쪽 모서리의 전이 분사구 네 개는 추력선이 무게중심을 지나도록 약 13° 위로 기울어져 있습니다. 후면 중앙에는 TR-T1과 결합하는 도킹 링이 있습니다. TR-Q4의 격납실에는 예비 로버 TR-R02가 고정되어 있습니다. 격납실 입구에는 위아래로 나뉜 점검문이 있습니다.</dd></div></dl></article>
 <article id="tr-t1" class="vehicle"><header><p class="eyebrow">TR-T1 · TRANSFER STAGE</p><h3>원자로 전이단</h3><p class="role">행성 사이 이동 · 궤도 결합</p></header><div class="views"><figure><img src="assets/preview/t1-front-8fd7c11be5fb.webp" width="1320" height="864" alt="TR-Q1 후면에 결합한 TR-T1. 긴 액체수소 탱크 뒤로 차폐판과 원자로, 노즐이 이어집니다" loading="lazy" decoding="async"><figcaption>TR-Q1과 결합한 항행 자세</figcaption></figure><figure><img src="assets/preview/t1-rear-62dd5cc3884b.webp" width="1320" height="864" alt="왼쪽 탐사선 TR-Q1과 오른쪽 원자로 전이단 TR-T1이 맞물린 모습. 도킹 링을 고정한 잠금 걸쇠가 보입니다." loading="lazy" decoding="async"><figcaption>TR-Q1과 TR-T1의 도킹 연결부</figcaption></figure></div><dl><div><dt>역할</dt><dd>행성 궤도에서 초속 20 cm로 접근해 초속 8 cm까지 감속한 뒤 TR-Q1 후면의 도킹 링에 맞닿습니다. 두 기체의 축이 일치하면 바깥쪽 잠금 링이 30도 돌아 여섯 개의 걸쇠를 고정합니다. 출발 직전에는 소형 추진기를 잠시 작동시켜 탱크 안의 액체수소를 뒤쪽으로 모은 뒤 원자로 엔진을 점화해 가속합니다. 다음 행성에 가까워지면 속도를 줄여 잠시 멈춥니다. 잠금 링이 풀릴 때 연결부에 남은 산소가 빠져나가는 모습을 옅은 안개로 표현했습니다. 분리 후 전이단 TR-T1은 뒤로 물러나고 탐사선 TR-Q1은 자체 엔진으로 하강합니다.</dd></div><div><dt>외장</dt><dd>양쪽 끝이 둥근 액체수소 탱크를 단열 덮개가 감쌉니다. 탱크 뒤 추력 구조 끝에는 텅스텐과 수소화리튬을 겹친 차폐판, 원자로, 노즐이 차례로 놓입니다. 원자로는 탐사선에서 약 25 m 떨어져 있어, 차폐판이 만드는 그림자 안에 탐사선 전체가 들어갑니다. 엔진이 작동하면 노즐 안쪽이 밝게 달아오릅니다. 실제로는 거의 보이지 않는 수소 배기가스를 항행 장면에서는 분사 방향을 알아볼 수 있도록 옅은 빛으로 표현했습니다.</dd></div></dl></article>
@@ -418,7 +753,7 @@ body[data-return-base] .topbar {
             sameEntry &&
             !fromGuide &&
             history.length === entryDepth &&
-            (!location.hash || ["#scale-ground", "#scale-fleet"].includes(location.hash)) &&
+            (!location.hash || ["#scale-ground", "#scale-fleet", "#scale-all"].includes(location.hash)) &&
             history.length > 1 &&
             !event.ctrlKey &&
             !event.metaKey &&
@@ -435,13 +770,19 @@ body[data-return-base] .topbar {
   const disclosure = document.getElementById("vehicle-scale");
   const tabs = [...disclosure.querySelectorAll('[role="tab"]')];
   const zoom = disclosure.querySelector("#scale-zoom");
-  let active = tabs[0];
+  const all = document.getElementById("chart-all");
+  const zoomLabel = disclosure.querySelector('label[for="scale-zoom"]');
+  let active = tabs[0], comparison;
   const panelFor = (tab) => document.getElementById(tab.getAttribute("aria-controls"));
 
   function loadVisibleChart() {
     const panel = panelFor(active);
     const template = panel.querySelector("template");
     if (disclosure.open && template) template.replaceWith(template.content.cloneNode(true));
+    const combined = panel === all;
+    zoom.hidden = zoomLabel.hidden = combined;
+    if (combined && disclosure.open && !comparison) comparison = createFleetComparison(all);
+    comparison?.setActive(combined && disclosure.open);
   }
   function select(tab) {
     if (active !== tab) zoom.checked = false;
@@ -462,14 +803,18 @@ body[data-return-base] .topbar {
     if (tab) {
       disclosure.open = true;
       select(tab);
-      disclosure.scrollIntoView({ block: "start" });
+      (panelFor(tab) === all ? tab : disclosure).scrollIntoView({ block: "start" });
     }
   }
   for (const [index, tab] of tabs.entries()) {
     tab.addEventListener("click", () => {
+      const entering = active !== tab && panelFor(tab) === all;
       select(tab);
-      if (tabFromHash() && location.hash !== "#" + tab.id)
-        history.replaceState(history.state, "", "#" + tab.id);
+      if (entering && all.getBoundingClientRect().bottom > window.innerHeight)
+        tab.scrollIntoView({block:"start"});
+      if (location.hash !== "#" + tab.id) {
+        try { history.replaceState(history.state, "", "#" + tab.id); } catch {}
+      }
     });
     tab.addEventListener("keydown", (event) => {
       const targets = {
@@ -485,10 +830,294 @@ body[data-return-base] .topbar {
       next.click();
     });
   }
+  // The same drawing unit is used in both groups. Only the inset has its own scale.
+  function createFleetComparison(panel) {
+    const el = id => panel.querySelector("#" + id);
+    const svg = el("cmp-field"), controls = el("cmp-scrub"), play = el("cmp-play");
+    const jumps = [...panel.querySelectorAll("[data-at]")];
+    const duration = 9, reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    const ns = "http://www.w3.org/2000/svg";
+    function put(node, attrs) {
+      for (const key in attrs) {
+        const n = attrs[key];
+        const value = typeof n === "number" ? String(Math.round(n * 10000) / 10000) : n;
+        if (node.getAttribute(key) !== value) node.setAttribute(key, value);
+      }
+      return node;
+    }
+    function add(parent, tag, attrs, text) {
+      const node = document.createElementNS(ns, tag);
+      put(node, attrs);
+      if (text) node.textContent = text;
+      parent.append(node);
+      return node;
+    }
+    // Original artwork calibration in pixels per TR-T1 length. The
+    // rover and maintenance vehicle symbols use the 4x detail drawings.
+    const ground = 254, fleet = 119 / 20;
+    // Side length increases from left to right. On compact screens the
+    // second line starts at X03, and the third line is reserved for X06.
+    const entries = [
+      ["r01", "TR-R01", 0, ground * 4], ["w01", "TR-W01", .25, ground * 4],
+      ["q1", "TR-Q1", .56, ground], ["h01", "H-01", 1.075, ground],
+      ["t1", "TR-T1", 1.66, ground], ["porter", "PORTER", 2.9, ground],
+      ["cradle", "CRADLE", 4.2, ground], ["x02", "TR-X02", 9, fleet],
+      ["x04", "TR-X04", 37, fleet], ["x05", "TR-X05", 67.5, fleet],
+      ["x03", "TR-X03", 99, fleet], ["x01", "TR-X01", 136, fleet],
+      ["x06", "TR-X06", 201, fleet]
+    ];
+    const sample = [0,2,4];
+    const slots = entries.map(([id, label, start, unit], i) => {
+      const [, , w, h] = el("cmp-" + id).getAttribute("viewBox").split(/\s+/).map(Number);
+      const shape = { href: "#cmp-" + id, width: w, height: h };
+      const body = add(el("cmp-ships"), "g", {});
+      add(body, "use", shape);
+      const name = add(el("cmp-labels"), "text", {}, label);
+      const ref = sample.includes(i) ? add(el("cmp-refs"), "g", {}) : null;
+      if (ref) add(ref, "use", shape);
+      if (ref) add(el("cmp-ids"), "text", {}, label);
+      return { id, label, start, unit, width: w / unit, height: h / unit, body, name, ref };
+    });
+    const stops = [
+      [2, "행성 탐사선"], [4, "원자로 전이단"], [6, "화물 착륙 플랫폼"],
+      [7, "이주 수송선"], [11, "수송 모선"], [12, "환형 이주선"]
+    ];
+    const rule = add(el("cmp-rules"), "path", {});
+    const secondRule = add(el("cmp-rules"), "path", {});
+    const accent = add(el("cmp-rules"), "path", {stroke:"#247d7b", "stroke-width":"1.4"});
+    const inset = el("cmp-inset"), box = el("cmp-box"), leader = el("cmp-leader"), factor = el("cmp-factor");
+    const refLabels = [...el("cmp-ids").children];
+    const clockText = el("cmp-time"), code = el("cmp-code"), title = el("cmp-name");
+    const ratio = el("cmp-ratio"), action = el("cmp-action"), icon = el("cmp-icon");
+    const lerp = (a,b,t) => a + (b-a)*t;
+    function ease(x, lo, hi) {
+      const t = Math.max(0, Math.min(1, (x-lo)/(hi-lo)));
+      return t*t*(3-2*t);
+    }
+    function ratioOf(index) {
+      const r = slots[index].width / slots[0].width;
+      const step = r < 10 ? .1 : r < 100 ? 1 : r < 1000 ? 10 : 100;
+      return (Math.round(r / step) * step).toLocaleString("ko-KR", {maximumFractionDigits:1});
+    }
+    const ratios = stops.map(([index]) => ratioOf(index));
+    svg.querySelector("desc").textContent += " " + slots.map((item,i) =>
+      item.label + " " + ratioOf(i) + "배").join(", ") + " (로버 기준).";
+    let width = 0, height = 0, narrow, scales, positions, levels, glass;
+    let time = reduced.matches ? duration : 0, chapter = -1, active = false;
+    let playing = !reduced.matches, inView = true, raf = 0, last = null, shown = true;
+    function measure() {
+      const w = Math.round(panel.getBoundingClientRect().width);
+      if (!w || width === w) return;
+      width = w;
+      narrow = w < 690;
+      const span = i => slots[i].start + slots[i].width;
+      const p5 = narrow ? .84*w/slots[12].width : .936*w/span(12);
+      const z = 50*p5, pad = narrow ? 14 : 20;
+      const bw = Math.max(199, z*1.68+pad*2), bh = 54+slots[2].height*z;
+      glass = { x:narrow ? (w-bw)/2 : w*.04, y:14, w:bw, h:bh, p:z, pad };
+      const topRow = 14+bh+19+slots[8].height*p5;
+      const midRow = topRow+34+slots[11].height*p5;
+      const lowRow = midRow+36+slots[12].height*p5;
+      height = Math.round(narrow ? lowRow+37 : Math.max(295, w*.25+60));
+      put(svg, { viewBox: "0 0 "+w+" "+height, width:w, height });
+      svg.style.height = "auto";
+      const p0 = Math.min(w*.825/span(2), (height-69)/slots[2].height);
+      scales = [p0, w*.874/span(4), w*.906/span(6), w*.89/span(7),
+        w*.90/(narrow ? span(11)-slots[10].start : span(11)), p5];
+      positions = [(w-span(2)*p0)/2, w*.063, w*.047, w*.055, w*.05,
+        narrow ? (w-span(9)*p5)/2 : w*.032];
+      levels = [
+        (height-15+slots[2].height*p0)*.5,
+        (height-20+slots[2].height*scales[1])*.5,
+        (height-38+slots[6].height*scales[2])*.5,
+        height*(narrow ? .66 : .73), height*(narrow ? .48 : .76), narrow ? topRow : height-39
+      ];
+      put(box, {x:glass.x,y:glass.y,width:bw,height:bh});
+      put(factor, {x:glass.x+pad, y:glass.y+18});
+      const refY = glass.y+bh-22;
+      sample.forEach((index,i) => {
+        const item = slots[index];
+        const x = glass.x+pad+[0,.181,.68][i]*z;
+        place(item, item.ref, x, refY, z);
+        const dx = i===0 ? .002 : i===1 ? .03 : 0;
+        put(refLabels[i], { x:Math.max(glass.x+[20,64,106][i], x+z*(item.width/2+dx)), y:refY+15, "font-size":w<345?9:10.5 });
+      });
+      draw();
+    }
+    function place(item, node, x, base, p) {
+      const k = p/item.unit;
+      put(node,{transform:"translate("+x.toFixed(3)+" "+(base-item.height*p).toFixed(3)+") scale("+k.toFixed(7)+")"});
+    }
+    function display(node, opacity) {
+      put(node, {opacity:opacity, visibility:opacity < .002 ? "hidden" : "visible"});
+    }
+    function draw() {
+      if (!width) return;
+      // Interpolate log length. Shared camera motion preserves every length ratio.
+      const keys = [[1.25,2.94],[3.12,4],[4.10,5.08],[5.16,6.18],[6.26,8.54]];
+      let step = 0;
+      while (step < 4 && time > keys[step][1]) step++;
+      const u = ease(time, ...keys[step]);
+      const p = Math.exp(lerp(Math.log(scales[step]),Math.log(scales[step+1]),u));
+      const left = lerp(positions[step],positions[step+1],u);
+      const base = lerp(levels[step],levels[step+1],u);
+      const end = ease(time,6.26,8.54);
+      const wrap = narrow ? ease(time,5.60,6.18) : 0;
+      const rowWidth = (slots[11].start + slots[11].width - slots[10].start)*p;
+      const rowOrigin = lerp(left+slots[10].start*p, (width-rowWidth)/2, wrap);
+      const secondBase = base+34+slots[11].height*p;
+      const bottom = narrow ? lerp(height+slots[12].height*p+8,height-37,end) : base;
+      const lastX = narrow ? (width-slots[12].width*p)/2 : left+slots[12].start*p;
+      const detail = ease(time,4.38,4.9);
+      const stage = step + (u > [.59,.55,.47,.80,.40][step] ? 1 : 0);
+      const hero = stops[stage][0];
+      const font = width<420 ? 10 : width<820 ? 11.5 : 13;
+      const rows = [-1e3,-1e3];
+      let marks = "M10 "+base+"H"+(width-10);
+      put(secondRule, { d:"M10 "+secondBase+"H"+(width-10), opacity:wrap });
+      if (narrow && bottom<height) marks += "M10 "+bottom+"H"+(width-10);
+      let bracket = "";
+      slots.forEach((item,i) => {
+        const wrapped = narrow && (i===10 || i===11);
+        const x = wrapped ? rowOrigin+(item.start-slots[10].start)*p :
+                  i===12 ? lastX : left+item.start*p;
+        const y = wrapped ? secondBase : i===12 ? bottom : base;
+        const w = item.width*p, middle = x+w/2;
+        let alpha = i===12 ? ease(time,6.3,7.15) : 1;
+        if (i===3 || i===4) alpha *= ease(time,1.25,1.85);
+        if (i===5 || i===6) alpha *= ease(time,3.12,3.44);
+        if (x>width || y-item.height*p>height || alpha<.002) {
+          display(item.body,0); display(item.name,0); return;
+        }
+        place(item,item.body,x,y,p);
+        display(item.body,alpha);
+        const letterWidth = item.label.length*font*.62, margin = letterWidth/2+4;
+        let tx = Math.max(margin, Math.min(width-margin, middle));
+        let labelAlpha = alpha * (1-ease(x+w, width-2, width+18));
+        if (i<7) labelAlpha *= (1-ease(time,4.10,4.54));
+        let lane = 0;
+        if (i < 7) {
+          if (tx-margin < rows[0]) lane = rows[0] <= rows[1] ? 0 : 1;
+          tx = Math.max(tx,rows[lane]+margin);
+          if (tx+margin>width || tx-middle>font*3) labelAlpha = 0;
+          if (labelAlpha>.05) rows[lane]=tx+margin;
+        }
+        if (labelAlpha>.01) {
+          put(item.name,{x:tx,y:y+font+8+lane*(font+5),"font-size":font,
+            fill:i===hero?"#126465":"#263638"});
+          if (i===hero) bracket="M"+x+" "+(y-4)+"v7h"+w+"v-7";
+          if (i<7 && (lane || Math.abs(tx-middle)>4)) {
+            marks+="M"+middle+" "+(y+2)+"L"+tx+" "+(y+6);
+            if (lane && tx>rows[0]-2) marks+="v"+(font+2);
+          }
+        }
+        display(item.name,labelAlpha);
+      });
+      put(rule,{d:marks});
+      put(accent,{d:bracket});
+      display(inset,detail);
+      if (detail>.001) {
+        const r = glass.p/p;
+        const tag = "대표 기체  ×"+(r<10 ? r.toFixed(1) : Math.round(r));
+        if (factor.textContent!==tag) factor.textContent=tag;
+        const ax=left-4, ay=base-4-slots[2].height*p, right=left+2.66*p+4;
+        const cx=glass.x+glass.pad, cy=glass.y+glass.h;
+        put(leader,{d:"M"+cx+" "+cy+"v9H"+ax+"V"+ay+"H"+right+"V"+(base+4)+"H"+ax+"V"+ay});
+      }
+      const changed = stage !== chapter;
+      if (changed) {
+        chapter=stage;
+        code.textContent=slots[hero].label;
+        title.textContent=stops[stage][1];
+        ratio.textContent=ratios[stage];
+        jumps.forEach((b,i) => i===stage ? b.setAttribute("aria-current","step") : b.removeAttribute("aria-current"));
+      }
+      const value=time.toFixed(2);
+      controls.value=value;
+      controls.style.setProperty("--filled", (time/duration*100).toFixed(2)+"%");
+      const clock=time.toFixed(1)+" / 9 s";
+      if (changed || clockText.textContent!==clock) {
+        clockText.textContent=clock;
+        controls.setAttribute("aria-valuetext", time.toFixed(1)+"초, "+code.textContent+", 로버 길이의 약 "+ratios[stage]+"배");
+      }
+    }
+    function syncButton() {
+      const ended = time>=duration;
+      action.textContent = ended ? "다시 보기" : playing ? "일시정지" : "재생";
+      put(icon,{d:ended?"M8 1a7 7 0 1 1-6.8 8H3a5.2 5.2 0 1 0 1.5-4.7L7 7H1V1l2.1 2.1A7 7 0 0 1 8 1Z":playing?"M3 2h3.5v12H3zM9.5 2H13v12H9.5z":"M3 2L14 8L3 14Z"});
+    }
+    function cancel() {
+      if (raf) cancelAnimationFrame(raf);
+      raf=0; last=null;
+    }
+    function schedule() {
+      if (!active || !inView || !shown || document.hidden || !playing) { cancel(); return; }
+      if (!raf) raf=requestAnimationFrame(tick);
+    }
+    function tick(now) {
+      raf=0;
+      if (!active || !playing || !inView || document.hidden || !shown) { last=null; return; }
+      if (last!==null) time=Math.min(duration,time+Math.max(0,now-last)/1000);
+      last=now;
+      draw();
+      if (time===duration) {
+        playing=false;
+        syncButton();
+        el("cmp-status").textContent="비교가 끝났습니다. 환형 이주선은 로버 길이의 약 "+ratios[5]+"배입니다.";
+      }
+      schedule();
+    }
+    function seek(t) {
+      cancel();
+      playing=false;
+      el("cmp-status").textContent="";
+      time=Math.max(0,Math.min(duration,t));
+      draw();
+      syncButton();
+    }
+    function toggle() {
+      if (time>=duration) { time=0; draw(); }
+      playing=!playing;
+      syncButton(); schedule();
+    }
+    play.addEventListener("click", toggle);
+    controls.addEventListener("pointerdown", () => seek(time));
+    controls.addEventListener("input", () => seek(Number(controls.value)));
+    controls.addEventListener("keydown", e => {
+      if (e.key===" " || e.key==="Enter") { e.preventDefault();toggle();return; }
+      const delta={ArrowLeft:-.1,ArrowDown:-.1,ArrowRight:.1,ArrowUp:.1,PageDown:-1,PageUp:1};
+      if (Object.hasOwn(delta,e.key)) { e.preventDefault(); seek(time+delta[e.key]); }
+    });
+    jumps.forEach(button=>button.addEventListener("click",()=>{
+      seek(Number(button.dataset.at));
+      el("cmp-status").textContent=code.textContent+" "+title.textContent+", 로버 길이의 약 "+ratio.textContent+"배";
+    }));
+    const resize = new ResizeObserver(()=>{ if(active) measure(); });
+    resize.observe(panel);
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver(([entry])=>{
+        inView=entry.isIntersecting;
+        schedule();
+      }).observe(svg);
+    }
+    document.addEventListener("visibilitychange",schedule);
+    window.addEventListener("pagehide",()=>{shown=false;cancel();});
+    window.addEventListener("pageshow",()=>{shown=true;schedule();});
+    reduced.addEventListener?.("change",e=>{if(e.matches) seek(duration);});
+    return {
+      setActive(value) {
+        active=value;
+        if (active) { measure(); syncButton(); }
+        schedule();
+      }
+    };
+  }
+
   disclosure.addEventListener("toggle", loadVisibleChart);
   disclosure.querySelector(".scale-chart").hidden = false;
   window.addEventListener("hashchange", openFromHash);
   openFromHash();
+  if (disclosure.open) loadVisibleChart();
 })();</script><script id="visitor-navigation">
       (function enhanceVisitorNavigation() {
         function trackCurrentLink(links, selectActiveLink) {

@@ -125,7 +125,9 @@ index ─ planet-01 ─ space-01 ─ planet-02 ─ space-02 ─ planet-03 ─ sp
 ## 6. 화질 단계와 시험용 주소
 
 - 화질은 기기에 따라 `high / mid / low` 로 정해집니다. 휴대폰은 low. 주소에 `?quality=low` 처럼 붙이면 강제로 바꿀 수 있습니다.
-- WebGPU 가 없으면 행성 1~3은 WebGL2 저사양 경로로 돌아갑니다 (`?gpu=webgl` 로 강제).
+- 행성 1~3은 iPhone·iPad에서 WebGL2와 LOW 화질로 시작합니다. 데스크톱 사이트를 요청하는 iPad도 포함됩니다. 다른 기기는 WebGPU를 먼저 확인하고 사용할 수 없으면 WebGL2로 시작합니다.
+- WebGPU에서 렌더링 오류가 발생하면 같은 행성의 주소에 `gpu=webgl`을 붙여 한 번 다시 엽니다. 이때 새 탐사 초기화를 반복하지 않습니다. 같은 탭에서는 호환 모드를 유지하며, 저장소가 차단된 경우에도 항행 1과 2를 거쳐 호환 모드가 전달됩니다.
+- `?gpu=webgl`로 호환 모드를 지정하거나 `?gpu=webgpu`로 WebGPU를 시험할 수 있습니다. 행성 1~3에서 `TI_RENDER_MODE().backend`로 현재 방식을 확인할 수 있습니다.
 - `?test` 를 붙이면 자동 시간 진행이 멈추고 시험용 손잡이가 열립니다: `CANDIDATE.advance(초)` (planet-04), `FIRST_DAWN.seek(초)` (arrival·terraform), `BTK_ENDING.seek(초)` (end), `BTK_SPACE.seek(초)` (space-01~03), `__ARTWORK__.advance(초)` (독립 작품).
 
 ## 7. 온라인 로딩과 배포 설정 · r22
