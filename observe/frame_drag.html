@@ -2213,13 +2213,14 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
             root.add(new Mesh(g, m));
           }
           const canvas = document.createElement("canvas");
-          canvas.width = 256;
-          canvas.height = 224;
+          canvas.width = 512;
+          canvas.height = 448;
           const ctx = canvas.getContext("2d");
           ctx.fillStyle = "#46474a";
           ctx.fillRect(0, 0, canvas.width, canvas.height);
           ctx.fillStyle = "#b7c1c4";
-          ctx.font = "600 12px Arial, sans-serif";
+          ctx.scale(2, 2);
+          ctx.font = "600 8px Arial, sans-serif";
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.fillText("TR-Q1", 128, 64);

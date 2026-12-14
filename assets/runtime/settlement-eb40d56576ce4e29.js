@@ -1864,7 +1864,7 @@ function buildCrewFerry(T, group, tier, legs) {
   hatch("ferry-pressure-door", 1.37, 1.98, 0.2, 0.07, 2.72, -3.095, doorFinish);
   hatch("ferry-door-viewport", 0.36, 0.13, 0.055, 0.035, 3.25, -3.14, glass);
   // Mark the sliding leaf rather than the frame, clear of the locking dogs.
-  fitCargoStencil(leaf, "X02", [[0, 2.18, -3.122, -3, 0.78]]);
+  fitCargoStencil(leaf, "X02", [[0, 2.18, -3.122, -3, 0.44]]);
   part(round, alloy, [0, 2.65, -3.15], [0.15, 0.065, 0.15], Math.PI / 2);
   part(round, ceramic, [0, 2.65, -3.19], [0.09, 0.03, 0.09], Math.PI / 2);
   for (const side of [-1, 1]) {
@@ -2065,6 +2065,41 @@ function stageInstallation(create, habitat, saved, inherited, elapsed) {
   };
 }
 
+// Measure the actual support footprints once, before the delivery sequence.
+// These are elevation checks on the local height field, not soil load tests.
+function checkBasinSite(plan, loads, heightAt, tier) {
+  if (!plan) return null;
+  const { x, z } = loads[2].target;
+  const base = heightAt(x,z);
+  const east = heightAt(x+2,z), west = heightAt(x-2,z);
+  const north = heightAt(x,z-2), south = heightAt(x,z+2);
+  const grade = Math.atan(Math.hypot(east-west, north-south)/4)*180/Math.PI;
+  const localRelief = Math.max(east,west,north,south,base)-Math.min(east,west,north,south,base);
+  let siteReading;
+  if (plan.site === "grade") siteReading = `회수 설비 부지 · 경사 ${grade.toFixed(1)}°`;
+  else if (plan.site === "shade") {
+    const sun = terrainSunVisibility(heightAt,x,base,z,tier);
+    siteReading = `회수 설비 부지 · ${sun >= .5 ? "직사광 도달" : "지형에 의한 그늘"}`;
+  } else if (plan.site === "seam") {
+    const step = Math.max(Math.abs(east-base),Math.abs(west-base),Math.abs(north-base),Math.abs(south-base));
+    siteReading = `회수 설비 부지 · 2 m 구간 최대 단차 ${step.toFixed(2)} m`;
+  } else if (plan.site === "pad") {
+    const levels = [-4,4].flatMap(i => [-3,3].map(j => heightAt(x+i,z+j)));
+    siteReading = `회수 설비 부지 · 높이 차 ${(Math.max(...levels)-Math.min(...levels)).toFixed(2)} m`;
+  } else siteReading = `부지 재측량 · 경사 ${grade.toFixed(1)}° · 높이 차 ${localRelief.toFixed(2)} m`;
+
+  let delta = 0;
+  for (const {target} of loads.slice(0,2)) {
+    const pile = (i,j) => heightAt(target.x+i*4.62,target.z+j*9);
+    for (const side of [-1,1]) {
+      if (plan.foundation !== "across") delta = Math.max(delta, Math.abs(pile(side,1)-pile(side,-1)));
+      if (plan.foundation !== "along") delta = Math.max(delta, Math.abs(pile(1,side)-pile(-1,side)));
+    }
+  }
+  const axis = { along:"종단", across:"횡단", cross:"교차" }[plan.foundation];
+  return { siteReading, foundationReading:`거주 모듈 기초 ${axis} 측량 · 최대 높이 차 ${delta.toFixed(2)} m` };
+}
+
 function createInstallation(
   T,
   {
@@ -2106,6 +2141,8 @@ function createInstallation(
     stage = "survey";
   const checks = { power: existing, seal: existing, ventilation: existing };
   const parts = habitat.installationParts;
+  const plan = existing ? null : habitat.model.testPlan;
+  const siteChecks = checkBasinSite(plan, parts.payloads, heightAt, tier);
   const root = new T.Group();
   root.name = "uncrewed-installation-mission";
   scene.add(root);
@@ -2212,8 +2249,8 @@ function createInstallation(
             [side * 3.15 * s, 3.05, 3.15 * c],
             [c, 0, -side * s],
             [0, 1, 0],
-            0.68,
-            0.20,
+            0.41,
+            0.12,
             true,
             0.005,
           );
@@ -2235,7 +2272,7 @@ function createInstallation(
             Math.abs(o.position.z - dock.hatchZ) < 0.01,
         );
       // The load bay is open. Its fixed white lintel spans y = 4.92 to 5.06.
-      if (!ferry) panelLabel(g, name, 0, 4.99, -4.167, Math.PI, 1.02, 44);
+      if (!ferry) panelLabel(g, name, 0, 4.99, -4.167, Math.PI, 0.61, 44);
       const missionBay = ferry ? null : addSettlementBay(T, g, registration, dock, ramp, powerIndicator);
       if (registration === "TR-Q3") result.mobility = createQ3Mobility(T, g, rig, tier);
       const handrails = ferry?.handrails;
@@ -2827,7 +2864,7 @@ function createInstallation(
       dust.instanceColor.needsUpdate = true;
     }
   }
-  panelLabel(cargo, "X04 / X05 · SURFACE CARGO", -15.608, 5.29, 8.65, -Math.PI / 2, 6.4, 32);
+  panelLabel(cargo, "X04 / X05 · SURFACE CARGO", -15.608, 5.29, 8.65, -Math.PI / 2, 2.8, 32);
   // End-mounted portals leave the entire lateral unloading corridor open.
   // No upright lies in the swept volume of a 24 m habitat module.
   for (const x of [-18, 18])
@@ -3374,7 +3411,7 @@ function createInstallation(
       box(jaw, 0.28, 0.94, 1.4, 0, 0.44, 0, mark);
       if (tier !== "low") {
         const id = ["HAB-01", "HAB-02", "REC-01", "H2O-01"][p.index];
-        fitCargoStencil(jaw, id, [[side * 0.148, 0.44, 0, side, 1.18]]);
+        fitCargoStencil(jaw, id, [[side * 0.148, 0.44, 0, side, 0.59]]);
       }
       return { jaw, side };
     });
@@ -4534,7 +4571,8 @@ function createInstallation(
       caption = "";
     } else if (t < CARGO_ENTRY) {
       stage = "support-landing";
-      caption = "정착 지원 기체 TR-Q2·TR-Q3 착륙";
+      caption = !siteChecks || t < 150 ? "정착 지원 기체 TR-Q2·TR-Q3 착륙"
+        : t < 156 ? siteChecks.siteReading : siteChecks.foundationReading;
     } else if (t < CARGO_TOUCHDOWN) {
       stage = "cargo-landing";
       caption = "TR-X04·TR-X05의 화물을 실은 CRADLE 하강 중";
@@ -4575,6 +4613,13 @@ function createInstallation(
           : tenths < 3
             ? "물 회수 시작 · 저수조로 유입 중"
             : `저수량 ${(tenths / 10).toFixed(1)} t · ${model.state.stableFor > 0 ? "축전지 충전율과 온도 확인 중" : "물 회수 설비 시험 중"}`;
+      if (plan && model.state.time < COMMISSIONING_START + 6) {
+        const reason = plan.water === "repeat" ? "수화 신호 편차"
+          : plan.water === "unknown" ? "비교 자료 부족" : "물 회수 설비 시험";
+        caption = `${reason} · 펌프 유량 ${plan.flow}% 설정`;
+      } else if (plan && model.state.stableFor > 0) {
+        caption = `저수량 ${(tenths/10).toFixed(1)} t · 전력·온도 안정 확인 ${Math.min(plan.stableSeconds,Math.floor(model.state.stableFor + 1e-7))}/${plan.stableSeconds}초`;
+      }
     } else if (!crewLanded) {
       stage = "crew-landing";
       caption = t < crewAt + CREW_SHOT
@@ -4854,6 +4899,7 @@ function createInstallation(
         crewAccessReady: existing || hatchOpen === 1,
         commissioned: ready,
         habitatChecks: { ...checks },
+        ...(siteChecks ? { testPlan:{ ...plan }, siteChecks:{ ...siteChecks } } : {}),
         carrier: carrier.position.toArray(),
         cargo: cargo.position.toArray(),
         loadResponse: {
@@ -37965,7 +38011,7 @@ function paint(tier2) {
   atlases.set(tier2, material);
   return material;
 }
-function markingBatch(parent, tier2 = "mid") {
+function markingBatch(parent, tier2 = "mid", minReach = 0) {
   // Pre-filter for the parallel stencil rays below (output unchanged, see project()).
   // In the parent's frame every ray is origin + a*u + b*v + s*n, |a| <= w/2, |b| <= h/2,
   // s <= reach. A triangle can be hit only if its (u, v) footprint meets that rectangle
@@ -38127,6 +38173,8 @@ function markingBatch(parent, tier2 = "mid") {
     normalMatrix = new Matrix3();
   return {
     project(text, targets, centre, right, up, width, height, dark = false, offset = 0.08) {
+      // Hull-centred rays must still start outside the plating for a small stencil.
+      const reach = Math.max(minReach, Math.max(width, height) * 4 + 10);
       parent.updateWorldMatrix(true, true);
       const origin = new Vector3(...centre),
         u = new Vector3(...right),
@@ -38146,7 +38194,7 @@ function markingBatch(parent, tier2 = "mid") {
         n,
         width,
         height,
-        Math.max(width, height) * 4 + 10,
+        reach,
       );
       for (let y = 0; y <= rows; y++)
         for (let x = 0; x <= steps; x++) {
@@ -38156,7 +38204,7 @@ function markingBatch(parent, tier2 = "mid") {
             .addScaledVector(v, (y / rows - 0.5) * height);
           const start2 = p
             .clone()
-            .addScaledVector(n, Math.max(width, height) * 4 + 10)
+            .addScaledVector(n, reach)
             .applyMatrix4(parent.matrixWorld);
           ray.set(start2, n.clone().negate().transformDirection(parent.matrixWorld));
           const hit = ray.intersectObjects(candidates, false)[0];
@@ -38225,20 +38273,24 @@ function markFleet(root, tier2, index) {
   // X01 and X02 share a segmented shield. Paint the plates, never the
   // movable radiator fittings or the raised collar on the crew deck.
   const id = `TR-X${String(index + 1).padStart(2, "0")}`;
-  const b = markingBatch(root, tier2);
+  const b = markingBatch(root, tier2, 240);
   const skin = [root.getObjectByName("shield-hull")];
   const across = [1, 0, 0], forward = [0, 0, -1], up = [0, 1, 0];
   const port = [-1, 0, 0];
-  b.project(id, skin, [14, 0, 156], forward, port, 64, 18, true);
-  b.project("HABITAT / SERVICE", skin, [31, 0, 156], forward, port, 41, 6.8, true);
-  b.project(index ? "F2406" : "F3108", skin, [-45, 0, -451], across, forward, 32, 9.5, true);
+  // The carrier is shown at 1.60, the transport at 0.65. Keep the IDs
+  // in a compact block, with a smaller service line and a clear panel joint.
+  const w = index === 0 ? 16.2 : 18.3;
+  const h = index === 0 ? 4.4 : 4.9;
+  b.project(id, skin, [14, 0, 156], forward, port, w, h, true);
+  b.project("HABITAT / SERVICE", skin, [19, 0, 156], forward, port, 12, 1.55, true);
+  b.project(index ? "F2406" : "F3108", skin, [-45, 0, -451], across, forward, 7.6, 2.45, true);
   for (const side of [-1, 1]) {
     const along = [0, 0, -side];
-    // Keep both lines in the 80..235 station, one on either side of the joint.
-    b.project(id, skin, [0, 6.4, 156], along, up, 82, 10.5, true);
-    b.project("TERRAFORMING_PROJECT", skin, [0, -6.3, 156], along, up, 124, 6.8, true);
-    b.project("ACCESS / 01", skin, [side * 150, 8 * side, -81], along, up, 40, 5.4, true);
-    b.project("RCS / KEEP CLEAR", skin, [0, -5.7, 270], along, up, 55, 4.7, true);
+    // Reserve the upper plate ahead of the windows. Both lines clear the midline joint.
+    b.project(id, skin, [0, 7.25, 183.5], along, up, w, h, true);
+    b.project("TERRAFORMING_PROJECT", skin, [0, 3.3, 183.5], along, up, 14, 1.45, true);
+    b.project("ACCESS / 01", skin, [side * 150, 8 * side, -81], along, up, 7.2, 1.25, true);
+    b.project("RCS / KEEP CLEAR", skin, [0, -5.7, 270], along, up, 9.4, 1.15, true);
   }
   b.finish();
 }
@@ -38251,18 +38303,18 @@ function markSurveyor(parent, targets, tier2 = "mid") {
     return [right.toArray(), up.toArray()];
   }
   const front = axes(new Vector3(-0.45, 0.54, -0.71));
-  b.project("TR-Q1", targets, [-3.117, 4.305, -2.509], ...front, 0.69, 0.19, true, 0.003);
+  b.project("TR-Q1", targets, [-3.117, 4.305, -2.509], ...front, 0.42, 0.116, true, 0.003);
   for (const side of [-1, 1]) {
     // Keep both dark lines on one tile. Use light ink on the steel skirt below.
     const [right, up] = axes(new Vector3(side * 0.73, 0.57, 0.374));
-    b.project("TR-Q1", targets, [side * 3.787, 4.341, 1.518], right, up, 0.52, 0.142, true, 0.003);
+    b.project("TR-Q1", targets, [side * 3.787, 4.341, 1.518], right, up, 0.32, 0.088, true, 0.003);
     b.project(
-      "TERRAFORMING_PROJECT", targets, [side * 3.844, 4.245, 1.548],
-      right, up, 0.52, 0.05, true, 0.003,
+      "TERRAFORMING_PROJECT", targets, [side * 3.824, 4.302, 1.537],
+      right, up, 0.294, 0.031, true, 0.003,
     );
     b.project(
       "SUPPLY / SERVICE", targets, [side * 3.895, 3.96, 1.55],
-      right, [0, 1, 0], 0.46, 0.05, false, 0.003,
+      right, [0, 1, 0], 0.25, 0.031, false, 0.003,
     );
   }
   return b.finish();
@@ -38292,26 +38344,26 @@ function markSurveyorEngine(parent, targets, tier2 = "mid") {
   for (const side of [-1, 1])
     b.project(
       "I77", targets, [0.48, 1.04, 0],
-      [side, 0, 0], [0, 1, 0], 0.36, 0.112, false, 0.003,
+      [side, 0, 0], [0, 1, 0], 0.156, 0.066, false, 0.003,
     );
   return b.finish();
 }
 function markRover(chassis, targets, tier2, width, length) {
   const b = markingBatch(chassis, tier2);
-  // The clear patch ends at the cooling slots and starts above the centre wheel.
+  // Keep the stencil within the forward service cover and clear of the suspension pivot.
   for (const side of [-1, 1]) {
     const right = [0, 0, -side];
-    const z = length * 0.033;
-    b.project("TR-R01", targets, [0, 0.091, z], right, [0, 1, 0], length * 0.136, 0.076, true, 0.002);
+    const z = length * -0.13;
+    b.project("TR-R01", targets, [0, 0.049, z], right, [0, 1, 0], length * 0.064, 0.040, true, 0.002);
     b.project(
-      "OBSERVE / SAMPLE", targets, [0, 0.034, z],
-      right, [0, 1, 0], length * 0.136, 0.031, true, 0.002,
+      "OBSERVE / SAMPLE", targets, [0, 0.018, z],
+      right, [0, 1, 0], length * 0.061, 0.015, true, 0.002,
     );
   }
   // The aft bumper is fixed even when the solar array unfolds.
   b.project(
     "NO STEP", targets, [0, -0.05, length * 0.51],
-    [1, 0, 0], [0, 0, -1], width * 0.24, 0.055, true, 0.002,
+    [1, 0, 0], [0, 0, -1], width * 0.127, 0.034, true, 0.002,
   );
   return b.finish();
 }
@@ -40437,8 +40489,24 @@ function operationFromSurvey(s) {
     stableSeconds: 10 + 3 * (1 - s.correlation),
   };
 }
-function restoreOperation(saved, survey) {
-  if (!saved) return operationFromSurvey(survey);
+// Surface-comparison journeys do not claim the six legacy samples.
+// The operator caps pump throughput and its proportional electrical load.
+// The heat model and the initial amount of water remain local to the basin.
+function validTestPlan(p) {
+  return p?.version === 1 && ["grade","shade","seam","pad","cross"].includes(p.site) &&
+    ["along","across","cross"].includes(p.foundation) &&
+    ["standard","repeat","unknown"].includes(p.water) &&
+    p.flow === ({ standard:100, repeat:95, unknown:90 })[p.water] &&
+    (p.slope === null || (Number.isFinite(p.slope) && p.slope >= 0 && p.slope <= 90)) &&
+    Number.isInteger(p.stableSeconds) && p.stableSeconds >= 10 && p.stableSeconds <= 13;
+}
+function restoreOperation(saved, survey, plan) {
+  if (!saved) {
+    if (!validTestPlan(plan)) return operationFromSurvey(survey);
+    const limit = plan.flow / 100;
+    return { ...BASE_OPERATION, source:"mission-record", pumpCost:limit, recoveryRate:limit,
+      stableSeconds:plan.stableSeconds, testPlan:{ ...plan } };
+  }
   const p = saved.operation ?? BASE_OPERATION;
   if (
     p.version !== 1 ||
@@ -40476,7 +40544,7 @@ function createBasinModel(
     : validDecision(saved?.decision)
       ? saved.decision
       : null;
-  const operation = Object.freeze(restoreOperation(saved, survey));
+  const operation = Object.freeze(restoreOperation(saved, survey, policy?.testPlan));
   const fields = {};
   for (const name of ["water", "enthalpy", "vapor", "vaporHeat", "sediment", "trace"])
     fields[name] = new Float64Array(COUNT);
@@ -40845,6 +40913,7 @@ function createBasinModel(
   return {
     state: state2,
     equipped,
+    testPlan: validTestPlan(operation.testPlan) ? operation.testPlan : null,
     fields,
     sedimentOrigin,
     wetHistory,
@@ -42838,9 +42907,9 @@ function pairedRadiator({
     const column = side * Math.min(labelAt, 2 + width * (front + rear) * 0.5 - 14);
     const line = (text, y, w, h) =>
       label.project(text, [panel], [column, 0, -leaf * y], [1, 0, 0], [0, 0, -leaf], w, h, false, 0.045);
-    line(`TR-X${String(index + 1).padStart(2, "0")}`, 5.5, 18, 3.3);
-    line(`W-${side < 0 ? "L" : "R"}${paired ? (leaf > 0 ? "/U" : "/L") : ""}`, 0, 13, 2.5);
-    line("NO STEP", -5, 12.5, 1.9);
+    line(`TR-X${String(index + 1).padStart(2, "0")}`, 2.1, 5.6, 1.5);
+    line(`W-${side < 0 ? "L" : "R"}${paired ? (leaf > 0 ? "/U" : "/L") : ""}`, 0, 3.9, 1.05);
+    line("NO STEP", -1.75, 3.8, 0.84);
     label.finish();
     const barrels = new InstancedMesh(cylinder(2.65, barrelLength, tier2), body, 2);
     const rods = new InstancedMesh(cylinder(1.15, rodLength, tier2), metal, 2);
@@ -44480,7 +44549,7 @@ function createSpineShip(index, tier, kit) {
       const z = zp + side * 83;
       for (const x of [-1, 1]) add(3, x * 45.3, 0, z, 3, 14, 60);
       fitCargoStencil(root, side > 0 ? "HAB-01" : "HAB-02",
-        [-1, 1].map(x => [x * 46.89, 0, z, x, 56]));
+        [-1, 1].map(x => [x * 46.89, 0, z, x, 13.4]));
     }
     for (const dz of [-144, 144]) {
       const profile = [
@@ -44604,7 +44673,7 @@ function createSpineShip(index, tier, kit) {
     // The tank is carried horizontally in the gantry and installed upright.
     for (const side of [-1, 1]) put(3, side * 35.8, 27, -110, 7.2, 12, 50);
     fitCargoStencil(root, "REC-01",
-      [-1, 1].map(x => [x * 39.48, y0 + 27, zg - 110, x, 46]));
+      [-1, 1].map(x => [x * 39.48, y0 + 27, zg - 110, x, 11]));
     // The recovery machine has a wide flanged port. Water uses a much
     // narrower axial union; their silhouettes remain distinct at distance.
     const port = lathe([[0, -3], [8.3, -3], [8.3, 1.8], [7.6, 2.6],
@@ -44624,7 +44693,7 @@ function createSpineShip(index, tier, kit) {
     root.add(bands);
     for (const side of [-1, 1]) put(3, side * 14.1, 24, 96, 3, 9, 35);
     fitCargoStencil(root, "H2O-01",
-      [-1, 1].map(x => [x * 15.68, y0 + 24, zg + 96, x, 32]));
+      [-1, 1].map(x => [x * 15.68, y0 + 24, zg + 96, x, 8]));
     for (const dx of [-20, 20]) {
       member([dx, y0 + 15, zg - 65], [dx, y0 + 15, zg + 144], 3, false);
       for (const dz of [-63, 141]) put(3, dx, 15, dz, 10, 10, 7);
@@ -44911,28 +44980,28 @@ function createSpineShip(index, tier, kit) {
 
   // 11. Markings, projected onto the parts that carry them.
   root.updateMatrixWorld(true);
-  const b = markingBatch(root, tier);
+  const b = markingBatch(root, tier, 110);
   // The tank bands stand above the blanket. Fit both lines inside a
   // single bay, moving forward to the wider part of X04's tapered tank.
   const pitch = (shoulder1 - shoulder0) / bandCount;
   const station = shoulder0 + (T.kind === "cone" ? bandCount - 1.5 : Math.floor(bandCount / 2) + 0.5) * pitch;
   for (const side of [-1, 1]) {
     const along = [0, 0, -side], up = [0, 1, 0];
-    b.project(id, [tank], [0, 3.5, station], along, up, pitch * 0.79, 7, true, 0.12);
-    b.project("TERRAFORMING_PROJECT", [tank], [0, -4.4, station], along, up, pitch * 0.84, 3.6, true);
+    b.project(id, [tank], [0, 2.25, station], along, up, 14.2, 3.85, true, 0.12);
+    b.project("TERRAFORMING_PROJECT", [tank], [0, -1.8, station], along, up, 12.4, 1.38, true);
   }
   const midY = (top + bottom) / 2;
-  const row = (top - bottom) * 0.145;
+  const row = 3.1;
   const right = [1, 0, 0], up = [0, 1, 0];
-  b.project(id, [front], [0, midY + row, bumperZ + 24], right, up, hw, hw * 0.16, true);
+  b.project(id, [front], [0, midY + row, bumperZ + 24], right, up, 15.5, 4.2, true);
   b.project(
     index % 2 ? "F2406" : "F3108",
     [front],
     [0, midY - row, bumperZ + 24],
     right,
     up,
-    hw * 0.54,
-    hw * 0.145,
+    7.2,
+    2.35,
     true,
   );
   // Follow the upper gore along the tank axis, clear of its taped seams.
@@ -44943,8 +45012,8 @@ function createSpineShip(index, tier, kit) {
     [0, 0, station],
     [0, 0, 1],
     [Math.cos(tilt), -Math.sin(tilt), 0],
-    pitch * 0.78,
-    4.4,
+    11.6,
+    1.45,
     true,
   );
   b.finish();
@@ -46512,7 +46581,7 @@ function createFleet(tier, count = 5, readableAccess = false) {
       const crewDock = hatchFrame.clone();
       crewDock.name = "H-01-crew-transfer-port";
       // Pair the mothership port with the transfer ferry's pressure hatch.
-      fitCargoStencil(crewDock, "H-01", [[0, -4.95, 6.8, -2, 17.4]]);
+      fitCargoStencil(crewDock, "H-01", [[0, -4.95, 6.8, -2, 4.8]]);
       const station = -22,
         width = section(station).w;
       const taper = (section(station + 1).w - section(station - 1).w) / 2;
@@ -46905,19 +46974,19 @@ function markArk(ship, tier) {
   const jacket = [ship.getObjectByName("axial-propulsion-jacket")];
   const across = [1, 0, 0], aft = [0, 0, -1], up = [0, 1, 0];
   // Keep the dorsal pair between the pressure-section shoulders at 415 and 452.
-  paint.project("TR-X06", bow, [0, 60, 440], across, aft, 35, 12.5, true);
-  paint.project("HABITAT / SERVICE", bow, [0, 60, 428], across, aft, 27, 5.4, true);
+  paint.project("TR-X06", bow, [0, 60, 438], across, aft, 9.2, 2.5, true);
+  paint.project("HABITAT / SERVICE", bow, [0, 60, 435.1], across, aft, 7.4, 0.98, true);
   for (const side of [-1, 1]) {
     const right = [0, 0, -side], x = side * 60;
-    paint.project("TR-X06", bow, [x, 14, 433.5], right, up, 23, 7.5, true);
-    paint.project("TERRAFORMING_PROJECT", bow, [x, 6.5, 433.5], right, up, 26, 3.2, true);
-    paint.project("ACCESS / 01", bow, [x, 10, 401.5], right, up, 19.5, 3.8, true);
-    paint.project("RCS / KEEP CLEAR", bow, [x, -10, 471], right, up, 25, 3.2, true);
+    paint.project("TR-X06", bow, [x, 13, 433.5], right, up, 8.4, 2.25, true);
+    paint.project("TERRAFORMING_PROJECT", bow, [x, 10.3, 433.5], right, up, 7.4, 0.84, true);
+    paint.project("ACCESS / 01", bow, [x, 10, 401.5], right, up, 4.5, 0.78, true);
+    paint.project("RCS / KEEP CLEAR", bow, [x, -10, 471], right, up, 6.1, 0.75, true);
     // The small tail fins sit inside the jacket. Use its exposed panels between bands.
-    paint.project(side < 0 ? "F2345" : "F1021", jacket, [x, 9.5, -435.5], right, up, 23, 9);
-    paint.project("RCS / KEEP CLEAR", jacket, [x, -10, -400], right, up, 16, 2.3);
+    paint.project(side < 0 ? "F2345" : "F1021", jacket, [x, 9.5, -435.5], right, up, 4.6, 1.55);
+    paint.project("RCS / KEEP CLEAR", jacket, [x, -10, -400], right, up, 5.7, 0.72);
   }
-  paint.project("TAIL / 06", jacket, [0, 60, -402], across, aft, 12, 2.6);
+  paint.project("TAIL / 06", jacket, [0, 60, -402], across, aft, 4.1, 0.86);
   paint.finish();
 
   // Centre the three local inspection codes between adjacent ribs and collar bands.
@@ -46932,7 +47001,7 @@ function markArk(ship, tier) {
     const a = Math.round(centre / facet) * facet;
     const c = Math.cos(a), s = Math.sin(a), sign = c < 0 ? -1 : 1;
     engine.project("I62", [bell], [c * radius, s * radius, -length * 0.55],
-      [0, 0, -sign], [-s * sign, c * sign, 0], 11.5, 7.5, false, 0.045);
+      [0, 0, -sign], [-s * sign, c * sign, 0], 2.8, 1.65, false, 0.045);
   }
   engine.finish();
 }
@@ -46981,8 +47050,8 @@ function markRingModules(ship, tier2) {
           const [x, y] = corners[i],
             p = centre
               .clone()
-              .addScaledVector(right, x * 9.2)
-              .addScaledVector(up, y * 4.7);
+              .addScaledVector(right, x * 3.35)
+              .addScaledVector(up, y * 1.72);
           positions.push(p.x, p.y, p.z);
           normals.push(0, 0, face);
           uvs.push(
@@ -70351,8 +70420,8 @@ roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`,
     // hoist, transporter handoff, placement and the final settlement.
     const habitat = payloads[payloads.length - 1].group;
     fitCargoStencil(habitat, payloads.length === 1 ? "HAB-01" : "HAB-02", [
-      [0, 0.32, 12.21, 3, 2.52], [0, 0.32, -12.21, -3, 2.52],
-      [0, 4.415, -2, 2, 5.4],
+      [0, 0.32, 12.21, 3, 1.18], [0, 0.32, -12.21, -3, 1.18],
+      [0, 4.415, -2, 2, 2.16],
     ]);
     const foundation = new Group();
     foundation.name = "anchored-module-foundation";
@@ -70391,7 +70460,7 @@ roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`,
   for (let i = 0; i < 6; i++) box(9, 0.18, 6, metal, px2, py2 + 5 + i * 0.5, pz2);
   payloadSince(processingFirst, new Vector3(px2, py2, pz2), "resource-recovery-module");
   fitCargoStencil(payloads[2].group, "REC-01",
-    [-1, 1].map(s => [0, 3.48, s * 3.02, s * 3, 4.6]));
+    [-1, 1].map(s => [0, 3.48, s * 3.02, s * 3, 1.84]));
   let end = new Vector3(px2, py2 + 1, pz2);
   for (let i = 1; i <= 5; i++) {
     const x = px2 - 7 * i,
@@ -70421,7 +70490,7 @@ roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`,
     const pad = box(0.48, 0.78, 3.03, dark, s * 2.79, 6.4, 0, reservoir);
     pad.name = "transfer-mark-pad";
   }
-  fitCargoStencil(reservoir, "H2O-01", [-1, 1].map(s => [s * 3.05, 6.4, 0, s, 2.8]));
+  fitCargoStencil(reservoir, "H2O-01", [-1, 1].map(s => [s * 3.05, 6.4, 0, s, 1.26]));
   pipe(
     new Vector3(px2, py2 + 1, pz2),
     new Vector3(-1418, surface.heightAt(-1418, 3320) + 1, 3320),
@@ -73132,7 +73201,7 @@ const { createMaintenanceVehicle } = (() => {
         polygonOffsetUnits: -1,
       });
       // Match the slope of each cabin wall just below the work bay.
-      const lettering = new T.PlaneGeometry(0.30, 0.075);
+      const lettering = new T.PlaneGeometry(0.204, 0.051);
       for (const side of [-1, 1]) {
         const i = side > 0 ? 2 : 4;
         const { p, n } = facetFrame([belt[i], belt[i + 1], roof[i + 1], roof[i]], v(side, 0, 0));

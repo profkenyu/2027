@@ -64641,18 +64641,18 @@ body.ti-voyage #ti-transfer-trigger {
       return [right.toArray(), up.toArray()];
     }
     const front = axes(new Vector3(-0.45, 0.54, -0.71));
-    b.project("TR-Q1", targets, [-3.117, 4.305, -2.509], ...front, 0.69, 0.19, true, 0.003);
+    b.project("TR-Q1", targets, [-3.117, 4.305, -2.509], ...front, 0.42, 0.116, true, 0.003);
     for (const side of [-1, 1]) {
       // Keep both dark lines on one tile. Use light ink on the steel skirt below.
       const [right, up] = axes(new Vector3(side * 0.73, 0.57, 0.374));
-      b.project("TR-Q1", targets, [side * 3.787, 4.341, 1.518], right, up, 0.52, 0.142, true, 0.003);
+      b.project("TR-Q1", targets, [side * 3.787, 4.341, 1.518], right, up, 0.32, 0.088, true, 0.003);
       b.project(
-        "TERRAFORMING_PROJECT", targets, [side * 3.844, 4.245, 1.548],
-        right, up, 0.52, 0.05, true, 0.003,
+        "TERRAFORMING_PROJECT", targets, [side * 3.824, 4.302, 1.537],
+        right, up, 0.294, 0.031, true, 0.003,
       );
       b.project(
         "SUPPLY / SERVICE", targets, [side * 3.895, 3.96, 1.55],
-        right, [0, 1, 0], 0.46, 0.05, false, 0.003,
+        right, [0, 1, 0], 0.25, 0.031, false, 0.003,
       );
     }
     return b.finish();
@@ -64663,7 +64663,7 @@ body.ti-voyage #ti-transfer-trigger {
     for (const side of [-1, 1])
       b.project(
         "I77", targets, [0.48, 1.04, 0],
-        [side, 0, 0], [0, 1, 0], 0.36, 0.112, false, 0.003,
+        [side, 0, 0], [0, 1, 0], 0.156, 0.066, false, 0.003,
       );
     return b.finish();
   }
@@ -64673,16 +64673,16 @@ body.ti-voyage #ti-transfer-trigger {
     for (const side of [-1, 1]) {
       const right = [0, 0, -side];
       const z = length3 * -0.13;
-      b.project("TR-R01", targets, [0, 0.049, z], right, [0, 1, 0], length3 * 0.094, 0.060, true, 0.002);
+      b.project("TR-R01", targets, [0, 0.049, z], right, [0, 1, 0], length3 * 0.064, 0.040, true, 0.002);
       b.project(
-        "OBSERVE / SAMPLE", targets, [0, 0.003, z],
-        right, [0, 1, 0], length3 * 0.094, 0.024, true, 0.002,
+        "OBSERVE / SAMPLE", targets, [0, 0.018, z],
+        right, [0, 1, 0], length3 * 0.061, 0.015, true, 0.002,
       );
     }
     // The aft bumper is fixed even when the solar array unfolds.
     b.project(
       "NO STEP", targets, [0, -0.05, length3 * 0.51],
-      [1, 0, 0], [0, 0, -1], width * 0.24, 0.055, true, 0.002,
+      [1, 0, 0], [0, 0, -1], width * 0.127, 0.034, true, 0.002,
     );
     return b.finish();
   }

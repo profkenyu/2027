@@ -31848,7 +31848,7 @@ function paint(tier2) {
     material
   );
 }
-function markingBatch(parent, tier2 = "mid") {
+function markingBatch(parent, tier2 = "mid", minReach = 0) {
   // Pre-filter for the parallel stencil rays below (output unchanged, see project()).
   // In the parent's frame every ray is origin + a*u + b*v + s*n, |a| <= w/2, |b| <= h/2,
   // s <= reach. A triangle can be hit only if its (u, v) footprint meets that rectangle
@@ -32010,6 +32010,8 @@ function markingBatch(parent, tier2 = "mid") {
     normalMatrix = new Matrix3();
   return {
     project(text, targets, centre, right, up, width, height, dark = !1, offset = 0.08) {
+      // Hull-centred rays must still start outside the plating for a small stencil.
+      const reach = Math.max(minReach, Math.max(width, height) * 4 + 10);
       parent.updateWorldMatrix(!0, !0);
       let origin = new Vector3(...centre),
         u = new Vector3(...right),
@@ -32029,7 +32031,7 @@ function markingBatch(parent, tier2 = "mid") {
         n,
         width,
         height,
-        Math.max(width, height) * 4 + 10,
+        reach,
       );
       for (let y = 0; y <= rows; y++)
         for (let x = 0; x <= steps; x++) {
@@ -32038,7 +32040,7 @@ function markingBatch(parent, tier2 = "mid") {
             .addScaledVector(u, (x / steps - 0.5) * width)
             .addScaledVector(v, (y / rows - 0.5) * height)
             .clone()
-            .addScaledVector(n, Math.max(width, height) * 4 + 10)
+            .addScaledVector(n, reach)
             .applyMatrix4(parent.matrixWorld);
           ray.set(start2, n.clone().negate().transformDirection(parent.matrixWorld));
           let hit = ray.intersectObjects(candidates, !1)[0];
@@ -32109,20 +32111,24 @@ function markFleet(root, tier2, index) {
   // X01 and X02 share a segmented shield. Paint the plates, never the
   // movable radiator fittings or the raised collar on the crew deck.
   const id = `TR-X${String(index + 1).padStart(2, "0")}`;
-  const b = markingBatch(root, tier2);
+  const b = markingBatch(root, tier2, 240);
   const skin = [root.getObjectByName("shield-hull")];
   const across = [1, 0, 0], forward = [0, 0, -1], up = [0, 1, 0];
   const port = [-1, 0, 0];
-  b.project(id, skin, [14, 0, 156], forward, port, 64, 18, true);
-  b.project("HABITAT / SERVICE", skin, [31, 0, 156], forward, port, 41, 6.8, true);
-  b.project(index ? "F2406" : "F3108", skin, [-45, 0, -451], across, forward, 32, 9.5, true);
+  // The carrier is shown at 1.60, the transport at 0.65. Keep the IDs
+  // in a compact block, with a smaller service line and a clear panel joint.
+  const w = index === 0 ? 16.2 : 18.3;
+  const h = index === 0 ? 4.4 : 4.9;
+  b.project(id, skin, [14, 0, 156], forward, port, w, h, true);
+  b.project("HABITAT / SERVICE", skin, [19, 0, 156], forward, port, 12, 1.55, true);
+  b.project(index ? "F2406" : "F3108", skin, [-45, 0, -451], across, forward, 7.6, 2.45, true);
   for (const side of [-1, 1]) {
     const along = [0, 0, -side];
-    // Keep both lines in the 80..235 station, one on either side of the joint.
-    b.project(id, skin, [0, 6.4, 156], along, up, 82, 10.5, true);
-    b.project("TERRAFORMING_PROJECT", skin, [0, -6.3, 156], along, up, 124, 6.8, true);
-    b.project("ACCESS / 01", skin, [side * 150, 8 * side, -81], along, up, 40, 5.4, true);
-    b.project("RCS / KEEP CLEAR", skin, [0, -5.7, 270], along, up, 55, 4.7, true);
+    // Reserve the upper plate ahead of the windows. Both lines clear the midline joint.
+    b.project(id, skin, [0, 7.25, 183.5], along, up, w, h, true);
+    b.project("TERRAFORMING_PROJECT", skin, [0, 3.3, 183.5], along, up, 14, 1.45, true);
+    b.project("ACCESS / 01", skin, [side * 150, 8 * side, -81], along, up, 7.2, 1.25, true);
+    b.project("RCS / KEEP CLEAR", skin, [0, -5.7, 270], along, up, 9.4, 1.15, true);
   }
   b.finish();
 }
@@ -34398,9 +34404,9 @@ function pairedRadiator({
     const column = side * Math.min(labelAt, 2 + width * (front + rear) * 0.5 - 14);
     const line = (text, y, w, h) =>
       label.project(text, [panel], [column, 0, -leaf * y], [1, 0, 0], [0, 0, -leaf], w, h, false, 0.045);
-    line(`TR-X${String(index + 1).padStart(2, "0")}`, 5.5, 18, 3.3);
-    line(`W-${side < 0 ? "L" : "R"}${paired ? (leaf > 0 ? "/U" : "/L") : ""}`, 0, 13, 2.5);
-    line("NO STEP", -5, 12.5, 1.9);
+    line(`TR-X${String(index + 1).padStart(2, "0")}`, 2.1, 5.6, 1.5);
+    line(`W-${side < 0 ? "L" : "R"}${paired ? (leaf > 0 ? "/U" : "/L") : ""}`, 0, 3.9, 1.05);
+    line("NO STEP", -1.75, 3.8, 0.84);
     label.finish();
     let barrels = new InstancedMesh(cylinder(2.65, barrelLength, tier2), body, 2),
       rods = new InstancedMesh(cylinder(1.15, rodLength, tier2), metal, 2);
@@ -35005,7 +35011,12 @@ function createVoyageShadowFit(light, fleet2) {
       draw.elements[14] -= range;
       tile.lookup.value.multiplyMatrices(toUV, draw);
       const texel = (2 * r) / (size * shadow.mapSize.x);
-      tile.bias.value = Math.min(opening ? 1.8 : 1.25, texel * (opening ? .38 : .21));
+      // X01 fills the frame on the smaller shadow tile as it passes X06.
+      // Offset its lit panels by a filter footprint to prevent diagonal striping.
+      const foreground = index === 0 && !main && observer.position.distanceToSquared(ship.position) < 4e6;
+      tile.bias.value = foreground
+        ? texel * 1.1
+        : Math.min(opening ? 1.8 : 1.25, texel * (opening ? .38 : .21));
     }
     lastSubject = subject;
     lastOpening = opening;
@@ -36036,7 +36047,7 @@ function createSpineShip(index, tier, kit) {
       const z = zp + side * 83;
       for (const x of [-1, 1]) add(3, x * 45.3, 0, z, 3, 14, 60);
       fitCargoStencil(root, side > 0 ? "HAB-01" : "HAB-02",
-        [-1, 1].map(x => [x * 46.89, 0, z, x, 56]));
+        [-1, 1].map(x => [x * 46.89, 0, z, x, 13.4]));
     }
     for (const dz of [-144, 144]) {
       const profile = [
@@ -36160,7 +36171,7 @@ function createSpineShip(index, tier, kit) {
     // The tank is carried horizontally in the gantry and installed upright.
     for (const side of [-1, 1]) put(3, side * 35.8, 27, -110, 7.2, 12, 50);
     fitCargoStencil(root, "REC-01",
-      [-1, 1].map(x => [x * 39.48, y0 + 27, zg - 110, x, 46]));
+      [-1, 1].map(x => [x * 39.48, y0 + 27, zg - 110, x, 11]));
     // The recovery machine has a wide flanged port. Water uses a much
     // narrower axial union; their silhouettes remain distinct at distance.
     const port = lathe([[0, -3], [8.3, -3], [8.3, 1.8], [7.6, 2.6],
@@ -36180,7 +36191,7 @@ function createSpineShip(index, tier, kit) {
     root.add(bands);
     for (const side of [-1, 1]) put(3, side * 14.1, 24, 96, 3, 9, 35);
     fitCargoStencil(root, "H2O-01",
-      [-1, 1].map(x => [x * 15.68, y0 + 24, zg + 96, x, 32]));
+      [-1, 1].map(x => [x * 15.68, y0 + 24, zg + 96, x, 8]));
     for (const dx of [-20, 20]) {
       member([dx, y0 + 15, zg - 65], [dx, y0 + 15, zg + 144], 3, false);
       for (const dz of [-63, 141]) put(3, dx, 15, dz, 10, 10, 7);
@@ -36467,28 +36478,28 @@ function createSpineShip(index, tier, kit) {
 
   // 11. Markings, projected onto the parts that carry them.
   root.updateMatrixWorld(true);
-  const b = markingBatch(root, tier);
+  const b = markingBatch(root, tier, 110);
   // The tank bands stand above the blanket. Fit both lines inside a
   // single bay, moving forward to the wider part of X04's tapered tank.
   const pitch = (shoulder1 - shoulder0) / bandCount;
   const station = shoulder0 + (T.kind === "cone" ? bandCount - 1.5 : Math.floor(bandCount / 2) + 0.5) * pitch;
   for (const side of [-1, 1]) {
     const along = [0, 0, -side], up = [0, 1, 0];
-    b.project(id, [tank], [0, 3.5, station], along, up, pitch * 0.79, 7, true, 0.12);
-    b.project("TERRAFORMING_PROJECT", [tank], [0, -4.4, station], along, up, pitch * 0.84, 3.6, true);
+    b.project(id, [tank], [0, 2.25, station], along, up, 14.2, 3.85, true, 0.12);
+    b.project("TERRAFORMING_PROJECT", [tank], [0, -1.8, station], along, up, 12.4, 1.38, true);
   }
   const midY = (top + bottom) / 2;
-  const row = (top - bottom) * 0.145;
+  const row = 3.1;
   const right = [1, 0, 0], up = [0, 1, 0];
-  b.project(id, [front], [0, midY + row, bumperZ + 24], right, up, hw, hw * 0.16, true);
+  b.project(id, [front], [0, midY + row, bumperZ + 24], right, up, 15.5, 4.2, true);
   b.project(
     index % 2 ? "F2406" : "F3108",
     [front],
     [0, midY - row, bumperZ + 24],
     right,
     up,
-    hw * 0.54,
-    hw * 0.145,
+    7.2,
+    2.35,
     true,
   );
   // Follow the upper gore along the tank axis, clear of its taped seams.
@@ -36499,8 +36510,8 @@ function createSpineShip(index, tier, kit) {
     [0, 0, station],
     [0, 0, 1],
     [Math.cos(tilt), -Math.sin(tilt), 0],
-    pitch * 0.78,
-    4.4,
+    11.6,
+    1.45,
     true,
   );
   b.finish();
@@ -38068,7 +38079,7 @@ function createFleet(tier, count = 5, readableAccess = false) {
       const crewDock = hatchFrame.clone();
       crewDock.name = "H-01-crew-transfer-port";
       // Pair the mothership port with the transfer ferry's pressure hatch.
-      fitCargoStencil(crewDock, "H-01", [[0, -4.95, 6.8, -2, 17.4]]);
+      fitCargoStencil(crewDock, "H-01", [[0, -4.95, 6.8, -2, 4.8]]);
       const station = -22,
         width = section(station).w;
       const taper = (section(station + 1).w - section(station - 1).w) / 2;
@@ -38464,19 +38475,19 @@ function markArk(ship, tier) {
   const jacket = [ship.getObjectByName("axial-propulsion-jacket")];
   const across = [1, 0, 0], aft = [0, 0, -1], up = [0, 1, 0];
   // Keep the dorsal pair between the pressure-section shoulders at 415 and 452.
-  paint.project("TR-X06", bow, [0, 60, 440], across, aft, 35, 12.5, true);
-  paint.project("HABITAT / SERVICE", bow, [0, 60, 428], across, aft, 27, 5.4, true);
+  paint.project("TR-X06", bow, [0, 60, 438], across, aft, 9.2, 2.5, true);
+  paint.project("HABITAT / SERVICE", bow, [0, 60, 435.1], across, aft, 7.4, 0.98, true);
   for (const side of [-1, 1]) {
     const right = [0, 0, -side], x = side * 60;
-    paint.project("TR-X06", bow, [x, 14, 433.5], right, up, 23, 7.5, true);
-    paint.project("TERRAFORMING_PROJECT", bow, [x, 6.5, 433.5], right, up, 26, 3.2, true);
-    paint.project("ACCESS / 01", bow, [x, 10, 401.5], right, up, 19.5, 3.8, true);
-    paint.project("RCS / KEEP CLEAR", bow, [x, -10, 471], right, up, 25, 3.2, true);
+    paint.project("TR-X06", bow, [x, 13, 433.5], right, up, 8.4, 2.25, true);
+    paint.project("TERRAFORMING_PROJECT", bow, [x, 10.3, 433.5], right, up, 7.4, 0.84, true);
+    paint.project("ACCESS / 01", bow, [x, 10, 401.5], right, up, 4.5, 0.78, true);
+    paint.project("RCS / KEEP CLEAR", bow, [x, -10, 471], right, up, 6.1, 0.75, true);
     // The small tail fins sit inside the jacket. Use its exposed panels between bands.
-    paint.project(side < 0 ? "F2345" : "F1021", jacket, [x, 9.5, -435.5], right, up, 23, 9);
-    paint.project("RCS / KEEP CLEAR", jacket, [x, -10, -400], right, up, 16, 2.3);
+    paint.project(side < 0 ? "F2345" : "F1021", jacket, [x, 9.5, -435.5], right, up, 4.6, 1.55);
+    paint.project("RCS / KEEP CLEAR", jacket, [x, -10, -400], right, up, 5.7, 0.72);
   }
-  paint.project("TAIL / 06", jacket, [0, 60, -402], across, aft, 12, 2.6);
+  paint.project("TAIL / 06", jacket, [0, 60, -402], across, aft, 4.1, 0.86);
   paint.finish();
 
   // Centre the three local inspection codes between adjacent ribs and collar bands.
@@ -38491,7 +38502,7 @@ function markArk(ship, tier) {
     const a = Math.round(centre / facet) * facet;
     const c = Math.cos(a), s = Math.sin(a), sign = c < 0 ? -1 : 1;
     engine.project("I62", [bell], [c * radius, s * radius, -length * 0.55],
-      [0, 0, -sign], [-s * sign, c * sign, 0], 11.5, 7.5, false, 0.045);
+      [0, 0, -sign], [-s * sign, c * sign, 0], 2.8, 1.65, false, 0.045);
   }
   engine.finish();
 }
@@ -38540,8 +38551,8 @@ function markRingModules(ship, tier2) {
           let [x, y] = corners[i],
             p = centre
               .clone()
-              .addScaledVector(right, x * 9.2)
-              .addScaledVector(up, y * 4.7);
+              .addScaledVector(right, x * 3.35)
+              .addScaledVector(up, y * 1.72);
           (positions.push(p.x, p.y, p.z),
             normals.push(0, 0, face),
             uvs.push(
@@ -42221,6 +42232,33 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
           };
         return p < r ? edge(p) : p > 1 - r ? 1 - edge(1 - p) : (p - r * 0.5) / (1 - r);
       }
+      // Stage the foreground pass at the 50 s cut. Both ships cruise on the
+      // same heading. The observer falls aft of X01, revealing X06 by parallax.
+      const RING_REVEAL_DURATION = 8, RING_PASSAGE_JOIN = 22;
+      const ringRevealEye = new Vector3(), ringRevealFocus = new Vector3();
+      const ringRevealLead = new Vector3();
+      let revealMinHalfHeight = 1000;
+      function frameRingReveal(camera2, elapsed, lead, ark) {
+        const join = MathUtils.smootherstep(elapsed, RING_REVEAL_DURATION, RING_PASSAGE_JOIN);
+        // A shot-local offset, in convoy coordinates. The regular flight pose
+        // is rebuilt every frame. Blend back only after the stern clears frame.
+        ringRevealLead.set(2180, 504, 2790).applyQuaternion(spineFlankFrame).add(ark.position);
+        lead.position.lerp(ringRevealLead, 1 - join);
+        const drift = Math.max(0, 1 - elapsed / 4);
+        ringRevealEye.set(2850 - 245 * drift * drift, 560, 2700 - MIGRATION_CRUISE_SPEED * elapsed)
+          .applyQuaternion(spineFlankFrame).add(ark.position);
+        ringRevealFocus.set(0, 0, 330).applyQuaternion(spineFlankFrame).add(ark.position);
+
+        // Blend the visible span at the focus plane, so both rims fit even
+        // in portrait and the subsequent close pass keeps its original lens.
+        const halfHeight = Math.max(revealMinHalfHeight, 1560 / camera2.aspect);
+        const passageSpan = camera2.position.distanceTo(target) * Math.tan(camera2.fov * Math.PI / 360);
+        camera2.position.lerp(ringRevealEye, 1 - join);
+        target.lerp(ringRevealFocus, 1 - join);
+        camera2.fov = 360 / Math.PI * Math.atan2(
+          MathUtils.lerp(halfHeight, passageSpan, join), camera2.position.distanceTo(target),
+        );
+      }
       function directCamera(
         camera2,
         t,
@@ -42228,6 +42266,7 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
         surfaceHeightAt,
         referenceArk,
         arrivalSeconds = null,
+        ringElapsed = null,
       ) {
         let portrait = camera2.aspect < 1,
           shot = arrivalSeconds === null ? shotAt(t) : arrivalShot(arrivalSeconds);
@@ -42285,6 +42324,8 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
           const span = portrait ? 1.30 : 1.52;
           const extra = .16 + Math.max(0, span / Math.max(.34, camera2.aspect) - 1) * .76;
           camera2.position.sub(target).multiplyScalar(1 + withdrawal * extra).add(target);
+          if (ringElapsed !== null && ringElapsed < RING_PASSAGE_JOIN)
+            frameRingReveal(camera2, ringElapsed, lead, referenceArk);
         } else if (shot === "surface-overhead") {
           let progress = MathUtils.clamp((t - CUTS[2]) / (CUTS[3] - CUTS[2]), 0, 1),
             z = 6300 - 4800 * progress,
@@ -42488,6 +42529,7 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
             { name: "lead-underpass", subject: 0 }
           );
         }
+        const ringElapsed = t - MIGRATION_CUTS[1];
         return (
           (t = migrationClock(t)),
           t < 23
@@ -42503,7 +42545,7 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
               }
             : t < 51
               ? {
-                  name: directCamera(camera2, 40 + t - 23, fleet2[0], surface, fleet2[5]),
+                  name: directCamera(camera2, 40 + t - 23, fleet2[0], surface, fleet2[5], null, ringElapsed),
                   subject: 5,
                 }
               : {
@@ -60166,15 +60208,16 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
             width = Math.max(1, Math.round(currentViewport?.width || innerWidth)),
             height = Math.max(1, Math.round(currentViewport?.height || innerHeight)),
             top = currentViewport?.offsetTop || 0,
-            left = currentViewport?.offsetLeft || 0;
+            left = currentViewport?.offsetLeft || 0,
+            matte = Math.ceil((footer?.getBoundingClientRect().height || 40) + 24);
+          // Reserve the bottom matte on short landscape screens. Measure only
+          // on viewport or footer changes, never during the camera pass.
+          revealMinHalfHeight = Math.max(1000, 815 / Math.max(.32, 1 - 2 * matte / height));
           (setValue2("--cinema-top", top),
             setValue2("--cinema-left", left),
             setValue2("--cinema-bottom", Math.max(0, innerHeight - height - top)),
             setValue2("--cinema-right", Math.max(0, innerWidth - width - left)),
-            setValue2(
-              "--cinema-matte",
-              Math.ceil((footer?.getBoundingClientRect().height || 40) + 24),
-            ),
+            setValue2("--cinema-matte", matte),
             (width !== lastWidth ||
               height !== lastHeight ||
               left !== lastLeft ||
@@ -60949,8 +60992,16 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
                     0.29 * driveAt(seconds - 3.6, shipIndex),
                   )
                 : recent;
-              flow.engineDrive.value = cruiseEmission ? 0.23 + 0.77 * drive : drive;
-              flow.wakeDrive.value = cruiseEmission ? 0.23 + 0.77 * wake : wake;
+              // Let the foreground carrier coast. Retain the recessed hot
+              // nozzles without washing the newly visible rings in its wake.
+              const passTime = seconds - MIGRATION_CUTS[1];
+              const coast = shipIndex === 0 && cruiseEmission
+                ? MathUtils.smootherstep(passTime, -2, 0) *
+                  (1 - MathUtils.smootherstep(passTime - RING_REVEAL_DURATION, 1, 4))
+                : 0;
+              const idle = 0.23 * (1 - coast);
+              flow.engineDrive.value = cruiseEmission ? idle + 0.77 * drive : drive;
+              flow.wakeDrive.value = cruiseEmission ? idle + 0.77 * wake : wake;
               flow.throatHeat.value = cruiseEmission
                 ? 0.30 + 0.70 * drive
                 : Math.max(drive, wake * 0.17);
@@ -61743,7 +61794,9 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
           const formation = migrationFormation[index];
           ship.position.set(formation.x + advanceX, formation.y, formation.z + advanceZ);
           ship.scale.setScalar(formation.scale);
-          ship.visible = migration && (!opening || index === 0);
+          // Hold X06 and its engine glows out of the earlier wide field of view.
+          ship.visible = migration && (!opening || index === 0) &&
+            (index !== 5 || seconds >= MIGRATION_CUTS[1]);
 
           const correction = btkAttitudeOffset(
             attitudeTime,

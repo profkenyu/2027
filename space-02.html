@@ -1274,18 +1274,18 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       return [right.toArray(), up.toArray()];
     }
     const front = axes(new Vector3(-0.45, 0.54, -0.71));
-    b.project("TR-Q1", targets, [-3.117, 4.305, -2.509], ...front, 0.69, 0.19, true, 0.003);
+    b.project("TR-Q1", targets, [-3.117, 4.305, -2.509], ...front, 0.42, 0.116, true, 0.003);
     for (const side of [-1, 1]) {
       // Keep both dark lines on one tile. Use light ink on the steel skirt below.
       const [right, up] = axes(new Vector3(side * 0.73, 0.57, 0.374));
-      b.project("TR-Q1", targets, [side * 3.787, 4.341, 1.518], right, up, 0.52, 0.142, true, 0.003);
+      b.project("TR-Q1", targets, [side * 3.787, 4.341, 1.518], right, up, 0.32, 0.088, true, 0.003);
       b.project(
-        "TERRAFORMING_PROJECT", targets, [side * 3.844, 4.245, 1.548],
-        right, up, 0.52, 0.05, true, 0.003,
+        "TERRAFORMING_PROJECT", targets, [side * 3.824, 4.302, 1.537],
+        right, up, 0.294, 0.031, true, 0.003,
       );
       b.project(
         "SUPPLY / SERVICE", targets, [side * 3.895, 3.96, 1.55],
-        right, [0, 1, 0], 0.46, 0.05, false, 0.003,
+        right, [0, 1, 0], 0.25, 0.031, false, 0.003,
       );
     }
     return b.finish();
@@ -1296,7 +1296,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     for (const side of [-1, 1])
       b.project(
         "I77", targets, [0.48, 1.04, 0],
-        [side, 0, 0], [0, 1, 0], 0.36, 0.112, false, 0.003,
+        [side, 0, 0], [0, 1, 0], 0.156, 0.066, false, 0.003,
       );
     return b.finish();
   }
@@ -3226,11 +3226,16 @@ vHullPosition=position;`,
         const tail = thrust > 0 ? stackPlumePulse(f - 0.55) : 0;
         wall.material.uniforms.heat.value = heat * (1 + 0.12 * tail);
         throat.material.uniforms.heat.value = heat * (1 + 0.10 * pulse);
-        plume.material.uniforms.heat.value = thrust * (1 + pulse);
+        // Suppress the illustrative exhaust overlay during the silhouette;
+        // the reactor heat, thrust and travel clocks continue unchanged.
+        const exhaustGain = .055 + .945 * MathUtils.smootherstep(
+          Math.abs(f - ECLIPSE_MID), .8, ECLIPSE_HALF,
+        );
+        plume.material.uniforms.heat.value = thrust * (1 + pulse) * exhaustGain;
         // Shorten the distant tail first. The nozzle mouth keeps its own
         // exposure until the exact stop, when only the inner metal glows.
         const speed = cruiseSpeed(f);
-        plume.material.uniforms.tailHeat.value = thrust * (1 + tail) * (0.42 + 0.58 * speed);
+        plume.material.uniforms.tailHeat.value = thrust * (1 + tail) * (0.42 + 0.58 * speed) * exhaustGain;
         plume.visible = thrust > 0;
         const reach = Math.sqrt(thrust);
         const width = 0.75 + 0.25 * reach;
@@ -3534,6 +3539,79 @@ vHullPosition=position;`,
   const stackCentre = new Vector3();
   function stackShadowCentre(q1, gap) {
     return stackCentre.set(0, 3.3, (-4 + STACK.face + 28.6 + gap) / 2).applyMatrix4(q1.matrixWorld);
+  }
+
+  // An off-frame planetary shadow. Approximate each distant limb by a plane
+  // parallel to the solar rays. The chord length and transit time are staged
+  // for this shot, not derived from the destination's apparent angular size.
+  const ECLIPSE_MID = 32.5, ECLIPSE_HALF = 3;
+  function createEclipse(root, sun) {
+    const solar = sun.clone().normalize();
+    const along = new Vector3(0, 0, 1).applyQuaternion(stackAttitude);
+    const normal = along.clone().addScaledVector(solar, -solar.dot(along)).normalize();
+    const viewNormal = { value: new Vector3() }, offset = { value: 0 };
+    const span = 21, penumbra = 1.05;
+    const materials = new Set();
+    root.traverse((part) => {
+      if (!part.isMesh) return;
+      for (const m of Array.isArray(part.material) ? part.material : [part.material]) {
+        if (!m?.isMeshStandardMaterial || materials.has(m)) continue;
+        materials.add(m);
+        const compile = m.onBeforeCompile.bind(m), key = m.customProgramCacheKey();
+        m.customProgramCacheKey = () => key + "-eclipse";
+        m.onBeforeCompile = (shader, renderer2) => {
+          compile(shader, renderer2);
+          shader.uniforms.eclipseNormal = viewNormal;
+          shader.uniforms.eclipseOffset = offset;
+          shader.fragmentShader = "uniform vec3 eclipseNormal; uniform float eclipseOffset;\n" +
+            shader.fragmentShader.replace("#include <lights_fragment_end>", `
+              #include <lights_fragment_end>
+              float edge = abs(dot(-vViewPosition, eclipseNormal) - eclipseOffset);
+              float solarDisk = smoothstep(${span - penumbra}, ${span + penumbra}, edge);
+              reflectedLight.directDiffuse *= solarDisk;
+              reflectedLight.directSpecular *= solarDisk;
+            `).replace("#include <aomap_fragment>", `
+              #include <aomap_fragment>
+              // Preserve the hemisphere's upper/lower distinction in the shadow.
+              float skyFacing = clamp(.50 + .50 * dot(normal, viewMatrix[1].xyz), 0., 1.);
+              vec3 coolFill = reflectedLight.indirectDiffuse * vec3(.68, .81, .97)
+                + vec3(.024, .034, .049) * skyFacing * sqrt(clamp(diffuseColor.rgb, 0., 1.));
+              reflectedLight.indirectDiffuse = mix(coolFill, reflectedLight.indirectDiffuse, solarDisk);
+              reflectedLight.indirectSpecular *= mix(.10, 1., solarDisk);
+            `);
+        };
+      }
+    });
+    // Fixed to the probe's service skirt, lock drum and T1's aft control pod.
+    // One depth-tested draw, pixel-sized so each lamp reads on mobile too.
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new Float32BufferAttribute([
+      -4.06, 3.63, -1.18, -1.10, 3.61, 4.38, -2.86, 3.70, 25.95,
+    ], 3));
+    geometry.setAttribute("color", new Float32BufferAttribute([
+      .16, .55, .68, 1, .47, .12, .38, .57, .70,
+    ], 3));
+    const lamps = new Points(geometry, new PointsMaterial({
+      vertexColors: true, transparent: true, size: 2.65, sizeAttenuation: false,
+      depthWrite: false, toneMapped: false,
+    }));
+    lamps.name = "transit-status-lamps";
+    root.add(lamps);
+    const delta = new Vector3();
+    const midDistance = stackArrivalDistance(ECLIPSE_MID);
+    const halfTravel = stackArrivalDistance(ECLIPSE_MID - ECLIPSE_HALF) - midDistance;
+    return (remaining, camera2, centre) => {
+      const progress = (midDistance - remaining) / halfTravel;
+      if (Math.abs(progress) >= 1) {
+        offset.value = 1e4;
+        lamps.visible = false;
+        return;
+      }
+      viewNormal.value.copy(normal).transformDirection(camera2.matrixWorldInverse);
+      offset.value = delta.subVectors(centre, camera2.position).dot(normal) + 38 * progress;
+      lamps.material.opacity = .90 * (1 - MathUtils.smootherstep(Math.abs(progress), .25, .92));
+      lamps.visible = lamps.material.opacity > 0;
+    };
   }
 
   function createSurveyor(tier2, passage2 = 1, batches) {
@@ -4525,6 +4603,7 @@ vHullPosition=position;`,
       inspect: test,
     }),
     lightOffset = flightSun(passage),
+    updateEclipse,
     renderer,
     scene,
     camera,
@@ -4610,6 +4689,7 @@ vHullPosition=position;`,
     surveyor.update(f, response, e > 0 ? e : -1);
     const centre = stackShadowCentre(surveyor.group, docking.gap);
     fitStackShadow(docking.gap);
+    updateEclipse(remaining, camera, centre);
     (voidScene.stars.position.copy(camera.position),
       keyLight.target.position.copy(centre),
       keyLight.position.copy(centre).add(lightOffset),
@@ -4883,6 +4963,7 @@ vHullPosition=position;`,
         (voidScene = createVoid(scene, tier, passage)),
         finishPlainParts(scene),
         window.TRHullLight.recoverHull(surveyor.group, renderer),
+        (updateEclipse = createEclipse(surveyor.group, lightOffset)),
         render(t),
         await warmRenderer(),
         (renderer.shadowMap.needsUpdate = !0),

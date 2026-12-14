@@ -184,6 +184,9 @@
         cursor: pointer;
       }
       #decision button:focus-visible { outline: 2px solid #9edfe4; outline-offset: 2px; }
+      body[data-lift-off] > :is(header,footer,#decision,#readout,#controls,#auto,#intro) {
+        visibility: hidden;
+      }
       #decision[hidden] {
         display: none;
       }
@@ -30257,6 +30260,13 @@ function createDescentGas(
         const valve = 1 - MathUtils.smoothstep(time, 15.62, 16);
         gas = valve * (0.34 + 0.26 * upper + 0.34 * braking);
         soil = Math.exp(-currentAltitude * 0.52) * (0.72 + 0.28 * valve);
+      } else if (phase === "lift-off") {
+        // Dust coasts out of the landing footprint after the jet has cleared it.
+        const ignition = MathUtils.smootherstep(time, 1.08, 1.96);
+        gas = ignition * (.82 + .12 * MathUtils.smoothstep(currentAltitude, 0, 5));
+        after = Math.max(0, time - 2.6);
+        soil = ignition * .8 * Math.exp(-after * .64) *
+          (1 - MathUtils.smoothstep(currentAltitude, 1.2, 10));
       } else if (phase === "deploy" || phase === "egress") {
         after = time + (phase === "egress" ? BAY_HATCH.end : 0);
         soil = 0.72 * Math.exp(-after * 0.63) * (1 - MathUtils.smoothstep(after, 2.1, 4));
@@ -34704,18 +34714,18 @@ function markSurveyor(parent, targets, tier2 = "mid") {
     return [right.toArray(), up.toArray()];
   }
   const front = axes(new Vector3(-0.45, 0.54, -0.71));
-  b.project("TR-Q1", targets, [-3.117, 4.305, -2.509], ...front, 0.69, 0.19, true, 0.003);
+  b.project("TR-Q1", targets, [-3.117, 4.305, -2.509], ...front, 0.42, 0.116, true, 0.003);
   for (const side of [-1, 1]) {
     // Keep both dark lines on one tile. Use light ink on the steel skirt below.
     const [right, up] = axes(new Vector3(side * 0.73, 0.57, 0.374));
-    b.project("TR-Q1", targets, [side * 3.787, 4.341, 1.518], right, up, 0.52, 0.142, true, 0.003);
+    b.project("TR-Q1", targets, [side * 3.787, 4.341, 1.518], right, up, 0.32, 0.088, true, 0.003);
     b.project(
-      "TERRAFORMING_PROJECT", targets, [side * 3.844, 4.245, 1.548],
-      right, up, 0.52, 0.05, true, 0.003,
+      "TERRAFORMING_PROJECT", targets, [side * 3.824, 4.302, 1.537],
+      right, up, 0.294, 0.031, true, 0.003,
     );
     b.project(
       "SUPPLY / SERVICE", targets, [side * 3.895, 3.96, 1.55],
-      right, [0, 1, 0], 0.46, 0.05, false, 0.003,
+      right, [0, 1, 0], 0.25, 0.031, false, 0.003,
     );
   }
   return b.finish();
@@ -34726,7 +34736,7 @@ function markSurveyorEngine(parent, targets, tier2 = "mid") {
   for (const side of [-1, 1])
     b.project(
       "I77", targets, [0.48, 1.04, 0],
-      [side, 0, 0], [0, 1, 0], 0.36, 0.112, false, 0.003,
+      [side, 0, 0], [0, 1, 0], 0.156, 0.066, false, 0.003,
     );
   return b.finish();
 }
@@ -34736,16 +34746,16 @@ function markRover(chassis, targets, tier2, width, length) {
   for (const side of [-1, 1]) {
     const right = [0, 0, -side];
     const z = length * -0.13;
-    b.project("TR-R01", targets, [0, 0.049, z], right, [0, 1, 0], length * 0.094, 0.060, true, 0.002);
+    b.project("TR-R01", targets, [0, 0.049, z], right, [0, 1, 0], length * 0.064, 0.040, true, 0.002);
     b.project(
-      "OBSERVE / SAMPLE", targets, [0, 0.003, z],
-      right, [0, 1, 0], length * 0.094, 0.024, true, 0.002,
+      "OBSERVE / SAMPLE", targets, [0, 0.018, z],
+      right, [0, 1, 0], length * 0.061, 0.015, true, 0.002,
     );
   }
   // The aft bumper is fixed even when the solar array unfolds.
   b.project(
     "NO STEP", targets, [0, -0.05, length * 0.51],
-    [1, 0, 0], [0, 0, -1], width * 0.24, 0.055, true, 0.002,
+    [1, 0, 0], [0, 0, -1], width * 0.127, 0.034, true, 0.002,
   );
   return b.finish();
 }
@@ -35289,6 +35299,34 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
     group,
     site,
     setRamp: ramp?.pose,
+    liftGear(altitude) {
+      // Match the fold sequence used by the same ship on planets 1–3.
+      // Release the feet from their actual pressed depths, then retract opposite pairs.
+      landingAltitude = landingMilliseconds = NaN;
+      for (let i = 0; i < landingLegs.length; i++) {
+        const leg = landingLegs[i];
+        leg.terrainContact = altitude <= 0;
+        leg.contactCompression = 0;
+        poseLandingLeg(leg, leg.deployedFoot);
+        const delay = [0, 2, 1, 3][i] * .57;
+        const q = MathUtils.clamp((altitude - 1.35 - delay) / 6.2, 0, 1);
+        if (q === 0) continue;
+        const az = Math.atan2(leg.a.z, leg.a.x), ca = Math.cos(az), sa = Math.sin(az);
+        const r = Math.hypot(leg.a.x, leg.a.z), k = Math.hypot(leg.b.x, leg.b.z);
+        const upper = Math.atan2(leg.b.y - leg.a.y, k - r);
+        const lower = Math.atan2(leg.c.y - leg.b.y, Math.hypot(leg.c.x, leg.c.z) - k);
+        const folded = -56 * Math.PI / 180, length = LANDING_MECHANICS.minimumLength;
+        const stop = Math.acos((4.94 - r - leg.upperLength * Math.cos(folded)) / length);
+        const turn = MathUtils.smoothstep(q, .18, .88);
+        const a = MathUtils.lerp(upper, folded, turn), b = MathUtils.lerp(lower, stop, turn);
+        leg.lowerExtension = MathUtils.lerp(leg.lowerExtension, length, MathUtils.smoothstep(q, 0, .18));
+        const knee = r + leg.upperLength * Math.cos(a), ankle = knee + leg.lowerExtension * Math.cos(b);
+        leg.b.set(ca * knee, leg.a.y + leg.upperLength * Math.sin(a), sa * knee);
+        leg.c.set(ca * ankle, leg.b.y + leg.lowerExtension * Math.sin(b), sa * ankle);
+        renderLandingLeg(leg, MathUtils.smoothstep(q, .28, .86));
+      }
+      updateJoints();
+    },
     rampHeight: ramp?.height,
     wheelRadius,
     wheelWidth,
@@ -54514,6 +54552,7 @@ function candidatePadPenetration(ms) {
 }
 function installPadImprint(material, feet, sink) {
   const uniforms = {
+    tracks: { value: 0 },
     padFeet: { value: feet.map((f) => new Vector4(f.x, f.y, f.z, 1)) },
     padPress: { value: 0 },
     padDepth: { value: sink },
@@ -54549,6 +54588,9 @@ function installPadImprint(material, feet, sink) {
     setPress(value) {
       uniforms.padPress.value = value;
     },
+    setTracks(visible) {
+      uniforms.tracks.value = visible ? 1 : 0;
+    },
     setScour(value) {
       uniforms.padScour.value = value;
     },
@@ -54561,7 +54603,7 @@ function installPadImprint(material, feet, sink) {
 }
 var PAD_GLSL_COMMON = `
       uniform vec4 padFeet[4]; uniform float padPress; uniform float padDepth; uniform vec3 padSun;
-      uniform float padScour; uniform vec2 padSite;
+      uniform float padScour, tracks; uniform vec2 padSite;
       float padSeed;
       float padHash(float n){return fract(sin((n+padSeed*19.)*127.1+311.7)*43758.5453);}
       // Crust punch-through mark around one pad, q = offset from the pad centre (m).
@@ -54632,6 +54674,15 @@ var PAD_GLSL_COLOR = `
         // is stripped to the denser, bluer crust where shear x exposure passes the
         // threshold; thrown powder settles a little brighter at the edge.
         vec2 sq=basinPosition.xz-padSite;
+        // Both passes share the straight 4 m on the ground just before the ramp.
+        // No marks on the ramp itself and no invented path beyond the alignment point.
+        if(tracks>.5 && abs(sq.x)<1.4 && sq.y< -8.5 && sq.y> -13.){
+          float lane=abs(abs(sq.x)-.69);
+          float aa=clamp(scourAA*.45,.004,.18);
+          float band=1.-smoothstep(.1425-aa,.1425+aa,lane);
+          float lengthMask=smoothstep(8.68,9.28,-sq.y)*(1.-smoothstep(11.92,12.68,-sq.y));
+          diffuseColor.rgb*=1.-.17*band*lengthMask*(1.-smoothstep(.12,.5,scourAA));
+        }
         float sr=length(sq);
         if(sr<16.){
           vec2 m=vec2(0.);
@@ -54823,12 +54874,68 @@ function persist() {
   // Never checkpoint an observation ahead of the records it refers to.
   if (archive.persist()) saveCandidate(state);
 }
+// Field choices select local inspection procedures, never the material
+// constants of another world. Durations and pump set points are authored.
+function candidateTestPlan(evidence, stationSlopes) {
+  const { terra, desert, granite } = evidence.survey;
+  const focus = entry => entry.status === "observed"
+    ? entry.observations.find(row => row.id === entry.selectedId)
+    : null;
+  const surface = focus(terra), rock = focus(granite);
+  const sites = {
+    "P01-FLAT": "grade", "P01-SHADE": "shade",
+    "P01-SHEAR": "seam", "P01-PAD": "pad",
+  };
+  const site = Object.hasOwn(sites, surface?.id) ? sites[surface.id] : "cross";
+  const siteReview = site === "grade" ? !(surface.slopeDeg <= 15)
+    : site === "shade" ? !(surface.insolation >= .3)
+    : site === "seam" ? !(surface.laminaM <= .05)
+    : site === "pad" ? !(surface.reliefM <= .5) : true;
+
+  // Long continuous traces prioritise the long axis of the local module.
+  // For equal lengths use the same fewest-gap tie breaker as the rover.
+  const rows = granite.observations;
+  const full = rock && rows.length === 5 &&
+    rows.every(row => [row.longestTraceM, row.traceGaps].every(n => Number.isFinite(n) && n >= 0));
+  const foundation = !full ? "cross" : rows.some(r =>
+    r.longestTraceM > rock.longestTraceM ||
+    (r.longestTraceM === rock.longestTraceM && r.traceGaps < rock.traceGaps)
+  ) ? "across" : "along";
+
+  // Limit the test flow if spectral contrast varies strongly.
+  // Missing measurements request the most conservative setting, not zero water.
+  const readings = desert.observations;
+  const ref = readings.find(r => r.id === "P02-002")?.bandDepth;
+  const edge = readings.find(r => r.id === "P02-006")?.bandDepth;
+  const core = readings.find(r => r.id === "P02-007")?.bandDepth;
+  // A narrow band triggers a reduced-flow check. Compare gains above
+  // the ridge reference. This is a sampling protocol, not a water yield.
+  const water = desert.status !== "observed" || readings.length !== 6 || !(ref > 0) ||
+    !Number.isFinite(edge) || !(core > ref) ||
+    !readings.every(r => Number.isFinite(r.bandDepth) && r.bandDepth >= 0 && r.bandDepth <= 1)
+    ? "unknown" : 2*(edge - ref) < core - ref ? "repeat" : "standard";
+  const flow = water === "unknown" ? 90 : water === "repeat" ? 95 : 100;
+  const slope = stationSlopes.length === 3 && stationSlopes.every(n => Number.isFinite(n) && n >= 0 && n <= 90)
+    ? Math.max(...stationSlopes) : null;
+  // Retain the original 10–13 s acceptance window and all three thresholds.
+  const stableSeconds = 10 + Number(siteReview) + Number(foundation !== "along") +
+    Number(slope === null || slope > 15);
+  return { version:1, site, foundation, water, slope, flow, stableSeconds };
+}
+function currentTestPlan() {
+  return candidateTestPlan(surveyEvidence, CANDIDATE_STATIONS.map(s =>
+    state.observations.includes(s.id)
+      ? archive.data.records.find(r => r.id === s.id)?.data?.slopeDegrees
+      : null
+  ));
+}
 function commitDecision(selected) {
   const policy = selected
     ? {
         ...settlementDecision(state.observations),
         intent: "first-settlement-attempt",
         basis: surveyEvidence,
+        testPlan: currentTestPlan(),
       }
     : null;
   const completeState = { ...state, rover: roverCheckpoint(), settlementAttempt: selected, phase: "complete" };
@@ -54880,12 +54987,13 @@ async function go(selected = false) {
     return;
   }
   failedChoice = null;
-  audio.pause();
-  updateDecision();
   if (!selected) {
     leaving = false;
+    beginLiftOff();
     return;
   }
+  audio.pause();
+  updateDecision();
   const url = new URL("migration.html", location.href);
   for (const k of ["quality", "recordQuality", "recordMetrics", "full", "terminal"])
     if (params.has(k)) url.searchParams.set(k, params.get(k));
@@ -55186,6 +55294,13 @@ function showCandidateReview() {
         ? observed.map((s) => s.need).join(" · ") + " · 남은 지점 미관측"
         : "지표 관측 기록 없음",
   );
+  if (state.phase === "decision" && !window.BTKScenePreview?.active) {
+    const plan = currentTestPlan();
+    const siteCheck = { grade:"경사", shade:"일조", seam:"지표 단차", pad:"부지 높이 차", cross:"부지 전반" }[plan.site];
+    const foundation = { along:"종단", across:"횡단", cross:"교차" }[plan.foundation];
+    add("현지 시험 계획",
+      `${siteCheck} 점검 · 기초 ${foundation} 측량 · 펌프 유량 ${plan.flow}% · ${plan.stableSeconds}초간 안정 확인`);
+  }
   const note = document.createElement("p");
   const hasRecords = state.observations.every((id) =>
     archive.data.records.some((record) => record.id === id),
@@ -55194,7 +55309,7 @@ function showCandidateReview() {
     ? hasRecords
       ? "이번 여정의 관측 자료를 탐사 기록실에 저장했습니다."
       : "후보지 조사를 마쳤습니다. 탐사 기록실에서 남아 있는 자료를 확인할 수 있습니다."
-    : "동쪽 지층은 보존하고 저지대에 거주 모듈을 설치합니다. 무인 기체가 전력 공급과 기밀, 환기 상태를 점검합니다. 물 회수 설비까지 안정적으로 가동되면 첫 정착 대원이 착륙합니다.";
+    : "새 정착지의 시험 절차는 앞선 탐사 기록에 따라 달라집니다. 동쪽 지층은 보존합니다. 저지대에서 전력·기밀·환기와 물 회수 시험을 통과해야 첫 대원이 착륙합니다.";
   decisionCopy.replaceChildren(heading, list, note);
   if (window.BTKScenePreview?.active) {
     heading.textContent = "행성 4 · 후보지 조사";
@@ -55209,6 +55324,17 @@ function showCandidateReview() {
     const records = document.createElement("a");
     records.href = "field-archive.html?from=planet-04.html#coordinate-records";
     records.textContent = "이번 탐사 기록 보기";
+    if (state.settlementAttempt === false) {
+      const replay = document.createElement("a");
+      replay.href = preserveDestination();
+      replay.textContent = "비정착 엔딩 다시 보기";
+      replay.addEventListener("click", (event) => {
+        if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        beginLiftOff();
+      });
+      decisionCopy.append(replay);
+    }
     decisionCopy.append(records);
     const post = state.settlementAttempt !== false ? readPostMission() : null;
     const resume = !!post && post.seed === state.seed;
@@ -55263,7 +55389,99 @@ function updateDecision() {
   }
   if (galleryPlayback && failedChoice === null && view === "review" && state.phaseTime >= 27) go(true);
 }
+// The record-only choice is already committed. The shot is transient and
+// must never overwrite the survey checkpoint, photos or settlement history.
+const LIFT_DURATION = 8.6;
+let liftTime = null;
+function preserveDestination() {
+  const url = new URL("end.html", location.href);
+  url.searchParams.set("ending", "preserve");
+  for (const key of ["quality", "recordQuality", "recordMetrics", "full", "terminal"])
+    if (params.has(key)) url.searchParams.set(key, params.get(key));
+  return url.href;
+}
+function liftAltitude(t) {
+  // Cinematic climb, in metres. Net acceleration ramps linearly over 0.8 s,
+  // then holds at 3.6 m/s². Position and speed are continuous at both joins.
+  const u = Math.max(0, t - 1.76), ramp = .8;
+  return u < ramp ? 3.6 * u ** 3 / (6 * ramp) :
+    3.6 * (.5 * u ** 2 - .5 * u * ramp + ramp ** 2 / 6);
+}
+function beginLiftOff() {
+  if (window.BTKScenePreview?.active || leaving || liftTime !== null ||
+      state.phase !== "complete" || state.settlementAttempt !== false) return;
+  audio.pause();
+  liftTime = 0;
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    finishLiftOff();
+    return;
+  }
+  document.body.dataset.liftOff = "";
+  pacer.reset();
+  render();
+}
+function finishLiftOff() {
+  leaving = true;
+  try {
+    location.assign(preserveDestination());
+  } catch {
+    returnToRecord();
+  }
+}
+function returnToRecord() {
+  // A BFCache return displays the completed record, not a black last frame.
+  if (liftTime === null) return;
+  liftTime = null;
+  leaving = false;
+  delete document.body.dataset.liftOff;
+  renderer.domElement.style.removeProperty("opacity");
+  padImprint?.setTracks(false);
+  applyVehicleState();
+  placeRover(0, true);
+  updateDecision();
+  renderer.shadowMap.needsUpdate = true;
+  render(0, true);
+}
+function renderLiftOff(t) {
+  const altitude = liftAltitude(t), site = lander.site;
+  lander.group.position.y = site.y + altitude;
+  lander.liftGear(altitude);
+  lander.setRamp(0);
+  rover.group.visible = false;
+  rover.group.position.y = lander.group.position.y + site.dock.floorY + .57;
+  uplink.update(3 * (1 - MathUtils.smootherstep(t, .18, 1.32)));
+  padImprint?.setTracks(true);
+  const seconds = state.seconds + t;
+  descentGas?.update(seconds, "lift-off", t, altitude);
+  surface.update(seconds);
+  // Ground observer: keep the contact marks in view as the hull leaves
+  // through the top edge. No target tracking, so the empty ground remains.
+  const vertical = 1 - MathUtils.smootherstep(camera.aspect, .47, 1.08);
+  const dolly = 1 + vertical * .56;
+  const x = site.x - 13 * dolly, z = site.z - 21 * dolly;
+  camera.position.set(x, Math.max(site.y + 6.2, surface.heightAt(x, z) + 3.5), z);
+  cameraTarget.set(site.x, site.y + 4.5, site.z);
+  camera.near = .1;
+  camera.far = 30000;
+  camera.fov = 46 + 10 * vertical + (innerHeight < 440 ? 8 : 0);
+  camera.lookAt(cameraTarget);
+  camera.updateProjectionMatrix();
+  sun.target.position.set(site.x, site.y, site.z);
+  sun.position.copy(sun.target.position).add(lightOffset);
+  shadowBudget.update(seconds, "lift-off", { moving: true, close: true });
+  updatePenumbraShadow(sun, 130);
+  renderer.domElement.style.opacity = String(
+    MathUtils.smootherstep(t, 0, .63) * (1 - MathUtils.smootherstep(t, 7.55, LIFT_DURATION)),
+  );
+  renderer.render(scene, camera);
+}
 function update(dt, draw = true) {
+  if (liftTime !== null) {
+    liftTime = Math.min(LIFT_DURATION, liftTime + dt);
+    if (draw) render();
+    if (liftTime >= LIFT_DURATION - 1e-8) finishLiftOff();
+    return;
+  }
   observingStation = null;
   state.seconds += dt;
   state.phaseTime += dt;
@@ -55444,6 +55662,7 @@ function applyVehicleState() {
 }
 function render(dt = 0, vehicleStateReady = false) {
   if (!renderer) return;
+  if (liftTime !== null) return renderLiftOff(liftTime);
   if (!vehicleStateReady) applyVehicleState();
   surface.update(state.seconds);
   habitat.update(0);
@@ -55631,7 +55850,7 @@ function resume() {
   if (recovery?.lost) return;
   paused = false;
   pacer.reset();
-  audio.resume();
+  if (liftTime === null) audio.resume();
 }
 // Compile every program and upload every texture and buffer behind the
 // loading veil. Objects that first appear later (other vehicles, the rover at
@@ -56010,7 +56229,10 @@ try {
     onComplete: complete,
   });
   addEventListener("pagehide", pause);
-  addEventListener("pageshow", resume);
+  addEventListener("pageshow", (event) => {
+    if (event.persisted && !recovery.lost) returnToRecord();
+    resume();
+  });
   document.addEventListener("visibilitychange", () => (document.hidden ? pause() : resume()));
   const tick = (now) => {
     requestAnimationFrame(tick);
@@ -56041,6 +56263,7 @@ try {
       roverPosition: rover.group.position.toArray(),
       roverQuaternion: rover.group.quaternion.toArray(),
       navigationPath: navigation.snapshot(),
+      liftOffSeconds: liftTime,
       landingAltitude: lander.group.position.y - lander.site.y,
       descentGas: descentGas?.snapshot(),
       landingSite: lander.site,

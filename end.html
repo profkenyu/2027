@@ -433,6 +433,96 @@ body[data-return-base] .topbar {
   }
 }
 </style>
+    <style id="basin-style">
+      #open-basin {
+        font: 400 12px/1.4 Arial, sans-serif; letter-spacing: .06em; color: #91d7d6;
+        padding: 0; min-height: 44px; touch-action: manipulation; white-space: nowrap;
+      }
+      #open-basin:hover { color: #e7ffff; }
+      #basin-study {
+        position: fixed; inset: 0; padding: 0; width: 100%; height: 100%; max-width: none;
+        max-height: none; margin: 0; border: 0; color: #f2f2ed; background: transparent;
+        font-family: Arial, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+        word-break: keep-all; overflow: auto; z-index: 30;
+      }
+      #basin-study::backdrop { background: transparent; }
+      #basin-study[open] { display: flex; flex-direction: column; justify-content: space-between; }
+      #basin-study h2, #basin-study p { margin: 0; font-weight: 400; }
+      #basin-study h2 { font-size: 14px; letter-spacing: .08em; }
+      #basin-study p { font-size: 12.5px; line-height: 1.6; color: #c3cccc; }
+      .study-top, .study-base {
+        padding-inline: max(4vw, 16px, env(safe-area-inset-left), env(safe-area-inset-right));
+        text-shadow: 0 1px 4px #000;
+      }
+      .study-top {
+        display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+        padding-top: calc(max(18px, env(safe-area-inset-top)) + var(--cinema-top, 0px));
+        padding-bottom: 6vh; background: linear-gradient(#05090bf5, #05090ba6 56%, transparent);
+      }
+      #basin-study #basin-meaning { margin-top: 6px; }
+      #basin-study button {
+        min-height: 44px; min-width: 44px; padding: 0 12px; color: #d2dddf;
+        font: 400 12px/1.5 Arial, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+        letter-spacing: .045em; white-space: nowrap; touch-action: manipulation;
+      }
+      #basin-study button:focus-visible { outline-offset: -2px; }
+      #basin-study #basin-close { margin-top: -8px; padding: 0 4px; }
+      #basin-study button:hover { color: #fff; }
+      .study-base {
+        display: grid; justify-items: center; padding-top: 8vh;
+        padding-bottom: calc(max(15px, env(safe-area-inset-bottom)) + var(--cinema-bottom,0px));
+        background: linear-gradient(transparent, #030709b8 45%, #030709f7);
+      }
+      .study-options, .study-controls { display: flex; align-items: center; justify-content: center; }
+      .study-controls { gap: 24px; }
+      .study-options { border-bottom: 1px solid #99afb54d; }
+      #basin-study button[aria-pressed="true"] {
+        color: #a0eeee; box-shadow: inset 0 -2px #8ad6d6;
+      }
+      #basin-study #basin-ink { border: 1px solid #a2babc66; border-radius: 2px; }
+      #basin-study #basin-ink[aria-pressed="true"] { box-shadow: none; border-color: #8ad6d6; }
+      #basin-study #basin-key, #basin-study #basin-wait { margin-bottom: 10px; text-align: center; }
+      #basin-key small { display:inline-block; white-space:nowrap; color:#d3dcdc; font:inherit; margin-inline:6px; }
+      #basin-key span { display: inline-block; white-space: nowrap; margin: 0 8px; }
+      #basin-key span::before { content:""; display:inline-block; width:8px; height:8px; margin-right:6px; background:#78d4d4; }
+      #basin-key span+span::before { background: #e2b270; }
+      body[data-preserve] #line { text-wrap: balance; word-break:keep-all; }
+      body[data-preserve] #line span { line-height:1.55; }
+      body[data-preserve] #line [lang=en] { font-size:clamp(16px,1.8vw,26px); }
+      body[data-studying] :is(header,footer,#line,#place-record-status) { visibility:hidden; }
+      @media (max-width: 540px) {
+        #basin-study button { padding-inline: 7px; font-size: 11.5px; }
+        #basin-study #basin-ink { padding-inline: 3px; min-width: 60px; font-size: 11px; }
+        .study-controls { gap: 10px; }
+        .study-base { padding-inline: max(6px,env(safe-area-inset-left)); }
+        #basin-study #basin-key { font-size: 11px; }
+        #open-basin { font-size: 11px; letter-spacing: .02em; }
+      }
+      @media (max-width: 370px) {
+        .study-controls { gap: 5px; }
+        #basin-study .study-options button { padding-inline: 5px; font-size: 10.5px; }
+      }
+      @media (max-height: 420px) {
+        .study-top, .study-base { padding-block: 8px; }
+        #basin-study #basin-meaning { margin-top: 1px; }
+        #basin-study #basin-key, #basin-study #basin-wait { margin-bottom: 2px; }
+      }
+      #basin-study[data-pending] {background:#030709dc;}
+      #basin-study[data-pending] #basin-key {visibility:hidden;}
+      body[data-preserve] #vehicle-preview-link {display:none!important;}
+      @media (max-width:600px) {
+        body:not([data-preserve]) footer nav:has(#open-basin:not([hidden])) {
+          display:grid;grid-template-columns:44px auto auto;justify-content:center;
+          column-gap:12px;row-gap:0;
+        }
+        body footer nav #open-basin:not([hidden]) {grid-column:2;grid-row:1;}
+        body footer nav #vehicle-preview-link {grid-column:2;grid-row:2;}
+        body footer nav #return {grid-column:3;grid-row:2;}
+        body footer nav #archive {grid-column:3;grid-row:1;}
+        body footer nav #sound {grid-column:1;grid-row:1;}
+        html[data-scene-preview] body footer nav #btk-guide-exit {grid-column:3;grid-row:1;}
+      }
+    </style>
 </head>
   <body data-phase="ending">
     <div id="cut" aria-hidden="true"></div>
@@ -444,6 +534,27 @@ body[data-return-base] .topbar {
     </header>
     <div id="loading">불러오는 중</div>
     <div id="error" hidden></div>
+    <dialog id="basin-study" aria-labelledby="basin-heading" aria-describedby="basin-meaning">
+      <div class="study-top">
+        <div>
+          <h2 id="basin-heading">행성 4 · 같은 분지의 세 모습</h2>
+          <p id="basin-meaning" aria-live="polite"></p>
+        </div>
+        <button id="basin-close" type="button">닫기</button>
+      </div>
+      <div class="study-base">
+        <p id="basin-wait" role="status" hidden></p>
+        <p id="basin-key" hidden><small>분지 전체 · 64 × 64</small><span id="basin-liquid"></span><span id="basin-trace"></span></p>
+        <div class="study-controls">
+          <div class="study-options" role="group" aria-label="비교할 분지 상태">
+            <button type="button" id="basin-before" aria-pressed="false" aria-label="BEFORE · 설비 설치 전">BEFORE</button>
+            <button type="button" id="basin-now" aria-pressed="false" aria-label="NOW · 현재 정착지">NOW</button>
+            <button type="button" id="basin-without" aria-pressed="false" aria-label="WITHOUT US · 설비를 가동하지 않은 경우">WITHOUT US</button>
+          </div>
+          <button type="button" id="basin-ink" aria-pressed="false" aria-controls="basin-key">수분 흔적</button>
+        </div>
+      </div>
+    </dialog>
     <div id="line">
       <span lang="en">Here and now, we begin.</span><span lang="ko">지금, 이곳에서 우리는 시작한다.</span>
     </div>
@@ -462,7 +573,8 @@ body[data-return-base] .topbar {
           href="preview.html?from=end.html"
           aria-label="행성 운용체와 이주선 함대 도감 보기"
           >VEHICLE GUIDE</a
-        ><button id="replay" hidden>REPLAY</button
+        ><button type="button" hidden id="open-basin" aria-haspopup="dialog" aria-controls="basin-study" aria-label="WITHOUT US · 정착하지 않은 분지와 비교">WITHOUT US</button>
+        <button id="replay" hidden>REPLAY</button
         ><a id="archive" href="field-archive.html" hidden>FIELD ARCHIVE</a
         ><a id="return" href="index.html">BACK TO START</a>
       </nav>
@@ -2303,7 +2415,7 @@ function buildCrewFerry(T, group, tier, legs) {
   hatch("ferry-pressure-door", 1.37, 1.98, 0.2, 0.07, 2.72, -3.095, doorFinish);
   hatch("ferry-door-viewport", 0.36, 0.13, 0.055, 0.035, 3.25, -3.14, glass);
   // Mark the sliding leaf rather than the frame, clear of the locking dogs.
-  fitCargoStencil(leaf, "X02", [[0, 2.18, -3.122, -3, 0.78]]);
+  fitCargoStencil(leaf, "X02", [[0, 2.18, -3.122, -3, 0.44]]);
   part(round, alloy, [0, 2.65, -3.15], [0.15, 0.065, 0.15], Math.PI / 2);
   part(round, ceramic, [0, 2.65, -3.19], [0.09, 0.03, 0.09], Math.PI / 2);
   for (const side of [-1, 1]) {
@@ -2702,8 +2814,8 @@ function createInstallation(
             [side * 3.15 * s, 3.05, 3.15 * c],
             [c, 0, -side * s],
             [0, 1, 0],
-            0.68,
-            0.20,
+            0.41,
+            0.12,
             true,
             0.005,
           );
@@ -2725,7 +2837,7 @@ function createInstallation(
             Math.abs(o.position.z - dock.hatchZ) < 0.01,
         );
       // The load bay is open. Its fixed white lintel spans y = 4.92 to 5.06.
-      if (!ferry) panelLabel(g, name, 0, 4.99, -4.167, Math.PI, 1.02, 44);
+      if (!ferry) panelLabel(g, name, 0, 4.99, -4.167, Math.PI, 0.61, 44);
       const missionBay = ferry ? null : addSettlementBay(T, g, registration, dock, ramp, powerIndicator);
       if (registration === "TR-Q3") result.mobility = createQ3Mobility(T, g, rig, tier);
       const handrails = ferry?.handrails;
@@ -3315,7 +3427,7 @@ function createInstallation(
       dust.instanceColor.needsUpdate = true;
     }
   }
-  panelLabel(cargo, "X04 / X05 · SURFACE CARGO", -15.608, 5.29, 8.65, -Math.PI / 2, 6.4, 32);
+  panelLabel(cargo, "X04 / X05 · SURFACE CARGO", -15.608, 5.29, 8.65, -Math.PI / 2, 2.8, 32);
   // End-mounted portals leave the entire lateral unloading corridor open.
   // No upright lies in the swept volume of a 24 m habitat module.
   for (const x of [-18, 18])
@@ -3862,7 +3974,7 @@ function createInstallation(
       box(jaw, 0.28, 0.94, 1.4, 0, 0.44, 0, mark);
       if (tier !== "low") {
         const id = ["HAB-01", "HAB-02", "REC-01", "H2O-01"][p.index];
-        fitCargoStencil(jaw, id, [[side * 0.148, 0.44, 0, side, 1.18]]);
+        fitCargoStencil(jaw, id, [[side * 0.148, 0.44, 0, side, 0.59]]);
       }
       return { jaw, side };
     });
@@ -33929,6 +34041,7 @@ function createEndingVista(scene, surface, tier2, savedView, revisit = false) {
   dome.position.set(center.x, center.y, center.z);
   dome.renderOrder = 1;
   dome.frustumCulled = false;
+  dome.name = "ending-auroral-vista";
   scene.add(dome);
   let progress = 0;
   function frame(camera, seconds2) {
@@ -35230,18 +35343,18 @@ function markSurveyor(parent, targets, tier2 = "mid") {
     return [right.toArray(), up.toArray()];
   }
   const front = axes(new Vector3(-0.45, 0.54, -0.71));
-  b.project("TR-Q1", targets, [-3.117, 4.305, -2.509], ...front, 0.69, 0.19, true, 0.003);
+  b.project("TR-Q1", targets, [-3.117, 4.305, -2.509], ...front, 0.42, 0.116, true, 0.003);
   for (const side of [-1, 1]) {
     // Keep both dark lines on one tile. Use light ink on the steel skirt below.
     const [right, up] = axes(new Vector3(side * 0.73, 0.57, 0.374));
-    b.project("TR-Q1", targets, [side * 3.787, 4.341, 1.518], right, up, 0.52, 0.142, true, 0.003);
+    b.project("TR-Q1", targets, [side * 3.787, 4.341, 1.518], right, up, 0.32, 0.088, true, 0.003);
     b.project(
-      "TERRAFORMING_PROJECT", targets, [side * 3.844, 4.245, 1.548],
-      right, up, 0.52, 0.05, true, 0.003,
+      "TERRAFORMING_PROJECT", targets, [side * 3.824, 4.302, 1.537],
+      right, up, 0.294, 0.031, true, 0.003,
     );
     b.project(
       "SUPPLY / SERVICE", targets, [side * 3.895, 3.96, 1.55],
-      right, [0, 1, 0], 0.46, 0.05, false, 0.003,
+      right, [0, 1, 0], 0.25, 0.031, false, 0.003,
     );
   }
   return b.finish();
@@ -35271,26 +35384,26 @@ function markSurveyorEngine(parent, targets, tier2 = "mid") {
   for (const side of [-1, 1])
     b.project(
       "I77", targets, [0.48, 1.04, 0],
-      [side, 0, 0], [0, 1, 0], 0.36, 0.112, false, 0.003,
+      [side, 0, 0], [0, 1, 0], 0.156, 0.066, false, 0.003,
     );
   return b.finish();
 }
 function markRover(chassis, targets, tier2, width, length) {
   const b = markingBatch(chassis, tier2);
-  // The clear patch ends at the cooling slots and starts above the centre wheel.
+  // Keep the stencil within the forward service cover and clear of the suspension pivot.
   for (const side of [-1, 1]) {
     const right = [0, 0, -side];
-    const z = length * 0.033;
-    b.project("TR-R01", targets, [0, 0.091, z], right, [0, 1, 0], length * 0.136, 0.076, true, 0.002);
+    const z = length * -0.13;
+    b.project("TR-R01", targets, [0, 0.049, z], right, [0, 1, 0], length * 0.064, 0.040, true, 0.002);
     b.project(
-      "OBSERVE / SAMPLE", targets, [0, 0.034, z],
-      right, [0, 1, 0], length * 0.136, 0.031, true, 0.002,
+      "OBSERVE / SAMPLE", targets, [0, 0.018, z],
+      right, [0, 1, 0], length * 0.061, 0.015, true, 0.002,
     );
   }
   // The aft bumper is fixed even when the solar array unfolds.
   b.project(
     "NO STEP", targets, [0, -0.05, length * 0.51],
-    [1, 0, 0], [0, 0, -1], width * 0.24, 0.055, true, 0.002,
+    [1, 0, 0], [0, 0, -1], width * 0.127, 0.034, true, 0.002,
   );
   return b.finish();
 }
@@ -38957,6 +39070,7 @@ function createHabitatWorld(scene, surface, tier2, checkpoint, options = {}) {
     basinCurrent: { value: textures[0] },
     basinPrevious: { value: textures[1] },
     basinMix: { value: 1 },
+    studyInk: { value: 0 },
     basinSite: { value: new Vector3(SITE.x, SITE.z, SITE.size) },
   };
   const previousCompile = surface.material.onBeforeCompile;
@@ -38972,7 +39086,7 @@ function createHabitatWorld(scene, surface, tier2, checkpoint, options = {}) {
         "#include <common>",
         `#include <common>
       uniform sampler2D basinCurrent; uniform sampler2D basinPrevious;
-      uniform float basinMix; uniform vec3 basinSite;`,
+      uniform float basinMix; uniform vec3 basinSite; uniform float studyInk;`,
       )
       .replace(
         "// Sub-metre aggregate",
@@ -39002,8 +39116,21 @@ function createHabitatWorld(scene, surface, tier2, checkpoint, options = {}) {
         "roughnessFactor=mix(.97,.79,rock);",
         "roughnessFactor=mix(clamp(mix(.97,.79,rock)+deposited*.035-eroded*.045,.7,1.),.18,wet*(1.-frost));",
       );
+    // Optional observation overlay. Read the centre of each cell so the
+    // thresholds match the stored maximum and current liquid in the model.
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <opaque_fragment>", `
+        if (studyInk > .5 && insideSite > .5) {
+          vec2 cellUV=(floor(siteUV*63.+.5)+.5)/64.;
+          vec4 siteSample=texture2D(basinCurrent,cellUV);
+          if (siteSample.g > .012)
+            outgoingLight=mix(outgoingLight,vec3(.095,.39,.39),.65);
+          if (siteSample.a > .012 && siteSample.g < .003)
+            outgoingLight=mix(outgoingLight,vec3(.56,.29,.084),.63);
+        }
+        #include <opaque_fragment>`);
   };
-  surface.material.customProgramCacheKey = () => `inhabited-basin-v4-${tier2}`;
+  surface.material.customProgramCacheKey = () => `inhabited-basin-v5-${tier2}`;
   surface.material.needsUpdate = true;
   const group = new Group();
   const payloads = [],
@@ -39241,8 +39368,8 @@ roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`,
     // hoist, transporter handoff, placement and the final settlement.
     const habitat = payloads[payloads.length - 1].group;
     fitCargoStencil(habitat, payloads.length === 1 ? "HAB-01" : "HAB-02", [
-      [0, 0.32, 12.21, 3, 2.52], [0, 0.32, -12.21, -3, 2.52],
-      [0, 4.415, -2, 2, 5.4],
+      [0, 0.32, 12.21, 3, 1.18], [0, 0.32, -12.21, -3, 1.18],
+      [0, 4.415, -2, 2, 2.16],
     ]);
     const foundation = new Group();
     foundation.name = "anchored-module-foundation";
@@ -39281,7 +39408,7 @@ roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`,
   for (let i = 0; i < 6; i++) box(9, 0.18, 6, metal, px, py + 5 + i * 0.5, pz);
   payloadSince(processingFirst, new Vector3(px, py, pz), "resource-recovery-module");
   fitCargoStencil(payloads[2].group, "REC-01",
-    [-1, 1].map(s => [0, 3.48, s * 3.02, s * 3, 4.6]));
+    [-1, 1].map(s => [0, 3.48, s * 3.02, s * 3, 1.84]));
   let end = new Vector3(px, py + 1, pz);
   for (let i = 1; i <= 5; i++) {
     const x = px - 7 * i,
@@ -39311,7 +39438,7 @@ roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`,
     const pad = box(0.48, 0.78, 3.03, dark, s * 2.79, 6.4, 0, reservoir);
     pad.name = "transfer-mark-pad";
   }
-  fitCargoStencil(reservoir, "H2O-01", [-1, 1].map(s => [s * 3.05, 6.4, 0, s, 2.8]));
+  fitCargoStencil(reservoir, "H2O-01", [-1, 1].map(s => [s * 3.05, 6.4, 0, s, 1.26]));
   pipe(
     new Vector3(px, py + 1, pz),
     new Vector3(-1418, surface.heightAt(-1418, 3320) + 1, 3320),
@@ -39334,6 +39461,7 @@ roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`,
       new Matrix4().makeTranslation(PRESERVE_X, surface.heightAt(PRESERVE_X, z) + 1.7, z),
     );
   }
+  posts.visible = model.equipped;
   surface.group.add(posts);
   const observation = createBasinObservation();
   const look = new Vector3();
@@ -39342,15 +39470,18 @@ roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`,
     clock = model.state.time;
   let display = model,
     review = null;
+  function packField(field, data) {
+    for (let k = 0; k < GRID * GRID; k++) {
+      data[k * 4] = field.fields.water[k] - field.liquid[k];
+      data[k * 4 + 1] = field.liquid[k];
+      data[k * 4 + 2] = field.fields.sediment[k] - field.sedimentOrigin[k];
+      data[k * 4 + 3] = field.wetHistory[k];
+    }
+  }
   function upload() {
     slot = 1 - slot;
     const data = arrays[slot];
-    for (let k = 0; k < GRID * GRID; k++) {
-      data[k * 4] = display.fields.water[k] - display.liquid[k];
-      data[k * 4 + 1] = display.liquid[k];
-      data[k * 4 + 2] = display.fields.sediment[k] - display.sedimentOrigin[k];
-      data[k * 4 + 3] = display.wetHistory[k];
-    }
+    packField(display, data);
     textures[slot].needsUpdate = true;
     uniforms.basinPrevious.value = textures[1 - slot];
     uniforms.basinCurrent.value = textures[slot];
@@ -39428,6 +39559,28 @@ roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`,
     },
     update,
     frame,
+    drawStudy(source, ink, draw) {
+      // Use one 64 x 64 surface texture on demand. Leave live interpolation
+      // and any pending on-disk exposures bound to their original data.
+      const pixels = new Float32Array(COUNT*4);
+      packField(source, pixels);
+      const frame = new DataTexture(pixels,GRID,GRID,RGBAFormat,FloatType);
+      frame.minFilter = frame.magFilter = LinearFilter;
+      frame.needsUpdate = true;
+      const a = uniforms.basinCurrent.value, b = uniforms.basinPrevious.value;
+      const blend = uniforms.basinMix.value;
+      uniforms.basinCurrent.value = uniforms.basinPrevious.value = frame;
+      uniforms.basinMix.value = 1;
+      uniforms.studyInk.value = ink ? 1 : 0;
+      try { draw(); }
+      finally {
+        uniforms.studyInk.value = 0;
+        uniforms.basinCurrent.value = a;
+        uniforms.basinPrevious.value = b;
+        uniforms.basinMix.value = blend;
+        frame.dispose();
+      }
+    },
     freezeObservedSurface() {
       // Keep the completed physics step even if the GPU is busy with another exposure.
       // Only an accepted observation copies this small field. Live steps use their usual buffers.
@@ -57716,7 +57869,7 @@ function createJourneyAudio({
     suspendTimer;
   let context2 = mobile ? null : getContext();
   const preference = (muted) => {
-    if (mobile) return;
+    if (mobile || readOnlyEnding) return;
     try {
       (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).setItem("ti_audio_muted", muted ? "1" : "0");
     } catch {}
@@ -58079,6 +58232,7 @@ function installJourneyControls(audio2, button) {
     }
   };
   function unlock(event) {
+    if (study?.active) return;
     if (
       chosen() === "1" ||
       event.target.closest?.("button,a") ||
@@ -60064,7 +60218,7 @@ const { createMaintenanceVehicle } = (() => {
         polygonOffsetUnits: -1,
       });
       // Match the slope of each cabin wall just below the work bay.
-      const lettering = new T.PlaneGeometry(0.30, 0.075);
+      const lettering = new T.PlaneGeometry(0.204, 0.051);
       for (const side of [-1, 1]) {
         const i = side > 0 ? 2 : 4;
         const { p, n } = facetFrame([belt[i], belt[i + 1], roof[i + 1], roof[i]], v(side, 0, 0));
@@ -60645,8 +60799,205 @@ function createOutpostLamps(scene, habitat, surface, installation, renderer) {
 
 // works/first_dawn/ending.js
 var params = new URLSearchParams(location.search);
-var state = enterPostMission("ending");
-var placeStorage = await inheritPlace(state, "ending");
+// An archive comparison reads only the durable world, never a different journey
+// in this tab. The record-only ending has no installation, even on a return visit.
+const guideOnly = !!globalThis.BTKScenePreview?.active;
+const preserveEnding = params.get("ending") === "preserve";
+const archiveStudy = !preserveEnding && !guideOnly && params.get("compare") === "without";
+const blankEnding = () => ({
+  version: 1, phase: "ending", elapsed: 0, seed: null, evidence: null, outcome: null
+});
+const endingPost = preserveEnding || archiveStudy || guideOnly ? null : readPostMission();
+const journeyAtEnd = endingPost?.phase === "ending";
+var state = journeyAtEnd ? endingPost : blankEnding();
+var placeStorage = preserveEnding || guideOnly
+  ? {source:"none", available:true, inherited:false, recovered:false}
+  : await inheritPlace(state, "ending");
+const sampleEnding = !preserveEnding && !archiveStudy && (guideOnly || !state.basin);
+const readOnlyEnding = !journeyAtEnd || sampleEnding || guideOnly || archiveStudy || preserveEnding;
+const noRecording = {
+  update() {}, persist: async () => true, flush: async () => {},
+  snapshot: () => ({ mode: preserveEnding ? "preserve" : archiveStudy ? "archive" : "example" })
+};
+function archivePath() {
+  const page = params.get("archiveFrom");
+  const back = new URL("field-archive.html",location.href);
+  if (["index.html","planet-04.html","guide.html","observe/fold.html","observe/frame_drag.html",
+    "observe/echo.html","observe/occlusion.html","voyage/transfer.html","voyage/delay.html",
+    "voyage/abyss.html"].includes(page)) {
+    back.searchParams.set("from",page);
+    if (page.includes("/") && params.get("via")==="guide") back.searchParams.set("via","guide");
+  }
+  back.hash="place-history";
+  return back.href;
+}
+// Share the same 0.1 model-second integration step on all displays. Yield to
+// input and painting during a long replay instead of blocking the main loop.
+async function advanceReference(model, goal, valid, notify) {
+  let then = -Infinity;
+  while (model.state.steps < goal) {
+    if (!valid()) return false;
+    if (document.hidden) {
+      await new Promise(resolve => setTimeout(resolve,250));
+      continue;
+    }
+    const until = performance.now() + 6;
+    do model.step(); while (model.state.steps < goal && performance.now() < until);
+    if (model.state.steps < goal) {
+      if (performance.now() - then > 135) {
+        notify(Math.floor(100 * model.state.steps / goal));
+        then = performance.now();
+      }
+      await new Promise(resolve => setTimeout(resolve,4));
+    }
+  }
+  return valid();
+}
+// Compare one completed step of the live model to its unpowered counterpart.
+// This view never advances the performance clock or enters the place recorder.
+function makeBasinStudy({scene, camera, hardware, environment, outpostLamps, setDay, returnToFilm}) {
+  const byId = id => document.getElementById("basin-" + id);
+  const dialog = byId("study"), label = byId("meaning"), toggle = byId("ink");
+  const note = byId("wait"), close = byId("close"), key = byId("key");
+  const launch = document.getElementById("open-basin");
+  const modes = {
+    before: "개입 전 · 설비를 설치하기 전의 지표 재구성",
+    now: "현재 · 정착 설비를 가동한 분지",
+    without: "가상 비교 · 같은 시각에 설비를 가동하지 않았다면"
+  };
+  const available = habitat.model.equipped && habitat.model.state.eventAt !== null;
+  const reference = createBasinObservation();
+  const studyEye = reference.camera;
+  let active = false, mode = "", ready = false, selected = null, ink = false;
+  let epoch = 0, startModel, freeModel, targetStep = 0, stamp = 0;
+  function snapshot() {
+    return { active, mode, ready, time: stamp, surfaceTime: selected?.state.time ?? null,
+      equipment: !!selected?.equipped, ink, available };
+  }
+  function status(value) {
+    note.textContent = value;
+    note.hidden = !value;
+  }
+  function paint() {
+    if (!active || !selected || paused || recovery?.lost || document.hidden) return;
+    const live = mode === "now" && selected === habitat.displayModel;
+    // The original terrain and lens are shared by all three exposures. All
+    // human-made roots, including lights and their shadows, are isolated.
+    const hidden = [];
+    if (!live) for (const item of hardware) {
+      if (item.visible) { hidden.push(item); item.visible = false; }
+    }
+    const aspect = camera.aspect;
+    studyEye.aspect = aspect;
+    studyEye.fov = MathUtils.radToDeg(2 * Math.atan(Math.tan(21 * Math.PI / 180) * Math.max(1, .94 / aspect)));
+    studyEye.updateProjectionMatrix();
+    if (ink) {
+      let liquid = 0, faded = 0;
+      for (let i=0; i<COUNT; i++) {
+        if (selected.liquid[i] > .012) liquid++;
+        else if (selected.wetHistory[i] > .012 && selected.liquid[i] < .003) faded++;
+      }
+      byId("liquid").textContent = "액체 상태의 물 " + liquid + "칸";
+      byId("trace").textContent = "젖은 뒤 액체가 줄어든 곳 " + faded + "칸";
+    }
+    const sky = scene.getObjectByName("ending-auroral-vista");
+    const visible = sky?.visible;
+    try {
+      if (sky) sky.visible = false;
+      outpostLamps(0);
+      environment.update(stamp,true,studyEye,108);
+      setDay(0);
+      renderer.shadowMap.needsUpdate = true;
+      habitat.drawStudy(selected, ink, () => renderer.render(scene,studyEye));
+    } finally {
+      for (const item of hidden) item.visible = true;
+      if (sky) sky.visible = visible;
+      renderer.shadowMap.needsUpdate = true;
+    }
+  }
+  function dismiss() {
+    if (!active) return;
+    dialog.removeAttribute("data-pending"); epoch++; active = false; ready = false; mode = ""; selected = null;
+    if (dialog.open && typeof dialog.close === "function") dialog.close();
+    dialog.removeAttribute("open");
+    document.body.removeAttribute("data-studying");
+    pacer.reset();
+    if (archiveStudy) { location.replace(archivePath()); return; }
+    if (!paused && !document.hidden) { returnToFilm(); audio.resume(); }
+    launch.focus({preventScroll:true});
+  }
+  async function choose(value) {
+    if (value === "close") { dismiss(); return snapshot(); }
+    if (!Object.hasOwn(modes,value) || preserveEnding || !available) return snapshot();
+    if (!active) {
+      stamp = habitat.displayModel.state.time;
+      targetStep = habitat.displayModel.state.steps;
+      active = true;
+      audio.pause();
+      document.body.setAttribute("data-studying","");
+      if (typeof dialog.showModal === "function") dialog.showModal();
+      else dialog.setAttribute("open","");
+      byId(value).focus({preventScroll:true});
+    }
+    const run = ++epoch;
+    mode = value; ready = false; selected = null;
+    for (const id of Object.keys(modes)) byId(id).setAttribute("aria-pressed",String(id===value));
+    const seconds = value === "before" ? 0 : stamp;
+    label.textContent = (sampleEnding ? "예시 · " : "") + modes[value] + " · 모델 시간 " + seconds.toFixed(1) + "초";
+    key.hidden = true;
+    toggle.setAttribute("aria-pressed", String(ink));
+    status("");
+    try {
+      if (value === "now") selected = habitat.displayModel;
+      else if (value === "before") selected = (startModel ??= createBasinModel(groundHeight,null,{equipment:false}));
+      else {
+        if (!freeModel || freeModel.state.steps > targetStep)
+          freeModel = createBasinModel(groundHeight,null,{equipment:false});
+        if (freeModel.state.steps < targetStep) {
+          // Keep the previous picture explicitly covered during the calculation.
+          dialog.setAttribute("data-pending","");
+          status("같은 조건에서 설비 없이 계산 중");
+          const complete = await advanceReference(freeModel,targetStep,
+            () => active && run === epoch, p => status("설비 미가동 · 계산 중 " + p + "%"));
+          if (!complete || run !== epoch) return snapshot();
+        }
+        selected = freeModel;
+      }
+      if (run !== epoch) return snapshot();
+      ready = true;
+      key.hidden = !ink;
+      status("");
+      paint();
+    } catch (error) {
+      if (run === epoch) {
+        ready = false;
+        status("비교 화면을 준비하지 못했습니다. 다른 시점을 선택하거나 닫아 주세요.");
+        console.warn("Basin comparison unavailable",error);
+      }
+    } finally {
+      if (run === epoch) dialog.removeAttribute("data-pending");
+    }
+    return snapshot();
+  }
+  if (archiveStudy) close.textContent = "기록실로";
+  close.addEventListener("click", dismiss);
+  dialog.addEventListener("cancel",e=>{ e.preventDefault(); dismiss(); });
+  dialog.addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();dismiss();}});
+  launch.addEventListener("click",()=>choose("without"));
+  for (const name of Object.keys(modes)) byId(name).addEventListener("click",()=>choose(name));
+  toggle.addEventListener("click",()=>{
+    ink = !ink;
+    key.hidden = !ink || !ready;
+    toggle.setAttribute("aria-pressed",String(ink));
+    paint();
+  });
+  return {
+    choose, paint, snapshot,
+    get active(){return active;},
+    showButton(t) { launch.hidden = !available || t<24 || archiveStudy; }
+  };
+}
+var study;
 var placeRecorder;
 var installation;
 var recordStatus = createRecordStatus(placeStorage);
@@ -60702,6 +61053,15 @@ document.getElementById("return").href = path("index.html");
 document.getElementById("replay").hidden = true;
 archive.href = path("field-archive.html") + "#place-history";
 archive.textContent = "BEFORE";
+if (preserveEnding) {
+  document.body.setAttribute("data-preserve","");
+  title.querySelector('[lang="en"]').textContent = "We leave this world as we found it.";
+  title.querySelector('[lang="ko"]').textContent = "우리는 이 세계를 처음 만난 모습 그대로 남겨 둔다.";
+  archive.textContent = "이번 탐사 기록 보기";
+  archive.href = path("field-archive.html") + "?from=planet-04.html#coordinate-records";
+} else if (sampleEnding) {
+  archive.textContent = "FIELD ARCHIVE";
+}
 title.append(archive);
 Object.assign(archive.style, {
   display: "block",
@@ -60716,6 +61076,7 @@ var smooth4 = (x) => {
   return x * x * (3 - 2 * x);
 };
 function persist() {
+  if (readOnlyEnding) return true;
   state.elapsed = recordedSeconds;
   state.endingOrigin = origin;
   if (habitat) {
@@ -60736,7 +61097,8 @@ function resume() {
   if (recovery?.lost) return;
   paused = false;
   pacer.reset();
-  audio.resume();
+  if (study?.active) { study.paint(); return; }
+  if (!archiveStudy) audio.resume();
 }
 // Finish pass (2026-12-10): every vehicle, rig and settlement module carries
 // the same surface finish as the spine ships. Plain standard materials under
@@ -60864,6 +61226,7 @@ function finishPlainParts(scene, own = false) {
 
 try {
   let render = function (t) {
+      if (study?.active) { study.paint(); return; }
       seconds = Math.max(0, t);
       recordedSeconds = Math.max(recordedSeconds, seconds);
       const reviewing = seconds < recordedSeconds - 1e-7;
@@ -60874,18 +61237,8 @@ try {
       vista.frame(camera, seconds);
       environment.update(habitatTime, true, camera, 108);
       const dusk = smooth4((seconds - 12) / 40);
-      key.color.copy(dayKey).lerp(nightKey, dusk);
-      fill.color.copy(dayFill).lerp(nightFill, dusk);
-      if (surfaceSkylight) surfaceSkylight.color.copy(daySky).lerp(nightSky, dusk);
-      key.intensity = MathUtils.lerp(2.45, 0.34, dusk);
-      fill.intensity = MathUtils.lerp(0.27, 0.10, dusk);
-      hemisphere.intensity = MathUtils.lerp(0.16, 0.12, dusk);
-      if (surfaceSkylight) surfaceSkylight.intensity = MathUtils.lerp(0.58, 0.15, dusk);
-      scene.environmentIntensity = MathUtils.lerp(0.55, 0.2, dusk);
-      if (scene.fog) {
-        scene.fog.color.copy(dayFog).lerp(fogColor, dusk);
-        scene.fog.density *= MathUtils.lerp(1, 0.72, dusk);
-      }
+      setDay(dusk);
+      study?.showButton(seconds);
       const captionOpacity = String(
         smooth4((seconds - 54) / 8) * (1 - smooth4((seconds - 78) / 12)),
       );
@@ -60914,7 +61267,7 @@ try {
     },
     tick = function (now2) {
       requestAnimationFrame(tick);
-      if (paused || document.hidden || recovery?.lost || params.has("test")) {
+      if (paused || study?.active || document.hidden || recovery?.lost || params.has("test")) {
         pacer.reset();
         return;
       }
@@ -61120,6 +61473,21 @@ try {
   const fill = new DirectionalLight(0xffc396, 0.27);
   fill.position.set(-1380, 540, -2610);
   scene.add(fill);
+  const naturalRoots = new Set(scene.children);
+  if (sampleEnding) {
+    // A direct preview has no landing checkpoint. Advance the same local
+    // model without touching the visitor's observation or settlement ledger.
+    const decision = {
+      version:1, planet:"candidate", status:"limited-settlement",
+      preserveX:PRESERVE_X, intervention:{...INTERVENTION},
+      observations:CANDIDATE_STATIONS.map(station=>station.id)
+    };
+    const sample = createBasinModel(groundHeight,null,{equipment:true,decision});
+    await advanceReference(sample, Math.round(160/STEP), () => true, () => {});
+    state.basin=sample.save();
+    origin=sample.state.time;
+    state.placeInherited=true;
+  }
   habitat = createHabitatWorld(scene, environment.surface, tier, state.basin, {
     equipment: !!state.basin,
     survey: state.evidence?.settlementSurvey,
@@ -61179,7 +61547,10 @@ try {
     createHabitatMaintenance(habitat, environment.surfaceHeightAt, tier).update(Infinity);
   }
   const outpostLamps = createOutpostLamps(scene, habitat, environment.surface, installation, renderer);
-  placeRecorder = createPlaceRecorder(renderer, scene, environment.surface, habitat, tier, state, {
+  const hardware = scene.children.filter(item => !naturalRoots.has(item));
+  const stakes = environment.surface.group.getObjectByName("preservation-survey-stakes");
+  if (stakes) hardware.push(stakes);
+  placeRecorder = readOnlyEnding ? noRecording : createPlaceRecorder(renderer, scene, environment.surface, habitat, tier, state, {
     recordTier: recordQuality(tier, params),
     onStatus: recordStatus.recorder,
   });
@@ -61188,7 +61559,7 @@ try {
     environment.surface,
     tier,
     state.endingView,
-    habitat.model.equipped,
+    preserveEnding || habitat.model.equipped,
   );
   const surfaceSkylight = environment.surface.group.children.find((item) => item.isHemisphereLight);
   const fogColor = new Color(2438984);
@@ -61196,6 +61567,22 @@ try {
   const dayKey = key.color.clone(), nightKey = new Color(0xa4c4ed);
   const dayFill = fill.color.clone(), nightFill = new Color(0x84aadb);
   const daySky = surfaceSkylight?.color.clone(), nightSky = new Color(0x8baacc);
+  function setDay(dusk) {
+    key.color.copy(dayKey).lerp(nightKey, dusk);
+    fill.color.copy(dayFill).lerp(nightFill, dusk);
+    if (surfaceSkylight) surfaceSkylight.color.copy(daySky).lerp(nightSky, dusk);
+    key.intensity = MathUtils.lerp(2.45, 0.34, dusk);
+    fill.intensity = MathUtils.lerp(0.27, 0.10, dusk);
+    hemisphere.intensity = MathUtils.lerp(0.16, 0.12, dusk);
+    if (surfaceSkylight) surfaceSkylight.intensity = MathUtils.lerp(0.58, 0.15, dusk);
+    scene.environmentIntensity = MathUtils.lerp(0.55, 0.2, dusk);
+    if (scene.fog) {
+      scene.fog.color.copy(dayFog).lerp(fogColor, dusk);
+      scene.fog.density *= MathUtils.lerp(1, 0.72, dusk);
+    }
+  }
+  study = makeBasinStudy({scene, camera, hardware, environment,
+    outpostLamps, setDay, returnToFilm:()=>render(seconds)});
   installCinemaFrame((width, height, left, top) => {
     camera.aspect = width / height;
     renderer.setPixelRatio(budgetPixelRatio(pixelRatio, width, height));
@@ -61211,13 +61598,15 @@ try {
   await warmRenderer();
   renderer.shadowMap.needsUpdate = true;
   document.getElementById("loading").hidden = true;
-  installJourneyControls(audio, sound);
+  if (!archiveStudy) installJourneyControls(audio, sound);
   addEventListener("pagehide", pause);
   addEventListener("pageshow", resume);
   document.addEventListener("visibilitychange", () => (document.hidden ? pause() : resume()));
   window.BTK_ENDING = {
     snapshot: () => ({
       phase: "ending",
+      preserve: preserveEnding,
+      comparison: study.snapshot(),
       tier,
       performance: pacer.snapshot(),
       seconds,
@@ -61245,6 +61634,7 @@ try {
     ...(params.has("test")
       ? {
           seek: render,
+          compare: study.choose,
           persist,
           audio: audio.snapshot,
           flushArchive: () => placeRecorder.flush(),
@@ -61252,7 +61642,16 @@ try {
       : {}),
   };
   render(seconds);
-  requestAnimationFrame(tick);
+  if (archiveStudy) {
+    if (study.snapshot().available) void study.choose("without");
+    else {
+      document.getElementById("error").hidden = false;
+      const link = document.createElement("a");
+      link.href = archivePath();
+      link.textContent = "비교할 정착 기록이 없습니다. 탐사 기록실로 돌아가기";
+      document.getElementById("error").append(link);
+    }
+  } else requestAnimationFrame(tick);
 } catch (error2) {
   document.getElementById("loading").hidden = true;
   const box = document.getElementById("error");
