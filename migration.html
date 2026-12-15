@@ -38766,9 +38766,12 @@ function createReferenceArk(tier, readableAccess = false) {
       const segments = tier === "low" ? 16 : 24;
       const { arc, sideWidth, sideOffset } = ringCassettePlan(segments);
       const jointGap = 0.0038; // Radians. Both 0.24-unit bevels still clear at the inner edge.
-      // One matte datum cassette on each ring tracks the motion against the fixed hub.
-      const datumIndex = ringIndex === 0 ? 1 : segments / 2 - 1;
-      const datumPaint = new Color(ringIndex === 0 ? 0xa37249 : 0x597683);
+      // FRAME DRAG. With the two 80 s rotations, these two physical plates
+      // cross in projection near 57 s. The forward ring hides the aft mark.
+      // On the 16-sector shell the aft mark uses the narrower of the two plates.
+      const datumIndex = Math.round((ringIndex === 0 ? 5 : 1) * segments / 12);
+      const narrowDatum = segments === 16 && ringIndex === 1;
+      const datumPaint = new Color(0xba7944);
       for (let j = 0; j < segments; j++) {
         const a = (j / segments) * Math.PI * 2,
           q = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), a);
@@ -38793,11 +38796,13 @@ function createReferenceArk(tier, readableAccess = false) {
           const shield = ringShieldGeometry(rim(inner), rim(outer), 35, angle, width, tier);
           // Index the cassette beside each access bay, never the open hatch.
           const offset = ringIndex === 0 ? 1 : segments / 4 - 1;
-          const paint = j % (segments / 4) === offset && angle > a;
+          const datum = j === datumIndex && !openBay && (angle > a) === narrowDatum;
+          if (datum) ring.userData.datum = { slot: j + 1, angle, width };
+          const paint = !datum && j % (segments / 4) === offset && angle > a;
           registerRingShield(shield, rim(inner), rim(outer), angle, width, paint);
           shield.translate(0, 0, z);
           // One restrained finish value per fabricated cassette, including its rim strips.
-          const finish = 0.5 + 0.18 * Math.sin(j * 2.399 + ringIndex * 1.73);
+          const finish = datum ? 0.76 : 0.5 + 0.18 * Math.sin(j * 2.399 + ringIndex * 1.73);
           shield.setAttribute(
             "shieldFinish",
             new Float32BufferAttribute(
@@ -38807,7 +38812,7 @@ function createReferenceArk(tier, readableAccess = false) {
           );
           const colors = new Float32Array(shield.attributes.position.count * 3).fill(1);
           const panelShade =
-            j === datumIndex && angle < a ? datumPaint : new Color(!openBay && angle > a ? 0xedefe8 : 0xfffdf5);
+            datum ? datumPaint : new Color(!openBay && angle > a ? 0xedefe8 : 0xfffdf5);
           for (let k = 0; k < colors.length; k += 3) panelShade.toArray(colors, k);
           shield.setAttribute("color", new Float32BufferAttribute(colors, 3));
           shields.push(shield);
@@ -39252,26 +39257,66 @@ function createReferenceArk(tier, readableAccess = false) {
     return ship;
   }
 }
+// One fixed destination from the ring reveal through the final wide shot. Keep the
+// surface ahead of the convoy and preserve a 450-unit atmospheric shell.
+const APPROACH_RADIUS_RATIO = 4.5;
+const APPROACH_RADIUS = 16500 * APPROACH_RADIUS_RATIO;
+const APPROACH_CLEARANCE = 9000;
+const APPROACH_CENTRE = new Vector3(-1500, -APPROACH_RADIUS - APPROACH_CLEARANCE, -1700);
+const HOLD_RADIUS = APPROACH_RADIUS + APPROACH_CLEARANCE + 3000;
+
+// Project the same spherical limb for the terrain and air. The camera may
+// pass close enough for part of the disc to span the whole viewport. Clipped
+// mesh triangles would give the globe holes and detach the air from the rim.
+function globeBounds(radius) {
+  const quad = new PlaneGeometry(2, 2);
+  // Keep normal Three.js frustum culling when looking away from the planet.
+  quad.boundingSphere = new Sphere(new Vector3(), radius);
+  return quad;
+}
+const globeVertex = `
+  varying vec3 viewRay;
+  void main(){
+    vec3 eyeRay=vec3(position.xy/vec2(projectionMatrix[0][0],projectionMatrix[1][1]),-1.);
+    viewRay=eyeRay*mat3(viewMatrix);
+    gl_Position=vec4(position.xy,0.,1.);
+  }`;
+// All distances in the ray test are normalized by the original radius.
+const globeProjection = `
+  varying vec3 viewRay;
+  uniform vec3 center;
+  uniform float groundRadius;
+  uniform mat4 projectionMatrix;
+  vec2 hit(vec3 o, vec3 d, float radius) {
+    float b=dot(o,d), k=b*b-(dot(o,o)-radius*radius);
+    if(k<0.)return vec2(1e6,-1e6);
+    float r=sqrt(k);
+    return vec2(-b-r,-b+r);
+  }
+  float globeDepth(float t) {
+    float eyeZ=-16500.*t/length(viewRay);
+    return .5-.5*(projectionMatrix[2][2]+projectionMatrix[3][2]/eyeZ);
+  }`;
 function createAtmosphere(planet, sun, tier2) {
   let steps = { high: 16, mid: 12, low: 8 }[tier2],
     material = new ShaderMaterial({
       transparent: !0,
       depthWrite: !1,
       side: FrontSide,
-      uniforms: { center: { value: planet.position.clone() }, sun: { value: sun } },
-      vertexShader:
-        "varying vec3 worldPoint;void main(){vec4 p=modelMatrix*vec4(position,1.);worldPoint=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}",
+      uniforms: { center: { value: planet.position.clone() }, sun: { value: sun }, groundRadius: { value: 1 } },
+      vertexShader: globeVertex,
       fragmentShader: `
       precision highp float;
-      varying vec3 worldPoint;uniform vec3 center;uniform vec3 sun;
-      const float R=1.;const float A=1.0273;
-      vec2 hit(vec3 o,vec3 d,float radius){float b=dot(o,d),c=dot(o,o)-radius*radius,k=b*b-c;if(k<0.)return vec2(1e6,-1e6);return vec2(-b-sqrt(k),-b+sqrt(k));}
+      uniform vec3 sun;
+      ${globeProjection}
       void main(){
-        vec3 origin=(cameraPosition-center)/16500.,ray=normalize(worldPoint-cameraPosition);
+        float R=groundRadius,A=R+450./16500.;
+        vec3 origin=(cameraPosition-center)/16500.,ray=normalize(viewRay);
         vec2 shell=hit(origin,ray,A),ground=hit(origin,ray,R);
         float begin=max(0.,shell.x),end=shell.y;
         if(ground.x>0.&&ground.x<end)end=ground.x;
         if(end<=begin)discard;
+        gl_FragDepth=globeDepth(max(.00001,begin));
         float stride=(end-begin)/float(${steps});
         vec3 betaR=vec3(3.2,5.6,9.2),betaM=vec3(8.8,7.6,6.2);
         float mu=dot(ray,sun),phaseR=.059683*(1.+mu*mu),g=.68;
@@ -39299,7 +39344,7 @@ function createAtmosphere(planet, sun, tier2) {
       }`,
     }),
     shell = new Mesh(
-      new SphereGeometry(16950, tier2 === "low" ? 64 : 96, tier2 === "low" ? 40 : 64),
+      globeBounds(16950),
       material,
     );
   return (
@@ -39314,21 +39359,25 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
       dawn: { value: 0 },
       sun: { value: new Vector3(-1400, 2600, 1700).normalize() },
       solarRGB: { value: window.TRHullLight.sunRGB },
+      center: { value: new Vector3() }, groundRadius: { value: 1 },
     },
-    geometry = new SphereGeometry(16500, tier2 === "low" ? 64 : 128, tier2 === "low" ? 40 : 80),
+    geometry = globeBounds(16500),
     material = new ShaderMaterial({
       uniforms,
-      vertexShader: `
-    varying vec3 vN;varying vec3 vP;
-    void main(){vN=normalize(normalMatrix*normal);vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}
-  `,
+      vertexShader: globeVertex,
       fragmentShader: `
-    precision highp float;varying vec3 vN;varying vec3 vP;uniform float time;uniform float dawn;uniform vec3 sun;uniform vec3 solarRGB;
+    precision highp float;
+    ${globeProjection}
+    uniform float time;uniform float dawn;uniform vec3 sun;uniform vec3 solarRGB;
     float hash(vec3 p){p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
     float noise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
     float fbm(vec3 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*noise(p);p=p*2.07+vec3(17,3,8);a*=.5;}return s;}
     void main(){
-      vec3 n=normalize(vP);
+      vec3 origin=(cameraPosition-center)/16500.,ray=normalize(viewRay);
+      vec2 chord=hit(origin,ray,groundRadius);
+      if(chord.x<=0.||chord.x>chord.y)discard;
+      gl_FragDepth=globeDepth(chord.x);
+      vec3 n=normalize(origin+chord.x*ray);
       float light=max(0.,dot(n,sun));
       // Broad aerosol banks mask the mineral surface except in thinner
       // patches. Their optical density is an artistic approximation.
@@ -39348,7 +39397,7 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
         terrace*=(1.-smoothstep(.13,.31,abs(east)))*smoothstep(.78,.9,n.y);
         gas=mix(gas,vec3(.40,.39,.35),terrace*(.44-.28*veil));
       }
-      float limb=pow(1.-max(0.,vN.z),2.5);
+      float limb=pow(1.-clamp(dot(n,-ray),0.,1.),2.5);
       vec3 color=gas*(vec3(.065)+solarRGB*light*1.3)+vec3(.24,.17,.105)*limb*pow(light,.4)*.48;
       // Bessel Bloom's radial interference, confined to three settlement regions.
       float wave=0.;for(int i=0;i<3;i++){
@@ -39370,6 +39419,8 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
     planetRight = new Vector3(),
     planetDelta = new Vector3(),
     atmo = createAtmosphere(planet, uniforms.sun.value, tier2);
+  uniforms.center.value = planet.position;
+  uniforms.groundRadius = atmo.material.uniforms.groundRadius;
   (atmo.position.copy(planet.position), scene2.add(atmo));
   // MIGRATION_QUIET_SPACE_V1
   const points = [],
@@ -39457,16 +39508,21 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
     setStarVisibility(value) {
       starfield.material.uniforms.visibility.value = value;
     },
-    planetRadius: geometry.parameters.radius,
+    get planetRadius() { return geometry.boundingSphere.radius * planet.scale.x; },
     planetPosition: (out) => (out ? out.copy(planet.position) : planet.position.toArray()),
     get observerHeight() {
       return surface ? surface.observerHeight : groundHeight(850, 1800);
     },
     surfaceHeightAt: (x, z) => (surface ? surface.heightAt(x, z) : groundHeight(x, z)),
-    update(seconds2, onSurface = !1, camera2 = null, elapsed = seconds2, symmetricPlanet = !1, sun = null) {
-      // The atmosphere and surface share this uniform by reference.
+    update(seconds2, onSurface = !1, camera2 = null, elapsed = seconds2, symmetricPlanet = !1, sun = null, approach = false) {
+      // Reframe only under the opaque cut at 50 s. No camera-relative
+      // pan, radius animation or altitude reset during the approach.
       if (sun) uniforms.sun.value.copy(sun).normalize();
-      (planet.position.copy(planetHome),
+      const scale = approach ? APPROACH_RADIUS_RATIO : 1;
+      planet.scale.setScalar(scale);
+      atmo.scale.setScalar((16500 * scale + 450) / 16950);
+      atmo.material.uniforms.groundRadius.value = scale;
+      (planet.position.copy(approach ? APPROACH_CENTRE : planetHome),
         symmetricPlanet &&
           camera2 &&
           (planetRight.set(1, 0, 0).applyQuaternion(camera2.quaternion),
@@ -42326,6 +42382,17 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
           camera2.position.sub(target).multiplyScalar(1 + withdrawal * extra).add(target);
           if (ringElapsed !== null && ringElapsed < RING_PASSAGE_JOIN)
             frameRingReveal(camera2, ringElapsed, lead, referenceArk);
+          if (ringElapsed !== null && ringElapsed > 32) {
+            // Pull back along the stern quarter so the support echelon
+            // comes into view below the rings before the cut to X04.
+            const open = MathUtils.smootherstep(ringElapsed, 32, 51.9);
+            const spread = Math.max(1, 1.53 / camera2.aspect);
+            ringRevealFocus.set(125, -680, 1800).add(referenceArk.position);
+            ringRevealEye.set(5100, -320, -2860).add(referenceArk.position);
+            ringRevealEye.sub(ringRevealFocus).multiplyScalar(spread).add(ringRevealFocus);
+            camera2.position.lerp(ringRevealEye, open);
+            target.lerp(ringRevealFocus, open);
+          }
         } else if (shot === "surface-overhead") {
           let progress = MathUtils.clamp((t - CUTS[2]) / (CUTS[3] - CUTS[2]), 0, 1),
             z = 6300 - 4800 * progress,
@@ -42376,22 +42443,57 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
           "escort-closeup"
         );
       }
-      // The last shot follows the pre-descent course of X04. All support
-      // craft retain the convoy's forward speed; pitch follows the tangent
-      // of the integrated descent, without rolling the trajectory with the hull.
-      // [onset in seconds, descent speed, time to reach that speed]
-      const supportFlight = [
-        [111.4, 30, 8.8], null, [112.3, 32, 9.2], [113.4, 24, 8.4], [110.8, 35, 9.6], null,
+      // Assemble in the preceding ring shot. Each slot is a fixed offset
+      // from the same moving origin. The transverse velocity vanishes at
+      // rendezvous. All four hulls then share one descent and one pitch.
+      // [start, locked, X, Y, Z] in scene time and formation coordinates.
+      const entrySlots = [
+        [60, 90,    50, 220, -16550], null,
+        [64, 89,  -620,  510, -19000],
+        [62, 88, -1620,  620, -21050],
+        [61, 91, -1290,  900, -22750], null,
       ];
+      const ENTRY_START = 91.5, ENTRY_RAMP = 12, ENTRY_SINK = 21.5;
+      function entryDrop(clock) {
+        const elapsed = Math.max(0, clock - ENTRY_START);
+        const u = Math.min(1, elapsed / ENTRY_RAMP);
+        return ENTRY_SINK * (ENTRY_RAMP * integratedSmootherstep(u) + Math.max(0, elapsed - ENTRY_RAMP));
+      }
+      function formApproach(ship, index, cruise, clock) {
+        const slot = entrySlots[index];
+        if (!slot) {
+          // The two habitation ships keep the same planet-centred radius.
+          // This is a projected formation path with an authored clock.
+          const dx = ship.position.x - APPROACH_CENTRE.x;
+          const dz = ship.position.z - APPROACH_CENTRE.z;
+          const y = Math.sqrt(HOLD_RADIUS * HOLD_RADIUS - dx * dx - dz * dz);
+          ship.position.y = APPROACH_CENTRE.y + y;
+          // Hold the two-ring reveal until its close pass has cleared.
+          const pitch = Math.atan2(dx * MIGRATION_FORWARD_X + dz * MIGRATION_FORWARD_Z, y);
+          ship.rotation.x = pitch * MathUtils.smootherstep(clock, 72, 94);
+          return;
+        }
+        const [start, end, x, y, z] = slot;
+        if (clock <= start) return;
+        const u = Math.min(1, (clock - start) / (end - start));
+        const blend = MathUtils.smootherstep(u, 0, 1);
+        const rate = 30 * (u * (1 - u)) ** 2 / (end - start);
+        const dx = x - cruise.x, dy = y - cruise.y, dz = z - cruise.z;
+        ship.position.x += dx * blend;
+        ship.position.y += dy * blend;
+        ship.position.z += dz * blend;
+        if (rate > 0) {
+          const vx = MIGRATION_FORWARD_X * MIGRATION_CRUISE_SPEED + dx * rate;
+          const vz = MIGRATION_FORWARD_Z * MIGRATION_CRUISE_SPEED + dz * rate;
+          ship.rotation.y += Math.atan2(vx, vz) - MIGRATION_HEADING;
+          ship.rotation.x = Math.atan2(-dy * rate, Math.hypot(vx, vz));
+        }
+      }
       function placeSupportFlight(ship, index, clock) {
-        const cue = supportFlight[index];
-        if (!cue || clock <= cue[0]) return;
-        const elapsed = clock - cue[0], speed = cue[1], ramp = cue[2];
-        const u = Math.min(1, elapsed / ramp);
-        const rate = speed * MathUtils.smootherstep(u, 0, 1);
-        ship.position.y -= speed * (ramp * integratedSmootherstep(u) + Math.max(0, elapsed - ramp));
-        ship.rotation.set(Math.atan2(rate, MIGRATION_CRUISE_SPEED),
-          ship.rotation.y, ship.rotation.z, "YXZ");
+        if (!entrySlots[index] || clock <= ENTRY_START) return;
+        const rate = ENTRY_SINK * MathUtils.smootherstep(clock, ENTRY_START, ENTRY_START + ENTRY_RAMP);
+        ship.position.y -= entryDrop(clock);
+        ship.rotation.x = Math.atan2(rate, MIGRATION_CRUISE_SPEED + fleetTrimRate(clock));
       }
       const spineFlankFrame = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), MIGRATION_HEADING);
       const spineFlankSun = new Vector3(1400, 2600, 1700);
@@ -42399,22 +42501,26 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
         const aspect = camera2.aspect;
         const wide = MathUtils.smoothstep(aspect, .55, 1.6);
         const turn = MathUtils.smootherstep(elapsed, -4, 12);
-        const pull = MathUtils.smootherstep(elapsed, -.8, 20);
+        const pull = MathUtils.smootherstep(elapsed, -.8, 19.1);
         const lift = MathUtils.smootherstep(elapsed, 4, 19);
         // A shallow arc opens into the wide shot. Frame the real horizontal
         // span, including on a tablet, without a discontinuity at aspect 1.
         const nearFov = 54 - 14 * wide, farFov = 59 - 9 * wide;
         const r0 = Math.max(900, 490 / (aspect * Math.tan(nearFov * Math.PI / 360)));
-        const r1 = Math.max(8750, 7580 / (aspect * Math.tan(farFov * Math.PI / 360)));
+        const r1 = Math.max(8350, 7130 / (aspect * Math.tan(farFov * Math.PI / 360)));
         const range = (MathUtils.lerp(Math.cbrt(r0), Math.cbrt(r1), pull)) ** 3;
         const azimuth = -.84 + .77 * turn;
-        const elevation = -.055 + .105 * turn + .212 * lift;
+        const elevation = -.055 + .105 * turn + .169 * lift;
         // Defer the look ahead until the camera has cleared X03. The eye
         // continues to drift aft at the end, preserving motion in the wide shot.
         const reveal = MathUtils.smootherstep(range / r1, .46, 1);
         const lagTime = Math.max(0, elapsed - 15);
         const lag = 72 * (5 * integratedSmootherstep(Math.min(1, lagTime / 5)) + Math.max(0, lagTime - 5));
-        target.set(700 * pull, 35 * pull, -90 * (1 - turn) + 1360 * reveal - lag);
+        // Follow part of X04's descent close up. Ease back to the shared
+        // flight plane during the pullback so the four trajectories read clearly.
+        const follow = .83 * (1 - MathUtils.smootherstep(elapsed, 5, 14));
+        const dip = follow * entryDrop(MIGRATION_CUTS[2] + elapsed);
+        target.set(880 * pull, 55 * pull - dip, -90 * (1 - turn) + 570 * reveal - lag);
         const side = range * Math.cos(elevation);
         camera2.position.set(side * Math.cos(azimuth), range * Math.sin(elevation),
           side * Math.sin(azimuth)).add(target);
@@ -42422,6 +42528,10 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
         target.applyQuaternion(spineFlankFrame).add(fleet2[3].position);
         camera2.near = 2;
         camera2.fov = MathUtils.lerp(nearFov, farFov, pull);
+        // Bring the planet into the lower part of the frame only once
+        // the eye has cleared the flight lanes. Reserve room for the high pair.
+        const shortView = MathUtils.smootherstep(revealMinHalfHeight, 1050, 1420);
+        target.y -= reveal * (205 - 280 * shortView) * wide;
         camera2.up.set(0, 1, 0);
         camera2.lookAt(target);
         camera2.updateProjectionMatrix();
@@ -60502,6 +60612,16 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
         }
         return 0;
       }
+      // First derivative of the common along-track trim displacement.
+      function fleetTrimRate(t) {
+        for (const [start, end, distance] of trimWindows) {
+          if (t <= start || t >= end) continue;
+          const omega = Math.PI / (end - start);
+          const a = omega * (t - start);
+          return 6 * distance * omega * Math.sin(a) ** 5 * Math.cos(a);
+        }
+        return 0;
+      }
       function fleetTrimDrive(t) {
         for (const [start, end, distance] of trimWindows) {
           if (t <= start || t >= end) continue;
@@ -61252,10 +61372,10 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
             float seat = seam * (.16 + .29 * ageBroad + .12 * ageGrain);
             diffuseColor.rgb *= (.83 + .17 * shieldContact) * (1. - vec3(.88,.96,1.) * seat);
             ${index === 5 ? `
-            // Non-emissive ochre registration bars on both sides of each ring.
+            // Keep the smaller bay bars neutral so only the two crossing plates are ochre.
             float stripe = 1. - smoothstep(.046, .053 + shieldAA, abs(vShieldSurface.x - .20));
             stripe *= step(1.12, vShieldSurface.w) * shieldDetail;
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.57,.278,.073), stripe * .92);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.22,.27,.30), stripe * .68);
             ` : ""}
             ${detail > 0 ? `
             // Recessed corner seats become visible only in close flybys.
@@ -61642,6 +61762,12 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
           { z: -22950, x: 1830, y: 490, scale: 0.759 },
           { z: -24650, x: -1250, y: 620, scale: 2.8 },
         ],
+        // The cut to X06 begins a new spatial shot. Retain the original
+        // fly-through camera/positions and keep the same models and scales.
+        approachFormation = [
+          [50, 20, -16050], [-1040, 1120, -21900], [-900, 310, -18750],
+          [-1620, 360, -21050], [-920, 625, -23150], [-1250, 620, -24650],
+        ].map(([x, y, z], i) => ({ x, y, z, scale: migrationFormation[i].scale })),
         ringEncounter = createRingEncounter(),
         hemisphereLight;
       var currentShot = "arrival",
@@ -61789,9 +61915,11 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
         const advanceX = MIGRATION_FORWARD_X * travel;
         const advanceZ = MIGRATION_FORWARD_Z * travel;
         const attitudeTime = migration ? seconds : -1;
+        const approaching = migration && seconds >= MIGRATION_CUTS[1];
+        const formationPlan = approaching ? approachFormation : migrationFormation;
 
         fleet.forEach((ship, index) => {
-          const formation = migrationFormation[index];
+          const formation = formationPlan[index];
           ship.position.set(formation.x + advanceX, formation.y, formation.z + advanceZ);
           ship.scale.setScalar(formation.scale);
           // Hold X06 and its engine glows out of the earlier wide field of view.
@@ -61803,7 +61931,8 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
             index,
             ship.userData.jets[0]?.userData.kind,
           );
-          ship.rotation.set(0, MIGRATION_HEADING + correction, index * 0.008);
+          ship.rotation.set(0, MIGRATION_HEADING + correction, index * 0.008, "YXZ");
+          if (approaching) formApproach(ship, index, formation, seconds);
           updateAttitudeJets(ship, index, attitudeTime);
 
           const deployment = arrival ? 1 : radiatorClosure(seconds, index, response.duration);
@@ -61841,8 +61970,9 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
           );
         }
 
-        // Keep the observer on the undisturbed track as X04 begins to descend.
-        if (migration && currentShot === "spine-flank") {
+        // Pose the supports after framing the convoy. The early turn also
+        // applies to ships visible behind X06 before the cut.
+        if (approaching) {
           for (let i = 0; i < fleet.length; i++) placeSupportFlight(fleet[i], i, seconds);
         }
         fleet.forEach(updateWingDrives);
@@ -61931,6 +62061,7 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
           // the world stays fixed, independent of camera pan and vibration.
           migration && (opening || ringRear),
           orbitalSun,
+          approaching,
         );
         if (migration) {
           environment.planetPosition(fillLight.position);
@@ -62213,6 +62344,7 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
               approachVibration: approachVibration?.snapshot() ?? null,
               ringVibration: ringVibration?.snapshot() ?? null,
               planetPosition: environment.planetPosition(),
+              planetRadius: environment.planetRadius,
               surfaceHeight: environment.surfaceHeightAt(camera.position.x, camera.position.z),
               ships: fleet.filter((s) => s.visible).length,
               total: fleet.length,
@@ -62228,6 +62360,10 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
               habitatRings: fleet[5].userData.habitatRings.map((r) => ({
                 name: r.name,
                 angle: r.rotation.z,
+              })),
+              ringIndices: fleet[5].userData.habitatRings.map((r) => ({
+                slot: r.userData.datum.slot,
+                bearing: r.rotation.z + r.userData.datum.angle,
               })),
               ringEncounter: ringEncounter.snapshot(),
               structure: fleet.map((s) => ({
@@ -62247,7 +62383,8 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
               detailLevels: fleetLOD.snapshot(),
               independent: !window.TI_WORLD,
               animation: "anime.js",
-              motion: "shared-formation / eased-cruise",
+              motion: seconds < MIGRATION_CUTS[1] ? "shared-formation / eased-cruise"
+                : seconds < ENTRY_START ? "rendezvous" : "common descent / orbital pair",
               deployment: fleet.map((_, i) =>
                 phase === "arrival" ? 1 : radiatorClosure(seconds, i, response.duration),
               ),

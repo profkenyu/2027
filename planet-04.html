@@ -35781,6 +35781,14 @@ function withQ1HullFittings(vehicle, tier2) {
 }
 
 // works/candidate/uplink.js
+// Preserve the fraction of time spent between the first and second captures.
+// On very unequal routes leave each pulse at least .32 s apart. A legacy
+// checkpoint with no usable timestamps gets evenly spaced pulses.
+function uplinkRhythm(times) {
+  if (!Array.isArray(times) || times.length !== 3 || !times.every(Number.isFinite) ||
+      times[0] < 0 || times[1] <= times[0] || times[2] <= times[1]) return .5;
+  return MathUtils.clamp((times[1] - times[0]) / (times[2] - times[0]), .2, .8);
+}
 function createUplink(lander2) {
   lander2.updateMatrixWorld(true);
   const bounds = new Box3().setFromObject(lander2);
@@ -35835,12 +35843,102 @@ function createUplink(lander2) {
   root.traverse((o) => {
     if (o.isMesh) o.castShadow = o.receiveShadow = true;
   });
+  // A single inset status window faces the approach camera. The diodes
+  // share one draw, depth-test against the dish and never light the sky.
+  const azimuth = Math.atan2(19, -24);
+  const outward = new Vector3(Math.sin(azimuth), 0, Math.cos(azimuth));
+  const casing = new Mesh(new BoxGeometry(.402, .152, .138), dark);
+  casing.rotation.y = azimuth;
+  casing.position.copy(outward).multiplyScalar(.207);
+  casing.position.y = .242;
+  root.add(casing);
+  const level = new Vector3();
+  const panel = new Mesh(new PlaneGeometry(.364, .112), new ShaderMaterial({
+    uniforms: { level: { value: level }, middle: { value: .5 }, reply: { value: 0 } },
+    vertexShader: `
+      varying vec2 faceUV;
+      void main(){
+        faceUV = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }`,
+    fragmentShader: `
+      varying vec2 faceUV;
+      uniform float middle, reply;
+      uniform vec3 level;
+      float lens(float x, float power){
+        float d = length((faceUV - vec2(x,.5)) * vec2(3.25,1.));
+        float edge = max(.012,.55*fwidth(d));
+        float chip = 1. - smoothstep(.093-edge, .093+edge, d);
+        return chip*(.007+power) + power*.11*exp(-29.*d*d);
+      }
+      void main(){
+        vec3 tint = mix(vec3(.28,.88,1.), vec3(1.,.48,.135), reply);
+        float energy = lens(.2,level.x) + lens(.2+.6*middle,level.y) + lens(.8,level.z);
+        gl_FragColor = vec4(vec3(.004,.007,.009) + tint*energy, 1.);
+        #include <colorspace_fragment>
+      }`,
+    toneMapped: false,
+  }));
+  panel.name = "survey-return-indicators";
+  panel.position.z = .070;
+  casing.add(panel);
+  const uniforms = panel.material.uniforms;
+  const send = [2.3, 3.1, 3.9], reply = [11.7, 12.5, 13.3];
+  const ease = MathUtils.smootherstep;
+  const closeLook = new Vector3(), closeEye = new Vector3();
   return {
-    update(t) {
-      const p = MathUtils.smootherstep(t, 0, 3);
-      gimbal.rotation.z = 0.65 * (1 - p);
-      gimbal.rotation.x = -0.24 * p;
+    setRhythm(times) {
+      const ratio = uplinkRhythm(times);
+      uniforms.middle.value = ratio;
+      send[1] = send[0] + 1.6 * ratio;
+      reply[1] = reply[0] + 1.6 * ratio;
     },
+    update(t, active = true) {
+      const p = ease(t, 0, 3);
+      gimbal.rotation.z = .65 * (1 - p);
+      gimbal.rotation.x = -.24 * p;
+      const receiving = active && t >= reply[0];
+      uniforms.reply.value = receiving ? 1 : 0;
+      const starts = receiving ? reply : send;
+      const fade = active ? 1 - ease(t - starts[2], .58, .98) : 0;
+      for (let i = 0; i < 3; i++) {
+        const age = t - starts[i];
+        const lit = ease(age, 0, .085) * (1 - .52 * ease(age, .15, .33));
+        level.setComponent(i, lit * fade);
+      }
+    },
+    // The same bearing keeps the marker panel visible across both pushes.
+    // Interpolate log(distance) so the near end of the move stays quiet.
+    frame(t, eye, look, aspect, fov) {
+      const nearTx = ease(t, 0, 2.35) * (1 - ease(t, 4.62, 7.42));
+      const nearRx = ease(t, 8.52, 11.72) * (1 - ease(t, 14.16, 16.86));
+      const wide = ease(t, 4.62, 7.42) * (1 - ease(t, 8.52, 11.72));
+      const blend = nearTx + nearRx;
+      const portrait = Math.min(2.7, 1 / Math.min(1, aspect));
+      const receive = t > 8.5;
+      const span = (receive ? .705 : 1.68) * portrait;
+      const nearRange = span / (2 * Math.tan(fov * Math.PI / 360));
+      const farRange = eye.distanceTo(look);
+      const ratio = Math.exp(blend * Math.log(nearRange / farRange));
+      const range = farRange * ratio + wide * (7 + 4 * (portrait - 1));
+      closeLook.copy(root.position).add(lander2.position);
+      closeLook.addScaledVector(outward, receive ? .277 : .1);
+      closeLook.y += receive ? .297 : .49;
+      // Keep the centre of the lens above the roof during the dolly.
+      closeEye.subVectors(eye, look).normalize();
+      closeEye.y -= .086 * wide;
+      closeEye.lerp(outward, blend);
+      closeEye.y += (receive ? .055 : .13) * blend;
+      look.lerp(closeLook, 1 - (1 - blend) * ratio);
+      eye.copy(closeEye).setLength(range).add(look);
+    },
+    progress(t) {
+      return t < send[2] + .98 ? "sending" : t < reply[0] ? "waiting" : "receiving";
+    },
+    snapshot: () => ({
+      send: send.slice(), reply: reply.slice(), level: level.toArray(),
+      acknowledging: uniforms.reply.value === 1 && level.lengthSq() > 0,
+    }),
     root,
     mountingPoint: mount.toArray(),
   };
@@ -54490,6 +54588,15 @@ const limbEntry =
   params.get("entry") === "limb" && state.phase === "landing" && state.seconds === 0;
 if (limbEntry) document.body.dataset.limbEntry = "";
 archive.registerStations(CANDIDATE_STATIONS);
+// Seconds on the running simulation clock exclude page pauses. Rebuild old
+// checkpoints from their matching field records when possible, in visit order.
+const savedTimes = state.observationSeconds;
+state.observationSeconds = state.observations.map((id, index) => {
+  const saved = Array.isArray(savedTimes) ? savedTimes[index] : null;
+  const stamp = Number.isFinite(saved) ? saved :
+    archive.data.records.find(r => r.id === id && r.body === "candidate")?.capturedAt / 1000;
+  return stamp > 0 && stamp <= state.seconds ? stamp : null;
+});
 var keys = /* @__PURE__ */ new Set();
 var renderer;
 var scene;
@@ -55052,6 +55159,8 @@ function observe(s) {
     },
   });
   state.observations.push(s.id);
+  state.observationSeconds.push(state.seconds);
+  if (state.observations.length === 3) uplink.setRhythm(state.observationSeconds);
   lastConfirmed = {
     station: s,
     slope: (Math.atan(Math.hypot(dx2, dz2)) * 180) / Math.PI,
@@ -55449,7 +55558,7 @@ function renderLiftOff(t) {
   lander.setRamp(0);
   rover.group.visible = false;
   rover.group.position.y = lander.group.position.y + site.dock.floorY + .57;
-  uplink.update(3 * (1 - MathUtils.smootherstep(t, .18, 1.32)));
+  uplink.update(3 * (1 - MathUtils.smootherstep(t, .18, 1.32)), false);
   padImprint?.setTracks(true);
   const seconds = state.seconds + t;
   descentGas?.update(seconds, "lift-off", t, altitude);
@@ -55591,12 +55700,15 @@ function update(dt, draw = true) {
     );
     if (state.phaseTime >= 4) setPhase("uplink");
   } else if (state.phase === "uplink") {
+    const step = uplink.progress(state.phaseTime);
+    const label = step === "sending" ? "이주선 함대에 자료 전송 중"
+      : step === "waiting" ? "이주선 함대의 응답 대기 중" : "이주선 함대의 응답 수신 중";
     message(
-      `이주선 함대에 자료 전송 중 · ${Math.min(UPLINK_DURATION, Math.floor(state.phaseTime))}/${UPLINK_DURATION}초`,
+      `${label} · ${Math.min(UPLINK_DURATION, Math.floor(state.phaseTime))}/${UPLINK_DURATION}초`,
       `행성 4 · 세 지점에서 정착 자원의 흔적 발견
 관측 원소 · H · O · C · N · P · S
 TF-NAV-01 / AU · X +1.2846 · Y −0.0821 · Z +0.4368
-작품 내 항법 좌표 · 수신 확인 대기`,
+작품 내 항법 좌표`,
     );
     if (state.phaseTime >= UPLINK_DURATION) {
       archive.setTransmission({
@@ -55687,14 +55799,17 @@ function render(dt = 0, vehicleStateReady = false) {
     );
   }
   const ridgeDecision = finalPhases.has(state.phase);
+  const surveyLens = innerWidth < 700 ? 54 : 46;
+  const uplinking = state.phase === "uplink";
+  const replying = state.phase === "decision" && state.phaseTime < 2.86;
+  const signalTime = uplinking ? state.phaseTime : replying ? UPLINK_DURATION + state.phaseTime : ridgeDecision ? 8 : 0;
+  uplink.update(signalTime, uplinking || replying);
+  if (uplinking || replying) uplink.frame(signalTime, offset, target, camera.aspect, surveyLens);
   if (ridgeDecision) {
-    // Sample the uplink pose once. A restored session has no previous rendered frame,
-    // so use the same departure view calculated above as its deterministic origin.
-    if (!finalPhases.has(uiPhase)) {
-      riseEye.copy(uiPhase === "uplink" ? camera.position : offset);
-      riseLook.copy(uiPhase === "uplink" ? cameraTarget : target);
-    }
-    const rise = state.phase === "complete" ? 1 : MathUtils.smootherstep(state.phaseTime, 0, 3.8);
+    // Time-based start pose also covers resize and restore in mid-reply.
+    riseEye.copy(offset);
+    riseLook.copy(target);
+    const rise = state.phase === "complete" ? 1 : MathUtils.smootherstep(state.phaseTime, 1.52, 5.18);
     const siteX = (INTERVENTION.minX + INTERVENTION.maxX) / 2;
     const siteZ = (INTERVENTION.minZ + INTERVENTION.maxZ) / 2;
     const cameraX = siteX - 84,
@@ -55703,10 +55818,9 @@ function render(dt = 0, vehicleStateReady = false) {
     departureTarget.set(siteX, surface.heightAt(siteX, siteZ) + 3, siteZ);
     const startRange = riseLook.distanceTo(riseEye);
     const endRange = departureTarget.distanceTo(departureCamera);
-    // Ease the change in viewing direction independently of the pullback.
-    // Using the geometric mean of the two ranges keeps the near shot from
-    // turning too quickly while the distant basin takes over the frame.
-    const turn = rise / (rise + (1 - rise) * Math.sqrt(startRange / endRange));
+    // During the pullback let the eye clear the dish before arcing toward
+    // the basin. Direction stays independent of the much faster range change.
+    const turn = state.phase === "complete" ? 1 : MathUtils.smoothstep(state.phaseTime, 1.17, 5.2);
     target.lerpVectors(riseLook, departureTarget, rise);
     offset.subVectors(riseEye, riseLook).normalize();
     departureCamera.sub(departureTarget).normalize();
@@ -55745,7 +55859,6 @@ function render(dt = 0, vehicleStateReady = false) {
     offset.lerp(bayCamera, blend);
     target.lerp(bayTarget, blend);
   }
-  uplink.update(state.phase === "uplink" ? state.phaseTime : finalPhases.has(state.phase) ? 8 : 0);
   if (entryPhases.has(state.phase)) {
     initialCamera.set(
       landing.x + 27,
@@ -55756,7 +55869,7 @@ function render(dt = 0, vehicleStateReady = false) {
   }
   const first = initialCamera,
     look = initialTarget;
-  if (ridgeDecision || shieldShot) {
+  if (ridgeDecision || shieldShot || uplinking) {
     // Do not apply the rover follow damping to this timed camera movement.
     camera.position.copy(offset);
     cameraTarget.copy(target);
@@ -55774,9 +55887,8 @@ function render(dt = 0, vehicleStateReady = false) {
     surface.heightAt(camera.position.x, camera.position.z) + 3,
   );
   camera.lookAt(cameraTarget);
-  const surveyLens = innerWidth < 700 ? 54 : 46;
   // Keep the original near and far planes for the terrain and vehicles.
-  const near = ridgeDecision ? eastRidgeCamera.near : 0.1;
+  const near = ridgeDecision && !replying ? eastRidgeCamera.near : 0.1;
   const far = ridgeDecision ? eastRidgeCamera.far : 30000;
   if (camera.fov !== surveyLens || camera.near !== near || camera.far !== far) {
     camera.near = near;
@@ -55804,7 +55916,7 @@ function render(dt = 0, vehicleStateReady = false) {
   sun.target.position.copy(rover.group.position);
   sun.position.copy(sun.target.position).add(lightOffset);
   shadowBudget.update(state.seconds, state.phase, {
-    moving: !finalPhases.has(state.phase) && state.phase !== "uplink",
+    moving: !ridgeDecision && (!uplinking || state.phaseTime <= 3.1),
     close: entryPhases.has(state.phase) || state.phase === "dock" || state.phase === "stow",
   });
   if (test) window.TI_PAD_VIEW?.(camera, lander, padImprint);
@@ -56123,6 +56235,7 @@ try {
   lander.group.position.set(lander.site.x, lander.site.y, lander.site.z);
   scene.add(rover.group, lander.group);
   uplink = createUplink(lander.group);
+  uplink.setRhythm(state.observationSeconds);
   descentGas = createDescentGas(
     scene, lander.group, surface.heightAt, tier, SURVEY_DESCENT_OUTLETS, null,
     surface.dustTint(landing.x, landing.z),
@@ -56250,6 +56363,7 @@ try {
       phase: state.phase,
       seconds: state.seconds,
       observations: [...state.observations],
+      uplink: uplink.snapshot(),
       position: { ...position },
       eligible,
       tier,

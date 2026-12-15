@@ -2531,7 +2531,10 @@ vHullPosition=position;`,
   }
   function stackGlow(kind) {
     const uniforms = { heat: { value: 0 } };
-    if (kind === "plume") uniforms.tailHeat = { value: 0 };
+    if (kind === "plume") {
+      uniforms.tailHeat = { value: 0 };
+      uniforms.trim = { value: 0 };
+    }
     return new ShaderMaterial({
       uniforms,
       transparent: true,
@@ -2552,7 +2555,7 @@ vHullPosition=position;`,
       }`,
       fragmentShader: `
       uniform float heat;
-      ${kind === "plume" ? "uniform float tailHeat;" : ""}
+      ${kind === "plume" ? "uniform float tailHeat; uniform float trim;" : ""}
       varying vec3 local; varying vec3 viewNormal; varying vec3 viewRay;
       varying float along;
       void main(){
@@ -2566,7 +2569,9 @@ vHullPosition=position;`,
         // The nozzle responds first. The extended tail follows more slowly.
         float flow = mix(tailHeat, heat, smoothstep(.15, .98, along));
         float a = flow * (.15 * pow(along, 2.2) + .16 * core) * pow(facing, 2.0);
-        gl_FragColor = vec4(mix(vec3(.48,.54,1.), vec3(.80,.84,1.), core)*a, 1.);`
+        vec3 exhaust = mix(vec3(.48,.54,1.), vec3(.80,.84,1.), core);
+        exhaust = mix(exhaust, vec3(.62,.86,1.), .84*trim);
+        gl_FragColor = vec4(exhaust*a, 1.);`
             : kind === "bell"
               ? `
         // Radiatively heated nozzle wall: bright near the throat, dull at the lip.
@@ -2747,6 +2752,32 @@ vHullPosition=position;`,
     sleeve.name = "t1-bayonet-sleeve";
     capture.add(sleeve);
     const ochre = new MeshStandardMaterial({ color: 0xe3a44d, roughness: 0.56, metalness: 0.22 });
+    // FOLD · the narrowing reflections belong to the actual machined lips.
+    // The moving arc follows the physical bayonet sleeve through its 30° turn.
+    // At registration both highlights meet at one pair of ochre witness marks.
+    const glint = { value: 0 };
+    const fold = (radius, z) => {
+      const shape = stackRevolve([
+        [radius - .004, z - .024], [radius + .003, z - .016],
+        [radius + .003, z + .016], [radius - .004, z + .024],
+      ], segments);
+      return shape;
+    };
+    const lip = new MeshStandardMaterial({ color: 0x8a939c, roughness: .32, metalness: .76 });
+    lip.onBeforeCompile = (s) => {
+      s.uniforms.indexLight = glint;
+      s.vertexShader = "varying vec2 latheXY;\n" + s.vertexShader.replace(
+        "#include <begin_vertex>", "#include <begin_vertex>\nlatheXY = position.xy;");
+      s.fragmentShader = "uniform float indexLight; varying vec2 latheXY;\n" +
+        s.fragmentShader.replace("#include <emissivemap_fragment>", `
+          #include <emissivemap_fragment>
+          // A narrow silver return, confined to the visible metal.
+          vec2 n = normalize(latheXY);
+          float arc = pow(max(0.,dot(n,normalize(vec2(.8660254,.5)))), 4.);
+          totalEmissiveRadiance += vec3(.76,.87,1.) * (1.55 * indexLight * arc);
+        `);
+    };
+    lip.customProgramCacheKey = () => "transit-turned-lip";
     const keepers = [], dogs = [], fixedMarks = [], movingMarks = [];
     const rim = stackRevolve([
       [0.961, -0.381], [1.046, -0.381], [1.082, -0.35],
@@ -2803,6 +2834,16 @@ vHullPosition=position;`,
       part(stackMerge(dogs), white, "t1-lock-dogs"),
       part(stackMerge(movingMarks), ochre, "t1-lock-index"),
     );
+    // Orient the second reflection in the sleeve's own frame. It begins one
+    // tooth behind and travels with the locking marks, never through them.
+    receiver.add(part(fold(1.082, -.249), lip, "q1-polished-lip"));
+    const brightLip = part(fold(1.077, .068).rotateZ(turn), lip, "t1-polished-lip");
+    // Vertex-space origin of the specular band is at +30 degrees. Parent
+    // transform shifts this to zero while unlocked and +30 when locked.
+    brightLip.rotation.z = -turn;
+    sleeve.add(brightLip);
+    ochre.emissive.setRGB(1, .77, .44);
+    ochre.emissiveIntensity = 0;
     const vent = stackVent(steps);
     receiver.add(vent);
     group.add(
@@ -3279,6 +3320,10 @@ vHullPosition=position;`,
           vent.material.uniforms.age.value = ventAge;
           vent.position.z = -q1Separation(e);
         }
+        const glancing = ease(T, 23.8, 27.25) * (1 - ease(T, 29.2, 30.44));
+        glint.value = glancing * (.64 + .36 * locked);
+        ochre.emissiveIntensity = glancing * (.08 + 1.05 * ease(locked, .73, 1));
+        state.foldAlignment = glancing * locked;
         state.lockAngleDeg = 30 * locked;
         state.locked = T >= STACK_DOCK.lock[1] && T <= STACK_DOCK.unlock[0];
         state.unlocking = T > STACK_DOCK.unlock[0] && T < STACK_DOCK.unlock[1];
@@ -3292,17 +3337,24 @@ vHullPosition=position;`,
         // live thrust keeps the cut exact, even on a seek across shutdown.
         const pulse = thrust > 0 ? stackPlumePulse(f) : 0;
         const tail = thrust > 0 ? stackPlumePulse(f - 0.55) : 0;
+        // A small gimbal trim coincides with peak transverse acceleration.
+        engine.rotation.x = -Math.atan2(.3, 20.3) + course.burn * .012;
+        state.courseRise = course.rise;
+        state.courseRate = course.rate;
+        state.trim = course.burn;
         wall.material.uniforms.heat.value = heat * (1 + 0.12 * tail);
         throat.material.uniforms.heat.value = heat * (1 + 0.10 * pulse);
-        plume.material.uniforms.heat.value = thrust * (1 + pulse);
+        const trim = Math.abs(course.burn);
+        plume.material.uniforms.heat.value = thrust * (1 + pulse + .58 * trim);
+        plume.material.uniforms.trim.value = trim;
         // Shorten the distant tail first. The nozzle mouth keeps its own
         // exposure until the exact stop, when only the inner metal glows.
         const speed = cruiseSpeed(f);
-        plume.material.uniforms.tailHeat.value = thrust * (1 + tail) * (0.42 + 0.58 * speed);
+        plume.material.uniforms.tailHeat.value = thrust * (1 + tail + .32 * trim) * (0.42 + 0.58 * speed);
         plume.visible = thrust > 0;
         const reach = Math.sqrt(thrust);
         const width = 0.75 + 0.25 * reach;
-        plume.scale.set(width, width, reach * (0.36 + 0.64 * speed) * (1 + 0.46 * tail));
+        plume.scale.set(width, width, reach * (0.36 + 0.64 * speed) * (1 + 0.46 * tail + .23 * trim));
         for (const { gas, pulses } of jets) {
           let age = -1,
             duration = 1;
@@ -3370,6 +3422,18 @@ vHullPosition=position;`,
     .setFromAxisAngle(new Vector3(1, 0, 0), 0.045)
     .multiply(new StackQuaternion().setFromAxisAngle(stackAxisY, stackYaw0))
     .multiply(new StackQuaternion().setFromAxisAngle(new Vector3(0, 0, 1), 0.06));
+  // TRANSFER · steer with two smooth thrust intervals. stackRamp integrates
+  // each transverse velocity change, so the ship keeps drifting between burns.
+  // These are compressed shot coordinates, not a calculated transfer orbit.
+  const course = { rise: 0, rate: 0, burn: 0 };
+  function transferCourse(f) {
+    const speed = .64;
+    const impulse = u => u <= 0 || u >= 1 ? 0 : (4 * u * (1 - u)) ** 2;
+    const s = (f - 20.5) / 6, b = (f - 31) / 7;
+    course.rate = speed * (MathUtils.smootherstep(s,0,1) - MathUtils.smootherstep(b,0,1));
+    course.rise = f >= 38 ? 0 : stackRamp(f, 20.5, 6, speed) - stackRamp(f, 31, 7, speed) - 11 * speed;
+    course.burn = impulse(s) - (6/7) * impulse(b);
+  }
   const stackOffset = new Vector3();
   function stackTurnover(f) {
     return 0;
@@ -3389,6 +3453,7 @@ vHullPosition=position;`,
   function poseStack(anchor, q1, f, e) {
     const psi = stackTurnover(f);
     q1.quaternion.copy(stackAttitude);
+    if (course.rate > 0) q1.rotateX(Math.atan2(course.rate, 8));
     q1.position.copy(anchor.position);
     if (e > 0)
       q1.position.add(stackOffset.set(0, 0, q1Separation(e)).applyQuaternion(q1.quaternion));
@@ -3504,6 +3569,19 @@ vHullPosition=position;`,
       const dolly = Math.max(1, 0.4 / halfWidth);
       camera.position.sub(focus).multiplyScalar(MathUtils.lerp(1, dolly, hold)).add(focus);
     }
+    // Pass closer to the nozzle as it steers. Keep the whole vehicle in
+    // frame. The angular sweep and portrait dolly remain continuous.
+    const pass = MathUtils.smootherstep(f, 12, 24.5) * (1 - MathUtils.smootherstep(f, 24.5, 39));
+    if (pass > 0) {
+      stackFocus.set(0, 3.45, 21).applyMatrix4(q1.matrixWorld);
+      stackFocus.y -= course.rise * .40;
+      focus.lerp(stackFocus, pass * .86);
+      const span = Math.max(.05, camera.aspect * Math.tan(camera.fov * Math.PI / 360));
+      const minRange = 29.8 / span;
+      const distance = camera.position.distanceTo(focus);
+      const dolly = Math.min(.42, Math.max(0, 1 - minRange / distance));
+      camera.position.sub(focus).multiplyScalar(1 - dolly * pass).add(focus);
+    }
     // Lower the observer beneath the docking axis for the first reflected
     // colour. Return to the same approach arc before the braking hold.
     const look = MathUtils.smootherstep(f, 37, 49) * (1 - MathUtils.smootherstep(f, 49, 62));
@@ -3536,6 +3614,10 @@ vHullPosition=position;`,
     const p = MathUtils.smootherstep(T, 21.5, STACK_FADE.black);
     stackEye.lerp(stackFocus.fromArray(view.joint[0]), p);
     stackAim.lerp(stackFocus.fromArray(view.joint[1]), p);
+    // Finish on the collar. The joint stays on-axis at every aspect ratio.
+    const close = MathUtils.smootherstep(T, 21.5, 29.4);
+    stackEye.lerp(stackFocus.set(5.55, 4.98, 5.65), close);
+    stackAim.lerp(stackFocus.set(.33, 3.68, 4.22), close);
     stackLook(camera, stackEye, stackAim, q1, portrait);
     camera.fov = portrait ? 66 - 8 * p : 44 - 9 * p;
     camera.updateProjectionMatrix();
@@ -4862,6 +4944,10 @@ vHullPosition=position;`,
     const remaining = stackArrivalDistance(f);
     const progress = (startDistance - remaining) / (startDistance - 1);
     pose(camera, anchor, f, passage);
+    transferCourse(f);
+    anchor.position.y += course.rise;
+    camera.position.y += .50 * course.rise;
+    camera.userData.focus.y += .50 * course.rise;
     poseStack(anchor, surveyor.group, f, e);
     const docking = stage.update(T, f, e);
     frameStack(camera, surveyor.group, T, e, passage, progress);

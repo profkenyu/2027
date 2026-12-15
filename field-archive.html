@@ -1705,7 +1705,12 @@ body[data-return-base] .topbar {
           "spine-flank": "거주 모듈 수송선 TR-X04 측면",
           "opening-underpass": "선체 하부 통과",
         };
-        function vehicleValue(key, value) {
+        function vehicleValue(key, value, sceneSeconds) {
+          // Use the capture clock, including for earlier saved frames.
+          if (key === "shot" && value === "spine-flank" && Number.isFinite(sceneSeconds)) {
+            if (sceneSeconds >= 117.5) return "이주선 함대 전경 · 지원 함선 네 척의 하강";
+            if (sceneSeconds >= 112) return "TR-X04에서 함대 전경으로";
+          }
           if (key === "mission") return vehicleContexts[value] || String(value);
           if (key === "position") {
             const values = Array.isArray(value)
@@ -4589,7 +4594,7 @@ body[data-return-base] .topbar {
                       )
                         .map(
                           ([k, v]) =>
-                            `<dt>${escape(vehicleFields[k] || k)}</dt><dd>${escape(vehicleValue(k, v))}</dd>`,
+                            `<dt>${escape(vehicleFields[k] || k)}</dt><dd>${escape(vehicleValue(k, v, r.status.sceneSeconds ?? r.seconds))}</dd>`,
                         )
                         .join("")}</dl></details>`,
                   )

@@ -3317,6 +3317,62 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     const drift = Q1_SHARE * springTravel(e);
     return -(drift + stackRamp(e, 5.5, 2.5, 1.2));
   }
+  // ABYSS · a short osculating arc, beginning after the guide springs clear.
+  // The original release law supplies arc length. Curvature is art-directed,
+  // not an estimate of a planet's mass. The camera and T1 remain inertial.
+  function createLimbPass(q1, stage) {
+    const radius = 16.5;
+    const tangent = new Vector3(-.42, -.907524, 0).normalize();
+    const shift = new Vector3(), earlier = new Vector3();
+    const marker = new Vector3(1.4, 3.71, 3.805);
+    const trail = new BufferGeometry();
+    const samples = new Float32BufferAttribute(new Float32Array(12), 3);
+    trail.setAttribute("position", samples);
+    trail.setAttribute("color", new Float32BufferAttribute([
+      .96,.99,1,  .72,.87,1,  .50,.68,.94,  .32,.50,.76,
+    ], 3));
+    // Four timed exposures of the *same* aft lamp. Rebuild from e on seek.
+    const light = new PointsMaterial({
+      size: 2.45, sizeAttenuation: false, vertexColors: true,
+      toneMapped: false, transparent: true, depthWrite: false,
+    });
+    const witness = new Points(trail, light);
+    witness.name = "aft-lamp-exposures";
+    witness.frustumCulled = false;
+    q1.add(witness);
+    const arcLength = (e) => Math.max(0, q1Separation(3.2) - q1Separation(e));
+    const bend = (out, age) => {
+      const d = arcLength(age), a = d / radius;
+      out.copy(tangent).multiplyScalar(2 * radius * Math.sin(.5 * a) ** 2);
+      out.z = d - radius * Math.sin(a);
+      return out;
+    };
+    let angle = 0;
+    return {
+      update(e) {
+        angle = arcLength(e) / radius;
+        witness.visible = e > 5.45 && e < 12.6;
+        if (e <= 3.2) return;
+        bend(shift, e);
+        q1.position.add(earlier.copy(shift).applyQuaternion(q1.quaternion));
+        // The stage is parented to the lander. Cancel only the new displacement.
+        stage.position.sub(shift);
+        if (witness.visible) {
+          light.opacity = MathUtils.smootherstep(e, 5.45, 6.35) *
+            (1 - MathUtils.smootherstep(e, 10.15, 12.6));
+          for (let i=0; i<4; i++) {
+            const age = Math.max(0, e - 1.16 * i);
+            bend(earlier, age).sub(shift).add(marker);
+            earlier.z += q1Separation(age) - q1Separation(e);
+            samples.setXYZ(i,earlier.x,earlier.y,earlier.z);
+          }
+          samples.needsUpdate = true;
+        }
+        q1.updateMatrixWorld(true);
+      },
+      snapshot: () => ({ angle, samples: witness.visible ? 4 : 0 }),
+    };
+  }
   function poseStack(anchor, q1, f, e) {
     const psi = stackTurnover(f);
     q1.quaternion.copy(stackAttitude);
@@ -3859,8 +3915,9 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     let planet = new Mesh(
       new SphereGeometry(
         passage2 === 2 ? 3700 : 3300,
-        tier2 === "low" ? 96 : 144,
-        tier2 === "low" ? 64 : 88,
+        // Keep limb triangles clear of the clipped viewport edges at separation.
+        tier2 === "low" ? 108 : 128,
+        tier2 === "low" ? 72 : 84,
       ),
       planetMaterial,
     );
@@ -4677,7 +4734,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     TOTAL = RELEASE_AT + STACK.post - DOCK_IN,
     anchor = new Group(),
     flightEnd = new Vector3(0, 0, -displacement(DURATION)),
-    stage,
+    stage, limbPass,
     shadowSpread = -1,
     t = test
       ? 0
@@ -4747,6 +4804,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     const docking = stage.update(T, f, e);
     frameStack(camera, surveyor.group, T, e, passage, progress);
     rockStack(surveyor.group, docking);
+    limbPass.update(e);
     stackArrivalPlanet(voidScene, T, remaining, anchor.position, flightEnd);
     surveyor.update(f, response, e > 0 ? e : -1);
     const centre = stackShadowCentre(surveyor.group, docking.gap);
@@ -5018,6 +5076,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
         scene.add(surveyor.group),
         (stage = createTransferStage(tier, surveyor.group, passage)),
         surveyor.group.add(stage.group),
+        (limbPass = createLimbPass(surveyor.group, stage.group)),
         (voidScene = createVoid(scene, tier, passage)),
         finishPlainParts(scene),
         window.TRHullLight.recoverHull(surveyor.group, renderer),
@@ -5038,6 +5097,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
             cruiseSpeedFraction: t + DOCK_IN < STACK.cut ? 0 : cruiseSpeed(stackFlight(t + DOCK_IN)),
             phase: stage.snapshot().phase,
             stack: stage.snapshot(),
+            limbPass: limbPass.snapshot(),
             turnover: stackTurnover(stackFlight(t + DOCK_IN)),
             shot: passageShot(t),
             tier,

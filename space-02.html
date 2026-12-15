@@ -3430,8 +3430,24 @@ vHullPosition=position;`,
     const p = MathUtils.smootherstep(T, 21.5, STACK_FADE.black);
     stackEye.lerp(stackFocus.fromArray(view.joint[0]), p);
     stackAim.lerp(stackFocus.fromArray(view.joint[1]), p);
-    stackLook(camera, stackEye, stackAim, q1, portrait);
-    camera.fov = portrait ? 66 - 8 * p : 44 - 9 * p;
+    // Stay with the service panel for the short ranging reply, then return
+    // to the locking marks before rotation. Interpolate range logarithmically.
+    const pass = echoWindow(T - DOCK_IN);
+    if (pass > 0) {
+      stackAim.lerp(stackFocus.set(-4.16, 3.56, .17), pass);
+      const narrow = 1 - MathUtils.smootherstep(camera.aspect, .55, 1.45);
+      const approach = 1 - Math.pow(.31, pass);
+      stackEye.lerp(stackFocus.set(-4.16, 3.56, .17), approach);
+      stackEye.y += 1.3 * pass;
+      stackEye.z -= 1.48 * pass;
+      stackEye.sub(stackAim).multiplyScalar(1 + .37 * narrow * pass).add(stackAim);
+    }
+    stackLook(camera, stackEye, stackAim, q1, portrait && !pass);
+    if (portrait && pass > 0) {
+      // Unwind the normal twofold portrait dolly as the insert fills the screen.
+      camera.position.sub(stackAim).multiplyScalar(2 - pass).add(stackAim);
+    }
+    camera.fov = MathUtils.lerp(portrait ? 66 - 8 * p : 44 - 9 * p, portrait ? 50 : 29, pass);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     (camera.userData.focus ??= new Vector3()).copy(stackAim);
@@ -3541,7 +3557,143 @@ vHullPosition=position;`,
     return stackCentre.set(0, 3.3, (-4 + STACK.face + 28.6 + gap) / 2).applyMatrix4(q1.matrixWorld);
   }
 
-  // An off-frame planetary shadow. Approximate each distant limb by a plane
+  // ECHO · an outgoing pulse and two attenuated returns sampled at each vane.
+  // The delays use the observation clock and deliberately stretch light time.
+  function echoWindow(u) {
+    return MathUtils.smootherstep(u, 3.68, 8.15) * (1 - MathUtils.smootherstep(u, 9.42, 14.54));
+  }
+  function createReceiver(root, tier) {
+    const panel = new Group();
+    panel.name = "survey-ranging-receiver";
+    panel.position.set(-4.155, 3.56, .165);
+    panel.rotation.y = -Math.PI / 2 + .079;
+    const metal = new MeshStandardMaterial({ color: 0x485462, roughness:.43, metalness:.68 });
+    const frame = [stackBox(1.65, .536, .15, 0, 0, 0)];
+    for (const s of [-1,1]) {
+      frame.push(stackBox(1.64, .034, .053, 0, .236*s, .09),
+        stackBox(.034, .443, .053, .786*s, 0, .09));
+    }
+    const shelf = new Mesh(stackMerge(frame), metal);
+    shelf.receiveShadow = true;
+    panel.add(shelf);
+    const n = tier === "low" ? 16 : 24;
+    const v = [], cell = 1.36/n;
+    const face = new MeshStandardMaterial({ color: 0x101820, roughness:.52, metalness:.47 });
+    const clock = { value: 0 };
+    // Solid fins occlude each other at grazing angles. No transparent surface.
+    for (let j=0; j<n; j++) v.push(stackBox(.21 * cell, .432, .055, -.74 + (j+.5)*cell, 0, .114));
+    v.push(stackBox(1.54,.446,.01,0,0,.081),stackBox(.051,.113,.024,.691,.052,.1));
+    const vanes = new Mesh(stackMerge(v), face);
+    vanes.name = "echo-channel";
+    vanes.receiveShadow = true;
+    face.customProgramCacheKey = () => "return-delay-v1";
+    face.onBeforeCompile = (s) => {
+      s.uniforms.echoTime = clock;
+      s.vertexShader = "varying vec3 localEcho;\n" + s.vertexShader.replace(
+        "#include <begin_vertex>", "#include <begin_vertex>\nlocalEcho = position;");
+      s.fragmentShader = `uniform float echoTime;
+        varying vec3 localEcho;
+        float packet(float phase, float width) {
+          float d = phase/width;
+          return exp(-d*d);
+        }\n` + s.fragmentShader.replace("#include <emissivemap_fragment>", `
+          #include <emissivemap_fragment>
+          float delay = clamp((.61 - localEcho.x)/1.36,0.,1.);
+          float t = echoTime;
+          float y = localEcho.y;
+          float a = packet(t - 6.88 - 1.19 * delay, .26);
+          float b = packet(t - 8.42 - 1.14 * (1. - delay), .24);
+          float c = packet(t - 9.55 - 1.12 * delay, .31);
+          float trough = smoothstep(.091,.137,localEcho.z);
+          float tap = step(.636,localEcho.x) * step(.096,localEcho.z);
+          float stripe = packet(y - (.055 - .16 * delay), .063);
+          vec3 ice = vec3(.19,.78,.94);
+          vec3 reply = vec3(.69,.9,1.);
+          vec3 flash = ice * (1.45*a+.32*c)*stripe + reply*b*packet(y+.09-.17*delay,.069);
+          totalEmissiveRadiance += trough * (.034 + .026*clamp(localEcho.y+.5,0.,1.)) +
+            (.10+.90*trough)*flash +
+            tap*(ice*2.1*packet(t-6.88,.29) + reply*1.8*packet(t-9.56,.30));
+        `);
+    };
+    panel.add(vanes);
+    root.add(panel);
+    return clock;
+  }
+
+  // OCCLUSION · a dark limb and a distant stellar disc. The view is an
+  // authored conjunction, paired with the staged local shadow below.
+  // A great-circle sweep controls star clearance. The transit is scaled
+  // to the six-second shot rather than computed from actual orbital elements.
+  function createConjunction(scene) {
+    const starDir = new Vector3(.932,.373,.012).normalize();
+    const vertical = new Vector3(0,1,0);
+    const x = new Vector3().crossVectors(starDir,vertical).normalize();
+    const y = new Vector3().crossVectors(x,starDir).normalize();
+    const radial = x.clone().multiplyScalar(.73).addScaledVector(y,-.68345).normalize();
+    const tangent = new Vector3().crossVectors(radial,starDir).normalize();
+    const radius = .296, sunRadius = .0061, minimum = radius - .0074;
+    const closest = starDir.clone().multiplyScalar(Math.cos(minimum)).addScaledVector(radial,Math.sin(minimum));
+    const axis = new Vector3();
+    // Lit sliver is resolved by depth against an opaque disc; no halo.
+    const star = new Mesh(new PlaneGeometry(2,2),new ShaderMaterial({
+      transparent:true, depthWrite:false, toneMapped:false,
+      vertexShader:`varying vec2 point;
+        void main(){ point=position.xy*1.25;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+      fragmentShader:`varying vec2 point;
+        void main(){
+          float r=length(point), px=max(.0001,.60*fwidth(r));
+          gl_FragColor=vec4(vec3(1.,.977,.92),1.-smoothstep(1.-px,1.+px,r));
+          #include <colorspace_fragment>
+        }`
+    }));
+    star.name = "occulted-photosphere";
+    star.scale.setScalar(1.25*15000*Math.tan(sunRadius));
+    // Only the unlit face of the foreground body is seen. A restrained
+    // directional return on the rock is strongest along the sunward rim.
+    const light = { value: starDir };
+    const body = new Mesh(new SphereGeometry(1, tier === "low" ? 80 : 128, tier === "low" ? 52 : 80),
+      new ShaderMaterial({
+        uniforms:{direction:light}, toneMapped:false,
+        vertexShader:`varying vec3 n;
+          void main(){ n=normal; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+        fragmentShader:`varying vec3 n; uniform vec3 direction;
+          float relief(vec3 p) {
+            vec3 a=fract(p*.1031); a+=dot(a,a.yzx+33.33);
+            return fract((a.x+a.y)*a.z);
+          }
+          void main(){
+            vec3 normalLocal=normalize(n);
+            float edge=smoothstep(-.14,.012,dot(normalLocal,direction));
+            float grain=relief(floor(normalLocal*130.));
+            float facet=relief(floor(normalLocal*57.));
+            float salt=.58+.27*grain+.15*facet;
+            vec3 rock=vec3(.0022,.0029,.0042)*(.58+.42*salt);
+            rock+=vec3(.092,.106,.132)*edge*edge*salt;
+            gl_FragColor=vec4(rock,1.);
+            #include <colorspace_fragment>
+          }`
+      }));
+    body.scale.setScalar(9000 * Math.sin(radius));
+    body.name = "transit-dark-limb";
+    scene.add(body,star);
+    let clearance = 0;
+    return {
+      update(camera,f,cruising) {
+        star.visible = body.visible = cruising;
+        if (!cruising) { clearance = null; return; }
+        const theta = .049*(f-ECLIPSE_MID);
+        axis.copy(closest).multiplyScalar(Math.cos(theta)).addScaledVector(tangent,Math.sin(theta));
+        clearance = Math.acos(MathUtils.clamp(starDir.dot(axis),-1,1)) - radius;
+        body.position.copy(camera.position).addScaledVector(axis,9000);
+        star.position.copy(camera.position).addScaledVector(starDir,15000);
+        star.lookAt(camera.position);
+      },
+      snapshot: () => ({clearance, sunRadius}),
+    };
+  }
+
+  // Approximate each distant limb of the passing shadow by a plane
   // parallel to the solar rays. The chord length and transit time are staged
   // for this shot, not derived from the destination's apparent angular size.
   const ECLIPSE_MID = 32.5, ECLIPSE_HALF = 3;
@@ -4603,7 +4755,7 @@ vHullPosition=position;`,
       inspect: test,
     }),
     lightOffset = flightSun(passage),
-    updateEclipse,
+    updateEclipse, echoClock, conjunction,
     renderer,
     scene,
     camera,
@@ -4690,6 +4842,8 @@ vHullPosition=position;`,
     const centre = stackShadowCentre(surveyor.group, docking.gap);
     fitStackShadow(docking.gap);
     updateEclipse(remaining, camera, centre);
+    echoClock.value = t;
+    conjunction.update(camera, f, T >= STACK.cut);
     (voidScene.stars.position.copy(camera.position),
       keyLight.target.position.copy(centre),
       keyLight.position.copy(centre).add(lightOffset),
@@ -4963,6 +5117,8 @@ vHullPosition=position;`,
         (voidScene = createVoid(scene, tier, passage)),
         finishPlainParts(scene),
         window.TRHullLight.recoverHull(surveyor.group, renderer),
+        (echoClock = createReceiver(surveyor.group, tier)),
+        (conjunction = createConjunction(scene)),
         (updateEclipse = createEclipse(surveyor.group, lightOffset)),
         render(t),
         await warmRenderer(),
@@ -4981,6 +5137,8 @@ vHullPosition=position;`,
             cruiseSpeedFraction: t + DOCK_IN < STACK.cut ? 0 : cruiseSpeed(stackFlight(t + DOCK_IN)),
             phase: stage.snapshot().phase,
             stack: stage.snapshot(),
+            echoPass: echoWindow(t),
+            conjunction: conjunction.snapshot(),
             turnover: stackTurnover(stackFlight(t + DOCK_IN)),
             shot: passageShot(t),
             tier,

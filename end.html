@@ -33923,6 +33923,18 @@ var WebGLRenderer = class {
 // ────── [전시 코드] ────── 이 작품을 위해 쓴 코드
 // works/first_dawn/ending-vista.js
 var ENDING_VISTA_DURATION = 78;
+// Reconstruct the same world ray as a camera-centred sky sphere at every
+// pixel. Neither the daylight nor the aurora needs to clip large triangles
+// across the viewport. The terrain keeps its own depth and hides both passes.
+const endingSkyVertex = `
+  varying vec3 skyDirection;
+  void main() {
+    vec2 ray = (position.xy + projectionMatrix[2].xy) /
+      vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
+    skyDirection = vec3(ray, -1.) * mat3(viewMatrix);
+    gl_Position = vec4(position.xy, 1., 1.);
+  }
+`;
 var ease = (x) => {
   const p = MathUtils.clamp(x, 0, 1);
   return p * p * p * (10 + p * (-15 + 6 * p));
@@ -33966,20 +33978,13 @@ function createEndingVista(scene, surface, tier2, savedView, revisit = false) {
     bearing: { value: 0 },
   };
   const dome = new Mesh(
-    new SphereGeometry(35e3, tier2 === "low" ? 32 : 48, 24),
+    new PlaneGeometry(2, 2),
     new ShaderMaterial({
       name: "ending-auroral-vista",
       uniforms: skyUniforms,
       transparent: true,
       depthWrite: false,
-      side: BackSide,
-      vertexShader: `
-        varying vec3 skyDirection;
-        void main() {
-          skyDirection = position;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
+      vertexShader: endingSkyVertex,
       fragmentShader: `
         varying vec3 skyDirection;
         uniform float time;
@@ -34038,7 +34043,6 @@ function createEndingVista(scene, surface, tier2, savedView, revisit = false) {
       `,
     }),
   );
-  dome.position.set(center.x, center.y, center.z);
   dome.renderOrder = 1;
   dome.frustumCulled = false;
   dome.name = "ending-auroral-vista";
@@ -34125,7 +34129,6 @@ function createEndingVista(scene, surface, tier2, savedView, revisit = false) {
     skyUniforms.night.value = ease((seconds2 - 12) / 38);
     skyUniforms.emergence.value = ease((seconds2 - 22) / 24);
     skyUniforms.opening.value = ease((seconds2 - 28) / 38);
-    dome.position.copy(camera.position);
     dome.visible = skyUniforms.night.value > 0;
   }
   return {
@@ -38738,12 +38741,11 @@ function createSurface(scene2, tier2, bakedLight = null) {
     surfaceStart: { value: SURFACE_AT },
   };
   const sky = new Mesh(
-    new SphereGeometry(39e3, 32, 20),
+    new PlaneGeometry(2, 2),
     new ShaderMaterial({
       uniforms: skyUniforms,
-      side: BackSide,
       depthWrite: false,
-      vertexShader: `varying vec3 skyDirection;void main(){skyDirection=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      vertexShader: endingSkyVertex,
       fragmentShader: `
       uniform float elapsed;uniform float surfaceStart;varying vec3 skyDirection;
       void main(){
@@ -38787,15 +38789,14 @@ function createSurface(scene2, tier2, bakedLight = null) {
       }`,
     }),
   );
-  sky.position.set(850, -760, 1800);
+  sky.frustumCulled = false;
   group.add(sky);
   return {
     group,
     material,
     heightAt,
     observerHeight: heightAt(850, 1800),
-    update(seconds2, observer) {
-      if (observer) sky.position.copy(observer.position);
+    update(seconds2) {
       skyUniforms.elapsed.value = seconds2;
     },
   };
@@ -60638,48 +60639,41 @@ const { createQ3ServiceRun } = (() => {
   return { createQ3ServiceRun };
 })();
 
-// A survey light at each edge of the inhabited basin. The four footprints
-// are west of the preservation boundary. Keep the shafts vertical in world
-// space and draw only the portion made visible by suspended dust.
-function createPerimeterLights(scene, surface, renderer) {
-  const stakes = [[-1447, 3220], [-1415, 3370], [PRESERVE_X - 10, 3340], [PRESERVE_X - 10, 3180]];
-  const positions = [], sides = [], indices = [];
-  for (const [i, [x, z]] of stakes.entries()) {
-    const y = surface.heightAt(x, z) + .38;
-    for (const h of [0, 1]) for (const side of [-1, 1]) {
-      positions.push(x, y, z);
-      sides.push(side, h, i * .66);
-    }
-    const j = 4 * i;
-    indices.push(j, j+1, j+2, j+2, j+1, j+3);
-  }
-  const geometry = new BufferGeometry();
-  geometry.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
-  geometry.setAttribute("beam", new BufferAttribute(new Float32Array(sides), 3));
-  geometry.setIndex(indices);
+// One upward beam from the cap of the first boundary marker. Read the
+// installed marker's pose so the beam stays seated at every terrain resolution.
+function createSettlementBeacon(scene, surface, renderer) {
+  const posts = surface.group.getObjectByName("preservation-survey-stakes");
+  const mount = new Matrix4();
+  posts.getMatrixAt(0, mount);
+  const tip = new Vector3(0, posts.geometry.parameters.height / 2, 0).applyMatrix4(mount);
+  posts.localToWorld(tip);
+  const geometry = new PlaneGeometry(2, 1);
   const viewport = { value: new Vector2(1, 1) };
   const clock = { value: 0 };
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const material = new ShaderMaterial({
-    name: "settlement-perimeter-light",
+    name: "settlement-beacon-light",
     uniforms: { clock, viewport, quiet: { value: reduced ? 1 : 0 } },
     transparent: true, depthWrite: false, depthTest: true,
     blending: AdditiveBlending, toneMapped: false,
     vertexShader: `
-      attribute vec3 beam;
       uniform vec2 viewport;
       uniform float clock, quiet;
       varying vec3 vRay;
       void main() {
-        float age = clock - (1. - quiet) * beam.z;
-        float power = smoothstep(0., mix(.55,3.,quiet), age);
-        float height = 5000. * mix(smoothstep(0., 1.72, age), 1., quiet);
-        float h = beam.y * height;
-        vec4 clip = projectionMatrix * modelViewMatrix * vec4(position + vec3(0.,h,0.),1.);
+        float power = smoothstep(0., mix(.55,3.,quiet), clock);
+        float height = 5000. * mix(smoothstep(0., 1.72, clock), 1., quiet);
+        // Clip at y = w before projecting the ribbon. Its distant end can
+        // otherwise pass behind the climbing camera and drop the entire ray.
+        vec4 root = projectionMatrix * modelViewMatrix * vec4(0., 0., 0., 1.);
+        vec4 axis = projectionMatrix * modelViewMatrix * vec4(0., 1., 0., 0.);
+        float ceiling = max(0., root.w - root.y) / max(.0001, axis.y - axis.w);
+        float h = (position.y + .5) * min(height, ceiling);
+        vec4 clip = root + h * axis;
         // A small screen-space footprint keeps the core legible in the long shot.
         float radius = .8 * clamp(viewport.y / 215., 3.3, 7.5);
-        clip.x += (beam.x * radius * 2. / viewport.x) * clip.w;
-        vRay = vec3(beam.x * clip.w, h, power * (1. - .59 * smoothstep(22.,34.,clock)));
+        clip.x += (position.x * radius * 2. / viewport.x) * clip.w;
+        vRay = vec3(position.x * clip.w, h, power * (1. - .59 * smoothstep(22.,34.,clock)));
         gl_Position = clip;
       }`,
     fragmentShader: `
@@ -60697,14 +60691,15 @@ function createPerimeterLights(scene, surface, renderer) {
       }`,
   });
   const column = new Mesh(geometry, material);
-  column.name = "settlement-perimeter-beams";
+  column.name = "settlement-beacon";
+  column.position.copy(tip);
   column.frustumCulled = false;
   column.renderOrder = 2;
   column.visible = false;
   scene.add(column);
   return (seconds) => {
     clock.value = Math.max(0, seconds - 28);
-    column.visible = clock.value > 0;
+    column.visible = posts.visible && clock.value > 0;
     if (column.visible) renderer.getDrawingBufferSize(viewport.value);
   };
 }
@@ -60787,13 +60782,13 @@ function createOutpostLamps(scene, habitat, surface, installation, renderer) {
         #include <opaque_fragment>`);
   };
   ground.needsUpdate = true;
-  const perimeter = createPerimeterLights(scene, surface, renderer);
+  const beacon = createSettlementBeacon(scene, surface, renderer);
   // These lights belong to the epilogue only. Preserve recorded survey views.
   return (time) => {
     const live = habitat.group.visible && habitat.displayModel.state.eventAt !== null;
     level.value = live ? MathUtils.smootherstep(time, 9, 24) : 0;
     bulbs.visible = level.value > 0;
-    perimeter(live ? time : 0);
+    beacon(live ? time : 0);
   };
 }
 
