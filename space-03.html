@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <script defer src="assets/runtime/journey-audio-bc447fcf5a546d8d.js"></script>
-    <script src="venue.js?v=ddb06b171a840a88"></script><script src="hull-light.js?v=11"></script><script src="site-ui.js?v=16ef2aa6f685ba8f" defer></script>
+    <script src="venue.js?v=ddb06b171a840a88"></script><script src="hull-light.js?v=11"></script><script src="site-ui.js?v=7777f81ae93d8a58" defer></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#030507" />
     <title> BEYOND THE KNOWN - A Terraforming Project · Interplanetary Cruise 03 </title>
@@ -3219,19 +3219,21 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
         const thrust = stackThrust(T, f);
         state.thrust = thrust;
         heat = reactorHeat(T, f, thrust);
-        // Sample the same curve at two flight times. Multiplying both by
-        // live thrust keeps the cut exact, even on a seek across shutdown.
-        const pulse = thrust > 0 ? stackPlumePulse(f) : 0;
-        const tail = thrust > 0 ? stackPlumePulse(f - 0.55) : 0;
-        wall.material.uniforms.heat.value = heat * (1 + 0.12 * tail);
+        // Clock-based response: nozzle first, expanding flow next, hot metal last.
+        // Bring the delayed flow to the exact cutoff before the latch opens.
+        const pulse = stackPlumePulse(f);
+        const tailF = Math.max(0, f - .55 * (1 - MathUtils.smootherstep(f, STACK.flight - 3, STACK.flight)));
+        const tail = stackPlumePulse(tailF);
+        const flow = MathUtils.lerp(thrust, stackThrust(T, tailF), .82);
+        const wallT = T - .95, wallF = stackFlight(wallT);
+        const wallHeat = reactorHeat(wallT, wallF, stackThrust(wallT, wallF));
+        wall.material.uniforms.heat.value = wallHeat * (1 + .12 * stackPlumePulse(wallF));
         throat.material.uniforms.heat.value = heat * (1 + 0.10 * pulse);
         plume.material.uniforms.heat.value = thrust * (1 + pulse);
-        // Shorten the distant tail first. The nozzle mouth keeps its own
-        // exposure until the exact stop, when only the inner metal glows.
-        const speed = cruiseSpeed(f);
-        plume.material.uniforms.tailHeat.value = thrust * (1 + tail) * (0.42 + 0.58 * speed);
+        const speed = cruiseSpeed(tailF);
+        plume.material.uniforms.tailHeat.value = flow * (1 + tail) * (0.42 + 0.58 * speed);
         plume.visible = thrust > 0;
-        const reach = Math.sqrt(thrust);
+        const reach = Math.sqrt(flow);
         const width = 0.75 + 0.25 * reach;
         plume.scale.set(width, width, reach * (0.36 + 0.64 * speed) * (1 + 0.46 * tail));
         for (const { gas, pulses } of jets) {
@@ -3324,7 +3326,12 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     const radius = 16.5;
     const tangent = new Vector3(-.42, -.907524, 0).normalize();
     const shift = new Vector3(), earlier = new Vector3();
-    const marker = new Vector3(1.4, 3.71, 3.805);
+    // Rotate the nose (-Z) about the vehicle centre, leaving its path intact.
+    const axis = new Vector3(0, 0, -1).cross(tangent).normalize();
+    const pivot = new Vector3(0, STACK.axisY, 0);
+    const turn = new StackQuaternion(), inverse = new StackQuaternion();
+    const marker = new Vector3(1.4, 3.71, 3.805).sub(pivot);
+    const lamp = new Vector3();
     const trail = new BufferGeometry();
     const samples = new Float32BufferAttribute(new Float32Array(12), 3);
     trail.setAttribute("position", samples);
@@ -3341,6 +3348,8 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     witness.frustumCulled = false;
     q1.add(witness);
     const arcLength = (e) => Math.max(0, q1Separation(3.2) - q1Separation(e));
+    // A soft start over 0.9 s yields a 0.45 s steering lag without frame history.
+    const heading = (age) => arcLength(3.2 + stackRamp(age, 3.2, .9, 1)) / radius;
     const bend = (out, age) => {
       const d = arcLength(age), a = d / radius;
       out.copy(tangent).multiplyScalar(2 * radius * Math.sin(.5 * a) ** 2);
@@ -3354,16 +3363,24 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
         witness.visible = e > 5.45 && e < 12.6;
         if (e <= 3.2) return;
         bend(shift, e);
-        q1.position.add(earlier.copy(shift).applyQuaternion(q1.quaternion));
-        // The stage is parented to the lander. Cancel only the new displacement.
-        stage.position.sub(shift);
+        turn.setFromAxisAngle(axis, heading(e));
+        inverse.copy(turn).invert();
+        q1.position.add(earlier.copy(pivot).applyQuaternion(turn).negate().add(pivot)
+          .add(shift).applyQuaternion(q1.quaternion));
+        q1.quaternion.multiply(turn);
+        // T1 is a child of Q1. Cancel the displacement and turn in its local frame.
+        stage.position.sub(shift).sub(pivot).applyQuaternion(inverse).add(pivot);
+        stage.quaternion.premultiply(inverse);
         if (witness.visible) {
           light.opacity = MathUtils.smootherstep(e, 5.45, 6.35) *
             (1 - MathUtils.smootherstep(e, 10.15, 12.6));
           for (let i=0; i<4; i++) {
             const age = Math.max(0, e - 1.16 * i);
-            bend(earlier, age).sub(shift).add(marker);
+            // Reproject each exposure using the lamp's heading at that instant.
+            bend(earlier, age).sub(shift);
             earlier.z += q1Separation(age) - q1Separation(e);
+            earlier.add(lamp.copy(marker).applyAxisAngle(axis, heading(age)))
+              .applyQuaternion(inverse).add(pivot);
             samples.setXYZ(i,earlier.x,earlier.y,earlier.z);
           }
           samples.needsUpdate = true;
@@ -3437,7 +3454,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     stackRestAt = new Vector3(),
     stackUnit = new Vector3(1, 1, 1);
   function stackLook(camera, eye, aim, q1, portrait, frame = q1.matrixWorld) {
-    if (portrait) eye.sub(aim).multiplyScalar(2).add(aim);
+    if (portrait) eye.sub(aim).multiplyScalar(1 + portrait).add(aim);
     eye.applyMatrix4(frame);
     aim.applyMatrix4(frame);
     camera.position.copy(eye);
@@ -3457,14 +3474,13 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     // sun, comes to rest against the limb.
     eye: [-200, 152, 301],
     centre: [0, 3.3, 14.4],
-    // The view leads the stack: it aims where the stack will be 1.5 s later, so
-    // under way the stack sits a little behind the centre of the frame; as it
-    // slows it slides into the centre and stops there.
+    // The reference bearing leads the stack by 1.5 s. The camera
+    // returns to that bearing for the approach and stop.
     ahead: 1.5,
     fov: 16,
     portraitFov: 32,
   });
-  function frameCruise(camera, q1, T, e, portrait, flightFov, progress) {
+  function frameCruise(camera, q1, T, e) {
     // Frame of the coupled pair, independent of either body's release displacement.
     stackRestAt.set(0, 0, e > 0 ? q1Separation(e) : 0).applyQuaternion(q1.quaternion);
     stackRest.compose(stackRestAt.negate().add(q1.position), q1.quaternion, stackUnit);
@@ -3478,21 +3494,33 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     stackAim.applyMatrix4(stackRest);
     camera.position.copy(stackEye);
     camera.up.set(0, 1, 0);
-    camera.lookAt(stackAim);
-    // Preserve the reference 16/32 degree lenses, widening gently for square
-    // and especially narrow frames so the coupled stack fits without clipping.
+    // The eye remains at the destination. Let the coupled pair cross
+    // the field while it passes abeam. Recover the reference bearing
+    // and lens before the illuminated limb rises.
     const lens = MathUtils.lerp(watch.portraitFov, watch.fov,
       MathUtils.smootherstep(camera.aspect, 0.62, 1.33));
-    camera.fov = Math.max(lens, (360 / Math.PI) * Math.atan(0.146 / camera.aspect));
+    camera.fov = Math.max(lens, (360 / Math.PI) * Math.atan(.146 / camera.aspect));
+    const transit = 1 - MathUtils.smootherstep(f, 27, 47);
+    if (transit > 0) {
+      const halfHeight = Math.tan(camera.fov * Math.PI / 360) * (1 + .34 * transit);
+      camera.fov = (360 / Math.PI) * Math.atan(halfHeight);
+      const abeam = MathUtils.smootherstep(f, 2, 29);
+      stackRestAt.subVectors(stackEye, stackAim);
+      const height = stackRestAt.length() * halfHeight;
+      stackFocus.set(stackRestAt.z, 0, -stackRestAt.x).normalize();
+      stackRestAt.cross(stackFocus).normalize();
+      stackAim.addScaledVector(stackFocus, (.467 * abeam - .12) * height * camera.aspect * transit)
+        .addScaledVector(stackRestAt, (.12 - .46 * abeam) * height * transit);
+    }
+    camera.lookAt(stackAim);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     (camera.userData.focus ??= new Vector3()).copy(stackAim);
   }
   function frameStack(camera, q1, T, e, passage, progress) {
-    const portrait = camera.aspect < 1;
-    if (T >= STACK.cut) {
-      return frameCruise(camera, q1, T, e, portrait, camera.fov, progress);
-    }
+    if (T >= STACK.cut) return frameCruise(camera, q1, T, e);
+    // Match the first passage's continuous dolly and lens through square frames.
+    const portrait = 1 - MathUtils.smootherstep(camera.aspect, 0.6, 1.27);
     const view = STACK_VIEWS[passage];
     const u = MathUtils.clamp(T / 15, 0, 1);
     const k = 1 - (1 - u) ** 3;
@@ -3504,7 +3532,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     stackEye.lerp(stackFocus.fromArray(view.joint[0]), p);
     stackAim.lerp(stackFocus.fromArray(view.joint[1]), p);
     stackLook(camera, stackEye, stackAim, q1, portrait);
-    camera.fov = portrait ? 66 - 8 * p : 44 - 9 * p;
+    camera.fov = MathUtils.lerp(44 - 9 * p, 66 - 8 * p, portrait);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     (camera.userData.focus ??= new Vector3()).copy(stackAim);

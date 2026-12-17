@@ -1049,7 +1049,7 @@
   position: fixed;
   z-index: 120;
   left: max(var(--link-inset), env(safe-area-inset-left));
-  bottom: max(16px, env(safe-area-inset-bottom));
+  bottom: calc(var(--safe-bottom) + 20px);
   display: flex;
   align-items: baseline;
   gap: var(--link-gap);
@@ -1157,12 +1157,38 @@ body:not(.ti-prologue-reading) #ti-copyright {
   visibility: hidden;
   transition: opacity 0.4s ease, visibility 0s linear 0.4s;
 }
-/* M2: on phones the first touch item only repeated the START button; two items share one row. */
-body.ti-mobile #ti-prologue .controls .mobile-controls li:first-child {
-  display: none;
-}
 body.ti-mobile #ti-prologue .controls .mobile-controls li:last-child {
   grid-column: auto;
+}
+/* Only the return action applies when the guide plays the opening on its own. */
+html[data-scene-preview] #ti-prologue .controls .desktop-controls {
+  display: block;
+  text-align: center;
+}
+html[data-scene-preview] #ti-prologue .controls .desktop-controls li:not(:first-child),
+html[data-scene-preview] #ti-prologue .controls .mobile-controls {
+  display: none;
+}
+#opening-archive-link .separator {
+  white-space: pre;
+}
+@media (max-height: 600px) {
+  body.ti-mobile #ti-prologue {
+    padding-bottom: calc(var(--safe-bottom) + 64px);
+  }
+}
+@media (max-width: 380px) {
+  #opening-links {
+    right: max(var(--link-inset), env(safe-area-inset-right));
+    justify-content: space-between;
+    align-items: center;
+  }
+  #opening-archive-link {
+    flex-direction: column;
+  }
+  #opening-archive-link .separator {
+    display: none;
+  }
 }
 /* L1: the projector START screen is not operated, so it carries no key guide and no links. */
 html.ti-venue #ti-prologue .controls,
@@ -1227,8 +1253,8 @@ html.ti-venue #opening-links {
         <div class="controls" aria-label="탐사 조작 안내">
           <ol class="desktop-controls">
             <li>
-              <span class="control-name">자동 탐사</span
-              ><span class="control-detail">START로 탐사 시작</span>
+              <span class="control-name" id="ti-action-name">START</span
+              ><span class="control-detail" id="ti-action-detail">첫 행성에서 자동 탐사 시작</span>
             </li>
             <li>
               <span class="control-name"
@@ -1246,12 +1272,8 @@ html.ti-venue #opening-links {
           </ol>
           <ol class="mobile-controls">
             <li>
-              <span class="control-name">자동 탐사로 시작</span
-              ><span class="control-detail">AUTO로 자동 탐사 복귀</span>
-            </li>
-            <li>
               <span class="control-name">직접 조작하기</span
-              ><span class="control-detail">행성 1~3 · MANUAL 선택 후 기울이기 또는 패드 조작<br />행성 4 · 화면 드래그</span>
+              ><span class="control-detail">행성 1~3 · MANUAL에서 패드 조작<br />기울여 조향하려면 ENABLE TILT<br />행성 4 · 화면 드래그</span>
             </li>
             <li>
               <span class="control-name">화면을 빠르게 세 번 탭</span
@@ -6188,8 +6210,8 @@ html.ti-venue #opening-links {
         POST_PHASES = Object.freeze({
           migration: {
             file: "migration.html",
-            start: 0,
-            duration: MIGRATION_DURATION,
+            start: MIGRATION_CUTS[0],
+            duration: MIGRATION_DURATION - MIGRATION_CUTS[0],
             next: "arrival",
           },
           arrival: {
@@ -6216,6 +6238,15 @@ html.ti-venue #opening-links {
       function readPostMission() {
         try {
           let s = JSON.parse((globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).getItem(POST_KEY) || "null");
+          if (s?.phase === "migration") {
+            const start = POST_PHASES.migration.start;
+            if (s.migrationStart === void 0) {
+              // Older saves include the retired first shot in their elapsed time.
+              if (!Number.isFinite(s.elapsed) || s.elapsed < 0 || s.elapsed > MIGRATION_DURATION) return null;
+              s.elapsed = Math.max(0, s.elapsed - start);
+              s.migrationStart = start;
+            } else if (s.migrationStart !== start) return null;
+          }
           if (
             (s?.phase === "arrival" &&
               Number.isFinite(s.elapsed) &&
@@ -6293,10 +6324,15 @@ html.ti-venue #opening-links {
           if (candidate.settlementAttempt === false || post?.seed !== candidate.seed) post = null;
           candidate = null;
         }
-        const canResume = !!(post || checkpoint || transfer || candidate);
+        const preview = window.BTKScenePreview?.active;
+        const canResume = !preview && !!(post || checkpoint || transfer || candidate);
+        const action = preview ? "BACK" : canResume ? "RESUME" : "START";
+        const detail = preview ? "가이드로 돌아가기" : canResume ? "저장된 지점에서 이어 보기" : "첫 행성에서 자동 탐사 시작";
+        document.getElementById("ti-action-name").textContent = action;
+        document.getElementById("ti-action-detail").textContent = detail;
         buttons.forEach((button) => {
-          button.querySelector("span").textContent = window.BTKScenePreview?.active ? "BACK" : canResume ? "RESUME" : "START";
-          button.setAttribute("aria-label", window.BTKScenePreview?.active ? "가이드로 돌아가기" : canResume ? "저장된 지점에서 탐사 재개" : "새 탐사 시작");
+          button.querySelector("span").textContent = action;
+          button.setAttribute("aria-label", action + " · " + detail);
         });
         restart.hidden = !canResume;
         restart.disabled = phase !== "start";
@@ -6370,7 +6406,7 @@ html.ti-venue #opening-links {
           !Object.values(PLANET_PAGES).includes(nextPage())
         ) return;
         engineRequested = true;
-        const url = journeyURL("planet-engine.js?v=2e33ae2140a4cfe8");
+        const url = journeyURL("planet-engine.js?v=41250eef4169a9e7");
         const link = document.createElement("link");
         if (link.relList?.supports?.("prefetch")) {
           link.rel = "prefetch";
@@ -6570,7 +6606,7 @@ animejs/dist/modules/index.js:
 */
     </script>
     <nav id="opening-links" aria-label="전시 안내">
-      <a id="opening-archive-link" href="field-archive.html?from=index.html" aria-label="탐사 기록실: 독립 작품 7점과 탐사 기록 보기">탐사 기록실</a>
+      <a id="opening-archive-link" href="field-archive.html?from=index.html" aria-label="탐사 기록실 · 독립 작품 7점과 탐사 기록 보기"><span>탐사 기록실</span><span class="separator"> · </span><span>독립 작품 7점</span></a>
       <a
       id="vehicle-preview-link"
       href="preview.html?from=index.html"
@@ -6607,8 +6643,8 @@ body .visitor-vehicle-index a{flex:none;white-space:nowrap}
             a.href = path.includes("/works/opening/")
               ? "../terra_incognita/field-archive.dev.html?from=index.html"
               : "field-archive.html?from=index.html";
-            a.textContent = "탐사 기록실";
-            a.setAttribute("aria-label", "탐사 기록실: 독립 작품 7점과 탐사 기록 보기");
+            a.textContent = "탐사 기록실 · 독립 작품 7점";
+            a.setAttribute("aria-label", "탐사 기록실 · 독립 작품 7점과 탐사 기록 보기");
             document.body.append(a);
           }
           const archive = document.querySelector(".archive-index"),

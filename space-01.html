@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <script defer src="assets/runtime/journey-audio-bc447fcf5a546d8d.js"></script>
-    <script src="venue.js?v=ddb06b171a840a88"></script><script src="hull-light.js?v=11"></script><script src="site-ui.js?v=16ef2aa6f685ba8f" defer></script>
+    <script src="venue.js?v=ddb06b171a840a88"></script><script src="hull-light.js?v=11"></script><script src="site-ui.js?v=7777f81ae93d8a58" defer></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#030507" />
     <title> BEYOND THE KNOWN - A Terraforming Project · Interplanetary Cruise 01 </title>
@@ -3333,28 +3333,30 @@ vHullPosition=position;`,
         const thrust = stackThrust(T, f);
         state.thrust = thrust;
         heat = reactorHeat(T, f, thrust);
-        // Sample the same curve at two flight times. Multiplying both by
-        // live thrust keeps the cut exact, even on a seek across shutdown.
-        const pulse = thrust > 0 ? stackPlumePulse(f) : 0;
-        const tail = thrust > 0 ? stackPlumePulse(f - 0.55) : 0;
+        // Clock-based response: nozzle first, expanding flow next, hot metal last.
+        // Bring the delayed flow to the exact cutoff before the latch opens.
+        const pulse = stackPlumePulse(f);
+        const tailF = Math.max(0, f - .55 * (1 - MathUtils.smootherstep(f, STACK.flight - 3, STACK.flight)));
+        const tail = stackPlumePulse(tailF);
+        const flow = MathUtils.lerp(thrust, stackThrust(T, tailF), .82);
+        const wallT = T - .95, wallF = stackFlight(wallT);
+        const wallHeat = reactorHeat(wallT, wallF, stackThrust(wallT, wallF));
         // A small gimbal trim coincides with peak transverse acceleration.
         engine.rotation.x = -Math.atan2(.3, 20.3) + course.burn * .012;
         state.courseRise = course.rise;
         state.courseRate = course.rate;
         state.trim = course.burn;
-        wall.material.uniforms.heat.value = heat * (1 + 0.12 * tail);
+        wall.material.uniforms.heat.value = wallHeat * (1 + .12 * stackPlumePulse(wallF));
         throat.material.uniforms.heat.value = heat * (1 + 0.10 * pulse);
-        const trim = Math.abs(course.burn);
+        const trim = Math.abs(course.burn), tailTrim = Math.abs(steeringBurn(tailF));
         plume.material.uniforms.heat.value = thrust * (1 + pulse + .58 * trim);
         plume.material.uniforms.trim.value = trim;
-        // Shorten the distant tail first. The nozzle mouth keeps its own
-        // exposure until the exact stop, when only the inner metal glows.
-        const speed = cruiseSpeed(f);
-        plume.material.uniforms.tailHeat.value = thrust * (1 + tail + .32 * trim) * (0.42 + 0.58 * speed);
+        const speed = cruiseSpeed(tailF);
+        plume.material.uniforms.tailHeat.value = flow * (1 + tail + .32 * tailTrim) * (0.42 + 0.58 * speed);
         plume.visible = thrust > 0;
-        const reach = Math.sqrt(thrust);
+        const reach = Math.sqrt(flow);
         const width = 0.75 + 0.25 * reach;
-        plume.scale.set(width, width, reach * (0.36 + 0.64 * speed) * (1 + 0.46 * tail + .23 * trim));
+        plume.scale.set(width, width, reach * (0.36 + 0.64 * speed) * (1 + 0.46 * tail + .23 * tailTrim));
         for (const { gas, pulses } of jets) {
           let age = -1,
             duration = 1;
@@ -3426,13 +3428,16 @@ vHullPosition=position;`,
   // each transverse velocity change, so the ship keeps drifting between burns.
   // These are compressed shot coordinates, not a calculated transfer orbit.
   const course = { rise: 0, rate: 0, burn: 0 };
+  function steeringBurn(f) {
+    const impulse = u => u <= 0 || u >= 1 ? 0 : (4 * u * (1 - u)) ** 2;
+    return impulse((f - 20.5) / 6) - (6/7) * impulse((f - 31) / 7);
+  }
   function transferCourse(f) {
     const speed = .64;
-    const impulse = u => u <= 0 || u >= 1 ? 0 : (4 * u * (1 - u)) ** 2;
     const s = (f - 20.5) / 6, b = (f - 31) / 7;
     course.rate = speed * (MathUtils.smootherstep(s,0,1) - MathUtils.smootherstep(b,0,1));
     course.rise = f >= 38 ? 0 : stackRamp(f, 20.5, 6, speed) - stackRamp(f, 31, 7, speed) - 11 * speed;
-    course.burn = impulse(s) - (6/7) * impulse(b);
+    course.burn = steeringBurn(f);
   }
   const stackOffset = new Vector3();
   function stackTurnover(f) {
@@ -3515,7 +3520,7 @@ vHullPosition=position;`,
     stackRestAt = new Vector3(),
     stackUnit = new Vector3(1, 1, 1);
   function stackLook(camera, eye, aim, q1, portrait, frame = q1.matrixWorld) {
-    if (portrait) eye.sub(aim).multiplyScalar(2).add(aim);
+    if (portrait) eye.sub(aim).multiplyScalar(1 + portrait).add(aim);
     eye.applyMatrix4(frame);
     aim.applyMatrix4(frame);
     camera.position.copy(eye);
@@ -3596,6 +3601,19 @@ vHullPosition=position;`,
       focus.lerp(stackAim.applyMatrix4(q1.matrixWorld), look);
       camera.fov = MathUtils.lerp(camera.fov, 40 + 26 * portrait, look);
     }
+    // Leave flight room beyond the bow when the docking close-up gives
+    // way to the first long shot. Track in parallel, then close the gap
+    // before the steering burn. The aperture and flight path do not change.
+    const departure = 1 - MathUtils.smootherstep(f, 0, 20);
+    if (departure > 0) {
+      stackEye.subVectors(camera.position, focus).multiplyScalar(1 + .64 * departure);
+      const halfHeight = stackEye.length() * Math.tan(camera.fov * Math.PI / 360);
+      stackAim.set(stackEye.z, 0, -stackEye.x).normalize();
+      stackFocus.crossVectors(stackEye, stackAim).normalize();
+      focus.addScaledVector(stackAim, .34 * halfHeight * Math.min(2.1, camera.aspect) * departure)
+        .addScaledVector(stackFocus, .25 * halfHeight * departure);
+      camera.position.copy(focus).add(stackEye);
+    }
     camera.up.set(0, 1, 0);
     camera.lookAt(focus);
     camera.updateProjectionMatrix();
@@ -3603,7 +3621,7 @@ vHullPosition=position;`,
   }
   function frameStack(camera, q1, T, e, passage, progress) {
     if (T >= STACK.cut) return frameCruise(camera, q1, T, e);
-    const portrait = camera.aspect < 1;
+    const portrait = cruisePortrait(camera.aspect);
     const view = STACK_VIEWS[passage];
     const u = MathUtils.clamp(T / 15, 0, 1);
     const k = 1 - (1 - u) ** 3;
@@ -3619,7 +3637,7 @@ vHullPosition=position;`,
     stackEye.lerp(stackFocus.set(5.55, 4.98, 5.65), close);
     stackAim.lerp(stackFocus.set(.33, 3.68, 4.22), close);
     stackLook(camera, stackEye, stackAim, q1, portrait);
-    camera.fov = portrait ? 66 - 8 * p : 44 - 9 * p;
+    camera.fov = MathUtils.lerp(44 - 9 * p, 66 - 8 * p, portrait);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     (camera.userData.focus ??= new Vector3()).copy(stackAim);
@@ -4012,22 +4030,6 @@ vHullPosition=position;`,
         ),
       ),
       scene2.add(stars));
-    const surfacePalette = passage2 === 2
-      ? "vec3(.052,.065,.077),vec3(.24,.27,.29)"
-      : "vec3(.085,.063,.042),vec3(.27,.19,.10)";
-    const surfaceDetail = passage2 === 2
-      ? `
-      vec3 warp=vec3(field(N*7.+3.),field(N*7.+17.),field(N*7.+31.))-.5;
-      float joint=abs(terrain(N*10.+warp*2.2)-(.43+field(N*3.+9.)*.08));
-      float width=.014+field(N*16.+5.)*.02;
-      float fracture=(1.-smoothstep(.002,width,joint))*smoothstep(.35,.60,detail);
-      // Broad low-contrast erosion margins, no bright contour-line shoulder.
-      ground*=1.-fracture*.16;`
-      : passage2 === 3
-        ? `
-      float deposit=smoothstep(.36,.64,terrain(N*9.+vec3(3,7,11)))*(.6+.4*abs(N.y));
-      ground=mix(ground,vec3(.34,.35,.34),deposit*.78);`
-        : "";
     const planetMaterial = new ShaderMaterial({
       uniforms: { sun: { value: flightSun(passage2).normalize() }, solarRGB: { value: window.TRHullLight.sunRGB } },
       vertexShader:
@@ -4035,13 +4037,29 @@ vHullPosition=position;`,
       fragmentShader: `uniform vec3 sun;uniform vec3 solarRGB;varying vec3 world;
     float hash(vec3 p){p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
     float field(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
-    float terrain(vec3 p){float s=0.,a=.5;for(int i=0;i<${tier2 === "low" ? 3 : 5};i++){s+=field(p)*a;p=p*2.07+vec3(7,13,3);a*=.5;}return s;}
+    // Unresolved octaves return their mean, keeping the same brightness as the disc grows.
+    float terrain(vec3 p,float footprint){
+      const int octaves=${tier2 === "low" ? 3 : 5};
+      float s=.5*(1.-exp2(-float(octaves))),a=.5;
+      for(int i=0;i<octaves;i++){
+        if(footprint>=.9) break;
+        s+=(field(p)-.5)*a*(1.-smoothstep(.25,.9,footprint));
+        p=p*2.07+vec3(7,13,3); footprint*=2.07; a*=.5;
+      }
+      return s;
+    }
     void main(){
       vec3 N=normalize(world);
       float mu=dot(N,sun), light=max(mu,0.);
-      float strata=terrain(N*5.3);float detail=terrain(N*27.+strata*2.);
-      vec3 ground=mix(${surfacePalette},smoothstep(.25,.72,strata)*.7+detail*.2);
-      ${surfaceDetail}
+      float px=length(fwidth(N));
+      float strata=terrain(N*5.3,5.3*px);
+      // YARDANG FIELD: broad deposits parallel to the ground survey's wind axis.
+      // Sample the sphere in 3D so the elongated beds have no longitude seam.
+      vec3 wind=vec3(.9906,0.,.1366);
+      vec3 flow=N-.74*dot(N,wind)*wind;
+      float detail=terrain(flow*27.+strata*1.8,27.*px);
+      vec3 ground=mix(vec3(.085,.063,.042),vec3(.27,.19,.10),
+        .67*smoothstep(.25,.72,strata)+.25*detail);
       // At close approach only the night side is in frame. Lift surface
       // shadows before ACES, keeping the sun direction and the day side intact.
       float shadow=1.-smoothstep(0.,.42,mu);

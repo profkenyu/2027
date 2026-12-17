@@ -914,6 +914,25 @@
         font-size: 9px;
         line-height: 1.8;
       }
+      .frame-records {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0 16px;
+        margin: 16px 0 0;
+        color: #9aafb7;
+        font-size: 11.5px;
+        line-height: 1.8;
+        word-break: keep-all;
+      }
+      .frame-records a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        color: #a1e2e8;
+        text-decoration: underline;
+        text-underline-offset: 4px;
+      }
       .voyage-event-work {
         margin-top: 24px;
       }
@@ -1562,6 +1581,10 @@ body[data-return-base] .topbar {
             </a>
           </li>
         </ol>
+        <p class="frame-records">
+          <a href="observe/frame_drag.html?view=records">FRAME DRAG 관측 기록 보기</a>
+          <span>최근 관측 화면을 이 브라우저에 최대 3장까지 저장합니다.</span>
+        </p>
         <div
           class="voyage-event-log"
           id="observation-event-archive"
@@ -1703,13 +1726,19 @@ body[data-return-base] .topbar {
           "ring-rear": "환형 이주선 TR-X06 후면",
           "escort-closeup": "이주선 함대 정면",
           "spine-flank": "거주 모듈 수송선 TR-X04 측면",
+          "module-pass": "TR-X04 거주 모듈 근접 통과",
+          "support-reveal": "TR-X04 너머로 드러나는 TR-X03",
+          "carrier-deck": "수송 모선 TR-X01의 갑판",
+          "fleet-descent": "지원 함선의 하강 · 궤도에 남은 이주선",
           "opening-underpass": "선체 하부 통과",
         };
         function vehicleValue(key, value, sceneSeconds) {
           // Use the capture clock, including for earlier saved frames.
           if (key === "shot" && value === "spine-flank" && Number.isFinite(sceneSeconds)) {
-            if (sceneSeconds >= 117.5) return "이주선 함대 전경 · 지원 함선 네 척의 하강";
-            if (sceneSeconds >= 112) return "TR-X04에서 함대 전경으로";
+            // This shot spans 72–95 s now. Legacy records used 102–125 s.
+            const elapsed = sceneSeconds >= 102 ? sceneSeconds - 30 : sceneSeconds;
+            if (elapsed >= 87.5) return "이주선 함대 전경 · 지원 함선 네 척의 하강";
+            if (elapsed >= 82) return "TR-X04에서 함대 전경으로";
           }
           if (key === "mission") return vehicleContexts[value] || String(value);
           if (key === "position") {
@@ -4329,8 +4358,8 @@ body[data-return-base] .topbar {
         var POST_PHASES = Object.freeze({
           "migration": {
             "file": "migration.html",
-            "start": 0,
-            "duration": 125,
+            "start": MIGRATION_CUTS[0],
+            "duration": MIGRATION_DURATION - MIGRATION_CUTS[0],
             "next": "arrival",
           },
           "arrival": {
@@ -4357,6 +4386,15 @@ body[data-return-base] .topbar {
         function readPostMission() {
           try {
             const s = JSON.parse(sessionStorage.getItem(POST_KEY) || "null");
+            if (s?.phase === "migration") {
+              const start = POST_PHASES.migration.start;
+              if (s.migrationStart === void 0) {
+                // Older saves include the retired first shot in their elapsed time.
+                if (!Number.isFinite(s.elapsed) || s.elapsed < 0 || s.elapsed > MIGRATION_DURATION) return null;
+                s.elapsed = Math.max(0, s.elapsed - start);
+                s.migrationStart = start;
+              } else if (s.migrationStart !== start) return null;
+            }
             if (
               s?.phase === "arrival" &&
               Number.isFinite(s.elapsed) &&
@@ -5123,9 +5161,12 @@ body[data-return-base] .topbar {
             back.setAttribute("aria-label", back.title);
           }
           if (from === "guide.html" || viaGuide) {
-            for (const link of document.querySelectorAll(".voyage-list a[href]")) {
-              const page = link.getAttribute("href");
-              if (Object.hasOwn(names, page)) link.setAttribute("href", page + "?from=guide.html");
+            for (const link of document.querySelectorAll(".voyage-list a[href], .frame-records a[href]")) {
+              const [page, search] = link.getAttribute("href").split("?");
+              if (!Object.hasOwn(names, page)) continue;
+              const params = new URLSearchParams(search);
+              params.set("from", "guide.html");
+              link.setAttribute("href", page + "?" + params);
             }
           }
           // Explicit, local parameters also work when a new tab has no navigation history or referrer.

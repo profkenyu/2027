@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1700" height="400" viewBox="0 0 1700 400" role="img" aria-labelledby="heading intro">
+<title id="heading">이주선 함대</title><desc id="intro">함번순으로 배치한 이주선 함대 여섯 척의 측면도. 왼쪽 위에 TR-X01, 왼쪽 아래에 TR-X02부터 TR-X05까지, 오른쪽에는 정면도를 반투명 선으로 겹친 TR-X06이 있습니다.</desc>
+<defs>
+<symbol id="cmp-x01" viewBox="0 0 355 42.5">
+  <g fill="#192124">
+    <path d="M257.6 4V1l1-1h19l.6 1v3l-1 1v6h5.8V6h24v6h-47V5Z"/>
+    <path d="M0 23l65.4-4.3 82.4-4.6 98.9-4 65.9 1.4 33 3.6V21h3l2-2.6V22l4.4-2.6v13.8l-4.4-2.6v3.6l-2-2.6h-3v5.9l-33 3.6-65.9 1.4-98.9-4-82.4-4.6L0 30Z"/>
+  </g>
+  <path fill="#30393b" d="M1 22.7l64.4-4 82.4-4.6 98.9-4 65.9 1.4 33 3.6v6.5l-33-1.5-65.9-.6-98.9 1.7-82.4 1.9L1 24.8ZM258 0h19v1.5h-19ZM283 6h24v1.5h-24Z"/>
+  <path fill="#232b2e" d="M1 24.8l64.4-1.7 82.4-1.9 98.9-1.7 65.9.6 33 1.5v9.8l-33 1.6-65.9.6-98.9-1.8-82.4-2.1L1 28Z"/>
+  <path fill="#10191c" d="M230 24h77.5v2L290 27h-43l-4 3h-5v-3l-8-1ZM1 28l146.8 3.8 98.9 1.8 65.9-.6 33-1.6v1.7l-33 2-65.9.6-98.9-2.3Z"/>
+  <path fill="none" stroke="#414b4d" stroke-width=".65" d="M65.4 19v11m41-13v14m41.4-17v18m43-19v20m41-21v8m80-8v8m16-6v6M349 21v10"/>
+</symbol>
+<symbol id="cmp-x02" viewBox="0 0 144 17">
+  <path fill="#192124" d="M0 8Q61 4 105 3h1V2h-1V0h8v2h-1v1h4V1.5h9v2l15 2V8h2l2-1.4v6.8l-2-1.4h-2v3l-16 1.6L106 17l-47-2L0 12Z"/>
+  <path fill="#343d40" d="M0 8Q61 4 105 3l20 .5 15 2v2l-37-.4L0 10Z"/>
+  <path fill="#242d30" d="M0 10l92-2.6 14 1.2h19l15-.6v2.4l-22 1L0 11Z"/>
+  <path fill="#10191c" d="M18 12l81 .4h41v1.2l-40 1ZM89 8h33l-3 .9H95l-2 1.1h-1V9Z"/>
+  <path fill="none" stroke="#424b4f" stroke-width=".4" d="M43 6v5m18-6v6m16-7v7m29-7v2m21-2v3m14 1v4"/>
+</symbol>
+<symbol id="cmp-x03" viewBox="0 0 194 37">
+  <g fill="#21292c">
+    <path d="M0 2h5V0h7v2H7v2h34v12h5v4h-5v13H16v1H9v-1H5v1H0ZM1 3v30h3V3ZM6 5v5h16V5Z" fill-rule="evenodd"/>
+    <path d="M44 18.5q0-6 4-8.5h22q4 3 4 8.5T70 27H48q-4-2-4-8.5"/>
+    <path d="M72 16h8v-5h-4V0l37 8.4V11h-3v5h72v1h5l7-1v5l-7-1h-5v1h-72v5h3v2.6L76 37V26h4v-5h-8ZM82 11v5h20v-5Zm22 0v5h4v-5ZM82 21v5h20v-5Zm22 0v5h4v-5ZM111 17v3h68v-3Z" fill-rule="evenodd"/>
+  </g>
+  <path fill="#3c4648" d="M7 10h15v3H7ZM24 4h16v2H24ZM48 10h22l2 3H46ZM76 0l37 8.4V10L76 2ZM76 26h37v1H76Z"/>
+  <path fill="#161e21" d="M7 28h33v4H7ZM45 21h28l-3 6H48ZM76 9h37v2H76ZM76 34l37-7v1.6L76 37Z"/>
+  <path stroke="#485254" stroke-width=".65" fill="none" d="M6 18h34M23 5v28M52 11v15m15-15v15m20-22v5m12-3v3m-12 18v6m12-6v3M111 20l5-3 5 3 5-3 5 3 5-3 5 3 5-3 5 3 5-3 5 3 5-3 5 3 5-3 4 3"/>
+</symbol>
+<symbol id="cmp-x04" viewBox="0 0 158 54">
+  <path fill="#192124" fill-rule="evenodd" d="M0 16h3v-2h5v2h3v1h7v-4h-6V0l46 9v4h-7v4h19l3 8h2l2-6 31 6h36v1h6l8-2v6l-8-2h-6v1h-36l-31 6-2-6h-2l-3 8H51v4h7v4l-46 9V41h6v-4H6v-2h63l2-7h-2v-2h2l-2-7H6v-2H1v21H0ZM20 13v4h24v-4Zm26 0v4h3v-4ZM20 37v4h24v-4Zm26 0v4h3v-4Zm62-11v2h33v-2Z"/>
+  <path fill="#21292c" d="M3 27q0-5 4-7h61l2 7-2 7H7q-4-1-4-7M77 19l31 6v4l-31 6-2-8ZM12 0l46 9v4H12ZM12 41h46v4l-46 9Z"/>
+  <path fill="#3c4648" d="M7 20h61v3H4ZM77 19l31 6v1l-32-3ZM12 0l46 9v1L12 2ZM12 41h46v1H12Z"/>
+  <path fill="#141c1f" d="M4 30h65l-1 4H7ZM12 20h2v14h-2Zm25 0h2v14h-2Zm24 0h2v14h-2ZM76 31l32-3v1l-31 6Z"/>
+  <path fill="none" stroke="#495356" stroke-width=".55" d="M15 21v12m21-12v12m4-12v12m20-12v12M23 3v9m12-7v7m11-4v4M23 42v9m12-9v7m11-7v5m62-19 5-2 5 2 5-2 5 2 5-2 5 2 4-2"/>
+</symbol>
+<symbol id="cmp-x05" viewBox="0 0 162 35">
+  <path fill="#21292c" fill-rule="evenodd" d="M0 10h4V7h5v4h8V7h-3V0l37 5v2h-5v4h21v5h4l1-5h26l2 5h53l2-2h7v2h-6l-2 1v1l2 1h6v2h-7l-2-2h-53l-2 5H72l-1-5h-4v5H46v4h5v2l-37 5v-7h3v-4H8v-2h8v-1h10v-6H10v-2h50v2H45v6h1v-5h14v6h5V12H2v13H0ZM19 7v4h24V7Zm0 17v4h24v-4Zm8-9v6h16v-6Zm73 2v1h51v-1Z"/>
+  <path fill="#3c4648" d="M72 11h26l1 3H71ZM14 0l37 5v1L14 2ZM14 28h37v1H14Z"/>
+  <path fill="#161e21" d="M71 21h28l-1 3H72ZM14 6h37v1H14ZM14 33l37-4v1l-37 5ZM75 13h1v9h-1Zm20 0h1v9h-1Z"/>
+  <path stroke="#465154" stroke-width=".6" fill="none" d="M25 2v4m12-2v2M25 29v4m12-4v2M8 15v6m1-1H3m5-6H3m97 4 6-1 6 1 6-1 6 1 6-1 6 1 6-1 6 1"/>
+</symbol>
+<symbol id="cmp-x06" viewBox="0 0 576 324">
+  <g transform="translate(352 162)" opacity=".62" stroke="#397b80" stroke-width="1.2" fill="none">
+    <circle r="161.4"/><circle r="159"/><circle r="157" stroke-width=".8"/><circle r="134"/>
+    <circle r="145.5" stroke-width="23" stroke-dasharray=".8 18.2464"/>
+    <circle r="40"/><circle r="33"/>
+    <path d="M-16.8-55H-5v-3H5v3h11.8v7H4v9h-8v-9h-12.8ZM-103-108l5 5-5 5-5-5Zm206 0 5 5-5 5-5-5Zm-206 216 5-5-5-5-5 5Zm206 0 5-5-5-5-5 5Z"/>
+    <path transform="rotate(0)" d="M40-5q2 2.3 6 2.3h81q4 0 7-2.5V5.2q-3-2.5-7-2.5H46Q42 2.7 40 5Z"/>
+    <path transform="rotate(60)" d="M40-5q2 2.3 6 2.3h81q4 0 7-2.5V5.2q-3-2.5-7-2.5H46Q42 2.7 40 5Z"/>
+    <path transform="rotate(120)" d="M40-5q2 2.3 6 2.3h81q4 0 7-2.5V5.2q-3-2.5-7-2.5H46Q42 2.7 40 5Z"/>
+    <path transform="rotate(180)" d="M40-5q2 2.3 6 2.3h81q4 0 7-2.5V5.2q-3-2.5-7-2.5H46Q42 2.7 40 5Z"/>
+    <path transform="rotate(240)" d="M40-5q2 2.3 6 2.3h81q4 0 7-2.5V5.2q-3-2.5-7-2.5H46Q42 2.7 40 5Z"/>
+    <path transform="rotate(300)" d="M40-5q2 2.3 6 2.3h81q4 0 7-2.5V5.2q-3-2.5-7-2.5H46Q42 2.7 40 5Z"/>
+  </g>
+  <g fill="#1a2225">
+    <path d="M94 144h375v5H94Zm0 14h375v8H94Zm0 17h375v3H94ZM124 107h10v-3h8v3h10v7h-10v30h-8v-30h-10Z"/>
+    <path d="M398 133h63v11h-63Z"/>
+  </g>
+  <path stroke="#21292c" stroke-width="2.5" fill="none" d="M95 156l11-7 41 27 42-27 41 27 42-27 42 27 41-27 42 27 41-27 29 19M106 149v27m83-27v27m41-27v27m84-27v27m41-27v27m83-27v27"/>
+  <path fill="#21292c" d="M1 151C21 137.5 52 124.5 72 124.5h7q13 0 17 11v53q-4 11-17 11h-7c-20 0-51-13-71-26.5Z"/>
+  <path fill="#313a3d" d="M1 151C21 137.5 52 124.5 72 124.5h7q13 0 17 11v7q-6-7-21-7-33 0-74 20ZM124 107h28v2h-28Z"/>
+  <path fill="#161e21" d="M1 169q41 20 74 20 15 0 21-7v6.5q-4 11-17 11h-7c-20 0-51-13-71-26.5Z"/>
+  <path fill="#0f171a" d="M0 152h2v20H0Z"/>
+  <circle cx="42" cy="162" r="2.8" fill="#121a1c" stroke="#3c4648"/>
+  <g transform="translate(-54 0)">
+    <path fill="#21292c" d="M519 140l17-11 27-3 22 2 12 10v48l-12 10-22 2-27-3-17-11Z"/>
+    <path fill="#313a3d" d="M519 140l17-11 27-3 22 2 12 10v5l-35-6-28 4-15 6Z"/>
+    <path fill="#161e21" d="M519 178l18 6 25 3 35-6v5l-12 10-22 2-27-3-17-11Z"/>
+    <path fill="#0f171a" d="M583 128h5v68h-5Z"/>
+    <path stroke="#3c4648" fill="none" d="M545 129v66m17-68v70m17-68v66m-116-62v11m10-11v11m10-11v11m10-11v11m11-11v11"/>
+    <path fill="#192124" d="M587 113h6v5h6l12-2v14l-12-3h-6v6h-6ZM587 191h6v6h6l12-3v14l-12-2h-6v5h-6ZM590 142h8l11-2 21-7v58l-21-7-11-2h-8Z"/>
+    <path fill="#30393b" d="M593 142h5l11-2 21-7v11l-21 4-16 1ZM593 118h7l11-2v3l-11 2h-7ZM593 197h7l11-3v3l-11 2h-7Z"/>
+    <path fill="none" stroke="#3c4648" d="M597 143v38m13-41v44m10-47v50m7-52v54"/>
+    <g fill="#21292c">
+      <rect x="163" y="145" width="78" height="39" rx="11"/>
+      <rect x="298" y="145" width="78" height="39" rx="11"/>
+      <rect x="420" y="145" width="78" height="39" rx="11"/>
+    </g>
+    <path fill="#303a3c" d="M164 154q1-8 11-9h55q9 0 10 9ZM299 154q1-8 11-9h55q9 0 10 9ZM421 154q1-8 11-9h55q9 0 10 9Z"/>
+    <path fill="#161e21" d="M163 173q1 11 11 11h56q10 0 11-11ZM298 173q1 11 11 11h56q10 0 11-11ZM420 173q1 11 11 11h56q10 0 11-11Z"/>
+    <path stroke="#182024" stroke-width="1.5" d="M173 145v39m58-39v39m77-39v39m58-39v39m64-39v39m58-39v39"/>
+    <path fill="#222a2d" d="M260 4l2-2h7l2-2 2 2h6l2 2v316l-2 2h-6l-2 2-2-2h-7l-2-2ZM395 4l2-2h7l2-2 2 2h6l2 2v316l-2 2h-6l-2 2-2-2h-7l-2-2Z"/>
+    <path fill="#333d40" d="M261 3h19v35h-19Zm135 0h19v35h-19ZM261 38h2v221h-2Zm135 0h2v221h-2Z"/>
+    <path fill="#192124" d="M260 260h21v61h-21Zm135 0h21v61h-21Z"/>
+    <path stroke="#121a1d" stroke-width="1.8" d="M271 1v322M406 1v322"/>
+    <path fill="none" stroke="#121b1e" stroke-width="20" stroke-dasharray="2 26" opacity=".6" d="M270.5 13v300M405.5 13v300"/>
+    <path stroke="#3c4648" stroke-width=".85" d="M260 65h21m-21 36h21m-21 31h21m-21 59h21m-21 30h21m-21 37h21m-21 52h21M395 65h21m-21 36h21m-21 31h21m-21 59h21m-21 30h21m-21 37h21m-21 52h21"/>
+  </g>
+</symbol>
+</defs>
+<rect width="1700" height="400" fill="#f9faf8"/>
+<g text-anchor="middle" font-family="ui-monospace,Menlo,Consolas,monospace" fill="#19292e">
+<g transform="translate(258.5 112.5) scale(1)"><use href="#cmp-x01" width="355" height="42.5"/></g><text x="436" y="191" font-size="22">TR-X01</text>
+<g transform="translate(29 325) scale(1)"><use href="#cmp-x02" width="144" height="17"/></g><text x="101" y="379" font-size="22">TR-X02</text>
+<g transform="translate(222 305) scale(1)"><use href="#cmp-x03" width="194" height="37"/></g><text x="319" y="379" font-size="22">TR-X03</text>
+<g transform="translate(465 288) scale(1)"><use href="#cmp-x04" width="158" height="54"/></g><text x="544" y="379" font-size="22">TR-X04</text>
+<g transform="translate(682 307) scale(1)"><use href="#cmp-x05" width="162" height="35"/></g><text x="763" y="379" font-size="22">TR-X05</text>
+<g transform="translate(1029 20) scale(1)"><use href="#cmp-x06" width="576" height="324"/></g><text x="1317" y="379" font-size="22">TR-X06</text>
+</g>
+</svg>

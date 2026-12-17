@@ -4479,6 +4479,7 @@ function createInstallation(
   const terminalFoot = heightAt(-1434.77, 3294) + 0.23 - recovery.home.y;
   box(recovery.group, 0.11, 4.65 - terminalFoot, 0.11, -4.77, (4.65 + terminalFoot) / 2, 0, dark);
   const serviceLamp = powerIndicator.clone();
+  serviceLamp.emissive.setHex(0xffb35c);
   const statusLamp = box(placements[2].group, 0.08, 0.28, 1.15, -4.53, 4.4, 1.8, serviceLamp);
   // Matching keys on the Q3 tool and the receiving socket indicate axial
   // alignment. The inset panel remains dark until the cable is continuous.
@@ -5104,7 +5105,7 @@ function createInstallation(
       ? 0.9 * phase(t, connectionAt + 8, connectionAt + 9)
       : 0;
     serviceLamp.emissiveIntensity = checks.power
-      ? 0.9 * phase(t, connectionAt + 9.2, connectionAt + 11)
+      ? 1.35 * phase(t, connectionAt + 9.2, connectionAt + 11)
       : 0;
     crewAt =
       ready && model.state.eventAt !== null
@@ -34072,8 +34073,10 @@ function createEndingVista(scene, surface, tier2, savedView, revisit = false) {
       observer.lookAt(startAim);
       startRotation.copy(observer.quaternion);
     }
-    progress = ease((seconds2 - 4) / 66);
-    const movement = reducedMotion ? 1 : progress;
+    // Let the eye recognise the basin before the ascent. Reduced motion
+    // retains the same opening vista, then cuts to the fixed night view.
+    progress = ease((seconds2 - 6) / 64);
+    const movement = reducedMotion ? (seconds2 < 6 ? 0 : 1) : progress;
     direction2.subVectors(start2, center).setY(0).normalize();
     end.copy(center).addScaledVector(direction2, 3200 * scale);
     end.y = center.y + 1700 * scale;
@@ -34088,7 +34091,7 @@ function createEndingVista(scene, surface, tier2, savedView, revisit = false) {
     const initialPitch = Math.asin(
       MathUtils.clamp(direction2.set(0, 0, -1).applyQuaternion(startRotation).y, -1, 1),
     );
-    const sightProgress = reducedMotion ? 1 : ease((seconds2 - 4) / 58);
+    const sightProgress = reducedMotion ? movement : ease((seconds2 - 6) / 56);
     const distance = Math.hypot(camera.position.x - center.x, camera.position.z - center.z);
     const finalPitch = -Math.atan2(365, 3200);
     let pitch = MathUtils.lerp(initialPitch, finalPitch, sightProgress);
@@ -34111,7 +34114,7 @@ function createEndingVista(scene, surface, tier2, savedView, revisit = false) {
     camera.quaternion.slerpQuaternions(
       startRotation,
       observer.quaternion,
-      reducedMotion ? 1 : ease((seconds2 - 4) / 16),
+      reducedMotion ? movement : ease((seconds2 - 6) / 16),
     );
     camera.fov = MathUtils.lerp(
       eastRidge
@@ -34120,7 +34123,7 @@ function createEndingVista(scene, surface, tier2, savedView, revisit = false) {
           )
         : validView ? savedView.fov : portrait ? 50 : 42,
       portrait ? 58 : 54,
-      reducedMotion ? 1 : progress,
+      movement,
     );
     camera.near = 0.5;
     camera.updateProjectionMatrix();
@@ -39450,11 +39453,25 @@ roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`,
     new Vector3(-1377, surface.heightAt(-1377, 3302) + 2, 3302),
     0.35,
   );
-  const posts = new InstancedMesh(
-    new CylinderGeometry(0.28, 1.25, 3.4, 4),
-    new MeshStandardMaterial({ color: 5659997, metalness: 0.14, roughness: 0.8 }),
-    4,
-  );
+  // Slim boundary posts. A pale metal band catches the sun at mast
+  // height. The four posts still share a single mesh and the original tips.
+  const stake = new CylinderGeometry(.15, .36, 3.4, 8, 16);
+  const shaft = stake.attributes.position;
+  const finish = new BufferAttribute(new Float32Array(shaft.count * 3), 3);
+  for (let i = 0; i < shaft.count; i++) {
+    const y = shaft.getY(i);
+    const band = y > 1.02 && y < 1.42;
+    const foot = y < -1.31;
+    const r = foot ? 1.25 : 1;
+    shaft.setXYZ(i, shaft.getX(i) * r, y < -1.69 ? -2.06 : y, shaft.getZ(i) * r);
+    if (band) finish.setXYZ(i, .72, .73, .70);
+    else finish.setXYZ(i, .078, .088, .093);
+  }
+  stake.setAttribute("color", finish);
+  stake.computeVertexNormals();
+  const posts = new InstancedMesh(stake,
+    new MeshStandardMaterial({ vertexColors: true, metalness: .16, roughness: .71 }), 4);
+  posts.castShadow = posts.receiveShadow = true;
   posts.name = "preservation-survey-stakes";
   for (const [index, z] of [3220, 3260, 3300, 3340].entries()) {
     posts.setMatrixAt(
@@ -61047,11 +61064,11 @@ var audio = createJourneyAudio({
 document.getElementById("return").href = path("index.html");
 document.getElementById("replay").hidden = true;
 archive.href = path("field-archive.html") + "#place-history";
-archive.textContent = "BEFORE";
+archive.textContent = "PLACE HISTORY";
 if (preserveEnding) {
   document.body.setAttribute("data-preserve","");
-  title.querySelector('[lang="en"]').textContent = "We leave this world as we found it.";
-  title.querySelector('[lang="ko"]').textContent = "우리는 이 세계를 처음 만난 모습 그대로 남겨 둔다.";
+  title.querySelector('[lang="en"]').textContent = "We leave only traces of our passage.";
+  title.querySelector('[lang="ko"]').textContent = "탐사의 흔적만 남기고, 우리는 떠난다.";
   archive.textContent = "이번 탐사 기록 보기";
   archive.href = path("field-archive.html") + "?from=planet-04.html#coordinate-records";
 } else if (sampleEnding) {
@@ -61235,7 +61252,7 @@ try {
       setDay(dusk);
       study?.showButton(seconds);
       const captionOpacity = String(
-        smooth4((seconds - 54) / 8) * (1 - smooth4((seconds - 78) / 12)),
+        smooth4((seconds - 54) / 8) * (1 - smooth4((seconds - 74) / 10)),
       );
       if (title.style.opacity !== captionOpacity) title.style.opacity = captionOpacity;
       if (seconds >= 90) window.TIVenue?.ending();

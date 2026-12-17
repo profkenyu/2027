@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <script src="../venue.js"></script>
-    <script src="../hull-light.js?v=11"></script><script src="../site-ui.js?v=16ef2aa6f685ba8f" defer></script>
+    <script src="../hull-light.js?v=11"></script><script src="../site-ui.js?v=7777f81ae93d8a58" defer></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#000000" />
     <meta
@@ -504,6 +504,9 @@ body[data-return-base] .topbar {
     <dialog id="record" aria-labelledby="record-title"
       ><button id="close" autofocus>닫기</button>
       <h2 id="record-title" tabindex="-1">회전의 무게 / 관측 기록</h2>
+      <h3>최근 관측 화면</h3>
+      <p id="storage-note"></p>
+      <div id="frames" class="frames"></div>
       <p
         >여섯 개의 두꺼운 층이 화면 밖으로 이어집니다. 중심의 회전은 바뀌지 않습니다. 관객의 손짓은
         닿은 층에만 힘을 전달합니다. 바깥층은 반대로 돌아설 수 있지만, 안쪽은 강한 끌림 속에서 같은
@@ -532,7 +535,6 @@ body[data-return-base] .topbar {
         멈추거나 이어 가고, R로 새 관측을 시작합니다. M으로 소리를 켜거나 끕니다. 기록을 열거나 화면을
         벗어나면 관측 시간이 멈춥니다.</p
       >
-      <h3>실제 화면</h3><div id="frames" class="frames"></div><p id="storage-note"></p>
       <h3>A · 수학과 물리</h3>
       <p
         >G = M = c = 1로 놓고 커(Kerr) 시공간의 회전 매개변수를 a = 0.84로 고정했습니다. 바깥 지평선의 반지름은 r₊ = 1 + √(1−a²)입니다.
@@ -3317,9 +3319,11 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
             host.append(figure);
           }
           $("storage-note").textContent =
-            storage === "localStorage"
-              ? "최근 관측 화면 3장을 이 브라우저에 저장합니다."
-              : "현재 화면의 기록만 보관합니다.";
+            storage !== "localStorage"
+              ? "브라우저에 저장할 수 없어 이 페이지에 머무는 동안만 기록을 보관합니다."
+              : records.length
+                ? "최근 관측 화면을 이 브라우저에 최대 3장까지 저장합니다."
+                : "저장된 화면이 없습니다. 이 창을 닫고 관측하다가 ‘기록’을 누르면 현재 화면이 저장됩니다.";
         }
         function ui() {
           $("spin").textContent = "+0.84";
@@ -3494,16 +3498,17 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
         if (visualViewport) visualViewport.addEventListener("resize", resize);
         $("restart").addEventListener("click", reset);
         $("sound").addEventListener("click", () => Audio.toggle());
-        $("about").addEventListener("click", () => {
+        function openRecords(captureCurrent) {
           release();
-          captureFrame("현재 관측");
+          if (captureCurrent) captureFrame("현재 관측");
           showRecords();
           dialog.showModal();
           dialog.scrollTop = 0;
           stop();
           Audio.suspend();
           $("record-title").focus({ preventScroll: true });
-        });
+        }
+        $("about").addEventListener("click", () => openRecords(true));
         $("close").addEventListener("click", () => dialog.close());
         dialog.addEventListener("close", () => {
           last = lastDraw = 0;
@@ -3572,57 +3577,66 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
             error,
           };
         }
-        try {
-          renderer = new T.WebGLRenderer({
-            canvas,
-            alpha: false,
-            antialias: level > 0,
-            powerPreference: "default",
-            preserveDrawingBuffer: false,
-          });
-          renderer.outputColorSpace = T.SRGBColorSpace;
-          renderer.toneMapping = T.ACESFilmicToneMapping;
-          renderer.toneMappingExposure = 0.92;
-          scene = new T.Scene();
-          scene.background = new T.Color("#000000");
-          camera = new T.PerspectiveCamera(32, innerWidth / innerHeight, 0.08, 140);
-          material = new T.ShaderMaterial({
-            uniforms,
-            vertexShader: vertex,
-            fragmentShader: fragment,
-            side: T.DoubleSide,
-            depthWrite: true,
-            depthTest: true,
-          });
-          buildGeometry();
-          sheets = new T.Mesh(geometry, material);
-          sheets.frustumCulled = false;
-          scene.add(sheets);
-          vessel = new T.Group();
-          ship = T.createVessel();
-          vessel.add(ship);
-          scene.add(vessel);
-          scene.add(new T.HemisphereLight(0xa5b9c7, 0x020307, 0.05));
-          const key = new T.DirectionalLight(0xe4e0ce, 2.5);
-          key.position.copy(uniforms.uKeyDirection.value).multiplyScalar(12);
-          scene.add(key);
-          window.TRHullLight(renderer, ship, key);
-          const rim = new T.DirectionalLight(0x627e92, 0.065);
-          rim.position.set(5, -2, -8);
-          scene.add(rim);
-          state.ready = true;
-          resize();
-          paint();
-          ui();
-          status.hidden = true;
-          captureFrame("관측 시작");
-          queue();
-        } catch (e) {
-          error = String(e);
-          console.error(e);
-          status.hidden = false;
-          status.textContent =
-            "화면을 시작할 수 없습니다. WebGL 2 지원 브라우저에서 다시 열어 주세요.";
+        // Reading the archive must never displace a saved frame with a new opening view.
+        const viewingRecords = query.get("view") === "records";
+        if (viewingRecords) {
+          // Leave WebGL idle while the visitor is only reading stored images.
+          dialog.addEventListener("close", startObservation, { once: true });
+          openRecords(false);
+        } else startObservation();
+        function startObservation() {
+          try {
+            renderer = new T.WebGLRenderer({
+              canvas,
+              alpha: false,
+              antialias: level > 0,
+              powerPreference: "default",
+              preserveDrawingBuffer: false,
+            });
+            renderer.outputColorSpace = T.SRGBColorSpace;
+            renderer.toneMapping = T.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 0.92;
+            scene = new T.Scene();
+            scene.background = new T.Color("#000000");
+            camera = new T.PerspectiveCamera(32, innerWidth / innerHeight, 0.08, 140);
+            material = new T.ShaderMaterial({
+              uniforms,
+              vertexShader: vertex,
+              fragmentShader: fragment,
+              side: T.DoubleSide,
+              depthWrite: true,
+              depthTest: true,
+            });
+            buildGeometry();
+            sheets = new T.Mesh(geometry, material);
+            sheets.frustumCulled = false;
+            scene.add(sheets);
+            vessel = new T.Group();
+            ship = T.createVessel();
+            vessel.add(ship);
+            scene.add(vessel);
+            scene.add(new T.HemisphereLight(0xa5b9c7, 0x020307, 0.05));
+            const key = new T.DirectionalLight(0xe4e0ce, 2.5);
+            key.position.copy(uniforms.uKeyDirection.value).multiplyScalar(12);
+            scene.add(key);
+            window.TRHullLight(renderer, ship, key);
+            const rim = new T.DirectionalLight(0x627e92, 0.065);
+            rim.position.set(5, -2, -8);
+            scene.add(rim);
+            state.ready = true;
+            resize();
+            paint();
+            ui();
+            status.hidden = true;
+            if (!viewingRecords) captureFrame("관측 시작");
+            queue();
+          } catch (e) {
+            error = String(e);
+            console.error(e);
+            status.hidden = false;
+            status.textContent =
+              "화면을 시작할 수 없습니다. WebGL 2 지원 브라우저에서 다시 열어 주세요.";
+          }
         }
         window.__ARTWORK__ = {
           snapshot,

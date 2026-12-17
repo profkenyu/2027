@@ -2,8 +2,9 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
+    <script defer src="assets/runtime/discovery-784b43258e65c124.js"></script>
     <script defer src="assets/runtime/journey-audio-bc447fcf5a546d8d.js"></script>
-    <script src="venue.js?v=ddb06b171a840a88"></script><script src="site-ui.js?v=16ef2aa6f685ba8f" defer></script>
+    <script src="venue.js?v=ddb06b171a840a88"></script><script src="site-ui.js?v=7777f81ae93d8a58" defer></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" sizes="any" />
@@ -148,7 +149,7 @@
         transition: opacity 0.5s;
       }
       #decision[data-view] p { color: #e2e8e9; }
-      #decision[data-view="site"] p { white-space: pre-line; text-wrap: balance; word-break: keep-all; }
+      #decision:is([data-view="site"], [data-view="strata"]) p { white-space: pre-line; text-wrap: balance; word-break: keep-all; }
       #decision[data-view="pan"] #decision-copy { opacity: 0; }
       #decision[data-view="strata"] h1 { display: none; }
       #decision[data-view="review"], #decision[data-view="complete"] {
@@ -32267,11 +32268,25 @@ function createHabitatWorld(scene2, surface2, tier2, checkpoint, options = {}) {
   group.updateMatrixWorld(true);
   payloads[0].group.attach(label);
   // Survey stakes belong to the ground in all three views, including the archive.
-  const posts = new InstancedMesh(
-    new CylinderGeometry(0.28, 1.25, 3.4, 4),
-    new MeshStandardMaterial({ color: 0x565d5d, metalness: 0.14, roughness: 0.8 }),
-    4,
-  );
+  // Slim boundary posts. A pale metal band catches the sun at mast
+  // height. The four posts still share a single mesh and the original tips.
+  const stake = new CylinderGeometry(.15, .36, 3.4, 8, 16);
+  const shaft = stake.attributes.position;
+  const finish = new BufferAttribute(new Float32Array(shaft.count * 3), 3);
+  for (let i = 0; i < shaft.count; i++) {
+    const y = shaft.getY(i);
+    const band = y > 1.02 && y < 1.42;
+    const foot = y < -1.31;
+    const r = foot ? 1.25 : 1;
+    shaft.setXYZ(i, shaft.getX(i) * r, y < -1.69 ? -2.06 : y, shaft.getZ(i) * r);
+    if (band) finish.setXYZ(i, .72, .73, .70);
+    else finish.setXYZ(i, .078, .088, .093);
+  }
+  stake.setAttribute("color", finish);
+  stake.computeVertexNormals();
+  const posts = new InstancedMesh(stake,
+    new MeshStandardMaterial({ vertexColors: true, metalness: .16, roughness: .71 }), 4);
+  posts.castShadow = posts.receiveShadow = true;
   posts.name = "preservation-survey-stakes";
   for (const [index, z] of [3220, 3260, 3300, 3340].entries()) {
     posts.setMatrixAt(
@@ -36116,8 +36131,8 @@ var POST_KEY = "beyond-known:post-mission:v1";
 var POST_PHASES = Object.freeze({
   migration: {
     file: "migration.html",
-    start: 0,
-    duration: MIGRATION_DURATION,
+    start: MIGRATION_CUTS[0],
+    duration: MIGRATION_DURATION - MIGRATION_CUTS[0],
     next: "arrival",
   },
   arrival: {
@@ -36145,6 +36160,15 @@ var clamp6 = (x, a, b) => Math.max(a, Math.min(b, x));
 function readPostMission() {
   try {
     const s = JSON.parse((globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).getItem(POST_KEY) || "null");
+    if (s?.phase === "migration") {
+      const start = POST_PHASES.migration.start;
+      if (s.migrationStart === void 0) {
+        // Older saves include the retired first shot in their elapsed time.
+        if (!Number.isFinite(s.elapsed) || s.elapsed < 0 || s.elapsed > MIGRATION_DURATION) return null;
+        s.elapsed = Math.max(0, s.elapsed - start);
+        s.migrationStart = start;
+      } else if (s.migrationStart !== start) return null;
+    }
     if (
       s?.phase === "arrival" &&
       Number.isFinite(s.elapsed) &&
@@ -36208,6 +36232,7 @@ function beginPostMission(seed, ledger, environment2, geology, decision2 = null)
     const state = {
       version: 1,
       phase: "migration",
+      migrationStart: POST_PHASES.migration.start,
       elapsed: 0,
       seed,
       outcome: null,
@@ -36236,6 +36261,7 @@ function beginPostMission(seed, ledger, environment2, geology, decision2 = null)
   const state2 = {
     version: 1,
     phase: "migration",
+    migrationStart: POST_PHASES.migration.start,
     elapsed: 0,
     seed,
     evidence: {
@@ -54584,8 +54610,8 @@ const journeyHome = document.getElementById("return").href;
 var vehicleRecorder = createVehicleRecorder();
 var archive = new FieldArchive();
 var captureJobs = /* @__PURE__ */ new Set();
-const limbEntry =
-  params.get("entry") === "limb" && state.phase === "landing" && state.seconds === 0;
+const limbEntry = params.get("entry") === "limb" && state.phase === "landing";
+const stillEntry = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 if (limbEntry) document.body.dataset.limbEntry = "";
 archive.registerStations(CANDIDATE_STATIONS);
 // Seconds on the running simulation clock exclude page pauses. Rebuild old
@@ -54624,6 +54650,8 @@ var travel = 0;
 var roverContact;
 let observingStation = null;
 let lastConfirmed = null;
+let discovery = null;
+let discoveryHoldUntil = 0;
 const surveyTarget = new Vector3();
 var pacer = new FramePacer(tier, dpr, (value) => {
   dpr = value;
@@ -54839,7 +54867,8 @@ const screenHeight = 0.44;
 const eyePitch = (fov) => Math.atan((0.5 - screenHeight) * 2 * Math.tan((fov * Math.PI) / 360));
 
 function createRidgeFrame(heightAt) {
-  const heading = Math.PI / 6,
+  // Follow the limb down the same east wall that frames both endings.
+  const heading = 2 * Math.PI / 3,
     dx = Math.sin(heading),
     dz = -Math.cos(heading);
   const aim = new Vector3(),
@@ -54950,6 +54979,7 @@ function message(title, detail) {
 function setManual(value) {
   const enabled = state.phase === "survey";
   manual = enabled && value;
+  if (manual && state.observations.length < CANDIDATE_STATIONS.length) discoveryHoldUntil = 0;
   if (!manual) {
     keys.clear();
     touch = null;
@@ -55160,6 +55190,21 @@ function observe(s) {
   });
   state.observations.push(s.id);
   state.observationSeconds.push(state.seconds);
+  // This cue belongs to a new field record only. Restored records fill their
+  // own slots on the next observation, even if the rover visited out of order.
+  if (discovery) {
+    const complete = state.observations.length === CANDIDATE_STATIONS.length;
+    discovery.show({
+      kind: "basin",
+      x: s.x,
+      z: s.z,
+      elements: [...s.elements],
+      pairs: CANDIDATE_STATIONS.map(st =>
+        state.observations.includes(st.id) ? [...st.elements] : null),
+      complete,
+    }, state.seconds * 1000);
+    if (!manual || complete) discoveryHoldUntil = state.seconds + (complete ? 5 : 3.2);
+  }
   if (state.observations.length === 3) uplink.setRhythm(state.observationSeconds);
   lastConfirmed = {
     station: s,
@@ -55181,6 +55226,8 @@ function alignmentAngle() {
   return (state.alignHeading ?? Math.PI) * (1 - MathUtils.smootherstep(state.phaseTime, 0, turnDuration()));
 }
 function restoreRover() {
+  discovery?.clear();
+  discoveryHoldUntil = 0;
   const saved = state.rover ?? {};
   let heading = Number.isFinite(saved.heading) ? saved.heading : state.phase === "egress" ? Math.PI : 0;
   if (state.phase === "align") {
@@ -55308,7 +55355,8 @@ function reportObservation(next) {
   const remaining = CANDIDATE_STATIONS.length - count;
   const progress = count + "/" + CANDIDATE_STATIONS.length;
   const automatic = state.phase === "return" && remaining > 0;
-  const title = !remaining ? "관측 완료 · 탐사선 복귀 중"
+  const title = !remaining && state.seconds < discoveryHoldUntil ? "세 지점 관측 완료"
+    : !remaining ? "관측 완료 · 탐사선 복귀 중"
     : automatic ? "남은 " + remaining + "곳 자동 관측 중"
     : (manual ? "수동 탐사" : "자동 관측 중") + " · " + progress;
   if (lastConfirmed && state.seconds < lastConfirmed.until) {
@@ -55455,11 +55503,11 @@ function showCandidateReview() {
   }
   const choose = document.createElement("button");
   choose.type = "button";
-  choose.textContent = "이곳에서 정착 시도";
+  choose.textContent = "이곳에 정착해 보기";
   choose.addEventListener("click", () => go(true));
   const finish = document.createElement("button");
   finish.type = "button";
-  finish.textContent = "기록만 남기고 종료";
+  finish.textContent = "기록만 남기고 떠나기";
   finish.addEventListener("click", () => go(false));
   decisionCopy.append(choose, finish);
   if (failedChoice !== null) {
@@ -55491,8 +55539,8 @@ function updateDecision() {
       const p = document.createElement("p");
       p.textContent =
         view === "site"
-          ? "전송 완료 · 이주선 함대 수신 확인\n이 분지에서 물과 대기 원료, 작물 양분을 얻을 단서를 찾았습니다."
-          : "정착을 시도하더라도 동쪽 지층은 그대로 남겨 둡니다.";
+          ? "전송 완료 · 이주선 함대 수신 확인\n물과 탄소·질소, 작물에 필요한 양분을 얻을 단서를 찾았습니다."
+          : "수화광물 관측 지점에서 동쪽으로 10m.\n그 너머의 지층은 그대로 남겨 둡니다.";
       decisionCopy.replaceChildren(p);
     }
   }
@@ -55519,6 +55567,7 @@ function liftAltitude(t) {
 function beginLiftOff() {
   if (window.BTKScenePreview?.active || leaving || liftTime !== null ||
       state.phase !== "complete" || state.settlementAttempt !== false) return;
+  discovery?.clear();
   audio.pause();
   liftTime = 0;
   if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
@@ -55615,6 +55664,10 @@ function update(dt, draw = true) {
   } else if (state.phase === "egress") {
     message("\uB85C\uBC84 \uC9C0\uC0C1 \uC774\uB3D9", "세 지점에서 정착에 쓸 자원의 흔적을 찾습니다.");
     if (driveToward(start2.x, start2.z, dt, 0.9, 0.06)) setPhase("survey");
+  } else if (surveyPhases.has(state.phase) && !manual && state.seconds < discoveryHoldUntil) {
+    // Keep the camera and simulation running while the automatic rover waits.
+    // This is separate from the four-second exposure and its saved progress.
+    reportObservation(captureMissing());
   } else if (state.phase === "survey") {
     const next = captureMissing();
     if (next) {
@@ -55783,6 +55836,25 @@ function render(dt = 0, vehicleStateReady = false) {
     roverGround = surface.heightAt(position.x, position.z);
   offset.set(position.x + 9, roverGround + 4.8, position.z - 13);
   target.set(position.x, roverGround + 2.5, position.z + 5);
+  let boundaryView = 0;
+  if (surveyPhases.has(state.phase)) {
+    // No timed override of the controls. The same position gives the same
+    // framing on approach, on departure and after a saved journey resumes.
+    const station = CANDIDATE_STATIONS[0];
+    const range = Math.hypot(position.x - station.x, position.z - station.z);
+    boundaryView = 1 - MathUtils.smootherstep(range, station.radius, 46);
+    if (boundaryView > 0) {
+      // Look past the mast towards the nearby boundary markers.
+      const azimuth = MathUtils.clamp(Math.atan2(PRESERVE_X - position.x, 3300 - position.z) - .17, .16, .45);
+      const bearing = MathUtils.lerp(Math.atan2(9, 13), -azimuth, boundaryView);
+      const distance = MathUtils.lerp(Math.hypot(9, 13), 11, boundaryView);
+      offset.set(position.x + Math.sin(bearing) * distance,
+        roverGround + 4.8 - 2.6 * boundaryView, position.z - Math.cos(bearing) * distance);
+      target.x += 5 * Math.sin(azimuth) * boundaryView;
+      target.z += 5 * (Math.cos(azimuth) - 1) * boundaryView;
+      target.y += 1.2 * boundaryView;
+    }
+  }
   const departure = departurePhases.has(state.phase)
     ? 1
     : state.phase === "dock"
@@ -55799,7 +55871,7 @@ function render(dt = 0, vehicleStateReady = false) {
     );
   }
   const ridgeDecision = finalPhases.has(state.phase);
-  const surveyLens = innerWidth < 700 ? 54 : 46;
+  const surveyLens = (innerWidth < 700 ? 54 : 46) + 16 * boundaryView;
   const uplinking = state.phase === "uplink";
   const replying = state.phase === "decision" && state.phaseTime < 2.86;
   const signalTime = uplinking ? state.phaseTime : replying ? UPLINK_DURATION + state.phaseTime : ridgeDecision ? 8 : 0;
@@ -55860,8 +55932,9 @@ function render(dt = 0, vehicleStateReady = false) {
     target.lerp(bayTarget, blend);
   }
   if (entryPhases.has(state.phase)) {
+    // Stay on the same side of the approach until the feet settle.
     initialCamera.set(
-      landing.x + 27,
+      landing.x - 24,
       lander.site.y + 19 + (lander.group.position.y - lander.site.y) * 0.75,
       landing.z - 38,
     );
@@ -55888,8 +55961,10 @@ function render(dt = 0, vehicleStateReady = false) {
   );
   camera.lookAt(cameraTarget);
   // Keep the original near and far planes for the terrain and vehicles.
-  const near = ridgeDecision && !replying ? eastRidgeCamera.near : 0.1;
-  const far = ridgeDecision ? eastRidgeCamera.far : 30000;
+  const overview = (ridgeDecision && !replying) ||
+    (state.phase === "landing" && state.phaseTime < 12);
+  const near = overview ? eastRidgeCamera.near : 0.1;
+  const far = overview || ridgeDecision ? eastRidgeCamera.far : 30000;
   if (camera.fov !== surveyLens || camera.near !== near || camera.far !== far) {
     camera.near = near;
     camera.far = far;
@@ -55905,12 +55980,12 @@ function render(dt = 0, vehicleStateReady = false) {
     );
   }
   if (state.phase === "landing" && state.phaseTime < 12) {
-    habitat.frame(
-      camera,
-      1 - MathUtils.smoothstep(state.phaseTime, limbEntry ? 7.3 : 4.5, 12),
-      cameraTarget,
-    );
-    if (limbEntry) frameRidge(camera, state.phaseTime);
+    // First sight, the choice and the two epilogues share a single lens.
+    // Keep the landing craft in the lower third while closing the distance.
+    const t = state.phaseTime;
+    const wide = stillEntry ? (t < 7.6 ? 1 : 0) : 1 - MathUtils.smootherstep(t, 7.6, 12);
+    frameEastRidge(camera, eastRidgeCamera, wide, surface);
+    if (limbEntry && !stillEntry) frameRidge(camera, t);
   }
 
   sun.target.position.copy(rover.group.position);
@@ -55950,6 +56025,7 @@ function render(dt = 0, vehicleStateReady = false) {
     intro.style.opacity = String(opacity);
     chapterHeader && (chapterHeader.style.opacity = String(1 - opacity));
   }
+  discovery?.draw(camera, state.seconds * 1000);
 }
 function pause() {
   paused = true;
@@ -56191,6 +56267,13 @@ try {
   camera = new PerspectiveCamera(innerWidth < 700 ? 54 : 46, innerWidth / innerHeight, 0.1, 3e4);
   scene.add(new HemisphereLight(12111079, 4278871, 0.38));
   surface = createSurface(scene, tier, await takeCanyonLighting(canyonLighting, tier));
+  discovery = window.BTKDiscovery?.create({
+    canvas: renderer.domElement,
+    heightAt: (x, z) => surface.heightAt(x, z),
+    roverPosition: rover.group.position,
+    tier,
+    world: "candidate",
+  });
   initialCamera.set(-1420, surface.heightAt(-1420, 2780) + 175, 2780);
   initialTarget.set(-1400, surface.heightAt(-1400, 3300) + 125, 3300);
   frameRidge = createRidgeFrame(surface.heightAt);

@@ -16,7 +16,7 @@
   const QUIET_MS = 4000;
   const LOADING_GRACE_MS = 12e3;
   const ROTATE_KEY = "btk-rotate-hint";
-  const ROTATE_TEXT = "가로로 돌리면 궤도가 넓게 보입니다";
+  const ROTATE_TEXT = "가로로 돌리면 작품을 더 넓게 볼 수 있습니다.";
 
   const here = new URL(location.href);
   const page = here.pathname.split("/").pop() || "index.html";
@@ -180,7 +180,7 @@ html.ti-venue.ti-ui footer .ti-ui-away { display: none !important; }
   setInterval(() => {
     if (document.hidden) return;
     if (!ready) {
-      if (loading()) return;
+      if (loading() || document.querySelector("dialog[open]")) return;
       ((ready = true), (last = now()), showRotateHint());
     }
     if (holdOpen()) return wake();

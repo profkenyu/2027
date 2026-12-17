@@ -3923,6 +3923,8 @@ function createInstallation(
   const terminalFoot = heightAt(-1434.77, 3294) + 0.23 - recovery.home.y;
   box(recovery.group, 0.11, 4.65 - terminalFoot, 0.11, -4.77, (4.65 + terminalFoot) / 2, 0, dark);
   const serviceLamp = powerIndicator.clone();
+  // The receiving end recalls the one warm window on TR-X06.
+  serviceLamp.emissive.setHex(0xffb35c);
   const statusLamp = box(placements[2].group, 0.08, 0.28, 1.15, -4.53, 4.4, 1.8, serviceLamp);
   // Matching keys on the Q3 tool and the receiving socket indicate axial
   // alignment. The inset panel remains dark until the cable is continuous.
@@ -4550,7 +4552,7 @@ function createInstallation(
       ? 0.9 * phase(t, connectionAt + 8, connectionAt + 9)
       : 0;
     serviceLamp.emissiveIntensity = checks.power
-      ? 0.9 * phase(t, connectionAt + 9.2, connectionAt + 11)
+      ? 1.35 * phase(t, connectionAt + 9.2, connectionAt + 11)
       : 0;
     crewAt =
       ready && model.state.eventAt !== null
@@ -4612,13 +4614,13 @@ function createInstallation(
           ? "환기 시험 통과 · 물 회수 설비 시험 가동"
           : tenths < 3
             ? "물 회수 시작 · 저수조로 유입 중"
-            : `저수량 ${(tenths / 10).toFixed(1)} t · ${model.state.stableFor > 0 ? "축전지 충전율과 온도 확인 중" : "물 회수 설비 시험 중"}`;
+            : `저수량 ${(tenths / 10).toFixed(1)} t · ${model.state.stableFor > 0 ? "축전지 충전율·가열 구역 온도 확인 중" : "물 회수 설비 시험 중"}`;
       if (plan && model.state.time < COMMISSIONING_START + 6) {
         const reason = plan.water === "repeat" ? "수화 신호 편차"
           : plan.water === "unknown" ? "비교 자료 부족" : "물 회수 설비 시험";
         caption = `${reason} · 펌프 유량 ${plan.flow}% 설정`;
       } else if (plan && model.state.stableFor > 0) {
-        caption = `저수량 ${(tenths/10).toFixed(1)} t · 전력·온도 안정 확인 ${Math.min(plan.stableSeconds,Math.floor(model.state.stableFor + 1e-7))}/${plan.stableSeconds}초`;
+        caption = `저수량 ${(tenths/10).toFixed(1)} t · 축전지 충전율·가열 구역 온도 확인 중 ${Math.min(plan.stableSeconds,Math.floor(model.state.stableFor + 1e-7))}/${plan.stableSeconds}초`;
       }
     } else if (!crewLanded) {
       stage = "crew-landing";
@@ -37938,7 +37940,7 @@ var words = [
   "SUPPLY / SERVICE",
   "OPTICAL / KEEP CLEAR",
   "RCS / KEEP CLEAR",
-  "LOX / FEED",
+  "CARGO / SERVICE",
   "ACCESS / 01",
   "W-L/U",
   "W-L/L",
@@ -38282,7 +38284,7 @@ function markFleet(root, tier2, index) {
   const w = index === 0 ? 16.2 : 18.3;
   const h = index === 0 ? 4.4 : 4.9;
   b.project(id, skin, [14, 0, 156], forward, port, w, h, true);
-  b.project("HABITAT / SERVICE", skin, [19, 0, 156], forward, port, 12, 1.55, true);
+  b.project(index ? "HABITAT / SERVICE" : "CARGO / SERVICE", skin, [19, 0, 156], forward, port, 12, 1.55, true);
   b.project(index ? "F2406" : "F3108", skin, [-45, 0, -451], across, forward, 7.6, 2.45, true);
   for (const side of [-1, 1]) {
     const along = [0, 0, -side];
@@ -42183,13 +42185,22 @@ function createSurface(scene2, tier2, bakedLight = null) {
     surfaceStart: { value: SURFACE_AT },
     solar: { value: new Vector3(...TERRAIN_SUN).normalize() },
   };
+  // Draw the sky at far depth. Reconstruct each camera ray in world axes
+  // instead of clipping a large tessellated dome against the viewport.
   const sky = new Mesh(
-    new SphereGeometry(39e3, 32, 20),
+    new PlaneGeometry(2, 2),
     new ShaderMaterial({
       uniforms: skyUniforms,
-      side: BackSide,
       depthWrite: false,
-      vertexShader: `varying vec3 skyDirection;void main(){skyDirection=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      depthTest: true,
+      vertexShader: `
+      varying vec3 skyDirection;
+      void main(){
+        vec2 focal=vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
+        vec2 ray=(position.xy+projectionMatrix[2].xy)/focal;
+        skyDirection=vec3(ray,-1.)*mat3(viewMatrix);
+        gl_Position=vec4(position.xy,1.,1.);
+      }`,
       fragmentShader: `
       uniform float elapsed;uniform float surfaceStart;varying vec3 skyDirection;
       uniform vec3 solar;
@@ -42233,6 +42244,7 @@ function createSurface(scene2, tier2, bakedLight = null) {
       }`,
     }),
   );
+  sky.frustumCulled = false;
   sky.position.set(850, -760, 1800);
   group.add(sky);
   return {
@@ -45491,78 +45503,90 @@ function createFleet(tier, count = 5, readableAccess = false) {
       meshParts.push(flat);
       return { centre, n };
     };
-    // Clear the same opening in the structural skin and shield tiles.
-    const bay = {
-      section: 2,
-      u0: 0.67,
-      u1: 0.96,
-      v0: 4.37,
-      v1: 4.63,
-      depth: 31,
-    };
-    const bayProfile = profile[bay.section];
-    const bayLength = profile[bay.section + 1][0] - bayProfile[0];
-    const bayStart = bayProfile[0] + bayLength * bay.u0;
-    const bayEnd = bayProfile[0] + bayLength * bay.u1;
     const quad = (a, b, u0, u1, v0, v1) => [
       facet(a, b, u0, v0),
       facet(a, b, u1, v0),
       facet(a, b, u1, v1),
       facet(a, b, u0, v1),
     ];
-    const plateAroundBay = (a, b, u0, u1, v0, v1, colour, thickness) => {
-      for (const [ua, ub, va, vb] of [
-        [u0, bay.u0, v0, v1],
-        [bay.u1, u1, v0, v1],
-        [bay.u0, bay.u1, v0, bay.v0],
-        [bay.u0, bay.u1, bay.v1, v1],
-      ])
-        plate(quad(a, b, ua, ub, va, vb), colour, thickness);
-    };
-    const buildMaintenanceBay = (a, b) => {
-      const slope = (a[2] - b[2]) / (b[0] - a[0]);
-      const outward = new Vector3(0, -1, slope).normalize();
-      const contour = (uInset, vInset, depth) =>
-        quad(a, b, bay.u0 + uInset, bay.u1 - uInset, bay.v0 + vInset, bay.v1 - vInset).map((p) =>
-          p.addScaledVector(outward, -depth),
-        );
-      const lip = contour(0, 0, -2.4);
-      const throat = contour(0.013, 0.018, 5.5);
-      const back = contour(0.024, 0.033, bay.depth);
-      const centre = back.reduce((sum, p) => sum.add(p), new Vector3()).multiplyScalar(0.25);
-      const join = (outer, inner, color, material, outerLight, innerLight) => {
-        for (let i = 0; i < 4; i++) {
-          const next = (i + 1) % 4;
-          const facing = centre.clone().sub(outer[i]).add(centre).sub(outer[next]);
-          plate([outer[i], outer[next], inner[next], inner[i]], color, 0, facing, material, [
-            outerLight,
-            outerLight,
-            innerLight,
-            innerLight,
-          ]);
+    // TR-X01: the bay IS the lower shell. Cross sections meet the port
+    // and starboard chines exactly along the existing lower hull corners.
+    // Depth is measured inward from the keel. Nothing hangs below the skin.
+    const buildCargoKeel = () => {
+      const seamZ = -105;
+      const locks = [-300, 46];
+      const cuts = [
+        ...profile.map(p => p[0]),
+        // Keep triangles small at the aft lip as it crosses the frame edge.
+        -508, -494, -478, -476, -473, -454, -328, -160, 0, 188, 285, 304, 307, 309,
+        ...locks.flatMap(z => [-12, -10.9, -9, -7.7, 7.7, 9, 10.9, 12].map(dz => z + dz)),
+        ...[-.45, -.16, .16, .45].map(dz => seamZ + dz),
+      ].sort((a, b) => a - b);
+      const down = new Vector3(0, -1, 0);
+      const sectionRow = z => {
+        const {w, h} = section(z);
+        const end = MathUtils.clamp(Math.min(z + 478, 309 - z) / 5, 0, 1);
+        const corner = Math.max(0, -454 - z, z - 285);
+        // Continue the subdivisions across the closed bow without crossing
+        // the centreline as its half-beam contracts to 32.
+        const half = Math.min(82, .485 * w) - Math.min(19, .79 * corner, .30 * w);
+        const groove = Math.min(1, w / 140);
+        const offset = Math.abs(z - seamZ);
+        const split = 1 - MathUtils.smoothstep(offset, .16, .45);
+        const lockDistance = Math.min(...locks.map(at => Math.abs(at - z)));
+        const frame = 1 - MathUtils.smoothstep(lockDistance, 10.9, 12);
+        const pocket = 1 - MathUtils.smoothstep(lockDistance, 7.7, 9);
+        const shoe = 5.9 - 4.65 * frame;
+        const edge = half + 9 * groove;
+        const door = 1.1 * end + .9 * split;
+        // The narrow shoe is seated within the rail. Two small returns
+        // and a dark well describe each lock without separate bolt meshes.
+        const point = (x, depth) => new Vector3(x, -h + depth, z);
+        const at = (x, depth) => point(half + x * groove, end * depth);
+        return [
+          point(0, door), point(half - 1.8, door), point(half, door),
+          at(.58, 1.6), at(1.28, 5.9), at(1.98, 5.9),
+          at(2.31, shoe), at(3.05, shoe), at(3.40, shoe + 2.8 * pocket),
+          at(5.60, shoe + 2.8 * pocket), at(5.95, shoe), at(6.69, shoe),
+          at(7.02, 5.9), at(7.72, 5.9), at(8.42, .52), point(edge, 0),
+          point(.67 * w, 0),
+        ];
+      };
+      const ceramic = 0xe9eaeb, titanium = 0x939ea5, steelSeat = 0x74818a;
+      const rail = [0xbac2c5, 0x78838a, 0x414b52, 0x555e64, 0x515b64, 0x3d444d,
+        0x414951, 0x3d444d, 0x515b64, 0x555e64, 0x414b52, 0x74808a, 0xbfc6c9];
+      let a = sectionRow(cuts[0]);
+      for (let i = 1; i < cuts.length; i++) {
+        const b = sectionRow(cuts[i]);
+        const z = (cuts[i - 1] + cuts[i]) * .5;
+        const inBay = z > -478 && z < 309;
+        const d = Math.abs(z - seamZ);
+        const lock = locks.some(at => Math.abs(z - at) < 11.5);
+        const well = locks.some(at => Math.abs(z - at) < 8.5);
+        for (let j = 0; j < a.length - 1; j++) {
+          let colour = ceramic, finish = 0;
+          if (inBay && j < 2) {
+            colour = d < .16 ? 0x4b5359 : d < .45 ? titanium :
+              z < seamZ ? 0xdee2e4 : 0xe3e5e5;
+          } else if (inBay && j < 15) {
+            colour = rail[j - 2];
+            finish = j === 2 || j === 14 ? 2 : 3;
+            if (lock && j >= 5 && j <= 11) {
+              const inner = well && j >= 7 && j <= 9;
+              colour = inner ? 0x262f35 : j === 5 || j === 11 ? steelSeat : titanium;
+              finish = inner ? 3 : 2;
+            }
+          }
+          // Identical diagonal on the reflected face, with opposite winding.
+          const q = [a[j], a[j + 1], b[j + 1], b[j]];
+          plate(q, colour, 0, down, finish);
+          plate([q[0],q[3],q[2],q[1]].map(p => new Vector3(-p.x,p.y,p.z)),
+            colour, 0, down, finish);
         }
-      };
-      join(lip, throat, readableAccess ? 0x9ba4aa : 0x87929a, 2, 0.98, 0.8);
-      join(throat, back, 0x454e52, 3, 0.8, 0.54);
-      plate(back, 0x4d5657, 0, outward, 3, [0.54, 0.54, 0.54, 0.54]);
-
-      const orientation = new Quaternion().setFromAxisAngle(
-        new Vector3(1, 0, 0),
-        -Math.atan(slope),
-      );
-      const put = (material, x, y, z, w, h, d) => {
-        const p = new Vector3(x, y, z).applyQuaternion(orientation).add(centre);
-        add(material, p.x, p.y, p.z, w, h, d, orientation);
-      };
-      for (const x of [-21, 21]) {
-        put(0, x, -2.5, 0, 2.6, 5, 64);
-        for (const z of [-27, 0, 27]) put(0, x, -4, z, 6, 8, 3.6);
-        put(1, x * 0.74, -2.7, 18, 10, 5.4, 19);
-        put(bayLightMaterial, x, -5.2, -18, 2.5, 0.6, 8);
+        a = b;
       }
-      // The forward tread is coated. The opposite rung stays bare steel.
-      for (const z of [-27, 27]) put(readableAccess && z === 27 ? 2 : 0, 0, -1.2, z, 41, 2.4, 3.6);
     };
+    if (carrier) buildCargoKeel();
     for (let s = 0; s < profile.length - 1; s++) {
       const a = profile[s],
         b = profile[s + 1];
@@ -45593,20 +45617,15 @@ function createFleet(tier, count = 5, readableAccess = false) {
           }
           continue;
         }
-        // Keep the shield opening aligned with the recess in the structural skin.
+        // The carrier's two broad flanks run continuously up to the inset bay.
         const underside = face === 4;
-        const bayFace = carrier && underside && s === bay.section;
-        if (bayFace) {
-          plateAroundBay(a, b, 0, 1, face, face + 1, 0x313a3e, 0);
-          buildMaintenanceBay(a, b);
-          serviceBays++;
-        } else plate(quad(a, b, 0, 1, face, face + 1), 0x313a3e, 0);
-        // Carry both shoulder seams past the maintenance bay without a lateral step.
-        const cuts = carrier && underside
-          ? [0, 0.24, 0.32, 0.68, 0.76, 1]
-          : underside
-            ? [0, 0.24, 0.43, 0.57, 0.76, 1]
-            : [0, 0.5, 1];
+        if (carrier && underside) continue;
+        if (carrier && (face === 3 || face === 5)) {
+          plate(quad(a, b, 0, 1, face, face + 1), 0xe5e7e8, 0);
+          continue;
+        }
+        plate(quad(a, b, 0, 1, face, face + 1), 0x313a3e, 0);
+        const cuts = underside ? [0, 0.24, 0.43, 0.57, 0.76, 1] : [0, 0.5, 1];
         const longitudinal = s === 0 ? [0, 0.38, 1] : s === 1 ? [0, 0.28, 0.72, 1] : [0, 0.62, 1];
         for (let col = 0; col < longitudinal.length - 1; col++)
           for (let row = 0; row < cuts.length - 1; row++) {
@@ -45617,15 +45636,8 @@ function createFleet(tier, count = 5, readableAccess = false) {
             const v0 = face + cuts[row] + vGap,
               v1 = face + cuts[row + 1] - vGap;
             const central = underside && row === 2;
-            const servicePanel =
-              carrier && readableAccess && underside && s < 3 && (row === 1 || row === 3);
-            const shade =
-              (servicePanel ? 0.74 : 0.85) +
-              0.035 * Math.sin(s * 1.7 + col * 0.83 + Math.min(row, cuts.length - 2 - row) * 0.71);
-            if (bayFace && col === 1 && central) {
-              plateAroundBay(a, b, u0, u1, v0, v1, new Color().setScalar(shade), 2.4);
-              continue;
-            }
+            const shade = .85 +
+              .035 * Math.sin(s * 1.7 + col * .83 + Math.min(row, cuts.length - 2 - row) * .71);
             const corners = [
               facet(a, b, u0, v0),
               facet(a, b, u1, v0),
@@ -45730,100 +45742,97 @@ function createFleet(tier, count = 5, readableAccess = false) {
       mesh.material.side = DoubleSide;
       root.add(mesh);
     }
-    // A single low V cabin replaces the overlapping stepped deckhouse.
-    // Structural keel, docking recesses, tanks, radiator fins and service conduits.
-    // End all three keel rails before the docking collar and the carrier's maintenance bay.
-    const hatchZ = 105, seatRadius = 23;
-    const keelSpan = (start, end) => {
-      const station = (z) => {
-        const { w, h } = section(z);
-        return [z, w, h];
+    // Only the other wedge hulls carry an exposed service keel and docking seat.
+    if (!carrier) {
+      const hatchZ = 105, seatRadius = 23;
+      const keelSpan = (start, end) => {
+        const station = (z) => {
+          const { w, h } = section(z);
+          return [z, w, h];
+        };
+        return [station(start), ...profile.filter(([z]) => start < z && z < end), station(end)];
       };
-      return [station(start), ...profile.filter(([z]) => start < z && z < end), station(end)];
-    };
-    const beforeSeat = hatchZ - seatRadius - 1;
-    const keelSections = carrier
-      ? [keelSpan(profile[0][0], bayStart - 2), keelSpan(bayEnd + 2, beforeSeat)]
-      : [keelSpan(profile[0][0], beforeSeat)];
-    keelSections.push(keelSpan(hatchZ + seatRadius + 1, profile.at(-1)[0]));
-    const keel = (width, top, bottom, material, name, x = 0) => {
-      const positions = [],
-        indices = [];
-      for (const stations of keelSections) {
-        const first = positions.length / 3;
-        for (const [z, w, h] of stations) {
-          const half = Math.min(width * 0.5, w * 0.4);
-          positions.push(
-            x - half,
-            -h - top,
-            z,
-            x + half,
-            -h - top,
-            z,
-            x + half,
-            -h - bottom,
-            z,
-            x - half,
-            -h - bottom,
-            z,
+      const beforeSeat = hatchZ - seatRadius - 1;
+      const keelSections = [keelSpan(profile[0][0], beforeSeat)];
+      keelSections.push(keelSpan(hatchZ + seatRadius + 1, profile.at(-1)[0]));
+      const keel = (width, top, bottom, material, name, x = 0) => {
+        const positions = [],
+          indices = [];
+        for (const stations of keelSections) {
+          const first = positions.length / 3;
+          for (const [z, w, h] of stations) {
+            const half = Math.min(width * 0.5, w * 0.4);
+            positions.push(
+              x - half,
+              -h - top,
+              z,
+              x + half,
+              -h - top,
+              z,
+              x + half,
+              -h - bottom,
+              z,
+              x - half,
+              -h - bottom,
+              z,
+            );
+          }
+          for (let k = 0; k < stations.length - 1; k++)
+            for (let side = 0; side < 4; side++) {
+              const a = first + k * 4 + side,
+                b = first + k * 4 + ((side + 1) % 4),
+                c = b + 4,
+                d = a + 4;
+              indices.push(a, c, b, a, d, c);
+            }
+          const last = first + (stations.length - 1) * 4;
+          indices.push(
+            first,
+            first + 1,
+            first + 2,
+            first,
+            first + 2,
+            first + 3,
+            last,
+            last + 2,
+            last + 1,
+            last,
+            last + 3,
+            last + 2,
           );
         }
-        for (let k = 0; k < stations.length - 1; k++)
-          for (let side = 0; side < 4; side++) {
-            const a = first + k * 4 + side,
-              b = first + k * 4 + ((side + 1) % 4),
-              c = b + 4,
-              d = a + 4;
-            indices.push(a, c, b, a, d, c);
-          }
-        const last = first + (stations.length - 1) * 4;
-        indices.push(
-          first,
-          first + 1,
-          first + 2,
-          first,
-          first + 2,
-          first + 3,
-          last,
-          last + 2,
-          last + 1,
-          last,
-          last + 3,
-          last + 2,
+        const g = new BufferGeometry();
+        g.setAttribute("position", new Float32BufferAttribute(positions, 3));
+        g.setIndex(indices);
+        const flat = g.toNonIndexed();
+        g.dispose();
+        flat.computeVertexNormals();
+        const uv = [];
+        const pos = flat.attributes.position;
+        for (let i = 0; i < pos.count; i++)
+          uv.push(pos.getZ(i) / 90, (pos.getX(i) + pos.getY(i)) / 70);
+        flat.setAttribute("uv", new Float32BufferAttribute(uv, 2));
+        const mesh = new Mesh(flat, material);
+        mesh.name = name;
+        mesh.castShadow = mesh.receiveShadow = true;
+        root.add(mesh);
+      };
+      keel(22, 0.8, 2.5, dark, "continuous-keel-recess");
+      keel(6, 2.5, 3.4, steel, "continuous-keel-spine");
+      for (const side of [-1, 1]) keel(1.8, 1, 3.9, steel, "keel-edge-rail", side * 10.5);
+      for (const z of [-390, -290, -190, -90, 10, 210, 310, 410]) {
+        const h = section(z).h;
+        const k = profile.findIndex(
+          (v, i) => i < profile.length - 1 && z >= v[0] && z < profile[i + 1][0],
         );
+        const a = profile[k],
+          b = profile[k + 1],
+          q = new Quaternion().setFromAxisAngle(
+            new Vector3(1, 0, 0),
+            Math.atan2(b[2] - a[2], b[0] - a[0]),
+          );
+        add(0, 0, -h - 2.9, z, 19, 1.2, 2.3, q);
       }
-      const g = new BufferGeometry();
-      g.setAttribute("position", new Float32BufferAttribute(positions, 3));
-      g.setIndex(indices);
-      const flat = g.toNonIndexed();
-      g.dispose();
-      flat.computeVertexNormals();
-      const uv = [];
-      const pos = flat.attributes.position;
-      for (let i = 0; i < pos.count; i++)
-        uv.push(pos.getZ(i) / 90, (pos.getX(i) + pos.getY(i)) / 70);
-      flat.setAttribute("uv", new Float32BufferAttribute(uv, 2));
-      const mesh = new Mesh(flat, material);
-      mesh.name = name;
-      mesh.castShadow = mesh.receiveShadow = true;
-      root.add(mesh);
-    };
-    keel(22, 0.8, 2.5, dark, "continuous-keel-recess");
-    keel(6, 2.5, 3.4, steel, "continuous-keel-spine");
-    for (const side of [-1, 1]) keel(1.8, 1, 3.9, steel, "keel-edge-rail", side * 10.5);
-    for (const z of [-390, -290, -190, -90, 10, 210, 310, 410]) {
-      if (carrier && z > bayStart && z < bayEnd) continue;
-      const h = section(z).h;
-      const k = profile.findIndex(
-        (v, i) => i < profile.length - 1 && z >= v[0] && z < profile[i + 1][0],
-      );
-      const a = profile[k],
-        b = profile[k + 1],
-        q = new Quaternion().setFromAxisAngle(
-          new Vector3(1, 0, 0),
-          Math.atan2(b[2] - a[2], b[0] - a[0]),
-        );
-      add(0, 0, -h - 2.9, z, 19, 1.2, 2.3, q);
     }
     const nose = profile.at(-1)[0];
     add(1, 0, 4, nose, Math.min(48, profile.at(-1)[1] * 1.4), 14, 4);
@@ -45947,220 +45956,9 @@ function createFleet(tier, count = 5, readableAccess = false) {
       for (const side of [-1, 1]) supportBox(side * 74, -366, 44, 12, 74);
     }
     if (carrier) {
-      const length = 334,
-        z = -117,
-        y = -section(z).h - 34;
-      // The cargo skid has a two-leaf access hatch between its lifting frames.
-      // Build the reveal into the shell so the underside stays legible at grazing angles.
-      const positions = [],
-        colors = [],
-        uvs = [];
-      const paint = 0xf2eee5,
-        guard = 0xb1b9b7,
-        recess = 0x455259;
-      const face = (points, hex) => {
-        const tint = new Color(hex);
-        const normal = new Vector3()
-          .subVectors(points[1], points[0])
-          .cross(new Vector3().subVectors(points[2], points[0]));
-        const x = Math.abs(normal.x),
-          ny = Math.abs(normal.y),
-          nz = Math.abs(normal.z);
-        for (let k = 1; k + 1 < points.length; k++) {
-          for (const p of [points[0], points[k], points[k + 1]]) {
-            positions.push(p.x, p.y, p.z);
-            colors.push(tint.r, tint.g, tint.b);
-            uvs.push((x > ny && x > nz ? p.z : p.x) / 80, (ny >= x && ny >= nz ? p.z : p.y) / 80);
-          }
-        }
-      };
-      const outline = (left, right, low, high, cut) => [
-        [left + cut, low],
-        [right - cut, low],
-        [right, low + cut],
-        [right, high - cut],
-        [right - cut, high],
-        [left + cut, high],
-        [left, high - cut],
-        [left, low + cut],
-      ];
-      const walls = (a, b, tint, omit = []) => {
-        for (let i = 0; i < a.length; i++) {
-          const next = (i + 1) % a.length;
-          if (!omit.includes(i)) face([a[i], a[next], b[next], b[i]], tint);
-        }
-      };
-      // A captive fastener sits inside its countersink. Triangulate the host
-      // face with the holes removed so even a low, grazing view sees one surface.
-      const fastenedFace = (panel, finish, centres, forward = false) => {
-        const plane = forward ? panel[0].z : panel[0].y;
-        const project = (p) => new Vector2(p.x, forward ? p.y : p.z);
-        const point = (u, v, depth) =>
-          forward ? new Vector3(u, v, plane - depth) : new Vector3(u, plane + depth, v);
-        const holes = centres.map(([u, v]) => {
-          const ring = (radius, depth, sides) =>
-            Array.from({ length: sides }, (_, i) => {
-              const angle = (2 * Math.PI * i) / sides;
-              return point(u + radius * Math.cos(angle), v + radius * Math.sin(angle), depth);
-            });
-          const bore = ring(2.15, 0, 12),
-            head = ring(1.65, 0.46, 12);
-          const key = ring(0.74, 0.46, 6),
-            floor = ring(0.64, 1.05, 6);
-          walls(bore, head, 0x869294);
-          for (let i = 0; i < key.length; i++) {
-            const j = (i + 1) % key.length;
-            face([head[2 * i], head[2 * i + 1], head[2 * j], key[j], key[i]], 0xbac1bc);
-          }
-          walls(key, floor, 0x788486);
-          face(floor, 0x737e80);
-          return bore;
-        });
-        const vertices = panel.concat(...holes);
-        for (const triangle of ShapeUtils.triangulateShape(
-          panel.map(project),
-          holes.map((h) => h.map(project)),
-        ))
-          face(
-            triangle.map((i) => vertices[i]),
-            finish,
-          );
-      };
-      const sectionAt = (halfWidth, halfHeight, cut, station) =>
-        outline(-halfWidth, halfWidth, -halfHeight, halfHeight, cut).map(
-          ([px, py]) => new Vector3(px, py, station),
-        );
-      const aft = sectionAt(68, 22, 10, -length / 2);
-      const aftShoulder = sectionAt(74, 28, 14, -148);
-      const foreShoulder = sectionAt(74, 28, 14, 146);
-      const fore = sectionAt(66, 22, 10, length / 2);
-      walls(aft, aftShoulder, guard);
-      walls(aftShoulder, foreShoulder, paint, [0, 2, 6]);
-      walls(foreShoulder, fore, guard);
-      face([...aft].reverse(), guard);
-      // Center the coupling and its fasteners on the same axis as the ventral doors.
-      const socket = sectionAt(45, 14, 7, length / 2);
-      const socketBack = sectionAt(39, 9, 5, length / 2 - 5);
-      walls(fore, socket, paint);
-      walls(socket, socketBack, recess);
-      fastenedFace(
-        socketBack,
-        guard,
-        [
-          [-29, 0],
-          [29, 0],
-        ],
-        true,
-      );
-      // The sill pockets end before the lifting frames on both sides.
-      for (const side of [-1, 1]) {
-        const sidePanel = (px, outlineYZ) => outlineYZ.map(([py, pz]) => new Vector3(side * px, py, pz));
-        const lower = side > 0 ? 2 : 7;
-        const upper = side > 0 ? 3 : 6;
-        const sill = [aftShoulder[lower], aftShoulder[upper], foreShoulder[upper], foreShoulder[lower]];
-        const pocket = sidePanel(74, [
-          [-10, -83],
-          [10, -95],
-          [10, 88],
-          [-10, 67],
-        ]);
-        const pocketBack = sidePanel(68, [
-          [-6, -79],
-          [6, -85],
-          [6, 77],
-          [-6, 64],
-        ]);
-        if (side < 0) {
-          sill.reverse();
-          pocket.reverse();
-          pocketBack.reverse();
-        }
-        walls(sill, pocket, paint);
-        walls(pocket, pocketBack, recess);
-        face(pocketBack, guard);
-      }
-
-      const belly = (px, pz, py) => new Vector3(px, py, pz);
-      const bellyRing = (left, right, low, high, cut, depth) =>
-        outline(left, right, low, high, cut).map(([px, pz]) => belly(px, pz, depth));
-      const skin = bellyRing(-60, 60, -148, 146, 10, -28);
-      const rim = bellyRing(-45.5, 45.5, -92, 125, 11, -28);
-      const seal = bellyRing(-42.5, 42.5, -89, 122, 10, -22.5);
-      const cover = bellyRing(-39.5, 39.5, -86, 119, 10, -24);
-      for (const [corner, px, pz] of [
-        [0, -60, -148],
-        [2, 60, -148],
-        [4, 60, 146],
-        [6, -60, 146],
-      ])
-        face([skin[(corner + 7) % 8], belly(px, pz, -28), skin[corner]], paint);
-      walls(skin, rim, paint);
-      const sealFinish = 0x899495;
-      walls(rim, seal, sealFinish);
-      walls(seal, cover, guard);
-      // Fold both leaves into a straight recessed joint halfway along the opening.
-      const joint = (119 - 86) / 2;
-      const leafRows = (px) => {
-        const corner = Math.max(0, Math.abs(px) - 29.5);
-        return [
-          [-86 + corner, -24],
-          [joint - 0.9, -24],
-          [joint - 0.35, -22.5],
-          [joint + 0.35, -22.5],
-          [joint + 0.9, -24],
-          [119 - corner, -24],
-        ].map(([pz, py]) => belly(px, pz, py));
-      };
-      const columns = [-39.5, -29.5, 29.5, 39.5];
-      const finishes = [0xd0d6d3, guard, sealFinish, guard, 0xe7e6dc];
-      for (let i = 1; i < columns.length; i++) {
-        const left = leafRows(columns[i - 1]),
-          right = leafRows(columns[i]);
-        for (let j = 0; j < finishes.length; j++) {
-          const strip = [left[j], right[j], right[j + 1], left[j + 1]];
-          if ((i === 1 || i === columns.length - 1) && (j === 0 || j === 4))
-            fastenedFace(strip, finishes[j], [[i === 1 ? -34.5 : 34.5, j === 0 ? -39 : 72]]);
-          else face(strip, finishes[j]);
-        }
-      }
-      face(leafRows(columns[0]).slice(1, 5), recess);
-      face(
-        leafRows(columns.at(-1))
-          .slice(1, 5)
-          .reverse(),
-        recess,
-      );
-      // A pair of lifting dogs holds each leaf across the seal.
-      for (const station of [joint - 73.5, joint + 73.5])
-        for (const side of [-1, 1]) {
-          const x = side * 44;
-          const foot = bellyRing(x - 14, x + 14, station - 7, station + 7, 3, -23.5);
-          const crown = bellyRing(x - 11, x + 11, station - 4, station + 4, 2, -30.5);
-          walls(foot, crown, guard);
-          face([...foot].reverse(), recess);
-          fastenedFace(crown, 0x959f9e, [
-            [x - 6, station],
-            [x + 6, station],
-          ]);
-        }
-      const container = new BufferGeometry();
-      container.setAttribute("position", new Float32BufferAttribute(positions, 3));
-      container.setAttribute("color", new Float32BufferAttribute(colors, 3));
-      container.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
-      container.computeVertexNormals();
-      part("heavy-ventral-cargo-container", container, armour, 0, y, z);
-      for (const side of [-1, 1]) {
-        add(0, side * 79, y + 16, z, 10, 13, length + 26);
-        add(1, side * 75, y - 22, z, 7, 8, length + 9);
-        for (const dz of [-120, 120]) {
-          const hull = -section(z + dz).h;
-          add(0, side * 79, (hull + y + 16) / 2, z + dz, 12, hull - y - 12, 17);
-          add(0, side * 76, y - 3, z + dz, 15, 47, 13);
-          add(7, side * 70, y - 27, z + dz, 20, 7, 13);
-        }
-      }
-      add(1, 0, y, z - length / 2 - 2, 102, 26, 4);
-      missionPayloads.push({ role: payloadRole, position: [0, y, z], size: [148, 56, length] });
+      // The original payload envelope now fits between the internal frames.
+      // Only its two closed leaves and shallow edge tracks are visible.
+      missionPayloads.push({ role: payloadRole, position: [0, 0, -117], size: [148, 56, 334] });
     } else if (index === 2) {
       for (const side of [-1, 1]) {
         for (const station of [-380, -234, -88, 58]) {
@@ -46508,136 +46306,136 @@ function createFleet(tier, count = 5, readableAccess = false) {
         for (const dz of [-20, 20])
           add(2, x, h + 2 - dz * Math.sin(-slope), z + dz, Math.max(8, w * 0.14), 1.2, 2, q);
       }
-    // Keep each 49-unit cover on one facet, clear of the cargo skid's outer brackets.
-    for (const side of [-1, 1])
-      for (let j = 0; j < 4; j++) {
-        const z = profile[2][0] - 26 + (j - 2) * 66,
-          x = side * (carrier ? 111 : Math.min(70, section(z).w * 0.5)),
-          h = section(z).h;
-        const slope = (section(z + 1).h - section(z - 1).h) / 2;
-        const q = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.atan(slope));
-        add(1, x, -h - 1.3, z, 47, 3.8, 49, q);
-        add(2, x, -h - 3.1, z, 41, 1.4, 43, q);
-        for (const dx of [-17, 17])
-          for (const dz of [-17, 17]) {
-            const p = new Vector3(dx, -4.0, dz).applyQuaternion(q);
-            add(0, x + p.x, -h + p.y, z + p.z, 1.9, 0.7, 1.9, q);
-          }
-        // Paired hinge and latch remain flush against the sloping hull.
-        for (const dz of [-13, 13]) {
-          const p = new Vector3(side * 21, -3.3, dz).applyQuaternion(q);
-          add(0, x + p.x, -h + p.y, z + p.z, 2.2, 1.0, 5, q);
-        }
-      }
-    const hatchY = -section(hatchZ).h;
-    const slope = (section(hatchZ + 1).h - section(hatchZ - 1).h) / 2;
-    const hatchFrame = new Group();
-    hatchFrame.name = "integrated-docking-seat";
-    hatchFrame.position.set(0, hatchY, hatchZ);
-    hatchFrame.rotation.x = Math.atan(slope);
-    const seat = new Mesh(new CylinderGeometry(seatRadius, seatRadius, 2.2, tier === "low" ? 24 : 40), steel);
-    seat.position.y = -1.5;
-    hatchFrame.add(seat);
-    const hatch = new Mesh(new CylinderGeometry(17, 17, 2.5, tier === "low" ? 24 : 40), dark);
-    hatch.position.y = -3;
-    hatchFrame.add(hatch);
-    // A satin finish broadens the reflection around the dark pressure seal.
-    const collarFinish =
-      carrier && readableAccess
-        ? Object.assign(steel.clone(), { roughness: 0.45, metalness: 0.62 })
-        : steel;
-    const collar = new Mesh(
-      new TorusGeometry(19.2, 1.3, 6, tier === "low" ? 24 : 40),
-      collarFinish,
-    );
-    collar.rotation.x = Math.PI / 2;
-    collar.position.y = -3.5;
-    hatchFrame.add(collar);
-    const locks = new InstancedMesh(unitBox, steel, 8);
-    const lock = new Object3D();
-    for (let j = 0; j < 8; j++) {
-      const a = (j * Math.PI) / 4;
-      lock.scale.set(3, 1.4, 2);
-      lock.position.set(Math.cos(a) * 20.3, -3, Math.sin(a) * 20.3);
-      lock.rotation.y = -a;
-      lock.updateMatrix();
-      locks.setMatrixAt(j, lock.matrix);
-    }
-    locks.computeBoundingSphere();
-    hatchFrame.add(locks);
-    // A closed pressure door sits behind the docking seal; no empty black aperture.
-    const door = new Mesh(new CylinderGeometry(15.6, 15.6, 0.9, tier === "low" ? 24 : 40), ivory);
-    door.position.y = -4.4;
-    door.castShadow = door.receiveShadow = true;
-    door.name = "recessed-docking-pressure-door";
-    hatchFrame.add(door);
-    const doorMetal = [new BoxGeometry(19, 1.1, 2.2).translate(0, -5.15, 0)];
-    for (const x of [-12, 12]) doorMetal.push(new BoxGeometry(2.4, 1.3, 6).translate(x, -4.95, 0));
-    hatchFrame.add(mergedShipDetail(doorMetal, steel, "docking-door-locks", 4));
-    root.add(hatchFrame);
-    if (index === 1) {
-      // Match the station to the taper of the starboard side rather than seating a flat
-      // cylinder against a vertical plane. The common ventral service hatch stays accessible.
-      const crewDock = hatchFrame.clone();
-      crewDock.name = "H-01-crew-transfer-port";
-      // Pair the mothership port with the transfer ferry's pressure hatch.
-      fitCargoStencil(crewDock, "H-01", [[0, -4.95, 6.8, -2, 4.8]]);
-      const station = -22,
-        width = section(station).w;
-      const taper = (section(station + 1).w - section(station - 1).w) / 2;
-      const normal = new Vector3(1, 0, -taper).normalize();
-      crewDock.quaternion.setFromUnitVectors(new Vector3(0, -1, 0), normal);
-      crewDock.position.set(width - 1, 0, station);
-      crewDock.scale.setScalar(1.22);
-      // M4 water wall (2026-12-09): the crew decks between the radiator roots and
-      // the ACCESS marking sit behind a quilted water jacket on both side walls,
-      // standing proud of the hull plates (which sit 1.2 units out).
-      {
-        const zs = [-205, -189.5, -174, -158.5, -143, -127.5, -112];
-        const rows = 3,
-          per = tier === "low" ? 3 : 5,
-          pos = [],
-          uvs = [],
-          index = [];
-        for (const side of [-1, 1])
-          for (let c = 0; c < zs.length - 1; c++)
-            for (let r = 0; r < rows; r++) {
-              const base = pos.length / 3;
-              for (let j = 0; j <= per; j++)
-                for (let i = 0; i <= per; i++) {
-                  const u = i / per,
-                    t = j / per;
-                  const z = MathUtils.lerp(zs[c] + 0.6, zs[c + 1] - 0.6, u);
-                  const v = 0.05 + (0.9 * (r + MathUtils.lerp(0.04, 0.96, t))) / rows;
-                  const { w, h } = section(z),
-                    dw = section(z + 0.5).w - section(z - 0.5).w;
-                  const n = new Vector3(side, 0, -dw).normalize();
-                  const lift = 1.35 + 1.0 * Math.sin(Math.PI * u) * Math.sin(Math.PI * t);
-                  const px = side * w + n.x * lift,
-                    py = MathUtils.lerp(0.42 * h, -0.45 * h, v),
-                    pz = z + n.z * lift;
-                  pos.push(px, py, pz);
-                  uvs.push(pz / 40, py / 40);
-                }
-              for (let j = 0; j < per; j++)
-                for (let i = 0; i < per; i++) {
-                  const a = base + j * (per + 1) + i,
-                    b = a + per + 1;
-                  if (side > 0) index.push(a, a + 1, b, a + 1, b + 1, b);
-                  else index.push(a, b, a + 1, a + 1, b, b + 1);
-                }
+    if (!carrier) {
+      const hatchZ = 105, seatRadius = 23;
+      // Keep each inspection cover on a single facet.
+      for (const side of [-1, 1])
+        for (let j = 0; j < 4; j++) {
+          const z = profile[2][0] - 26 + (j - 2) * 66,
+            x = side * Math.min(70, section(z).w * 0.5),
+            h = section(z).h;
+          const slope = (section(z + 1).h - section(z - 1).h) / 2;
+          const q = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.atan(slope));
+          add(1, x, -h - 1.3, z, 47, 3.8, 49, q);
+          add(2, x, -h - 3.1, z, 41, 1.4, 43, q);
+          for (const dx of [-17, 17])
+            for (const dz of [-17, 17]) {
+              const p = new Vector3(dx, -4.0, dz).applyQuaternion(q);
+              add(0, x + p.x, -h + p.y, z + p.z, 1.9, 0.7, 1.9, q);
             }
-        const g = new BufferGeometry();
-        g.setAttribute("position", new Float32BufferAttribute(pos, 3));
-        g.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
-        g.setIndex(index);
-        g.computeVertexNormals();
-        const jacket = new Mesh(g, ivory);
-        jacket.name = "crew-deck-water-wall";
-        jacket.castShadow = jacket.receiveShadow = true;
-        root.add(jacket);
+          // Paired hinge and latch remain flush against the sloping hull.
+          for (const dz of [-13, 13]) {
+            const p = new Vector3(side * 21, -3.3, dz).applyQuaternion(q);
+            add(0, x + p.x, -h + p.y, z + p.z, 2.2, 1.0, 5, q);
+          }
+        }
+      const hatchY = -section(hatchZ).h;
+      const slope = (section(hatchZ + 1).h - section(hatchZ - 1).h) / 2;
+      const hatchFrame = new Group();
+      hatchFrame.name = "integrated-docking-seat";
+      hatchFrame.position.set(0, hatchY, hatchZ);
+      hatchFrame.rotation.x = Math.atan(slope);
+      const seat = new Mesh(new CylinderGeometry(seatRadius, seatRadius, 2.2, tier === "low" ? 24 : 40), steel);
+      seat.position.y = -1.5;
+      hatchFrame.add(seat);
+      const hatch = new Mesh(new CylinderGeometry(17, 17, 2.5, tier === "low" ? 24 : 40), dark);
+      hatch.position.y = -3;
+      hatchFrame.add(hatch);
+      // A satin finish broadens the reflection around the dark pressure seal.
+      const collarFinish = steel;
+      const collar = new Mesh(
+        new TorusGeometry(19.2, 1.3, 6, tier === "low" ? 24 : 40),
+        collarFinish,
+      );
+      collar.rotation.x = Math.PI / 2;
+      collar.position.y = -3.5;
+      hatchFrame.add(collar);
+      const locks = new InstancedMesh(unitBox, steel, 8);
+      const lock = new Object3D();
+      for (let j = 0; j < 8; j++) {
+        const a = (j * Math.PI) / 4;
+        lock.scale.set(3, 1.4, 2);
+        lock.position.set(Math.cos(a) * 20.3, -3, Math.sin(a) * 20.3);
+        lock.rotation.y = -a;
+        lock.updateMatrix();
+        locks.setMatrixAt(j, lock.matrix);
       }
-      root.add(crewDock);
+      locks.computeBoundingSphere();
+      hatchFrame.add(locks);
+      // A closed pressure door sits behind the docking seal; no empty black aperture.
+      const door = new Mesh(new CylinderGeometry(15.6, 15.6, 0.9, tier === "low" ? 24 : 40), ivory);
+      door.position.y = -4.4;
+      door.castShadow = door.receiveShadow = true;
+      door.name = "recessed-docking-pressure-door";
+      hatchFrame.add(door);
+      const doorMetal = [new BoxGeometry(19, 1.1, 2.2).translate(0, -5.15, 0)];
+      for (const x of [-12, 12]) doorMetal.push(new BoxGeometry(2.4, 1.3, 6).translate(x, -4.95, 0));
+      hatchFrame.add(mergedShipDetail(doorMetal, steel, "docking-door-locks", 4));
+      root.add(hatchFrame);
+      if (index === 1) {
+        // Match the station to the taper of the starboard side rather than seating a flat
+        // cylinder against a vertical plane. The common ventral service hatch stays accessible.
+        const crewDock = hatchFrame.clone();
+        crewDock.name = "H-01-crew-transfer-port";
+        // Pair the mothership port with the transfer ferry's pressure hatch.
+        fitCargoStencil(crewDock, "H-01", [[0, -4.95, 6.8, -2, 4.8]]);
+        const station = -22,
+          width = section(station).w;
+        const taper = (section(station + 1).w - section(station - 1).w) / 2;
+        const normal = new Vector3(1, 0, -taper).normalize();
+        crewDock.quaternion.setFromUnitVectors(new Vector3(0, -1, 0), normal);
+        crewDock.position.set(width - 1, 0, station);
+        crewDock.scale.setScalar(1.22);
+        // M4 water wall (2026-12-09): the crew decks between the radiator roots and
+        // the ACCESS marking sit behind a quilted water jacket on both side walls,
+        // standing proud of the hull plates (which sit 1.2 units out).
+        {
+          const zs = [-205, -189.5, -174, -158.5, -143, -127.5, -112];
+          const rows = 3,
+            per = tier === "low" ? 3 : 5,
+            pos = [],
+            uvs = [],
+            index = [];
+          for (const side of [-1, 1])
+            for (let c = 0; c < zs.length - 1; c++)
+              for (let r = 0; r < rows; r++) {
+                const base = pos.length / 3;
+                for (let j = 0; j <= per; j++)
+                  for (let i = 0; i <= per; i++) {
+                    const u = i / per,
+                      t = j / per;
+                    const z = MathUtils.lerp(zs[c] + 0.6, zs[c + 1] - 0.6, u);
+                    const v = 0.05 + (0.9 * (r + MathUtils.lerp(0.04, 0.96, t))) / rows;
+                    const { w, h } = section(z),
+                      dw = section(z + 0.5).w - section(z - 0.5).w;
+                    const n = new Vector3(side, 0, -dw).normalize();
+                    const lift = 1.35 + 1.0 * Math.sin(Math.PI * u) * Math.sin(Math.PI * t);
+                    const px = side * w + n.x * lift,
+                      py = MathUtils.lerp(0.42 * h, -0.45 * h, v),
+                      pz = z + n.z * lift;
+                    pos.push(px, py, pz);
+                    uvs.push(pz / 40, py / 40);
+                  }
+                for (let j = 0; j < per; j++)
+                  for (let i = 0; i < per; i++) {
+                    const a = base + j * (per + 1) + i,
+                      b = a + per + 1;
+                    if (side > 0) index.push(a, a + 1, b, a + 1, b + 1, b);
+                    else index.push(a, b, a + 1, a + 1, b, b + 1);
+                  }
+              }
+          const g = new BufferGeometry();
+          g.setAttribute("position", new Float32BufferAttribute(pos, 3));
+          g.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
+          g.setIndex(index);
+          g.computeVertexNormals();
+          const jacket = new Mesh(g, ivory);
+          jacket.name = "crew-deck-water-wall";
+          jacket.castShadow = jacket.receiveShadow = true;
+          root.add(jacket);
+        }
+        root.add(crewDock);
+      }
     }
     const deployables = [];
     const radiatorZ = index === 0 ? -287 : index === 1 ? -271 : -335,
@@ -46973,15 +46771,15 @@ function markArk(ship, tier) {
   const bow = [ship.getObjectByName("faceted-forward-pressure-section")];
   const jacket = [ship.getObjectByName("axial-propulsion-jacket")];
   const across = [1, 0, 0], aft = [0, 0, -1], up = [0, 1, 0];
-  // Keep the dorsal pair between the pressure-section shoulders at 415 and 452.
-  paint.project("TR-X06", bow, [0, 60, 438], across, aft, 9.2, 2.5, true);
-  paint.project("HABITAT / SERVICE", bow, [0, 60, 435.1], across, aft, 7.4, 0.98, true);
+  // Keep the dorsal pair between the pressure-section shoulders at 325 and 353.
+  paint.project("TR-X06", bow, [0, 60, 342], across, aft, 9.2, 2.5, true);
+  paint.project("HABITAT / SERVICE", bow, [0, 60, 339.1], across, aft, 7.4, 0.98, true);
   for (const side of [-1, 1]) {
     const right = [0, 0, -side], x = side * 60;
-    paint.project("TR-X06", bow, [x, 13, 433.5], right, up, 8.4, 2.25, true);
-    paint.project("TERRAFORMING_PROJECT", bow, [x, 10.3, 433.5], right, up, 7.4, 0.84, true);
-    paint.project("ACCESS / 01", bow, [x, 10, 401.5], right, up, 4.5, 0.78, true);
-    paint.project("RCS / KEEP CLEAR", bow, [x, -10, 471], right, up, 6.1, 0.75, true);
+    paint.project("TR-X06", bow, [x, 13, 341.5], right, up, 8.4, 2.25, true);
+    paint.project("TERRAFORMING_PROJECT", bow, [x, 10.3, 341.5], right, up, 7.4, 0.84, true);
+    paint.project("ACCESS / 01", bow, [x, 10, 316.5], right, up, 4.5, 0.78, true);
+    paint.project("RCS / KEEP CLEAR", bow, [x, -10, 389.5], right, up, 6.1, 0.75, true);
     // The small tail fins sit inside the jacket. Use its exposed panels between bands.
     paint.project(side < 0 ? "F2345" : "F1021", jacket, [x, 9.5, -435.5], right, up, 4.6, 1.55);
     paint.project("RCS / KEEP CLEAR", jacket, [x, -10, -400], right, up, 5.7, 0.72);
@@ -47146,41 +46944,41 @@ function createReferenceArk(tier, readableAccess = false) {
       partParent.add(m);
       return m;
     }
-    // A fixed open box truss passes through both rotating journals.
-    // The axial spine terminates at the mounting flange, clear of the nozzle bore.
-    block(1, 0, 0, 9, 18, 14, 952);
+    // Fixed axial spine. Only the reach ahead of the first journal changes.
+    // Terminate the last diagonal at the capsule bulkhead, clear of the tanks.
+    const bulkhead = 296, tip = 460;
+    const trussEnd = bulkhead + 2;
+    block(1, 0, 0, (trussEnd - 467) / 2, 18, 14, trussEnd + 467);
     for (const side of [-1, 1]) {
       for (const level of [-1, 1])
-        beam([side * 28, level * 25, -453], [side * 28, level * 25, 445], 5);
-      for (let z = -440, j = 0; z < 420; z += 72, j++) {
-        const rise = j % 2 === 0 ? 25 : -25;
-        beam([side * 28, rise, z], [side * 28, -rise, z + 72], 3.2);
+        beam([side * 28, level * 25, -453], [side * 28, level * 25, trussEnd], 5);
+      for (let bay = 0; bay < 10; bay++) {
+        const z = -440 + bay * 72, next = bay === 9 ? bulkhead : z + 72;
+        const rise = bay % 2 === 0 ? 25 : -25;
+        beam([side * 28, rise, z], [side * 28, -rise, next], 3.2);
         block(2, side * 28, 0, z, 4.2, 50, 4.2);
       }
+      block(2, side * 28, 0, bulkhead, 4.2, 50, 4.2);
     }
-    block(0, 0, 28, 12, 61, 5.5, 864);
+    block(0, 0, 28, (trussEnd - 420) / 2, 61, 5.5, trussEnd + 420);
+
+    // Rolled shoulder, gradual ogive and a recessed pressure door. Preserve
+    // the 65-unit beam radius while shortening the nose-to-ring distance 20%.
     const noseProfile = [
-      [0, 388],
-      [49, 388],
-      [65, 415],
-      [64, 452],
-      [44, 514],
-      [24, 553],
-      [0, 553],
+      [0, bulkhead], [46, bulkhead], [52, 298], [58, 303], [62.4, 311],
+      [64.5, 319], [65, 325], [65, 338], [63.5, 353], [60, 370],
+      [55, 388], [48, 407], [40, 425], [32, 440], [25, 452],
+      [21, 458], [19.5, tip], [15, tip], [15, tip - 3], [0, tip - 3],
     ];
-    const nose = new LatheGeometry(
-      noseProfile.map(([r, z]) => new Vector2(r, z)),
-      12,
-    );
+    const sectors = { high: 48, mid: 36, low: 24 }[tier];
+    const nose = new LatheGeometry(noseProfile.map(([r, z]) => new Vector2(r, z)), sectors);
     nose.rotateX(Math.PI / 2);
     mesh(nose, 0, 0, 0, 0).name = "faceted-forward-pressure-section";
-    const dockingSeal = mesh(new TorusGeometry(17, 2.1, 6, radial), 2, 0, 0, 553.6);
+    const dockingSeal = mesh(new TorusGeometry(16.6, 1.9, 8, sectors), 2, 0, 0, tip + .3);
     dockingSeal.name = "stationary-axial-docking-collar";
-    const hatch = new CylinderGeometry(14.7, 14.7, 1.8, radial);
+    const hatch = new CylinderGeometry(14.65, 14.65, 2.3, sectors);
     hatch.rotateX(Math.PI / 2);
-    mesh(hatch, 1, 0, 0, 553.4).name = "stationary-axial-pressure-hatch";
-    block(1, 0, 48, 437, 65, 7, 26);
-    block(4, 0, 49, 451, 43, 2, 1);
+    mesh(hatch, 1, 0, 0, tip - 2).name = "stationary-axial-pressure-hatch";
     blueprintPart = 1;
     const pressureDetails = [];
     // Three exposed pressure cylinders on each side leave free annular paths
@@ -47240,36 +47038,29 @@ function createReferenceArk(tier, readableAccess = false) {
         backs = [],
         hubs = [],
         spokes = [];
-      const pipe = (from, to, radius, bore) => {
-        const a = new Vector3(...from),
-          b = new Vector3(...to),
-          delta = b.clone().sub(a),
-          length = delta.length();
-        const section = [
-          [radius, 0],
-          [radius, length],
-          [bore, length],
-          [bore, 0],
-          [radius, 0],
-        ];
-        const tube = new LatheGeometry(
-          section.map((p) => new Vector2(...p)),
-          { high: 20, mid: 16, low: 10 }[tier],
-        );
-        tube.applyQuaternion(
-          new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), delta.normalize()),
-        );
-        tube.translate(...a.toArray());
-        spokes.push(tube);
-      };
+      // Each slender tube ends in two turned sockets. A single continuous
+      // profile prevents overlapping sleeves and keeps the circular cross section.
+      const spokeLength = rim(164) - 59;
+      const socketProfile = [
+        [9.3, 0], [9.3, 8.5], [8.8, 10], [5.4, 15], [4.7, 18],
+        [4.7, spokeLength - 18], [5.2, spokeLength - 15], [9.7, spokeLength - 8],
+        [10.4, spokeLength - 6], [10.4, spokeLength], [3.45, spokeLength],
+        [3.45, 0], [9.3, 0],
+      ];
+      const spoke = new LatheGeometry(socketProfile.map(([r, t]) => new Vector2(r, t)),
+        { high: 20, mid: 16, low: 10 }[tier]);
+      spoke.translate(0, 59, z);
       mesh(new TorusGeometry(rim(176), 10, 6, detail), 1, 0, 0, z);
       mesh(new TorusGeometry(rim(193), 3, 5, detail), 2, 0, 0, z);
       const segments = tier === "low" ? 16 : 24;
       const { arc, sideWidth, sideOffset } = ringCassettePlan(segments);
       const jointGap = 0.0038; // Radians. Both 0.24-unit bevels still clear at the inner edge.
-      // One matte datum cassette on each ring tracks the motion against the fixed hub.
-      const datumIndex = ringIndex === 0 ? 1 : segments / 2 - 1;
-      const datumPaint = new Color(ringIndex === 0 ? 0xa37249 : 0x597683);
+      // FRAME DRAG. With the two 80 s rotations, these two physical plates
+      // cross in projection near 57 s. The forward ring hides the aft mark.
+      // On the 16-sector shell the aft mark uses the narrower of the two plates.
+      const datumIndex = Math.round((ringIndex === 0 ? 5 : 1) * segments / 12);
+      const narrowDatum = segments === 16 && ringIndex === 1;
+      const datumPaint = new Color(ringIndex === 0 ? 0xba7944 : 0x536d7f);
       for (let j = 0; j < segments; j++) {
         const a = (j / segments) * Math.PI * 2,
           q = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), a);
@@ -47294,11 +47085,13 @@ function createReferenceArk(tier, readableAccess = false) {
           const shield = ringShieldGeometry(rim(inner), rim(outer), 35, angle, width, tier);
           // Index the cassette beside each access bay, never the open hatch.
           const offset = ringIndex === 0 ? 1 : segments / 4 - 1;
-          const paint = j % (segments / 4) === offset && angle > a;
+          const datum = j === datumIndex && !openBay && (angle > a) === narrowDatum;
+          if (datum) ring.userData.datum = { slot: j + 1, angle, width };
+          const paint = !datum && j % (segments / 4) === offset && angle > a;
           registerRingShield(shield, rim(inner), rim(outer), angle, width, paint);
           shield.translate(0, 0, z);
           // One restrained finish value per fabricated cassette, including its rim strips.
-          const finish = 0.5 + 0.18 * Math.sin(j * 2.399 + ringIndex * 1.73);
+          const finish = datum ? 0.76 : 0.5 + 0.18 * Math.sin(j * 2.399 + ringIndex * 1.73);
           shield.setAttribute(
             "shieldFinish",
             new Float32BufferAttribute(
@@ -47308,7 +47101,7 @@ function createReferenceArk(tier, readableAccess = false) {
           );
           const colors = new Float32Array(shield.attributes.position.count * 3).fill(1);
           const panelShade =
-            j === datumIndex && angle < a ? datumPaint : new Color(!openBay && angle > a ? 0xedefe8 : 0xfffdf5);
+            datum ? datumPaint : new Color(!openBay && angle > a ? 0xedefe8 : 0xfffdf5);
           for (let k = 0; k < colors.length; k += 3) panelShade.toArray(colors, k);
           shield.setAttribute("color", new Float32BufferAttribute(colors, 3));
           shields.push(shield);
@@ -47367,12 +47160,9 @@ function createReferenceArk(tier, readableAccess = false) {
       }
       for (let j = 0; j < 6; j++) {
         const a = (j * Math.PI) / 3;
-        const at = (r) => [r * Math.cos(a), r * Math.sin(a), z];
-        // Round tubular spokes and seated sleeves rotate with the ring. The
-        // sleeve touches both hub plates; the pipe stays inside their gap.
-        pipe(at(60), at(rim(170)), 4.8, 3.5);
-        for (const r of [63, rim(164)]) pipe(at(r - 6), at(r + 6), 9.2, 4.75);
+        spokes.push(spoke.clone().rotateZ(a - Math.PI / 2));
       }
+      spoke.dispose();
       const tubularSpokes = mergedShipDetail(spokes, mats[2], "tubular-ring-spokes", 0);
       tubularSpokes.userData.spokeCount = 6;
       tubularSpokes.userData.section = "circular-hollow";
@@ -47415,7 +47205,8 @@ function createReferenceArk(tier, readableAccess = false) {
     for (const z of HABITAT_RING_Z) {
       for (const dz of [-10.2, 10.2]) {
         // Stationary retaining lips retain radial clearance from the rotating 56-unit bore.
-        const lip = ringShieldGeometry(52, 55.5, 1.2, 0, Math.PI * 2, tier);
+        // Allow for both bevels and the polygonal rotor's minimum radius.
+        const lip = ringShieldGeometry(52, 55.15, 1.2, 0, Math.PI * 2, tier);
         lip.translate(0, 0, z + dz);
         seals.push(lip);
       }
@@ -47695,18 +47486,24 @@ function createReferenceArk(tier, readableAccess = false) {
       ship,
       tier,
       [
-        [471, 56],
+        [389.5, 53],
         [-400, 63.8],
       ],
       "habitat",
     );
     const deployables = [];
     blueprintPart = 4;
-    // The restrained cruciform equipment head is seated above the forward spar.
-    block(1, 0, 64, 300, 17, 70, 22);
-    block(0, 0, 102, 300, 78, 16, 19);
-    block(0, 0, 103, 300, 19, 20, 69);
-    block(3, 0, 112, 300, 20, 19, 22);
+    // Low four-way sensor head on the stationary forward deck. The foot
+    // straddles a frame node; the head stays between the rotor and capsule.
+    const mastZ = 223;
+    block(2, 0, 31.8, mastZ, 25, 3.5, 24);
+    block(1, 0, 58, mastZ, 13, 52, 15);
+    block(2, 0, 84, mastZ, 17, 6, 17);
+    block(3, 0, 91, mastZ, 16, 18, 16);
+    for (const side of [-1, 1]) {
+      block(0, side * 18, 89, mastZ, 22, 11.5, 14);
+      block(0, 0, 89, mastZ + side * 16, 14, 11.5, 18);
+    }
     const fineBox = new BoxGeometry(1, 1, 1);
     batches.forEach((arr, k) => {
       for (const owner of [ship, ...habitatRings])
@@ -47746,7 +47543,7 @@ function createReferenceArk(tier, readableAccess = false) {
       serviceBays,
       accessHatches,
       kind: "migration-ark",
-      design: "segmented-pressure-vessels / twin-habitat-rings / axial-keel",
+      design: "tapered pressure capsule / twin habitat rings / axial keel",
     };
     markArk(ship, tier);
     markRingModules(ship, tier);
@@ -51002,52 +50799,68 @@ function atmosphereTime(t) {
 }
 var arrivalShot = (t) =>
   t < ARRIVAL_FLEET_AT ? "surface-overhead" : t < ARRIVAL_GROUND_AT ? "surface-fleet" : "surface";
-// 2026-12-10: TR-X03..X05 fly a nearer, slower-closing line so they read at
-// planet 4 (they were 4.7-6.7 km out when the ground shot ended).
-var arrivalSpeedRatio = [1.08, 0.1, 0.9, 0.75, 0.8, 0.36];
-// The fourth column is the hull scale in migration.html. Apply the same
-// ground-shot reduction to all six hulls so their relative size is invariant.
-var arrivalFormation = [
-  [-390, 300, 850, 1.6],
-  [620, 640, 2700, 0.65],
-  [950, 166, 1507, 0.906],
-  [-1000, 48, 1597, 0.735],
-  [420, 355, 1945, 0.759],
-  [-330, 270, 2400, 2.8],
+// Flight coordinates relative to the observation post. The same lanes and
+// hull sizes are used on all displays, including during the shadow fit.
+// [cross-track, height above datum, range, hull scale, approach angle, roll-out end]
+const arrivalFormation = [
+  [-258, 484, 1870, 1.6,    6.8,  8.0],
+  [ 620, 640, 5940, 0.65,   0,    0  ],
+  [ 391, 574, 2910, 0.906,  8.8,  9.7],
+  [-410, 406, 3250, 0.735,  7.9, 11.4],
+  [  53, 421, 2960, 0.759,  7.3, 13.3],
+  [-330, 270, 5280, 2.8,    0,    0  ],
 ];
-var arrivalScale = 1.25 / arrivalFormation[0][3];
-var flightLength = Math.hypot(780, 1500);
-var flightX = 780 / flightLength;
-var flightZ = 1500 / flightLength;
-var flightYaw = Math.atan2(flightX, flightZ);
-var integratedStep = (u) => u * u * u * u * (2.5 + u * (-3 + u));
-function arrivalApproachTravel(seconds2) {
-  const elapsed =
-    Math.max(0, Math.min(ARRIVAL_GROUND_AT + 30, seconds2) - ARRIVAL_FLEET_AT) * (16 / 20);
-  let distance;
-  if (elapsed <= 6) distance = 0.5 * elapsed + 0.5 * 6 * integratedStep(elapsed / 6);
-  else if (elapsed <= 12) distance = 4.5 + elapsed - 6;
-  else if (elapsed <= 16) {
-    const tail = elapsed - 12;
-    distance = 10.5 + tail - 0.35 * 4 * integratedStep(tail / 4);
-  } else distance = 13.8 + 0.65 * (elapsed - 16);
-  return distance * (1350 / 13.8);
+const arrivalSpeedRatio = [1.08, 0.1, 0.9, 0.75, 0.8, 0.36];
+const arrivalScale = 1.25 / arrivalFormation[0][3];
+const flightLength = Math.hypot(780, 1500);
+const flightX = 780 / flightLength, flightZ = 1500 / flightLength;
+const flightYaw = Math.atan2(flightX, flightZ);
+// Integrate a quintic velocity blend. End the approach at the existing
+// 1350-unit waypoint and match the speed of the following ground pass.
+const integratedStep = (u) => u * u * u * u * (2.5 + u * (-3 + u));
+const approachDuration = ARRIVAL_GROUND_AT - ARRIVAL_FLEET_AT;
+const approachRange = 1350, approachPeakAt = 5.2, entrySpeed = 55;
+const passSpeed = approachRange * .65 * .8 / 13.8; // inherited drone pass speed
+const peakSpeed = (2 * approachRange - entrySpeed * approachPeakAt -
+  passSpeed * (approachDuration - approachPeakAt)) / approachDuration;
+function arrivalApproachTravel(seconds) {
+  const t = MathUtils.clamp(seconds - ARRIVAL_FLEET_AT, 0, approachDuration + 30);
+  if (t >= approachDuration) return approachRange + (t - approachDuration) * passSpeed;
+  if (t <= approachPeakAt)
+    return entrySpeed * t + (peakSpeed - entrySpeed) * approachPeakAt * integratedStep(t / approachPeakAt);
+  const tail = t - approachPeakAt, span = approachDuration - approachPeakAt;
+  return .5 * approachPeakAt * (entrySpeed + peakSpeed) +
+    peakSpeed * tail + (passSpeed - peakSpeed) * span * integratedStep(tail / span);
 }
-// The first approach burn is visible from aft. Cut back to the ground
-// observer once thrust has faded, keeping the same four flight paths.
+// Pitch follows the tangent of the descent. Integrating the remaining
+// slope makes altitude and angular velocity continuous at level flight.
+const arrivalGlides = arrivalFormation.map((f, i) => {
+  if (!f[5]) return null;
+  const level = arrivalApproachTravel(ARRIVAL_FLEET_AT + f[5]);
+  // The lead vessel is already rounding out when the camera joins it.
+  const begin = i === 0 ? 0 : arrivalApproachTravel(ARRIVAL_FLEET_AT + f[5] - 6.6);
+  return { level, span: level - begin, grade: Math.tan(MathUtils.degToRad(f[4])) };
+});
 const SUPPORT_PASS_END = ARRIVAL_FLEET_AT + 8;
 const supportAim = new Vector3();
 function frameSupportPass(camera, lead, seconds, heightAt) {
-  const u = MathUtils.clamp((seconds - ARRIVAL_FLEET_AT) / 8, 0, 1);
-  camera.position
-    .set(-1150 - 240 * u, -302, -1470 + 235 * u)
-    .applyQuaternion(lead.quaternion)
-    .add(lead.position);
+  // Dolly on a shallow arc around the stern. The eye moves in world
+  // space with a fixed lens, so the nozzles grow against the far ridge.
+  const u = MathUtils.clamp((seconds - ARRIVAL_FLEET_AT) / (SUPPORT_PASS_END - ARRIVAL_FLEET_AT), 0, 1);
+  const progress = .62 * u + .38 * MathUtils.smoothstep(u, 0, 1);
+  const angle = MathUtils.degToRad(29.7 + 5.1 * progress);
+  const radius = 1740 - 375 * progress;
+  const side = -radius * Math.sin(angle), back = radius * Math.cos(angle);
   const eye = camera.position;
+  eye.set(lead.position.x + flightZ * side - flightX * back,
+          lead.position.y - radius * (.095 + .042 * progress),
+          lead.position.z - flightX * side - flightZ * back);
   eye.y = Math.max(eye.y, heightAt(eye.x, eye.z) + 60);
-  supportAim.set(0, -110, -115).applyQuaternion(lead.quaternion).add(lead.position);
-  const field = MathUtils.lerp(0.342, 0.49, MathUtils.smootherstep(camera.aspect, 0.44, 1.55));
-  camera.fov = MathUtils.radToDeg(2 * Math.atan(field / Math.min(1.82, camera.aspect)));
+  const focus = 204 + 60 * progress;
+  supportAim.set(lead.position.x - flightX * focus, lead.position.y + 43 - 57 * progress,
+                 lead.position.z - flightZ * focus);
+  const field = MathUtils.lerp(.422, .435, MathUtils.smootherstep(camera.aspect, .48, 1.6));
+  camera.fov = MathUtils.radToDeg(2 * Math.atan(field / Math.min(1.78, camera.aspect)));
   camera.up.set(0, 1, 0);
   camera.lookAt(supportAim);
   camera.updateProjectionMatrix();
@@ -51055,28 +50868,31 @@ function frameSupportPass(camera, lead, seconds, heightAt) {
 function arrivalNarrow(aspect) {
   return 1 - MathUtils.smootherstep(aspect, 0.65, 1.35);
 }
-function placeArrivalFleet(fleet2, camera2, seconds2, surfaceHeightAt) {
-  const travel = arrivalApproachTravel(seconds2),
-    narrow = arrivalNarrow(camera2.aspect);
+function placeArrivalFleet(fleet, seconds, surfaceHeightAt) {
+  const travel = arrivalApproachTravel(seconds);
   const anchorHeight = surfaceHeightAt(730, 1020) + 6;
-  for (let i = 0; i < fleet2.length; i++) {
-    const ship = fleet2[i],
-      f = arrivalFormation[i];
-    const lateral = f[0] * (1 - 0.42 * narrow),
-      initialDepth = f[2] * 2.2;
-    const depth = initialDepth - travel * arrivalSpeedRatio[i];
-    // TR-X02 and TR-X06 remain in orbit, including during shadow fitting.
-    ship.visible = i !== 1 && i !== 5;
+  for (let i = 0; i < fleet.length; i++) {
+    const ship = fleet[i], f = arrivalFormation[i], glide = arrivalGlides[i];
+    ship.visible = !!glide; // TR-X02 and TR-X06 stay in orbit.
+    if (!glide) continue;
+    const ratio = arrivalSpeedRatio[i], depth = f[2] - travel * ratio;
+    const remaining = Math.max(0, glide.level - travel);
+    const u = Math.min(1, remaining / glide.span);
+    // The lead's slope is already easing at entry. Its integral supplies
+    // the altitude above level flight, so the hull follows its trajectory.
+    const slope = i === 0 ? u * u * (2 - u) : MathUtils.smootherstep(u, 0, 1);
+    const area = i === 0 ? u * u * u * (2 / 3 - u / 4) : integratedStep(u);
+    const lift = glide.grade * ratio *
+      (glide.span * area + Math.max(0, remaining - glide.span));
+    const pitch = Math.atan(glide.grade * slope);
     ship.position.set(
-      730 + flightZ * lateral - flightX * depth,
-      anchorHeight + f[1] + (initialDepth * 160) / flightLength,
-      1020 - flightX * lateral - flightZ * depth,
+      730 + flightZ * f[0] - flightX * depth,
+      anchorHeight + f[1] + lift,
+      1020 - flightX * f[0] - flightZ * depth,
     );
-    ship.scale.setScalar(f[3] * arrivalScale * (1 - 0.22 * narrow));
-    ship.rotation.set(5e-3, flightYaw, 0.015 * (i - 2));
-    ship.userData.jets.forEach((j) => {
-      j.visible = false;
-    });
+    ship.scale.setScalar(f[3] * arrivalScale);
+    ship.rotation.set(pitch, flightYaw, 0.015 * (i - 2) * (.40 + .60 * slope), "YXZ");
+    for (const jet of ship.userData.jets) jet.visible = false;
   }
 }
 
@@ -51168,9 +50984,12 @@ function directCamera(camera2, t, lead, surfaceHeightAt, referenceArk, arrivalSe
     const p = MathUtils.smootherstep(arrivalSeconds, ARRIVAL_FLEET_AT, ARRIVAL_GROUND_AT),
       x = 730 - 30 * (1 - p),
       z = 1020 + 60 * (1 - p);
-    camera2.fov = 58 + 9 * arrivalNarrow(camera2.aspect);
+    // Ease back to the exact drone lens and sight line before the handoff.
+    const follow = 1 - MathUtils.smootherstep(arrivalSeconds, SUPPORT_PASS_END, ARRIVAL_GROUND_AT);
+    const narrow = arrivalNarrow(camera2.aspect);
+    camera2.fov = 58 + 9 * narrow - 10 * (1 - narrow) * follow;
     camera2.position.set(x, surfaceHeightAt(x, z) + 8 - 2 * p, z);
-    target.set(x - 780, camera2.position.y + 160, z - 1500);
+    target.set(x - 780, camera2.position.y + 160 + 58 * follow, z - 1500);
   } else {
     const progress = surfaceProgress(t);
     const x = surfaceTrackX(progress),
@@ -70501,11 +70320,25 @@ roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`,
     new Vector3(-1377, surface.heightAt(-1377, 3302) + 2, 3302),
     0.35,
   );
-  const posts = new InstancedMesh(
-    new CylinderGeometry(0.28, 1.25, 3.4, 4),
-    new MeshStandardMaterial({ color: 5659997, metalness: 0.14, roughness: 0.8 }),
-    4,
-  );
+  // Slim boundary posts. A pale metal band catches the sun at mast
+  // height. The four posts still share a single mesh and the original tips.
+  const stake = new CylinderGeometry(.15, .36, 3.4, 8, 16);
+  const shaft = stake.attributes.position;
+  const finish = new BufferAttribute(new Float32Array(shaft.count * 3), 3);
+  for (let i = 0; i < shaft.count; i++) {
+    const y = shaft.getY(i);
+    const band = y > 1.02 && y < 1.42;
+    const foot = y < -1.31;
+    const r = foot ? 1.25 : 1;
+    shaft.setXYZ(i, shaft.getX(i) * r, y < -1.69 ? -2.06 : y, shaft.getZ(i) * r);
+    if (band) finish.setXYZ(i, .72, .73, .70);
+    else finish.setXYZ(i, .078, .088, .093);
+  }
+  stake.setAttribute("color", finish);
+  stake.computeVertexNormals();
+  const posts = new InstancedMesh(stake,
+    new MeshStandardMaterial({ vertexColors: true, metalness: .16, roughness: .71 }), 4);
+  posts.castShadow = posts.receiveShadow = true;
   posts.name = "preservation-survey-stakes";
   for (const [index, z] of [3220, 3260, 3300, 3340].entries()) {
     posts.setMatrixAt(
@@ -70659,9 +70492,8 @@ function createArrivalLight(light, fleet2, heightAt, tier2, sunlightOffset2) {
     light.position.copy(origin);
     light.target.updateMatrixWorld();
     light.updateMatrixWorld();
-    const narrow = arrivalNarrow(observer.aspect),
-      overhead = seconds2 < ARRIVAL_FLEET_AT;
-    const key2 = overhead ? `canyon-${observer.aspect.toFixed(3)}` : `fleet-${narrow.toFixed(3)}`;
+    const overhead = seconds2 < ARRIVAL_FLEET_AT;
+    const key2 = overhead ? `canyon-${observer.aspect.toFixed(3)}` : "fleet";
     if (fittedKey === key2) return;
     shadow.updateMatrices(light);
     let minX = Infinity,
@@ -70680,7 +70512,7 @@ function createArrivalLight(light, fleet2, heightAt, tier2, sunlightOffset2) {
       maxDepth = Math.max(maxDepth, -view.z);
     };
     if (overhead) {
-      const halfZ = 7200 * Math.tan(((39 + 12 * narrow) * Math.PI) / 360),
+      const halfZ = 7200 * Math.tan(((39 + 12 * arrivalNarrow(observer.aspect)) * Math.PI) / 360),
         halfX = halfZ * observer.aspect;
       const x0 = Math.max(-1e4, -4e3 - halfX - 1400),
         x1 = Math.min(1e4, -800 + halfX + 200);
@@ -70694,7 +70526,7 @@ function createArrivalLight(light, fleet2, heightAt, tier2, sunlightOffset2) {
           }
     } else {
       for (const at of [ARRIVAL_FLEET_AT, ARRIVAL_GROUND_AT + 30]) {
-        placeArrivalFleet(fleet2, observer, at, heightAt);
+        placeArrivalFleet(fleet2, at, heightAt);
         for (const ship of fleet2) {
           if (!ship.visible) continue;
           ship.updateWorldMatrix(true, true);
@@ -70716,7 +70548,7 @@ function createArrivalLight(light, fleet2, heightAt, tier2, sunlightOffset2) {
           point.set(x, heightAt(x, z), z);
           include(point);
         }
-      placeArrivalFleet(fleet2, observer, seconds2, heightAt);
+      placeArrivalFleet(fleet2, seconds2, heightAt);
     }
     const width = Math.ceil((maxX - minX + 320) / 64) * 64,
       height = Math.ceil((maxY - minY + 320) / 64) * 64;
@@ -71088,13 +70920,13 @@ function fleetTrimDrive(t) {
   return 0;
 }
 function arrivalMainDrive(t) {
-  // arrivalApproachTravel raises speed over the first 6 elapsed flight units.
-  // Its positive acceleration is proportional to u²(1-u)², then zero.
-  const u = (t - 82) / 7.5;
+  // The bright core follows positive acceleration. Its fading wake is
+  // sampled separately so the braking phase never fires a fresh aft jet.
+  const u = (t - ARRIVAL_FLEET_AT) / approachPeakAt;
   return u > 0 && u < 1 ? 16 * u * u * (1 - u) * (1 - u) : 0;
 }
 
-// Optical cues only. Retain the exact flight law and burn windows. Separate
+// Optical cues only. Retain the flight law and burn windows. Separate
 // peaks slightly by hull, advancing or delaying the middle of each pulse.
 const fleetLightSkew = [0.18, 0, -0.13, -0.32, 0.34, -0.07];
 function fleetLightTime(t, i, start, end) {
@@ -71113,35 +70945,39 @@ function migrationEmission(t, i) {
   return 0;
 }
 function approachEmission(t, i) {
-  // X02 and X06 remain in orbit. The four support craft keep their
-  // existing 7.5 s approach interval, with separate luminosity maxima.
-  if (i === 1 || i === 5 || t <= 82 || t >= 89.5) return 0;
-  return arrivalMainDrive(fleetLightTime(t, i, 82, 89.5));
+  const end = ARRIVAL_FLEET_AT + approachPeakAt;
+  if (!arrivalGlides[i] || t <= ARRIVAL_FLEET_AT || t >= end) return 0;
+  return arrivalMainDrive(fleetLightTime(t, i, ARRIVAL_FLEET_AT, end));
 }
 
 // Relative light and visible column length. Preserve the CAD exit planes,
 // batch sizes and bounds. Matched pairs stay balanced about the ship axis.
+const assistLag = [0.24, 0, 0.18, 0.14, 0.20, 0.28];
+// Light, length, auxiliary channel. Mirror pairs share a single clock.
 function nozzleResponse(index, outlet) {
-  if (outlet.role === "axial-assist") return [0.34, 0.58];
-  if (index === 5 && outlet.role === "primary") return [1, 0.39];
-  if (index === 2) return Math.abs(outlet.x) > 46 ? [0.81, 0.84] : [1, 1];
-  if (index === 4) return outlet.x * outlet.y < 0 ? [0.84, 0.9] : [1, 1];
-  if (index === 0 && outlet.radius < 15) return [0.49, 0.68];
-  if (index === 3 && outlet.radius < 18) return [0.63, 0.76];
-  return [1, 1];
+  if (outlet.role === "axial-assist") return [0.34, 0.58, 1];
+  if (index === 5 && outlet.role === "primary") return [1, 0.39, 0];
+  if (index === 2 && Math.abs(outlet.x) > 46) return [0.81, 0.84, 1];
+  if (index === 4 && outlet.y < 0) return [0.84, 0.9, 1];
+  if (index === 0 && outlet.radius < 15) return [0.49, 0.68, 1];
+  if (index === 3 && outlet.radius < 18) return [0.63, 0.76, 1];
+  return [1, 1, 0];
 }
 
 // The display integrates light along an approximate optical chord. A dense
 // central jet fades into a wider, thinner envelope as its area increases.
 const plumeFlow = `
-  uniform float engineDrive;
-  uniform float wakeDrive;
+  uniform vec2 engineDrive;
+  uniform vec2 wakeDrive;
   uniform float engineClock;
   attribute float engineSeed;
   attribute float bellSpread;
-  attribute vec2 nozzleResponse;
+  attribute vec3 nozzleResponse;
+  float pressure(vec2 channels) {
+    return mix(channels.x, channels.y, nozzleResponse.z);
+  }
   float localDrive(float t) {
-    return mix(engineDrive, wakeDrive, smoothstep(0.0, 0.72, t));
+    return pressure(mix(engineDrive, wakeDrive, smoothstep(0.0, 0.72, t)));
   }
   void shapeJet(inout vec3 p, float t) {
     // Lock the bright base to its actual exit. Only the downstream column
@@ -71149,7 +70985,7 @@ const plumeFlow = `
     float aperture = mix(.98, 1.12 + bellSpread, smoothstep(0., .82, t));
     p.xy *= aperture;
     // One continuous reach along the axis prevents folds during rapid cutoff.
-    float reach = sqrt(mix(engineDrive, wakeDrive, .73));
+    float reach = sqrt(pressure(mix(engineDrive, wakeDrive, .73)));
     p.z = .5 - t * nozzleResponse.y * mix(.35, 1., reach);
   }
   vec2 gasState(float t, float drive, float density) {
@@ -71209,7 +71045,7 @@ function mobilePlumeMaterial(
   clock,
   brightness,
   colorGradient,
-  engineDrive = { value: 0.24 },
+  engineDrive = { value: new Vector2(.24, .24) },
   wakeDrive = engineDrive,
 ) {
   const material = new MeshBasicMaterial({
@@ -71266,7 +71102,7 @@ function mobilePlumeMaterial(
       diffuseColor.a*=light.a;`,
     );
   };
-  material.customProgramCacheKey = () => `mobile-plume-throttle-v7-${brightness}-${colorGradient}`;
+  material.customProgramCacheKey = () => `mobile-plume-throttle-v8-${brightness}-${colorGradient}`;
   return material;
 }
 
@@ -71337,9 +71173,10 @@ function createArrivalHeat(ship, jets, bounds, flow, tier) {
     defines: tier === "low" ? { HEAT_LOW: 1 } : {},
     vertexShader: `
       uniform vec2 frameSize;
-      uniform float engineDrive, wakeDrive;
+      uniform vec2 thermalDrive;
       attribute float engineSeed, bellSpread;
-      attribute vec2 nozzleResponse;
+      attribute vec3 nozzleResponse;
+      varying float vHeat;
       varying vec4 stream;
       varying vec3 optical;
       void main() {
@@ -71350,8 +71187,8 @@ function createArrivalHeat(ship, jets, bounds, flow, tier) {
         side /= max(length(side), .00001);
         float radius = length(vec2(dot(nozzle[0].xyz,side),dot(nozzle[1].xyz,side)));
         float t = 1. - uv.y;
-        float drive = mix(engineDrive, wakeDrive, .73);
-        float reach = nozzleResponse.y * mix(.35,1.,sqrt(drive));
+        vHeat = mix(thermalDrive.x,thermalDrive.y,nozzleResponse.z);
+        float reach = nozzleResponse.y * mix(.35,1.,sqrt(vHeat));
         float spread = mix(1.05,1.78+bellSpread,t);
         vec3 p = mouth + axis*(t*reach) + side*(radius*position.x*spread);
         gl_Position = projectionMatrix*vec4(p,1.);
@@ -71365,13 +71202,14 @@ function createArrivalHeat(ship, jets, bounds, flow, tier) {
     fragmentShader: `
       uniform sampler2D heatFrame;
       uniform vec4 captureRect;
-      uniform float engineClock, engineDrive, wakeDrive;
+      uniform float engineClock;
+      varying float vHeat;
       varying vec4 stream;
       varying vec3 optical;
       void main() {
         if (captureRect.z < 1.) discard;
         float t = stream.y;
-        float drive = mix(engineDrive,wakeDrive,smoothstep(.02,.66,t));
+        float drive = vHeat;
         float edge = abs(stream.x)/(1.05+.86*t);
         float column = smoothstep(.018,.145,t)*(1.-smoothstep(.43,1.,t));
         float density = column*(1.-smoothstep(.40,.90,edge))*optical.z;
@@ -71414,7 +71252,7 @@ function createArrivalHeat(ship, jets, bounds, flow, tier) {
   }
   sheet.onBeforeRender = (renderer, scene, camera) => {
     rect.z = 0;
-    if (renderer.getRenderTarget() || Math.max(flow.engineDrive.value, flow.wakeDrive.value) < .001)
+    if (renderer.getRenderTarget() || flow.thermalDrive.value.lengthSq() < 1e-6)
       return;
     renderer.getDrawingBufferSize(viewport);
     const w = viewport.x, h = viewport.y;
@@ -71493,16 +71331,16 @@ function installVoyageEngineGlow(
         polygonOffsetUnits: -2,
       });
       material.onBeforeCompile = (shader) => {
-        shader.uniforms.engineDrive = flowUniforms.throatHeat;
+        shader.uniforms.throatHeat = flowUniforms.throatHeat;
         shader.vertexShader =
-          "attribute vec2 nozzleResponse; varying float vMouth; varying vec2 vEngineUV;\n" +
+          "uniform vec2 throatHeat; attribute vec3 nozzleResponse; varying float vHeat; varying float vMouth; varying vec2 vEngineUV;\n" +
           shader.vertexShader;
         shader.vertexShader = shader.vertexShader.replace(
           "#include <begin_vertex>",
-          "#include <begin_vertex>\nvEngineUV=uv; vMouth=nozzleResponse.x;",
+          "#include <begin_vertex>\nvEngineUV=uv; vMouth=nozzleResponse.x; vHeat=mix(throatHeat.x, throatHeat.y, nozzleResponse.z);",
         );
         shader.fragmentShader =
-          "uniform float engineDrive; varying float vMouth; varying vec2 vEngineUV;\n" + shader.fragmentShader;
+          "varying float vHeat; varying float vMouth; varying vec2 vEngineUV;\n" + shader.fragmentShader;
         shader.fragmentShader = shader.fragmentShader.replace(
           "#include <color_fragment>",
           `
@@ -71511,15 +71349,15 @@ function installVoyageEngineGlow(
           float radius=${rectangular ? "pow(pow(q.x,6.0)+pow(q.y,6.0),1.0/6.0)" : "length(q)"};
           // A rearward view looks into the incandescent throat. Use a broad,
           // pressure-dependent hot zone and let its recessed lip darken the edge.
-          float shoulder=1.-smoothstep(.10+.24*engineDrive*vMouth,.94,radius);
+          float shoulder=1.-smoothstep(.10+.24*vHeat*vMouth,.94,radius);
           float hot=shoulder*shoulder;
           vec3 throat=mix(vec3(.22,.29,.51),vec3(1.,.83,.60),shoulder);
           diffuseColor.rgb=mix(throat,vec3(1.,.98,.94),hot)*${brightness.toFixed(3)};
-          diffuseColor.a*=sqrt(engineDrive)*vMouth*(.33+.67*shoulder)*(1.-smoothstep(.62,1.,radius));
+          diffuseColor.a*=sqrt(vHeat)*vMouth*(.33+.67*shoulder)*(1.-smoothstep(.62,1.,radius));
         `,
         );
       };
-      material.customProgramCacheKey = () => `recessed-engine-core-v8-${rectangular}-${brightness}`;
+      material.customProgramCacheKey = () => `recessed-engine-core-v9-${rectangular}-${brightness}`;
       return material;
     }
     const core = coreMaterial();
@@ -71578,16 +71416,17 @@ function installVoyageEngineGlow(
       );
     };
     plume.customProgramCacheKey = () =>
-      `soft-engine-envelope-v7-${tailFalloff}-${plumeBrightness}-${colorGradient}`;
+      `soft-engine-envelope-v8-${tailFalloff}-${plumeBrightness}-${colorGradient}`;
     return { core, emissionMaterial: plume };
   }
-  let nozzles = 0;
+  let nozzles = 0, idleBanks = false;
   fleet.forEach((ship, shipIndex) => {
     const flow = {
       engineClock,
-      engineDrive: { value: 0 },
-      wakeDrive: { value: 0 },
-      throatHeat: { value: 0 },
+      engineDrive: { value: new Vector2() },
+      wakeDrive: { value: new Vector2() },
+      throatHeat: { value: new Vector2() },
+      thermalDrive: { value: new Vector2() },
     };
     ship.traverse((part) => {
       if (part.isMesh && part.geometry?.type === "CircleGeometry" && part.position.z < -500)
@@ -71625,7 +71464,7 @@ function installVoyageEngineGlow(
       envelope.setAttribute("bellSpread", new InstancedBufferAttribute(spreads, 1));
       const profile = new InstancedBufferAttribute(
         new Float32Array(group.flatMap((outlet) => nozzleResponse(shipIndex, outlet))),
-        2,
+        3,
       );
       opening.setAttribute("nozzleResponse", profile);
       envelope.setAttribute("nozzleResponse", profile);
@@ -71702,26 +71541,33 @@ function installVoyageEngineGlow(
     colorGradient,
     update(seconds) {
       engineClock.value = seconds;
+      // Both surface chapters share this renderer. Once the flyover has cooled
+      // (or before it starts), clear the banks just once, also on backward seeks.
+      const idle = !cruiseEmission &&
+        (seconds <= ARRIVAL_FLEET_AT || seconds >= SUPPORT_PASS_END);
+      if (idle && idleBanks) return;
+      idleBanks = idle;
       for (const { discs, jets, flow, shipIndex, heat } of banks) {
-        const drive = driveAt(seconds, shipIndex);
-        // A spatial afterimage follows the flight clock as well as direct seeks.
-        // Light at the lip follows the current burn. Farther down the column
-        // it follows progressively older gas, above a quiet cruise emission.
-        const recent = driveAt(seconds - 0.42, shipIndex);
-        const wake = cruiseEmission
-          ? Math.max(
-              recent,
-              0.84 * driveAt(seconds - 1.25, shipIndex),
-              0.57 * driveAt(seconds - 2.4, shipIndex),
-              0.29 * driveAt(seconds - 3.6, shipIndex),
-            )
-          : recent;
-        flow.engineDrive.value = cruiseEmission ? 0.23 + 0.77 * drive : drive;
-        flow.wakeDrive.value = cruiseEmission ? 0.23 + 0.77 * wake : wake;
-        flow.throatHeat.value = cruiseEmission ? 0.30 + 0.70 * drive : Math.max(drive, wake * 0.17);
-        discs.visible = flow.throatHeat.value > 0.0001;
-        jets.visible = Math.max(flow.engineDrive.value, flow.wakeDrive.value) > 0.0001;
-        if (heat) heat(jets.visible);
+        // Analytic samples of the same impulse keep pauses and seeks stable.
+        // Jet length lags the throat. Hot metal and refracted air outlast the jet.
+        for (let channel = 0; channel < 2; channel++) {
+          const t = seconds - channel * assistLag[shipIndex];
+          const drive = driveAt(t, shipIndex);
+          const recent = driveAt(t - .42, shipIndex);
+          const residual = .26 * driveAt(t - 1.55, shipIndex) + .10 * driveAt(t - 2.45, shipIndex);
+          const wake = cruiseEmission
+            ? Math.max(recent, .84 * driveAt(t - 1.25, shipIndex),
+                .57 * driveAt(t - 2.4, shipIndex), .29 * driveAt(t - 3.6, shipIndex))
+            : recent;
+          flow.engineDrive.value.setComponent(channel, cruiseEmission ? .23 + .77 * drive : drive);
+          flow.wakeDrive.value.setComponent(channel, cruiseEmission ? .23 + .77 * wake : wake);
+          flow.throatHeat.value.setComponent(channel, cruiseEmission ? .30 + .70 * drive :
+            drive + (1 - drive) * (.14 * recent + .56 * residual));
+          flow.thermalDrive.value.setComponent(channel, .29 * drive + .49 * recent + .6 * residual);
+        }
+        discs.visible = flow.throatHeat.value.lengthSq() > 1e-8;
+        jets.visible = Math.max(flow.engineDrive.value.lengthSq(), flow.wakeDrive.value.lengthSq()) > 1e-8;
+        if (heat) heat(flow.thermalDrive.value.lengthSq() >= 1e-6);
       }
     },
   };
@@ -74136,7 +73982,7 @@ function render2(t) {
     applyCameraVibration(seconds, camera, 0.7 * envelope);
   }
   if (surfacePhase && seconds >= ARRIVAL_FLEET_AT)
-    placeArrivalFleet(fleet, camera, seconds, environment.surfaceHeightAt);
+    placeArrivalFleet(fleet, seconds, environment.surfaceHeightAt);
   if (phase === "arrival" && seconds >= ARRIVAL_FLEET_AT && seconds < SUPPORT_PASS_END)
     frameSupportPass(camera, fleet[0], seconds, environment.surfaceHeightAt);
   if (habitat) {
@@ -74161,8 +74007,9 @@ function render2(t) {
       }
     } else installation.root.visible = false;
     // The two crew ships stay in orbit. Only the support fleet appears below.
-    const approachTime = seconds - ARRIVAL_FLEET_AT;
-    const orbitalCue = phase === "arrival" && approachTime >= 2 && approachTime < 11;
+    // Keep the close pass clear, including above the footer on a short screen.
+    const groundTime = seconds - SUPPORT_PASS_END - .5;
+    const orbitalCue = phase === "arrival" && groundTime >= 0 && groundTime < 8;
     const caption = phase === "terraform"
       ? installation.caption
       : orbitalCue
@@ -74170,7 +74017,7 @@ function render2(t) {
         : "";
     if (title.textContent !== caption) title.textContent = caption;
     const captionOpacity = orbitalCue
-      ? String(0.88 * smooth6(approachTime - 2) * (1 - smooth6(approachTime - 10)))
+      ? String(0.88 * smooth6(groundTime) * (1 - smooth6(groundTime - 7)))
       : caption ? "0.82" : "0";
     if (title.style.opacity !== captionOpacity) title.style.opacity = captionOpacity;
     if (elapsed >= 64)
