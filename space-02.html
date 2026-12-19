@@ -3442,22 +3442,26 @@ vHullPosition=position;`,
     const p = MathUtils.smootherstep(T, 21.5, STACK_FADE.black);
     stackEye.lerp(stackFocus.fromArray(view.joint[0]), p);
     stackAim.lerp(stackFocus.fromArray(view.joint[1]), p);
-    // Stay with the service panel for the short ranging reply, then return
-    // to the locking marks before rotation. Interpolate range logarithmically.
-    const pass = echoWindow(T - DOCK_IN);
+    // Lean halfway toward the service panel for the short ranging reply, then
+    // return to the locking marks before rotation (12-19): half the aim, 40 % of
+    // the range, long ramps. The view holds still from 7.0 to 10.6 s and turns at
+    // most about 1.8 deg/s. Range is interpolated logarithmically.
+    const echoU = T - DOCK_IN;
+    const pass =
+      MathUtils.smootherstep(echoU, 1.6, 7) * (1 - MathUtils.smootherstep(echoU, 10.6, 15.6));
     if (pass > 0) {
-      stackAim.lerp(stackFocus.set(-4.16, 3.56, .17), pass);
+      stackAim.lerp(stackFocus.set(-4.16, 3.56, .17), 0.5 * pass);
       const narrow = 1 - MathUtils.smootherstep(camera.aspect, .55, 1.45);
-      const approach = 1 - Math.pow(.31, pass);
+      const approach = (0.4 * (1 - Math.pow(.31, pass))) / 0.69;
       stackEye.lerp(stackFocus.set(-4.16, 3.56, .17), approach);
-      stackEye.y += 1.3 * pass;
-      stackEye.z -= 1.48 * pass;
+      stackEye.y += 0.65 * pass;
+      stackEye.z -= 0.74 * pass;
       stackEye.sub(stackAim).multiplyScalar(1 + .37 * narrow * pass).add(stackAim);
     }
-    // Ease out the portrait dolly as the service panel fills the frame.
+    // Ease out the portrait dolly as the view leans toward the service panel.
     stackLook(camera, stackEye, stackAim, q1, portrait * (1 - pass));
     const jointFov = MathUtils.lerp(44 - 9 * p, 66 - 8 * p, portrait);
-    camera.fov = MathUtils.lerp(jointFov, MathUtils.lerp(29, 50, portrait), pass);
+    camera.fov = MathUtils.lerp(jointFov, MathUtils.lerp(34, 52, portrait), pass);
     // Preserve the horizontal field through the whole docking shot, even
     // on a split screen. The extra field stays constant through both turns.
     if (camera.aspect < .42) {

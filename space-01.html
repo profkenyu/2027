@@ -3580,7 +3580,8 @@ vHullPosition=position;`,
     if (pass > 0) {
       stackFocus.set(0, 3.45, 21).applyMatrix4(q1.matrixWorld);
       stackFocus.y -= course.rise * .40;
-      focus.lerp(stackFocus, pass * .86);
+      // 12-19: a 60 % lean (was 86 %) keeps the turn under 2.2 deg/s.
+      focus.lerp(stackFocus, pass * .6);
       const span = Math.max(.05, camera.aspect * Math.tan(camera.fov * Math.PI / 360));
       const minRange = 29.8 / span;
       const distance = camera.position.distanceTo(focus);
@@ -3633,7 +3634,8 @@ vHullPosition=position;`,
     stackEye.lerp(stackFocus.fromArray(view.joint[0]), p);
     stackAim.lerp(stackFocus.fromArray(view.joint[1]), p);
     // Finish on the collar. The joint stays on-axis at every aspect ratio.
-    const close = MathUtils.smootherstep(T, 21.5, 29.4);
+    // 12-19: a longer approach (20-30.4 s) keeps the turn near 2 deg/s.
+    const close = MathUtils.smootherstep(T, 20, 30.4);
     stackEye.lerp(stackFocus.set(5.55, 4.98, 5.65), close);
     stackAim.lerp(stackFocus.set(.33, 3.68, 4.22), close);
     stackLook(camera, stackEye, stackAim, q1, portrait);
@@ -3783,6 +3785,7 @@ vHullPosition=position;`,
   }
   // Light and shadow box follow the whole stack, including the approach gap.
   const stackCentre = new Vector3();
+  const foldJoint = new Vector3();
   function stackShadowCentre(q1, gap) {
     return stackCentre.set(0, 3.3, (-4 + STACK.face + 28.6 + gap) / 2).applyMatrix4(q1.matrixWorld);
   }
@@ -4929,13 +4932,19 @@ vHullPosition=position;`,
   function persist() {
     route.persist((t * DURATION) / TOTAL);
   }
-  function fitStackShadow(gap) {
+  function fitStackShadow(gap, close = 0) {
     // Fixed solar projection for the entire capture and coast. Only the
     // departing pair outgrows this passage's light-space hull bounds.
+    // FOLD close-up (12-19): the box closes on the joint (32 x 22 m to 12 x 10 m),
+    // so one shadow texel stays near one screen pixel on the cone. The edge
+    // softens by 1.5 texels, about the 1-2 cm penumbra of a 0.5 deg sun disc.
     const spread = 0.5 * Math.max(0, gap - 2.5);
-    if (spread === shadowSpread) return;
-    shadowSpread = spread;
-    const x = 16 + spread, y = 11 + spread;
+    const key = spread + 1e3 * close;
+    if (key === shadowSpread) return;
+    shadowSpread = key;
+    keyLight.shadow.radius = 1.5 * close;
+    const x = MathUtils.lerp(16 + spread, 6, close),
+      y = MathUtils.lerp(11 + spread, 5, close);
     const shadow = keyLight.shadow, ortho = shadow.camera;
     Object.assign(ortho, { left: -x, right: x, top: y, bottom: -y });
     ortho.updateProjectionMatrix();
@@ -4973,7 +4982,19 @@ vHullPosition=position;`,
     stackArrivalPlanet(voidScene, T, remaining, anchor.position, flightEnd);
     surveyor.update(f, response, e > 0 ? e : -1);
     const centre = stackShadowCentre(surveyor.group, docking.gap);
-    fitStackShadow(docking.gap);
+    // The narrower side of the view at the focus: 3.5 m in the landscape
+    // close-up, 5.7 m on an upright phone, 9 m or more before 25 s.
+    const span =
+      2 *
+      camera.position.distanceTo(camera.userData.focus) *
+      Math.tan(MathUtils.degToRad(camera.fov) / 2) *
+      Math.min(1, camera.aspect);
+    const close = T < STACK.cut ? 1 - MathUtils.smoothstep(span, 4.5, 9) : 0;
+    if (close > 0) {
+      foldJoint.set(0, 3.3, STACK.face + docking.gap / 2);
+      centre.lerp(foldJoint.applyMatrix4(surveyor.group.matrixWorld), close);
+    }
+    fitStackShadow(docking.gap, close);
     (voidScene.stars.position.copy(camera.position),
       keyLight.target.position.copy(centre),
       keyLight.position.copy(centre).add(lightOffset),
