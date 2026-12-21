@@ -60790,19 +60790,16 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
         };
       }
 
-      // Generate one fixed hull-space field per layout. Check distances first so
+      // One hull-space field shared by every vessel. Each ship passes its bell lips as
+      // uniforms (nozzleHeatUniforms), so the fleet shares one program per finish
+      // instead of compiling one per engine layout. Distances are checked first, so
       // angular heat staining is evaluated only at the nearest physical bell lip.
-      function nozzleHeatField(outlets) {
-        if (!outlets.length) return "vec2 voyageEngines(vec3 p) { return vec2(10000.,0.); }";
-        const exits = outlets.map((o) => o.exit);
-        const number = (value) => value.toFixed(4);
-        const lips = outlets
-          .map((o) => {
-            const aspect = (o.height ?? o.radius) / (o.width ?? o.radius);
-            return `nearestLip(p, vec4(${[o.x, o.y, o.exit, (o.height ?? o.radius) * 0.96].map(number).join(", ")}), ${number(aspect)}, ${o.sides === 4 ? "true" : "false"}, nearest, lip);`;
-          })
-          .join("\n");
-        return `
+      const VOYAGE_OUTLET_MAX = 12;
+      const VOYAGE_ENGINE_FIELD = `
+    uniform vec4 voyageOutletMount[${VOYAGE_OUTLET_MAX}];
+    uniform vec2 voyageOutletShape[${VOYAGE_OUTLET_MAX}];
+    uniform int voyageOutletCount;
+    uniform vec2 voyageOutletRange;
     void nearestLip(vec3 p, vec4 mount, float aspect, bool rectangular,
                     inout float nearest, inout vec4 lip) {
       vec3 local = p - mount.xyz;
@@ -60813,10 +60810,14 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
       if (d2 < nearest) { nearest=d2; lip=vec4(local.xy,offset); }
     }
     vec2 voyageEngines(vec3 p) {
-      if (p.z < ${number(Math.min(...exits) - 230)} || p.z > ${number(Math.max(...exits) + 230)}) return vec2(10000.,0.);
+      if (voyageOutletCount == 0 || p.z < voyageOutletRange.x || p.z > voyageOutletRange.y)
+        return vec2(10000.,0.);
       float nearest=1.e8;
       vec4 lip=vec4(0.);
-      ${lips}
+      for (int i = 0; i < voyageOutletCount; i++) {
+        nearestLip(p, voyageOutletMount[i], voyageOutletShape[i].x, voyageOutletShape[i].y > .5,
+                   nearest, lip);
+      }
       float heat=0.;
       if (nearest < 225.) {
         float angle=atan(lip.y,lip.x);
@@ -60826,6 +60827,39 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
       }
       return vec2(sqrt(nearest),heat);
     }`;
+
+      // Uniform values for one ship's bell lips: mount (x, y, exit plane, lip radius) and
+      // shape (aspect, rectangular). The 4-decimal rounding of the former GLSL literals is kept.
+      function nozzleHeatUniforms(outlets) {
+        const number = (value) => Number(value.toFixed(4));
+        if (outlets.length > VOYAGE_OUTLET_MAX)
+          console.warn(`voyage ageing: ${outlets.length} engine outlets, ${VOYAGE_OUTLET_MAX} used`);
+        const used = outlets.slice(0, VOYAGE_OUTLET_MAX);
+        const mounts = [];
+        const shapes = [];
+        for (let i = 0; i < VOYAGE_OUTLET_MAX; i++) {
+          const o = used[i];
+          if (!o) {
+            mounts.push(new Vector4());
+            shapes.push(new Vector2());
+            continue;
+          }
+          const height = o.height ?? o.radius;
+          const width = o.width ?? o.radius;
+          mounts.push(new Vector4(number(o.x), number(o.y), number(o.exit), number(height * 0.96)));
+          shapes.push(new Vector2(number(height / width), o.sides === 4 ? 1 : 0));
+        }
+        const exits = used.map((o) => o.exit);
+        return {
+          voyageOutletMount: { value: mounts },
+          voyageOutletShape: { value: shapes },
+          voyageOutletCount: { value: used.length },
+          voyageOutletRange: {
+            value: used.length
+              ? new Vector2(number(Math.min(...exits) - 230), number(Math.max(...exits) + 230))
+              : new Vector2(),
+          },
+        };
       }
 
       // Migration only. Tint each private material once, before the wear shader.
@@ -60868,7 +60902,7 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
             ((h.role = roles[i]), i === 2 && (h.deposit *= 1.12), i === 5 && (h.heat *= 0.88));
           }),
           fleet2.forEach((ship, index) => {
-            const engineHeatSource = nozzleHeatField(ship.userData.engineOutlets);
+            const engineUniforms = nozzleHeatUniforms(ship.userData.engineOutlets);
             ship.updateMatrixWorld(!0);
             let inverse = ship.matrixWorld.clone().invert();
             ship.traverse((mesh) => {
@@ -60900,7 +60934,14 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
                     shieldSurface = !!mesh.geometry.getAttribute("shieldSurface"),
                     finishKind = isPaint ? "paint" : original.userData.aerospace?.kind,
                     closeHullWear =
-                      index === 0 && ["white", "steel", "titanium"].includes(finishKind);
+                      index === 0 && ["white", "steel", "titanium"].includes(finishKind),
+                    // Only the lead hull (close wear, lower-panel shade) and the core ship's
+                    // ochre bay plates change the shader text. Other vessels share programs.
+                    programRole =
+                      index === 0 ? "lead" : index === 5 && shieldSurface ? "core-bays" : "fleet",
+                    // Steel and titanium generate the same GLSL (heat, patina, grain), so
+                    // they share programs. Split them here if their shader text ever differs.
+                    shaderFinish = finishKind === "titanium" ? "steel" : finishKind;
                   if (phase === "migration" && !isPaint &&
                       !/nozzle|bell|throat|exhaust|transfer-mark/.test(mesh.name)) {
                     coolFleetFinish(material.color, finishKind);
@@ -60911,7 +60952,8 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
                   if (
                     ((material.name = (original.name || "hull") + "-voyage-aged"),
                     (material.onBeforeCompile = (shader) => {
-                      ((shader.uniforms.voyageAge = ageUniform),
+                      (Object.assign(shader.uniforms, engineUniforms),
+                        (shader.uniforms.voyageAge = ageUniform),
                         (shader.uniforms.voyageDeposit = depositUniform),
                         (shader.uniforms.voyageToShip = { value: toShip }),
                         (shader.uniforms.voyageNormalToShip = { value: normalToShip }),
@@ -60979,7 +61021,7 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
             uniform float voyageReference;
             // Localised residues and heat cycling are an authored year-long voyage cue.
             // They are not a simulated temperature or a prediction of material lifetime.
-            ${engineHeatSource}
+            ${VOYAGE_ENGINE_FIELD}
             varying vec3 vVoyagePart;
             varying vec3 vVoyageHull;
             float voyageHash(vec3 p) {
@@ -61303,12 +61345,12 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
                   }
                   return (
                     (material.customProgramCacheKey = () =>
-                      "voyage-ageing-v18-cassettes-" +
-                      index +
+                      "voyage-ageing-v19-shared-" +
+                      programRole +
                       "-" +
                       detail +
                       "-" +
-                      finishKind +
+                      shaderFinish +
                       "-" +
                       plateFinish +
                       "-" +
