@@ -53596,10 +53596,24 @@ var<${access}> ${name} : ${structName};`;
       g
     );
   }
+  // Phones and tablets leave out the dust thrown off the wheels. The quality tier cannot
+  // pick them out: a desktop without WebGPU also runs LOW. iPadOS and some Android tablets
+  // send a desktop user agent, but touch stays their primary pointer. On a touch laptop,
+  // Windows or Mac, the primary pointer is the trackpad or mouse.
+  function isPhoneOrTablet(device = navigator, viewport3 = globalThis) {
+    if (!(device.maxTouchPoints > 0)) return false;
+    const agent = device.userAgent || "";
+    if (/Android|iPhone|iPad|iPod/i.test(agent)) return true;
+    if (!viewport3.matchMedia("(pointer: coarse)").matches) return false;
+    // A touch-only exhibition PC (?venue=1) is still a venue display; an iPad is not.
+    return !viewport3.TIVenue || /Macintosh/i.test(agent);
+  }
   var Dust = class {
-    constructor(heightAt, supportAt = () => null) {
+    // wheelDust false: only the landing jet lifts grains.
+    constructor(heightAt, supportAt = () => null, { wheelDust = true } = {}) {
       let D3 = cfg().dust;
-      ((this.max = D3.maxParticles),
+      ((this.wheelDust = wheelDust),
+        (this.max = D3.maxParticles),
         (this.pos = new Float32Array(this.max * 3)),
         (this.vel = new Float32Array(this.max * 3)),
         (this.life = new Float32Array(this.max)),
@@ -53699,7 +53713,7 @@ var<${access}> ${name} : ${structName};`;
       }
       if (count) this.points.geometry.attributes.position.needsUpdate = true;
     }
-    update(dt, probe) {
+    emitFromWheels(dt, probe) {
       let D3 = cfg().dust,
         rate =
           Math.max(0, probe.speed - D3.minSpeed) *
@@ -53721,6 +53735,9 @@ var<${access}> ${name} : ${structName};`;
             probe.slam,
           );
         }
+    }
+    update(dt, probe) {
+      if (this.wheelDust) this.emitFromWheels(dt, probe);
       let changed = false, faded = false;
       const gravity = dustGravity(), dv = gravity * dt;
       for (let i = 0; i < this.max; i++) {
@@ -59990,6 +60007,150 @@ body.tx-active #fh-keys {
           (this.steer.disabled = blocked || missionHold || !released || !this.explorer));
     }
   };
+  // Planet-1 return. The rover keeps rolling: a turn, a straight and a turn onto the ramp
+  // axis (a Dubins path), instead of turning on the spot at waypoints. It joins the axis
+  // RUN_IN metres before the stop in front of the ramp and stays outside the lander circle.
+  const RETURN_CURVE = Object.freeze({ radius: 5, runIn: 6, spacing: 0.5, lookAhead: 2.2 });
+
+  // Shortest turn-straight-turn paths between two poses [x, z, angle] in the lander frame.
+  // Each candidate is a list of { turn: -1 | 0 | 1, length }.
+  function curveCandidates(from, to, radius) {
+    const tau = 2 * Math.PI,
+      // A hair below zero is no turn at all, not a full circle.
+      mod = (a) => ((a = ((a % tau) + tau) % tau), a > tau - 1e-6 ? 0 : a),
+      centre = ([x, z, a], turn) => [
+        x - turn * radius * Math.sin(a),
+        z + turn * radius * Math.cos(a),
+      ],
+      list = [];
+    for (const first of [-1, 1])
+      for (const last of [-1, 1]) {
+        const a = centre(from, first),
+          b = centre(to, last),
+          dx = b[0] - a[0],
+          dz = b[1] - a[1],
+          span = Math.hypot(dx, dz);
+        let straight = span,
+          heading = Math.atan2(dz, dx);
+        if (first !== last) {
+          if (span < 2 * radius) continue;
+          straight = Math.sqrt(span * span - 4 * radius * radius);
+          heading += first * Math.atan2(2 * radius, straight);
+        }
+        const one = mod(first * (heading - from[2])),
+          two = mod(last * (to[2] - heading));
+        list.push([
+          { turn: first, length: one * radius },
+          { turn: 0, length: straight },
+          { turn: last, length: two * radius },
+        ]);
+      }
+    return list;
+  }
+  function traceCurve(from, parts, radius, spacing) {
+    let [x, z, a] = from;
+    const points = [];
+    for (const { turn, length } of parts) {
+      const steps = Math.ceil(length / spacing),
+        ds = steps ? length / steps : 0;
+      for (let i = 0; i < steps; i++) {
+        const mid = a + (turn * ds) / radius / 2,
+          chord = turn ? 2 * radius * Math.sin(ds / radius / 2) : ds;
+        x += Math.cos(mid) * chord;
+        z += Math.sin(mid) * chord;
+        a += (turn * ds) / radius;
+        points.push([x, z]);
+      }
+    }
+    return points;
+  }
+  function returnCurve(lander, rover) {
+    const { radius, runIn, spacing } = RETURN_CURVE,
+      stop = (lander.dock.entryZ ?? lander.dock.toeZ) - 10,
+      start = lander.dockingLocal(rover.pos.x, rover.pos.z),
+      heading = rover.heading - lander.group.rotation.y,
+      from = [start.x, start.z, Math.atan2(-Math.cos(heading), -Math.sin(heading))],
+      to = [0, stop - runIn, Math.PI / 2],
+      // A rover that stopped just inside the circle may leave from where it stands;
+      // 8.5 m still clears the pads by the width of the rover.
+      keep = Math.max(8.5, Math.min(LANDER_KEEP.route, Math.hypot(start.x, start.z) - 0.3));
+    let best = null;
+    // Paths between two poses that never enter the lander circle, shortest first.
+    const clear = (a, b) =>
+      curveCandidates(a, b, radius)
+        .map((parts) => ({
+          length: parts.reduce((sum, part) => sum + part.length, 0),
+          points: traceCurve(a, parts, radius, spacing),
+        }))
+        .filter(({ points }) => points.every(([x, z]) => Math.hypot(x, z) >= keep))
+        .sort((p, q) => p.length - q.length)[0];
+    const direct = clear(from, to);
+    if (direct) best = direct;
+    // The lander is in the way: pass it on a tangent of a slightly wider circle.
+    else
+      for (let i = 0; i < 24; i++)
+        for (const side of [-1, 1]) {
+          const a = (i / 24) * 2 * Math.PI,
+            via = [
+              Math.cos(a) * (LANDER_KEEP.route + 3),
+              Math.sin(a) * (LANDER_KEEP.route + 3),
+              a + (side * Math.PI) / 2,
+            ],
+            one = clear(from, via),
+            two = one && clear(via, to);
+          if (two && (!best || one.length + two.length < best.length))
+            best = { length: one.length + two.length, points: [...one.points, ...two.points] };
+        }
+    // Too close to the lander to turn at speed: keep the waypoint return.
+    if (!best) return null;
+    const local = [[from[0], from[1]], ...best.points];
+    for (let i = 1; i <= runIn / spacing; i++) local.push([0, stop - runIn + i * spacing]);
+    const points = local.map(([x, z]) => {
+      const p = lander.dockingPoint(z, x);
+      return [p.x, p.z];
+    });
+    const at = [0];
+    for (let i = 1; i < points.length; i++)
+      at[i] =
+        at[i - 1] + Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+    return { points, at, length: at[at.length - 1], index: 0, remaining: at[at.length - 1] };
+  }
+  // Steer at a point ahead on the curve. Returns true once the rover stands at the end.
+  function followReturnCurve(curve, rover) {
+    const { points, at } = curve,
+      last = points.length - 1,
+      gap = (i) => Math.hypot(points[i][0] - rover.pos.x, points[i][1] - rover.pos.z);
+    while (curve.index < last && gap(curve.index + 1) <= gap(curve.index)) curve.index++;
+    const [ex, ez] = points[last],
+      [bx, bz] = points[last - 1],
+      axis = Math.hypot(ex - bx, ez - bz),
+      ux = (ex - bx) / axis,
+      uz = (ez - bz) / axis,
+      ending = (ex - rover.pos.x) * ux + (ez - rover.pos.z) * uz;
+    curve.remaining = curve.index >= last - 4 ? ending : curve.length - at[curve.index];
+    if (curve.remaining < 0.12 && Math.abs(rover.speed) < 0.24) {
+      rover.scriptedDrive = { throttle: 0, steer: 0 };
+      return true;
+    }
+    let ahead = curve.index;
+    while (ahead < last && at[ahead] - at[curve.index] < RETURN_CURVE.lookAhead) ahead++;
+    // Past the end the aim stays on the ramp axis.
+    const beyond = Math.max(0, RETURN_CURVE.lookAhead - (at[ahead] - at[curve.index])),
+      dx = points[ahead][0] + ux * beyond - rover.pos.x,
+      dz = points[ahead][1] + uz * beyond - rover.pos.z,
+      error = Math.atan2(-dx, -dz) - rover.heading,
+      turn = (2 * Math.sin(error)) / Math.max(1, Math.hypot(dx, dz)),
+      { cruise } = cfg().vehicle,
+      speed = Math.max(0.2, Math.abs(rover.speed)),
+      // Same steering law as Rover.update.
+      authority = 0.3 + 0.7 * Math.min(1, speed / cruise);
+    rover.scriptedDrive = {
+      // Brake at a constant 0.2 m/s² over the last metres.
+      throttle: Math.min(0.8, Math.sqrt(0.4 * Math.max(0, curve.remaining - 0.06)) / cruise),
+      steer: Math.max(-0.42, Math.min(0.42, (turn * speed) / (B2.turnRate * authority))),
+    };
+    return false;
+  }
   var clamp013 = (value) => Math.max(0, Math.min(1, value)),
     smooth3 = (value) => {
       let p = clamp013(value);
@@ -59997,12 +60158,16 @@ body.tx-active #fh-keys {
     },
     wrap = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle)),
     DockingSequence = class {
-      constructor({ rover, lander, effect, camera, onCue = null }) {
+      // direct: drive one continuous curve to the ramp (planet 1). Planets 2 and 3 keep
+      // the waypoint return, because the planet-2 dust event is timed to it.
+      constructor({ rover, lander, effect, camera, onCue = null, direct = () => !1 }) {
         ((this.rover = rover),
           (this.lander = lander),
           (this.effect = effect),
           (this.camera = camera),
           (this.onCue = onCue),
+          (this.direct = direct),
+          (this.returnCurve = null),
           (this.phase = "idle"),
           (this.t0 = 0),
           (this.started = !1),
@@ -60021,6 +60186,8 @@ body.tx-active #fh-keys {
             (this.phase = physicalReturn ? "returning" : "compress-out"),
             (this.returnLeg = 0),
             (this.returnPath = physicalReturn ? this.buildReturnPath() : []),
+            (this.returnCurve =
+              physicalReturn && this.direct() ? returnCurve(this.lander, this.rover) : null),
             this.lander.setHoldDown(0),
             (this.t0 = now2),
             (this.rover.auto = !1),
@@ -60063,6 +60230,11 @@ body.tx-active #fh-keys {
         if (!this.active) return;
         let elapsed = now2 - this.t0;
         if (((this.rover.missionHold = !0), this.phase === "returning")) {
+          if (this.returnCurve) {
+            followReturnCurve(this.returnCurve, this.rover) &&
+              ((this.phase = "lowering"), (this.t0 = now2), this.onCue?.("ramp", now2));
+            return;
+          }
           this._target.copy(this.returnPath[this.returnLeg]);
           let dx = this._target.x - this.rover.pos.x,
             dz = this._target.z - this.rover.pos.z,
@@ -60234,6 +60406,7 @@ body.tx-active #fh-keys {
         (this.effect.finish(),
           (edsActive.value = 0),
           (edsFront.value = -1),
+          (this.returnCurve = null),
           (this.phase = "idle"),
           (this.started = !1),
           (this.docked = !1),
@@ -60990,6 +61163,9 @@ body.ti-voyage #ti-transfer-trigger {
   const OBSERVATION_COUNT = 3;
   const OBSERVATION_GAP_MS = 900;
   // A simulated reflectance profile sampled at the stopped rover's coordinates.
+  // Hydration has two parts: the deposit itself (Gaussian over the visible crust) and
+  // hydrated dust shed from it, which thins exponentially with distance. The dust makes
+  // the signal climb along the whole transect. Both are assumptions, not measured values.
   const spectralWavelengths = Array.from({ length: 21 }, (_, i) => (10 + i) / 10);
   function sampleYardangSpectrum(site, probe, heightAt, deposit) {
     const { x, z } = probe;
@@ -60998,8 +61174,11 @@ body.ti-voyage #ti-transfer-trigger {
       Math.hypot(heightAt(x + 1, z) - heightAt(x - 1, z), heightAt(x, z + 1) - heightAt(x, z - 1)) /
       2;
     const distance = Math.hypot(x - deposit.x, z - deposit.z);
-    const radius = deposit.visual?.coreRadius || 7.5;
-    const strength = 0.035 + 0.27 * Math.exp(-0.5 * (distance / radius) ** 2);
+    const { background, core, dust, dustLength } = deposit.hydration;
+    const strength =
+      background +
+      core * Math.exp(-0.5 * (distance / deposit.visual.coreRadius) ** 2) +
+      dust * Math.exp(-distance / dustLength);
     const continuum = 0.48 + 0.08 * Math.tanh(height / 4) - 0.03 * Math.min(slope, 1);
     const reflectance = spectralWavelengths.map((wave) => {
       const absorption =
@@ -68951,6 +69130,8 @@ body.ti-voyage #ti-transfer-trigger {
           "HYDRATED-MINERAL CANDIDATE",
         ]),
       }),
+      // 1.9 µm absorption strength (0..1) and the e-folding distance of the dust in metres.
+      hydration: Object.freeze({ background: 0.03, core: 0.215, dust: 0.06, dustLength: 36 }),
       visual: Object.freeze({
         coreRadius: 7.5,
         haloRadius: 15,
@@ -69200,7 +69381,8 @@ body.ti-voyage #ti-transfer-trigger {
     return row;
   }
 
-  function transectStations(start, heightAt, laminaAt) {
+  // blocked: ground the rover cannot reach, { x, z, r }.
+  function transectStations(start, heightAt, laminaAt, blocked = null) {
     const [sx, sz] = start;
     const length = Math.hypot(sx, sz);
     const ux = -sx / length,
@@ -69213,6 +69395,7 @@ body.ti-voyage #ti-transfer-trigger {
           const x = Math.round((sx + ux * d - uz * offset) * 10) / 10;
           const z = Math.round((sz + uz * d + ux * offset) * 10) / 10;
           if (avoid.some((p) => Math.hypot(p.x - x, p.z - z) < 12)) continue;
+          if (blocked && Math.hypot(blocked.x - x, blocked.z - z) < blocked.r) continue;
           const value = score(x, z);
           if (value > bestScore) {
             best = { x, z };
@@ -70963,6 +71146,7 @@ body.ti-voyage #ti-transfer-trigger {
         "terra-incognita:field-archive:v4",
         "terra-incognita:field-archive:v3",
         "terra-incognita:field-archive:v2",
+        "terra-incognita:traverse:v1",
       ])
         (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).removeItem(name);
     } catch {}
@@ -70993,6 +71177,8 @@ body.ti-voyage #ti-transfer-trigger {
   // An adapter may be available even when a render pipeline cannot be created.
   // iPadOS may identify itself as desktop macOS when requesting a desktop site.
   const COMPAT_RENDERER = "btk:planet-renderer:v1";
+  // SCOPE / SOURCE choice of this visit. v2 ignores the earlier automatic SCOPE default.
+  const DISPLAY_KEY = "terra-incognita:display:v2";
   function preferWebGL2(device, mode) {
     if (mode === "webgl") return true;
     if (mode === "webgpu") return false;
@@ -71314,7 +71500,8 @@ body.ti-voyage #ti-transfer-trigger {
         }),
       }),
       FIELD_ARCHIVE_STATIONS = Object.freeze({
-        terra: Object.freeze(transectStations(BH.start, heightCPU, shearLaminaCPU)),
+        // Not frozen: keepStationsReachable() may replace them once the lander has a site.
+        terra: transectStations(BH.start, heightCPU, shearLaminaCPU),
         desert: Object.freeze([
           Object.freeze({
             id: "P02-002",
@@ -71564,8 +71751,10 @@ body.ti-voyage #ti-transfer-trigger {
     function sceneFault(error, stage) {
       if (switchingRenderer || faultReported) return;
       const description = (error?.name || "") + " " + (error?.message || String(error));
+      // When Chrome's GPU process goes away, the promises still waiting on it reject
+      // before device.lost settles ("Instance dropped in popErrorScope").
       const gpuFailure = stage === "gpu" ||
-        /WebGPU|GPU(?:Validation|Pipeline|OutOfMemory|Internal)Error|GPUDevice|setPipeline|(?:Render|Compute)Pipeline|device lost|\bWGSL\b/i.test(description);
+        /Instance dropped|popErrorScope|mapAsync|WebGPU|GPU(?:Validation|Pipeline|OutOfMemory|Internal)Error|GPUDevice|setPipeline|(?:Render|Compute)Pipeline|device lost|\bWGSL\b/i.test(description);
       if (gpuFailure && fallBackToWebGL(error)) return;
       faultReported = true;
       fatal(error, stage);
@@ -71634,10 +71823,11 @@ body.ti-voyage #ti-transfer-trigger {
       landerPresent = !0,
       archiveMode = !1,
       greenMonitorManual = !1,
-      rawMonitorManual = !1;
+      // Phones, tablets and the WebGL2 path open in source colour. SCOPE is a choice.
+      rawMonitorManual = !0;
     try {
-      let saved = JSON.parse((globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).getItem("terra-incognita:display") || "null");
-      ((greenMonitorManual = saved?.green === !0), (rawMonitorManual = saved?.raw === !0));
+      let saved = JSON.parse((globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).getItem(DISPLAY_KEY) || "null");
+      ((greenMonitorManual = saved?.green === !0), (rawMonitorManual = saved?.raw !== !1));
     } catch {}
     let archivePacer = new FramePacer("low", 0.58, (value) => adaptive.lockAt(value), {
         minimum: 0.5,
@@ -71687,7 +71877,7 @@ body.ti-voyage #ti-transfer-trigger {
       let forcedGreen = archiveMode || (mobileControl?.active && released),
         active = !rawMonitorManual && (forcedGreen || greenMonitorManual);
       ((greenMonitorManual = active ? !1 : !forcedGreen),
-        (rawMonitorManual = active && forcedGreen),
+        (rawMonitorManual = active),
         syncGreenMonitor());
     }
     try {
@@ -71714,10 +71904,13 @@ body.ti-voyage #ti-transfer-trigger {
         (wake = new Wake()),
         (dust = off("dust")
           ? null
-          : new Dust(heightCPU, (x, z, terrain) =>
-              landerPresent && lander?.restorationComplete
-                ? lander.dockingSupport(x, z, terrain)
-                : null,
+          : new Dust(
+              heightCPU,
+              (x, z, terrain) =>
+                landerPresent && lander?.restorationComplete
+                  ? lander.dockingSupport(x, z, terrain)
+                  : null,
+              { wheelDust: !isPhoneOrTablet() },
             )),
         (jetDebris = new JetDebris(heightCPU)),
         (ground = new Clipmap({
@@ -71748,6 +71941,7 @@ body.ti-voyage #ti-transfer-trigger {
         mobileControl.active && document.body.classList.add("ti-handheld-crt"),
         (lander = new Lander(heightCPU)),
         (rover.keepOut = (vehicle, fx, fz) => landerContact(lander, vehicle, fx, fz)),
+        entryPlanet === "terra" && keepStationsReachable(),
         lander.setRestorationLevel(lander.structureCount),
         (restoration = new SurfaceTransect(
           FIELD_ARCHIVE_STATIONS.terra,
@@ -71779,6 +71973,7 @@ body.ti-voyage #ti-transfer-trigger {
           lander,
           effect: transferFx,
           camera,
+          direct: () => world === "terra",
           onCue: (phase, now2) => {
             openingShot = null;
             let line =
@@ -72634,6 +72829,13 @@ body.ti-voyage #ti-transfer-trigger {
     // Shared by all quality tiers. Capture and archive code still reads #gl alone.
     const discovery = window.BTKDiscovery?.create({ canvas, heightAt: heightCPU, tier, world });
     shotDirector.frameObservations = !!discovery;
+    const RETURN_LEAD_MS = 7000,
+      RETURN_TAIL_M = 20;
+    const returnMap = window.BTKSeenGround?.createPassage({ still: shotDirector.reducedMotion });
+    let seenGround = null,
+      seenShare = 0,
+      // 0 not shown yet, 1 first line, 2 result line
+      returnMapLine = 0;
     const START_HEADING = Math.atan2(BH.start[0], BH.start[1]);
     const resumeCheckpoint = entryCheckpoint?.world === entryPlanet ? entryCheckpoint : null;
     window.TI_BOOT?.beat("first-compute");
@@ -72948,10 +73150,11 @@ body.ti-voyage #ti-transfer-trigger {
         (saveMissionCheckpoint(performance.now(), !0),
           missionMemory.persist(),
           fieldArchive.persist(),
+          seenGround?.save(),
           planetState.persist());
         try {
           (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).setItem(
-            "terra-incognita:display",
+            DISPLAY_KEY,
             JSON.stringify({ green: greenMonitorManual, raw: rawMonitorManual }),
           );
         } catch {}
@@ -73069,6 +73272,7 @@ body.ti-voyage #ti-transfer-trigger {
     let lifecyclePausedAt = null;
     function shiftSceneClocks(delta) {
       discovery?.shift(delta);
+      returnMap?.shift(delta);
       let shift = (target, fields) => {
           if (target)
             for (let field2 of fields) {
@@ -73362,6 +73566,115 @@ body.ti-voyage #ti-transfer-trigger {
       let total = geologicalMemory.model?.sites?.length ?? 5;
       return `암반 관측 · ${geologicalMemory.current} / ${total}`;
     }
+    // Planet 1 picks its stations and its landing site from the same terrain, each on its
+    // own. A station under the lander can never be reached and the survey would not end,
+    // so the stations are picked again without the lander's circle.
+    function keepStationsReachable() {
+      lander.place(...BH.start, Math.atan2(...BH.start), !0, findTerraLandingSite);
+      const stations = FIELD_ARCHIVE_STATIONS.terra,
+        { x, z } = lander.site,
+        blocked = { x, z, r: LANDER_KEEP.route };
+      if (stations.every((site) => Math.hypot(site.x - x, site.z - z) >= blocked.r)) return;
+      const clear = transectStations(BH.start, heightCPU, shearLaminaCPU, blocked);
+      stations.splice(0, stations.length, ...clear);
+    }
+    // The ground the mast camera has seen (seen-ground runtime). One recorder per page.
+    function createSeenGround() {
+      const sites =
+          world === "terra"
+            ? restoration.stations
+            : world === "desert"
+              ? waterMission.sites
+              : (geologicalMemory.model?.sites ?? []),
+        around = [lander.group.position, ...sites],
+        middle = (axis) => {
+          const values = around.map((point) => point[axis]);
+          return (Math.min(...values) + Math.max(...values)) / 2;
+        },
+        recorder = window.BTKSeenGround.createRecorder({
+          storage: globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage,
+          seed: window.UNIVERSE_SEED,
+          body: world,
+          centre: [middle("x"), middle("z")],
+          heightAt: heightCPU,
+        });
+      checkpointRestored && recorder.resume();
+      return recorder;
+    }
+    function recordSeenGround(dt, driving) {
+      if (!window.BTKSeenGround) return;
+      if (driving) {
+        seenGround ??= createSeenGround();
+        rover.head.updateWorldMatrix(!0, !1);
+        const e = rover.head.matrixWorld.elements,
+          // In the mast view the visitor turns the same camera.
+          mast = shotDirector.rendered === "mast",
+          yaw = Math.atan2(e[8], e[10]) + (mast ? rover.lookYaw : 0),
+          pitch = Math.asin(MathUtils.clamp(-e[9], -1, 1)) + (mast ? rover.lookPitch : -0.085);
+        seenGround.sample(rover.pos.x, rover.pos.z, yaw, pitch, rover.speed, dt);
+      }
+      seenGround?.step(docking.started ? 3 : 0.7) && docking.started && seenGround.save();
+    }
+    // Planet 1: a few seconds after the rover sets off, the map of the drive covers the
+    // picture. Behind it the same drive runs on faster, up to RETURN_TAIL_M before the ramp.
+    function updateReturnMap(now2) {
+      if (!returnMap) return;
+      if (returnMap.active) {
+        returnMap.update(now2);
+        if (returnMapLine === 1 && returnMap.complete(now2)) {
+          const seen = Math.round(seenShare * 100);
+          returnMapLine = 2;
+          captions.force(
+            {
+              r: 0,
+              ko: `경로에서 ${window.BTKSeenGround.RANGE} m 안 · 본 땅 ${seen}% · 보지 못한 땅 ${100 - seen}%`,
+              en: `WITHIN ${window.BTKSeenGround.RANGE} M OF THE PATH · SEEN ${seen}% · NOT SEEN ${100 - seen}%`,
+            },
+            now2,
+            5200,
+          );
+        }
+        return;
+      }
+      if (
+        returnMapLine ||
+        world !== "terra" ||
+        docking.phase !== "returning" ||
+        now2 - docking.t0 < RETURN_LEAD_MS ||
+        !seenGround?.ready
+      )
+        return;
+      const map = seenGround.result();
+      if (!map) return;
+      seenShare = map.share;
+      returnMapLine = 1;
+      returnMap.begin(now2, map);
+      captions.force(
+        {
+          r: 0,
+          ko: "로버의 카메라가 본 땅 · 검은 곳은 보지 못한 땅",
+          en: "GROUND THE ROVER CAMERA SAW · BLACK WAS NOT SEEN",
+        },
+        now2,
+        9400,
+      );
+    }
+    function driveBehindMap(now2, frameMs) {
+      if (docking.phase !== "returning" || !docking.returnCurve) {
+        docking.beforeRover(now2, Math.min(0.05, frameMs / 1e3));
+        return rover.update(Math.min(0.05, frameMs / 1e3));
+      }
+      let travel =
+          (docking.returnCurve.remaining - RETURN_TAIL_M) *
+          Math.min(1, frameMs / Math.max(1, returnMap.opensIn(now2))),
+        v = rover.update(0);
+      for (let i = 0; i < 60 && travel > 0.01; i++) {
+        docking.beforeRover(now2, 0.05);
+        v = rover.update(0.05);
+        travel -= Math.max(0.01, Math.abs(rover.speed) * 0.05);
+      }
+      return v;
+    }
     async function frame() {
       let now2 = performance.now();
       const observed = discovery?.sample(now2);
@@ -73378,7 +73691,8 @@ body.ti-voyage #ti-transfer-trigger {
         (rover.auto = !0),
         (rover.missionHold = !1),
         (rover.scriptedDrive = null)),
-        docking.beforeRover(now2, dt),
+        updateReturnMap(now2),
+        returnMap?.covers(now2) || docking.beforeRover(now2, dt),
         docking.docked &&
           !voyage.active &&
           PLANETS[world].next &&
@@ -73484,7 +73798,8 @@ body.ti-voyage #ti-transfer-trigger {
           !!fieldTarget && !readingStop && world === "desert" &&
             (!activeSurvey.event || now2 - activeSurvey.event.t0 < 800),
         ));
-      let v = rover.update(dt);
+      const mapCovers = !!returnMap?.covers(now2);
+      let v = mapCovers ? driveBehindMap(now2, frameMs) : rover.update(dt);
       // restoreProgress and the archive shortcut can also increase current.
       // Arm a cue only on a real scan that finishes inside this update.
       const scanIndex = geologicalMemory.current;
@@ -73536,6 +73851,7 @@ body.ti-voyage #ti-transfer-trigger {
         shotDirector.update(now2, !!discovery && !docking.started && !voyage.active &&
           (!!confirmedId || (discovery.active && !(shotDirector.lastManualAt > discovery.startedAt) &&
             (experienceMode === "observer" || Math.abs(v.speed) < .25)))),
+        recordSeenGround(dt, released && onRoute && !pendingArrival && !rover.stowedIn),
         roverReticle.setVisible(!finalTableau && shotDirector.rendered === "mast"),
         roverReticle.updateGround(camera, rover.pos, heightCPU, !!lens),
         voyage.afterRover(now2),
@@ -73606,13 +73922,13 @@ body.ti-voyage #ti-transfer-trigger {
         setMissionExposure(vehicleHistory.exposure()),
         TEST && window.TI_PAD_VIEW?.(camera, lander, shotDirector, surfaceTraces),
         sky.position.copy(camera.position),
-        lens)
+        lens && !mapCovers)
       ) {
         let focusTarget = shotDirector.focus;
         (lens.focusAt(camera.position.distanceTo(focusTarget)),
           lens.setProfile(shotDirector.rendered, dt),
           lens.render());
-      } else renderer.render(scene, camera);
+      } else if (!mapCovers) renderer.render(scene, camera);
       if (switchingRenderer || faultReported) return;
       if (firstDraw) {
         firstDraw = false;
@@ -73644,6 +73960,7 @@ body.ti-voyage #ti-transfer-trigger {
               seconds: now2 / 1e3,
               source: renderer.domElement,
               eligible:
+                !mapCovers &&
                 object.visible &&
                 Math.abs(vehicleFramePosition.x) < 0.82 &&
                 Math.abs(vehicleFramePosition.y) < 0.82 &&
@@ -74396,6 +74713,9 @@ body.ti-voyage #ti-transfer-trigger {
         await travelToPlanet("terra", missionMemory);
         return;
       }
+      returnMap?.end();
+      returnMapLine = 0;
+      seenGround?.reset();
       (animeRituals.reset(),
         voyage.reset(),
         shotDirector.reset(),
@@ -74411,7 +74731,7 @@ body.ti-voyage #ti-transfer-trigger {
         missionMemory.resetJourney(),
         (document.getElementById("ti-ending-archive").hidden = !0),
         (greenMonitorManual = !1),
-        (rawMonitorManual = !1),
+        (rawMonitorManual = !0),
         syncGreenMonitor(),
         (pendingArrival = null),
         (driveReleaseAt = 0),

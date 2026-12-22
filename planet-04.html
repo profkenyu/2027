@@ -3,6 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <script defer src="assets/runtime/discovery-784b43258e65c124.js"></script>
+    <script defer src="assets/runtime/seen-ground-f3ca154b095b3f50.js"></script>
     <script defer src="assets/runtime/journey-audio-bc447fcf5a546d8d.js"></script>
     <script src="venue.js?v=ddb06b171a840a88"></script><script src="site-ui.js?v=7777f81ae93d8a58" defer></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
@@ -35348,6 +35349,7 @@ function decodeVehicle(models, kind, tier2, flown = kind === "lander") {
     poseInstruments(deployment, target, dt, calibrate) {
       if (surveyMast) poseSurveyMast(surveyMast, deployment, target, dt, calibrate);
     },
+    mastHead: () => surveyMast?.head ?? null,
     cloneLandingRig({ x, z, ground, heightAt }) {
       const copy = group.clone(true);
       for (const mesh of copy.children) {
@@ -54651,6 +54653,8 @@ var roverContact;
 let observingStation = null;
 let lastConfirmed = null;
 let discovery = null;
+// Ground the mast camera has seen during the survey (seen-ground runtime).
+let seenGround = null;
 let discoveryHoldUntil = 0;
 const surveyTarget = new Vector3();
 var pacer = new FramePacer(tier, dpr, (value) => {
@@ -55788,12 +55792,55 @@ TF-NAV-01 / AU · X +1.2846 · Y −0.0821 · Z +0.4368
   position.z = MathUtils.clamp(position.z, 3100, 3410);
   applyVehicleState();
   placeRover(dt);
+  recordSeenGround(dt);
   if (state.seconds - saveAt >= 2) {
     saveAt = state.seconds;
     persist();
   }
   audio.update(state.phase, state.phaseTime);
   if (draw) render(dt, true);
+}
+// The settings of the mast camera come from planets 1–3: it looks 0.085 rad below level.
+const seenFrom = { x: NaN, z: NaN };
+function createSeenGround() {
+  const around = [landing, ...CANDIDATE_STATIONS],
+    middle = (axis) => {
+      const values = around.map((point) => point[axis]);
+      return (Math.min(...values) + Math.max(...values)) / 2;
+    };
+  return window.BTKSeenGround.createRecorder({
+    storage: globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage,
+    seed: "candidate",
+    body: "candidate",
+    centre: [middle("x"), middle("z")],
+    heightAt: (x, z) => surface.heightAt(x, z),
+  });
+}
+function recordSeenGround(dt) {
+  if (!window.BTKSeenGround || !(dt > 0)) return;
+  const surveying = state.phase === "survey",
+    head = surveying ? rover.mastHead() : null;
+  if (head) {
+    if (!seenGround) {
+      seenGround = createSeenGround();
+      // A page opened in the middle of a survey continues the earlier drive.
+      if (state.phaseTime > 1) seenGround.resume();
+    }
+    head.updateWorldMatrix(true, false);
+    const e = head.matrixWorld.elements,
+      speed = Math.hypot(position.x - seenFrom.x, position.z - seenFrom.z) / dt;
+    seenGround.sample(
+      position.x,
+      position.z,
+      Math.atan2(e[8], e[10]),
+      Math.asin(MathUtils.clamp(-e[9], -1, 1)) - 0.085,
+      Number.isFinite(speed) ? speed : 0,
+      dt,
+    );
+    seenFrom.x = position.x;
+    seenFrom.z = position.z;
+  }
+  if (seenGround?.step(surveying ? 0.7 : 2) && !surveying) seenGround.save();
 }
 function applyVehicleState() {
   const p = state.phase,
@@ -56032,6 +56079,7 @@ function pause() {
   keys.clear();
   touch = null;
   persist();
+  seenGround?.save();
   audio.pause();
 }
 function resume() {

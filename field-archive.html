@@ -1392,6 +1392,25 @@ body[data-return-base] .topbar {
       .footer #fa-export-status { flex-basis: 100%; order: 3; white-space: normal; overflow-wrap: anywhere; }
       .footer #fa-export-status:empty { display: none; }
     </style>
+    <style id="archive-seen-ground">
+      /* Ground seen by the rover camera. Shown only when a drive has been recorded. */
+      .ledger { position: relative; }
+      .seen-ground { margin: 0; }
+      .seen-ground canvas { display: block; width: 100%; background: #000; }
+      .seen-ground figcaption { margin-top: 12px; font-size: 11px; line-height: 1.8; }
+      .seen-ground h2 { margin: 0; font-size: 12px; font-weight: 400; letter-spacing: 0.04em; }
+      .seen-ground ul { display: flex; flex-wrap: wrap; gap: 0 20px; margin: 4px 0 0; padding: 0; list-style: none; }
+      .seen-ground p { max-width: 62em; margin: 4px 0 0; color: var(--dim); word-break: keep-all; }
+      @media (min-width: 1101px) {
+        /* The empty column beside the list. A selected record takes its place. */
+        .seen-ground { position: absolute; top: 6px; right: var(--pad); left: calc(38.8vw + 130px); }
+        .archive:has(.preview.on) .seen-ground { visibility: hidden; }
+      }
+      @media (max-width: 1100px) {
+        .ledger:has(.seen-ground) #fa-ledger { min-height: 0; }
+        .seen-ground { margin: 32px var(--pad) 48px; }
+      }
+    </style>
     <style id="archive-navigation">
       /* Reserve both fixed rows for the opening content and every section link. */
       :root { --archive-inset: calc(var(--visitor-header, 56px) + var(--visitor-index, 44px) + 12px); }
@@ -4970,6 +4989,78 @@ body[data-return-base] .topbar {
           render();
           void mountPlaceArchive(document.querySelector(".archive"));
         })();
+      })();
+    </script>
+    <script src="assets/runtime/seen-ground-f3ca154b095b3f50.js"></script>
+    <script id="seen-ground-reader">
+      // Map of the ground the rover camera has seen, one drawing for the chosen filter.
+      (() => {
+        const seen = window.BTKSeenGround;
+        let maps = {};
+        try {
+          maps = seen?.read(sessionStorage) ?? {};
+        } catch {}
+        const planets = [
+          ["terra", "PLANET 01"],
+          ["desert", "PLANET 02"],
+          ["granite", "PLANET 03"],
+          ["candidate", "PLANET 04"],
+        ].filter(([body]) => maps[body]);
+        const list = document.getElementById("fa-ledger");
+        if (!planets.length || !list) return;
+
+        const figure = document.createElement("figure");
+        figure.className = "seen-ground";
+        figure.innerHTML =
+          '<canvas role="img"></canvas><figcaption><h2>GROUND SEEN · 본 땅</h2><ul></ul><p></p></figcaption>';
+        const canvas = figure.querySelector("canvas");
+        const shares = figure.querySelector("ul");
+        const note = figure.querySelector("p");
+        list.after(figure);
+
+        function draw() {
+          const filter =
+            document.querySelector('.filter[aria-pressed="true"]')?.dataset.filter ?? "all";
+          const shown = planets.filter(([body]) => filter === "all" || filter === body);
+          figure.hidden = !shown.length;
+          if (!shown.length) return;
+          const texts = shown.map(
+            ([body, planet]) => `${planet} ${Math.round(maps[body].share * 100)}%`,
+          );
+          shares.replaceChildren(
+            ...texts.map((text) => {
+              const item = document.createElement("li");
+              item.textContent = text;
+              return item;
+            }),
+          );
+          note.textContent =
+            "밝은 곳은 로버의 카메라가 본 땅이고, 검은 곳은 보지 못한 땅입니다. " +
+            "선은 이동 경로입니다. 원은 멈춘 자리이며 오래 머물수록 큽니다. " +
+            `비율은 경로에서 ${seen.RANGE} m 안의 땅을 기준으로 계산했습니다.` +
+            (shown.length > 1 ? " 지도의 축척은 모두 같습니다." : "");
+          canvas.setAttribute("aria-label", `로버의 카메라가 본 땅. ${texts.join(", ")}`);
+          const several = shown.length > 1;
+          const aspect =
+            innerWidth > 700 ? (several ? 2.392 : 1.6) : several ? 1 / (0.44 * shown.length) : 1.1;
+          canvas.style.aspectRatio = String(aspect);
+          const pixel = Math.min(devicePixelRatio || 1, 2);
+          canvas.width = Math.round(canvas.clientWidth * pixel);
+          canvas.height = Math.round((canvas.clientWidth * pixel) / aspect);
+          if (!canvas.width) return;
+          seen
+            .createDrawing(
+              canvas,
+              shown.map(([body]) => maps[body]),
+              { pixel },
+            )
+            .draw(1);
+        }
+        document
+          .querySelectorAll(".filter")
+          .forEach((node) => node.addEventListener("click", draw));
+        addEventListener("resize", draw);
+        draw();
       })();
     </script>
     <script id="voyage-event-reader">
