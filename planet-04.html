@@ -30058,20 +30058,564 @@ function coatSurveyNozzles(g, BufferAttributeType) {
   return !!pigment;
 }
 
-// One transparent batch contains the gas columns, recessed chamber faces and
-// soil lifted by their impingement. Gas travels down; only soil travels outward.
+// Whatever a landing blows into air obeys one law here. A parcel of gas mixes with the air it
+// moves through: its half-width w grows with the distance covered (dw = MIX |v| dt) and, since
+// the momentum is shared out, its speed falls as 1 / w. Tank vapour is cold and heavier than
+// the air, so it also gains speed downward, less and less as it is diluted (reduced gravity
+// ~ 1 / w). In still air the rise comes out within 20 % of 2.46 w0 Fr, Fr = v0 / sqrt(g' w0),
+// the steady height measured for heavy fountains (Turner 1966).
+// Dust uses the same law along the ground, where the parcels roll instead of sinking.
+class AirParcels {
+  constructor(dust, vapour, world) {
+    const n = dust + vapour;
+    this.world = world; // wind [x, z] m/s, settle m/s, heavy m/s2, heightAt, hull, round
+    this.dust = dust;
+    this.count = n;
+    this.place = new Float32Array(n * 4); // x, y, z, half-width
+    this.speed = new Float32Array(n * 3);
+    this.age = new Float32Array(n);
+    this.life = new Float32Array(n);
+    this.mass = new Float32Array(n);
+    this.first = new Float32Array(n);
+    this.floor = new Float32Array(n);
+    this.alive = 0;
+    this.beat = 0;
+  }
+  clear() {
+    this.life.fill(0);
+    this.alive = 0;
+  }
+  // A parcel is never taken back while it can be seen.
+  free(vapour) {
+    const end = vapour ? this.count : this.dust;
+    for (let i = vapour ? this.dust : 0; i < end; i++) if (this.age[i] >= this.life[i]) return i;
+    return -1;
+  }
+  add(vapour, x, y, z, vx, vy, vz, width, mass, life) {
+    const i = this.free(vapour);
+    if (i < 0) return;
+    this.place.set([x, y, z, width], i * 4);
+    this.speed.set([vx, vy, vz], i * 3);
+    this.age[i] = 0;
+    this.life[i] = life;
+    this.mass[i] = mass;
+    this.first[i] = width;
+    this.floor[i] = this.world.heightAt(x, z);
+  }
+  step(dt) {
+    const { wind, settle, heavy, heightAt, hull } = this.world,
+      { place, speed } = this;
+    this.beat++;
+    let alive = 0;
+    for (let i = 0; i < this.count; i++) {
+      if (this.age[i] >= this.life[i]) continue;
+      this.age[i] += dt;
+      alive++;
+      const p = i * 4,
+        s = i * 3,
+        vapour = i >= this.dust;
+      let w = place[p + 3],
+        vx = speed[s] - wind[0],
+        vy = speed[s + 1],
+        vz = speed[s + 2] - wind[1];
+      const grown = 0.1 * Math.hypot(vx, vy, vz) + 0.05,
+        keep = Math.exp((-grown * dt) / w);
+      vx = vx * keep + wind[0];
+      vy *= keep;
+      vz = vz * keep + wind[1];
+      if (vapour) vy -= ((heavy * this.first[i]) / w) * dt;
+      w += grown * dt;
+      let x = place[p] + vx * dt,
+        y = place[p + 1] + vy * dt,
+        z = place[p + 2] + vz * dt;
+      // Cold vapour that falls back runs down over the hull.
+      if (vapour && hull?.live) {
+        const ex = (x - hull.x) / hull.rx,
+          ey = (y - hull.y) / hull.ry,
+          ez = (z - hull.z) / hull.rz,
+          e = Math.hypot(ex, ey, ez);
+        if (e < 1 && this.age[i] > 0.5) {
+          let nx = ex / hull.rx,
+            ny = ey / hull.ry,
+            nz = ez / hull.rz;
+          const l = Math.hypot(nx, ny, nz) + 1e-6,
+            into = (vx * nx + vy * ny + vz * nz) / l;
+          ((nx /= l), (ny /= l), (nz /= l));
+          if (into < 0) ((vx -= nx * into), (vy -= ny * into), (vz -= nz * into));
+          const out = (1 / Math.max(e, 0.2) - 1) * Math.min(1, dt * 7);
+          ((x += (x - hull.x) * out), (y += (y - hull.y) * out), (z += (z - hull.z) * out));
+        }
+      }
+      if ((i + this.beat) % 6 === 0) this.floor[i] += (heightAt(x, z) - this.floor[i]) * 0.5;
+      const rest = this.floor[i] + w * (vapour ? 0.42 : 0.5);
+      if (vapour) {
+        if (y < rest) {
+          // On the ground the fall turns into spreading.
+          const cx = hull ? x - hull.x : vx,
+            cz = hull ? z - hull.z : vz,
+            c = Math.hypot(cx, cz) + 1e-3,
+            turned = Math.max(0, -vy) * 0.55;
+          ((vx += (cx / c) * turned), (vz += (cz / c) * turned));
+          ((y = rest), (vy = 0));
+        }
+      } else {
+        // Snow falls out of the cloud as it slows; fine sand dust stays up.
+        if (settle) {
+          y -= settle * dt;
+          this.mass[i] *= Math.exp((-settle * dt) / (1.5 * w));
+        }
+        if (y < rest) ((y += (rest - y) * Math.min(1, dt * 8)), (vy = Math.max(vy, 0)));
+      }
+      ((place[p] = x), (place[p + 1] = y), (place[p + 2] = z), (place[p + 3] = w));
+      ((speed[s] = vx), (speed[s + 1] = vy), (speed[s + 2] = vz));
+    }
+    this.alive = alive;
+  }
+  // Camera-facing instances, far to near:
+  //   a  centre, half-width   b  long axis on screen (x, y), length factor, optical depth
+  //   c  floor, light, atlas cell, vapour 1 or dust 0
+  draw(a, b, c, eye, right, up, gap) {
+    const order = (this.order ??= new Uint16Array(this.count)),
+      far = (this.far ??= new Float32Array(this.count));
+    let n = 0;
+    for (let i = 0; i < this.count; i++) {
+      if (this.age[i] >= this.life[i]) continue;
+      const p = i * 4,
+        d = Math.hypot(this.place[p] - eye.x, this.place[p + 1] - eye.y, this.place[p + 2] - eye.z);
+      far[i] = d;
+      let k = n++;
+      for (; k > 0 && far[order[k - 1]] < d; k--) order[k] = order[k - 1];
+      order[k] = i;
+    }
+    const round = this.world.round ?? 2;
+    let shown = 0;
+    for (let k = 0; k < n; k++) {
+      const i = order[k],
+        p = i * 4,
+        s = i * 3,
+        vapour = i >= this.dust,
+        w = this.place[p + 3],
+        t = this.age[i] / this.life[i],
+        near = Math.min(1, Math.max(0, (far[i] / w - 1.1) / 1.6)),
+        shut = Math.min(1, Math.max(0, (t - 0.45) / 0.55)),
+        fade =
+          Math.min(1, this.age[i] / (vapour ? 0.06 : 0.35)) *
+          (1 - shut * shut * (3 - 2 * shut)) *
+          near;
+      const vx = this.speed[s],
+        vy = this.speed[s + 1],
+        vz = this.speed[s + 2];
+      // Close behind the mouth a parcel is still a stretch of jet, one emission gap long.
+      // Of four dust parcels `round` are billows; the others are wisps, drawn out along their way.
+      let ax = vx * right.x + vy * right.y + vz * right.z,
+        ay = vx * up.x + vy * up.y + vz * up.z;
+      const v = Math.hypot(ax, ay),
+        wisp = !vapour && i % 4 >= round,
+        long = vapour
+          ? 1 + Math.min(4, (v * gap * 0.75) / w)
+          : wisp
+            ? 1.55 + Math.min(1.25, v * 0.25)
+            : 1.15,
+        spin = i * 2.399963;
+      if (long < 1.3) ((ax = Math.cos(spin)), (ay = Math.sin(spin)));
+      else ((ax /= v + 1e-4), (ay /= v + 1e-4));
+      const depth = (this.mass[i] / (w * w * long)) * fade;
+      if (depth < 0.004) continue;
+      const q = shown++ * 4,
+        // The upper parts of the cloud stand in the sun, the lower ones in its shade.
+        high = Math.min(1, Math.max(0, (this.place[p + 1] - this.floor[i]) / 2.6));
+      ((a[q] = this.place[p]), (a[q + 1] = this.place[p + 1]), (a[q + 2] = this.place[p + 2]));
+      ((a[q + 3] = w * 1.6), (b[q] = ax), (b[q + 1] = ay), (b[q + 2] = long), (b[q + 3] = depth));
+      ((c[q] = this.floor[i]), (c[q + 1] = vapour ? 1 : 0.45 + 0.55 * high));
+      ((c[q + 2] = (i % 2) + (vapour || wisp ? 2 : 0)), (c[q + 3] = vapour ? 1 : 0));
+    }
+    return shown;
+  }
+}
+
+// Four soft shapes, 64 x 64 each: two billows for dust, two wisps for vapour.
+// Red and green hold the surface normal across the line of sight, blue the thickness.
+function parcelAtlas() {
+  const cell = 64,
+    size = cell * 2,
+    data = new Uint8Array(size * size * 4),
+    rand = (n) => {
+      const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+      return x - Math.floor(x);
+    },
+    noise = (x, y, seed) => {
+      const i = Math.floor(x),
+        j = Math.floor(y),
+        u = x - i,
+        v = y - j,
+        a = u * u * (3 - 2 * u),
+        b = v * v * (3 - 2 * v),
+        h = (p, q) => rand(p * 7.13 + q * 57.31 + seed);
+      return (
+        (h(i, j) * (1 - a) + h(i + 1, j) * a) * (1 - b) +
+        (h(i, j + 1) * (1 - a) + h(i + 1, j + 1) * a) * b
+      );
+    };
+  for (let k = 0; k < 4; k++) {
+    const relief = new Float32Array(cell * cell);
+    if (k < 2) {
+      // A billow: rounded lobes of several sizes, heaped toward the middle.
+      for (let n = 0; n < 46; n++) {
+        const turn = rand(n + k * 90) * 6.2832,
+          off = 0.62 * Math.sqrt(rand(n + k * 90 + 0.37)),
+          r = 0.13 + 0.24 * rand(n + k * 90 + 0.71) * (1.1 - off),
+          cx = Math.cos(turn) * off,
+          cy = Math.sin(turn) * off,
+          cz = 0.45 * Math.sqrt(1 - off * off);
+        for (let y = 0; y < cell; y++)
+          for (let x = 0; x < cell; x++) {
+            const dx = ((x + 0.5) / cell) * 2 - 1 - cx,
+              dy = ((y + 0.5) / cell) * 2 - 1 - cy,
+              d = r * r - dx * dx - dy * dy;
+            if (d > 0) {
+              const i = y * cell + x;
+              relief[i] = Math.max(relief[i], cz + Math.sqrt(d));
+            }
+          }
+      }
+    } else
+      for (let y = 0; y < cell; y++)
+        for (let x = 0; x < cell; x++) {
+          const px = (x / cell) * 4,
+            py = (y / cell) * 4,
+            bend = noise(px * 0.8, py * 0.8, k * 31) * 2.2;
+          relief[y * cell + x] =
+            0.6 * noise(px + bend, py - bend, k * 17) +
+            0.4 * noise(px * 2.3 - bend, py * 2.3, k * 53);
+        }
+    // Two passes of a small blur: the lobes keep their form and lose their creases.
+    for (let pass = 0; pass < 2; pass++) {
+      const from = relief.slice();
+      for (let y = 1; y < cell - 1; y++)
+        for (let x = 1; x < cell - 1; x++) {
+          const i = y * cell + x;
+          relief[i] =
+            (from[i] * 2 + from[i - 1] + from[i + 1] + from[i - cell] + from[i + cell]) / 6;
+        }
+    }
+    for (let y = 0; y < cell; y++)
+      for (let x = 0; x < cell; x++) {
+        const i = y * cell + x,
+          px = ((x + 0.5) / cell) * 2 - 1,
+          py = ((y + 0.5) / cell) * 2 - 1,
+          r2 = px * px + py * py,
+          at = (a, b) =>
+            relief[Math.min(cell - 1, Math.max(0, b)) * cell + Math.min(cell - 1, Math.max(0, a))],
+          slope = k < 2 ? 3.8 : 2.2,
+          gx = (at(x + 1, y) - at(x - 1, y)) * slope,
+          gy = (at(x, y + 1) - at(x, y - 1)) * slope,
+          edge = k < 2 ? Math.min(1, relief[i] * 1.6) : 1, // no crease along the outline
+          nx = px * 0.8 - gx * edge * edge,
+          ny = py * 0.8 - gy * edge * edge,
+          l = Math.max(1, Math.hypot(nx, ny) * 1.02),
+          round = Math.max(0, 1 - r2 * 1.08),
+          thick =
+            k < 2
+              ? round ** 1.5 * Math.min(1, relief[i] * 1.4) ** 2 * (0.4 + 0.85 * relief[i])
+              : round * round * Math.max(0, 1.7 * relief[i] - 0.25) * 1.25,
+          to = ((y + (k >> 1) * cell) * size + x + (k & 1) * cell) * 4;
+        data[to] = Math.round((nx / l) * 127 + 128);
+        data[to + 1] = Math.round((ny / l) * 127 + 128);
+        data[to + 2] = Math.round(Math.min(1, thick) * 255);
+        data[to + 3] = 255;
+      }
+  }
+  return { data, size };
+}
+
+// Planet 4: about 30 kPa of cold air is assumed and 0.8 g. The jets blow powder snow off the
+// crust. The air stops it within a few lengths of the lander, it billows, casts a shadow and
+// falls out again. The tank vapour rises only two to three metres, sinks back over the hull
+// and spreads on the snow. AirParcels computes the motion of both, as on planet 2.
+//   Pressure, amounts, drawn speeds and colours are assumed.
+const powderVertex = /* glsl */ `
+  attribute vec4 parcelPlace, parcelShape, parcelLight;
+  uniform vec3 uRight, uUp;
+  uniform vec2 uSlope;
+  varying vec2 vPuff;
+  varying vec4 vShape, vState;
+  void main() {
+    vec2 cell = vec2(mod(parcelLight.z,2.),floor(parcelLight.z*.5));
+    vPuff = (position.xy*.484+.5+cell)*.5;
+    vShape = parcelShape;
+    vec2 turned = vec2(position.y*parcelShape.x*parcelShape.z-position.x*parcelShape.y,
+      position.y*parcelShape.y*parcelShape.z+position.x*parcelShape.x)*parcelPlace.w;
+    vec3 at = parcelPlace.xyz;
+    if (parcelLight.w > 1.5) at += vec3(turned.x,dot(turned,uSlope)+.07,turned.y);
+    else at += uRight*turned.x+uUp*turned.y;
+    vState = vec4((at.y-parcelLight.x)/parcelPlace.w,parcelLight.y,parcelLight.w,0.);
+    gl_Position = projectionMatrix*viewMatrix*vec4(at,1.);
+  }
+`;
+const powderFragment = /* glsl */ `
+  uniform sampler2D uAtlas;
+  uniform vec3 uSun;
+  varying vec2 vPuff;
+  varying vec4 vShape, vState;
+  void main() {
+    vec4 puff = texture2D(uAtlas,vPuff);
+    float clear;
+    vec3 color;
+    if (vState.z > 1.5) {
+      // Shade of the cloud on the snow.
+      clear = exp(-1.5*puff.z*vShape.w);
+      color = vec3(.13,.17,.24);
+    } else {
+      vec2 q = puff.xy*2.-1.;
+      vec3 n = vec3(q.y*vShape.x-q.x*vShape.y,q.y*vShape.y+q.x*vShape.x,
+        sqrt(max(0.,1.-dot(q,q))));
+      clear = exp(-2.*puff.z*vShape.w*smoothstep(-.04,.42,vState.x));
+      float facing = clamp(dot(n,uSun)*.7+.3,0.,1.);
+      float through = pow(clamp(-uSun.z,0.,1.),2.)*(clear*.75+.25)*.6;
+      color = mix(vec3(.2,.25,.335),vec3(1.2,1.21,1.22),
+        clamp((facing+through)*vState.y,0.,1.));
+    }
+    float alpha = 1.-clear;
+    if (alpha < .003) discard;
+    gl_FragColor = vec4(color,alpha);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+// Relief valves of the TR-Q tanks: mouth and direction in the lander frame.
+const RELIEF_VENTS = [
+  [-3.78, 3.73, 0.15, -1, 0.04, 0.12],
+  [0.58, 6.89, 0.41, 0.18, 0.94, 0.3],
+];
+const powderTiers = { high: [96, 40], mid: [74, 32], low: [24, 14] };
+const powderRand = (n) => {
+  const x = Math.sin(n * 91.345 + 17.13) * 43758.5453;
+  return x - Math.floor(x);
+};
+function createPowderAndVapour(scene, landerGroup, heightAt, tier, site) {
+  const [dust, vapour] = powderTiers[tier] ?? powderTiers.mid,
+    hull = { live: true, x: 0, y: 0, z: 0, rx: 4.25, ry: 2.05, rz: 3.9 },
+    parcels = new AirParcels(dust, vapour, {
+      wind: [0.82, 0.37],
+      settle: 0.45, // fall speed of powder snow, m/s
+      heavy: 13, // cold tank gas in 30 kPa at 0.8 g, m/s2
+      heightAt,
+      hull,
+      round: tier === "low" ? 1 : 2,
+    }),
+    ventRate = vapour / 2.6,
+    dustRate = dust / 4.9,
+    laden = tier === "low" ? 1.3 : 1, // fewer parcels carry more snow each
+    faint = tier === "low" ? 0.22 : 0.06, // shade too thin to draw
+    n = dust + vapour,
+    geometry = new InstancedBufferGeometry(),
+    quad = new PlaneGeometry(2, 2),
+    buffers = ["parcelPlace", "parcelShape", "parcelLight"].map((name) => {
+      const a = new InstancedBufferAttribute(new Float32Array(n * 8), 4);
+      return (a.setUsage(35048), geometry.setAttribute(name, a), a);
+    }),
+    puffs = [0, 1, 2].map(() => new Float32Array(n * 4));
+  geometry.index = quad.index;
+  geometry.setAttribute("position", quad.attributes.position);
+  geometry.instanceCount = 0;
+  const { data, size } = parcelAtlas(),
+    atlas = new DataTexture(data, size, size);
+  atlas.magFilter = LinearFilter;
+  atlas.minFilter = LinearMipmapLinearFilter;
+  atlas.generateMipmaps = true;
+  atlas.needsUpdate = true;
+  const slope = new Vector2(
+      (heightAt(site.x + 6, site.z) - heightAt(site.x - 6, site.z)) / 12,
+      (heightAt(site.x, site.z + 6) - heightAt(site.x, site.z - 6)) / 12,
+    ),
+    uniforms = {
+      uAtlas: { value: atlas },
+      uRight: { value: new Vector3(1, 0, 0) },
+      uUp: { value: new Vector3(0, 1, 0) },
+      uSun: { value: new Vector3(0, 0, 1) },
+      uSlope: { value: slope },
+    },
+    material = new ShaderMaterial({
+      uniforms,
+      vertexShader: powderVertex,
+      fragmentShader: powderFragment,
+      transparent: true,
+      depthWrite: false,
+      side: DoubleSide,
+    });
+  material.forceSinglePass = true;
+  const mesh = new Mesh(geometry, material);
+  mesh.name = "candidate-powder-and-vapour";
+  mesh.frustumCulled = false;
+  mesh.visible = false;
+  mesh.renderOrder = 4;
+  scene.add(mesh);
+  const mouth = new Vector3(),
+    axis = new Vector3(),
+    sunward = new Vector3(-1400, 2600, 1700).normalize();
+  let last = null,
+    lastY = 0,
+    opens = null,
+    burst = 0,
+    count = 0,
+    dustDue = 0,
+    ventDue = 0;
+  const pick = (k) => powderRand(count + k);
+  function raise(load) {
+    count++;
+    const turn = count * 2.399963 + 0.7 * pick(0.2),
+      c = Math.cos(turn),
+      s = Math.sin(turn),
+      r = 2.1 + 1.4 * pick(0.31),
+      x = site.x + c * r,
+      z = site.z + s * r,
+      v = (5.5 + 4.5 * pick(0.57)) * (0.4 + 0.6 * load),
+      w = 0.55 + 0.4 * pick(0.83);
+    parcels.add(
+      false,
+      x,
+      heightAt(x, z) + w * 0.5,
+      z,
+      c * v,
+      v * (0.14 + 0.34 * pick(0.13)),
+      s * v,
+      w,
+      (1.4 + 2.6 * pick(0.47)) * load * laden,
+      4.2 + 1.4 * pick(0.91),
+    );
+  }
+  function vent(flow, which, carry) {
+    count++;
+    const [x, y, z, dx, dy, dz] = RELIEF_VENTS[which],
+      v = 11 * Math.sqrt(flow),
+      stray = (k) => (pick(k) - 0.5) * 0.14;
+    mouth.set(x, y, z).applyMatrix4(landerGroup.matrixWorld);
+    axis.set(dx, dy, dz).transformDirection(landerGroup.matrixWorld);
+    parcels.add(
+      true,
+      mouth.x,
+      mouth.y,
+      mouth.z,
+      (axis.x + stray(0.2)) * v,
+      (axis.y + stray(0.4)) * v + carry,
+      (axis.z + stray(0.6)) * v,
+      0.17 + 0.07 * pick(0.8),
+      0.3 * flow * (0.55 + 0.9 * pick(0.1)),
+      4.6 + 1.8 * pick(0.5),
+    );
+  }
+  return {
+    parcels,
+    mesh,
+    // load: how hard the jets work the snow, 0..1
+    update(seconds, load, venting) {
+      const y = landerGroup.position.y;
+      let dt = last === null ? 0 : seconds - last;
+      if (dt < 0 || dt > 2) ((dt = 0), parcels.clear());
+      const carry = dt ? Math.max(-9, Math.min(9, (y - lastY) / dt)) : 0;
+      ((last = seconds), (lastY = y));
+      // One burst while the camera is close above the lander, one after touchdown when the
+      // tanks are made safe, then now and then.
+      if (!venting) opens = Infinity;
+      else if (opens === null || opens === Infinity) opens = seconds < 10.6 ? 10.6 : seconds + 4.8;
+      else if (seconds > opens + 2.6) {
+        burst++;
+        opens = seconds < 17.5 ? 17.5 : seconds + 11 + 27 * powderRand(burst * 53);
+      }
+      ((hull.x = landerGroup.position.x), (hull.y = y + 3.6), (hull.z = landerGroup.position.z));
+      for (let left = dt; left > 1e-6; left -= 1 / 30) {
+        const step = Math.min(left, 1 / 30),
+          age = seconds - left - opens,
+          flow =
+            age > 0 && age < 2.4
+              ? Math.min(1, age / 0.18) * Math.exp(-age / 1.1) * Math.min(1, (2.4 - age) / 0.4)
+              : 0;
+        dustDue = load > 0.03 ? dustDue + step * dustRate * Math.min(1, load * 2.5) : 0;
+        for (; dustDue >= 1; dustDue--) raise(load);
+        ventDue = flow > 0.02 ? ventDue + step * ventRate : 0;
+        for (; ventDue >= 1; ventDue--) vent(flow, burst % 2 ? 0 : 1, carry);
+        if (parcels.alive || count) parcels.step(step);
+      }
+      mesh.visible = parcels.alive > 0;
+    },
+    // Called with the camera that is about to draw.
+    face(camera) {
+      if (!parcels.alive) return;
+      camera.updateMatrixWorld();
+      const e = camera.matrixWorld.elements,
+        { uRight, uUp, uSun } = uniforms;
+      (uRight.value.set(e[0], e[1], e[2]), uUp.value.set(e[4], e[5], e[6]));
+      uSun.value.set(
+        sunward.dot(uRight.value),
+        sunward.dot(uUp.value),
+        sunward.x * e[8] + sunward.y * e[9] + sunward.z * e[10],
+      );
+      const [a, b, c] = puffs,
+        [A, B, C] = buffers.map((buffer) => buffer.array),
+        shown = parcels.draw(a, b, c, camera.position, uRight.value, uUp.value, 1 / ventRate);
+      // Snow and vapour in the shadow of the hull get only the light of the sky.
+      const sx = sunward.x / hull.rx,
+        sy = sunward.y / hull.ry,
+        sz = sunward.z / hull.rz,
+        ss = sx * sx + sy * sy + sz * sz;
+      for (let i = 0; i < shown * 4; i += 4) {
+        const px = (hull.x - a[i]) / hull.rx,
+          py = (hull.y - a[i + 1]) / hull.ry,
+          pz = (hull.z - a[i + 2]) / hull.rz,
+          along = (px * sx + py * sy + pz * sz) / ss;
+        if (along <= 0) continue;
+        const off = Math.hypot(px - sx * along, py - sy * along, pz - sz * along);
+        c[i + 1] *= 0.2 + 0.8 * Math.min(1, Math.max(0, (off - 0.75) / 0.55));
+      }
+      // Shadows first: the shade of each billow lies where the sunlight through it meets the
+      // snow. The wisps between them are too thin to matter.
+      let q = 0;
+      for (let i = 0; i < shown * 4; i += 4) {
+        if (c[i + 2] > 1 && !c[i + 3]) continue;
+        const high = a[i + 1] - c[i],
+          thin = b[i + 3] / (1 + 0.25 * high * high);
+        if (thin < faint) continue;
+        A[q] = a[i] - (sunward.x / sunward.y) * high;
+        A[q + 1] = c[i];
+        A[q + 2] = a[i + 2] - (sunward.z / sunward.y) * high;
+        A[q + 3] = a[i + 3];
+        ((B[q] = b[i]), (B[q + 1] = b[i + 1]), (B[q + 2] = 1), (B[q + 3] = thin * 0.6));
+        ((C[q] = c[i]), (C[q + 1] = 0), (C[q + 2] = c[i + 2]), (C[q + 3] = 2));
+        q += 4;
+      }
+      (A.set(a.subarray(0, shown * 4), q),
+        B.set(b.subarray(0, shown * 4), q),
+        C.set(c.subarray(0, shown * 4), q));
+      q += shown * 4;
+      for (const buffer of buffers) {
+        buffer.clearUpdateRanges();
+        buffer.addUpdateRange(0, q);
+        buffer.needsUpdate = true;
+      }
+      geometry.instanceCount = q / 4;
+      mesh.visible = q > 0;
+    },
+    dispose() {
+      mesh.removeFromParent();
+      (geometry.dispose(), material.dispose(), atlas.dispose());
+    },
+  };
+}
+// One transparent batch contains the gas columns and the recessed chamber faces.
+// The assumed 30 kPa of air holds the exhaust back: past the exit it is pinched to about
+// four fifths of the bell, runs on as a slender column with a row of bright cells where the
+// pressure waves meet, and frays at the edge as it mixes. The spacing of the cells is drawn.
 const descentFlowTiers = {
-  low: { strips: 5, soil: 42 },
-  mid: { strips: 8, soil: 60 },
-  high: { strips: 12, soil: 96 },
+  low: { strips: 6 },
+  mid: { strips: 9 },
+  high: { strips: 14 },
 };
 const descentFlowVertex = /* glsl */ `
   attribute vec4 flowOutlet;
   attribute vec4 flowParticle;
-  attribute vec3 flowGround;
+  attribute float flowGround;
   uniform mat4 uHull;
-  uniform vec3 uSite;
-  uniform float uClock, uGas, uSoil, uAfter, uLength;
+  uniform float uGas, uLength;
   varying float vKind, vPower, vTravel, vEdge, vAbove, vSeed;
   varying vec2 vUv;
   void main() {
@@ -30081,56 +30625,32 @@ const descentFlowVertex = /* glsl */ `
     vTravel = 0.;
     vEdge = position.x * 2.;
     vAbove = 1.;
-    if (vKind < 1.5) {
-      vec3 mouth = (uHull * vec4(flowOutlet.xyz,1.)).xyz;
-      float radius = .44 * flowOutlet.w;
-      if (vKind < .5) {
-        float fraction = flowParticle.y + uv.y * flowParticle.w;
-        float lengthNow = min(uLength * sqrt(flowOutlet.w), max(.0,mouth.y-flowGround.x));
-        float axial = fraction * lengthNow;
-        float expansion = radius + axial * (.095 + .028 * uGas);
-        vec4 center = viewMatrix * vec4(mouth - vec3(0.,axial,0.),1.);
-        vec3 down = mat3(viewMatrix) * vec3(0.,-1.,0.);
-        vec2 transverse = vec2(-down.y,down.x);
-        transverse = length(transverse) > .0001 ? normalize(transverse) : vec2(1.,0.);
-        vec2 offset = transverse * (vEdge * expansion);
-        center.xy += offset;
-        vTravel = axial / radius;
-        vAbove = mouth.y - axial + dot(viewMatrix[1].xy,offset) - flowGround.x;
-        vPower = uGas * (1. - smoothstep(.57,1.,fraction));
-        gl_Position = projectionMatrix * center;
-      } else {
-        vec3 local = flowOutlet.xyz + vec3(vEdge*.175*flowOutlet.w,.445,(uv.y-.5)*.35*flowOutlet.w);
-        gl_Position = projectionMatrix * viewMatrix * uHull * vec4(local,1.);
-        vPower = uGas;
-      }
+    vec3 mouth = (uHull * vec4(flowOutlet.xyz,1.)).xyz;
+    float radius = .44 * flowOutlet.w;
+    if (vKind < .5) {
+      float fraction = flowParticle.y + uv.y * flowParticle.w;
+      float lengthNow = min(uLength * sqrt(flowOutlet.w), max(.0,mouth.y-flowGround));
+      float axial = fraction * lengthNow;
+      float expansion = radius*(.78+.22*exp(-2.2*axial/radius)) + axial*(.035+.02*uGas);
+      vec4 center = viewMatrix * vec4(mouth - vec3(0.,axial,0.),1.);
+      vec3 down = mat3(viewMatrix) * vec3(0.,-1.,0.);
+      vec2 transverse = vec2(-down.y,down.x);
+      transverse = length(transverse) > .0001 ? normalize(transverse) : vec2(1.,0.);
+      vec2 offset = transverse * (vEdge * expansion);
+      center.xy += offset;
+      vTravel = axial / radius;
+      vAbove = mouth.y - axial + dot(viewMatrix[1].xy,offset) - flowGround;
+      vPower = uGas * (1. - smoothstep(.57,1.,fraction));
+      gl_Position = projectionMatrix * center;
     } else {
-      // Once the valve closes the current cohort continues outward. No new
-      // sediment appears at the old impact point during the settling tail.
-      float rate = .25 + .045 * flowParticle.w;
-      float age = fract(flowParticle.y + (uClock-uAfter)*rate) + uAfter*rate;
-      float turn = flowParticle.z;
-      vec2 radial = vec2(cos(turn),sin(turn));
-      float reach = 6.4 + 3.4*flowParticle.w;
-      float progress = (1. - exp(-1.85*min(age,1.))) / .84276;
-      float distance = reach*progress;
-      float base = mix(flowGround.x,flowGround.y,min(distance/3.,1.));
-      base = mix(base,flowGround.z,clamp((distance-3.)/(reach-3.),0.,1.));
-      vec2 center = uSite.xz + flowOutlet.xz + radial*distance;
-      float lift = .055 + sin(min(1.,age)*3.14159)*(.34+.86*flowParticle.w);
-      float width = 1.0 + 3.8*progress;
-      vec4 view = viewMatrix * vec4(center.x,base+lift,center.y,1.);
-      vec2 bill = position.xy * vec2(width, width*(.19+.16*flowParticle.w));
-      view.xy += bill;
-      vAbove = lift + dot(viewMatrix[1].xy,bill);
-      gl_Position = projectionMatrix * view;
-      vPower = uSoil*smoothstep(.0,.12,age)*(1.-smoothstep(.48,1.,age));
+      vec3 local = flowOutlet.xyz + vec3(vEdge*.175*flowOutlet.w,.445,(uv.y-.5)*.35*flowOutlet.w);
+      gl_Position = projectionMatrix * viewMatrix * uHull * vec4(local,1.);
+      vPower = uGas;
     }
   }
 `;
 const descentFlowFragment = /* glsl */ `
-  uniform float uClock, uSoilWeight;
-  uniform vec3 uDustColor;
+  uniform float uClock;
   varying float vKind, vPower, vTravel, vEdge, vAbove, vSeed;
   varying vec2 vUv;
   void main() {
@@ -30141,18 +30661,14 @@ const descentFlowFragment = /* glsl */ `
     if (vKind < .5) {
       float chord = sqrt(max(0.,1.-vEdge*vEdge));
       float shear = sin(vTravel*2.2-uClock*13.+vSeed) * sin(vTravel*1.05-uClock*8.6-vEdge*2.);
-      float core = exp(-vTravel*.68-2.7*vEdge*vEdge);
-      float mixing = (1.+.105*shear*smoothstep(.25,2.,vTravel)) / (1.+.31*vTravel);
-      alpha = vPower * chord * mixing * (.18 + .56*core) * smoothstep(.012,.17,vAbove);
-      color = mix(vec3(.35,.39,.39),vec3(1.,.80,.55), core);
-    } else if (vKind < 1.5) {
+      float cell = pow(.5+.5*cos(vTravel*2.6),3.);
+      float core = exp(-vTravel*.17-3.2*vEdge*vEdge)*(.34+.66*cell);
+      float mixing = (1.+.3*shear*smoothstep(.6,4.,vTravel)) / (1.+.12*vTravel);
+      alpha = vPower * chord * mixing * (.5 + .5*core) * smoothstep(0.,.9,vAbove);
+      color = mix(vec3(.27,.32,.39),vec3(2.4,1.55,.8), core);
+    } else {
       alpha = vPower*(1.-smoothstep(.66,1.,r2))*.85;
       color = mix(vec3(.77,.34,.12),vec3(1.,.83,.57),exp(-2.*r2));
-    } else {
-      float veil = exp(-2.55*r2)*(1.-smoothstep(.55,1.,r2));
-      float breakup = .85+.15*sin(4.2*p.x+vSeed)*sin(4.9*p.y-vSeed);
-      alpha = vPower * uSoilWeight * veil * breakup * smoothstep(-.018,.085,vAbove);
-      color = uDustColor;
     }
     if (alpha < .001) discard;
     gl_FragColor = vec4(color,alpha);
@@ -30168,67 +30684,41 @@ function createDescentGas(
   tier = "mid",
   outlets = SURVEY_DESCENT_OUTLETS,
   landingSite = null,
-  dustColor = new Color(0xaaa49b),
 ) {
   const quality = descentFlowTiers[tier] ?? descentFlowTiers.mid;
   const gasCount = outlets.length * quality.strips;
-  const count = gasCount + outlets.length + quality.soil;
+  const count = gasCount + outlets.length;
   const geometry = new PlaneGeometry(1, 1);
   const outletData = new Float32Array(count * 4),
     particleData = new Float32Array(count * 4);
-  const groundData = new Float32Array(count * 3);
+  const groundData = new Float32Array(count);
   landerGroup.updateWorldMatrix(true, false);
   const site = new Vector3().setFromMatrixPosition(landerGroup.matrixWorld);
   if (landingSite) site.set(landingSite.x, landingSite.ground, landingSite.z);
   else site.y = heightAt(site.x, site.z);
   let cursor = 0;
-  function record(outlet, kind, fraction, angle, width, near, mid, far) {
+  function record(outlet, kind, fraction, angle, width, ground) {
     const [x, z, scale, y] = outlet;
     outletData.set([x, y, z, scale], cursor * 4);
     particleData.set([kind, fraction, angle, width], cursor * 4);
-    groundData.set([near, mid, far], cursor * 3);
+    groundData[cursor] = ground;
     cursor++;
   }
   for (let i = 0; i < outlets.length; i++) {
     const outlet = outlets[i],
       ground = heightAt(site.x + outlet[0], site.z + outlet[1]);
     for (let band = 0; band < quality.strips; band++)
-      record(outlet, 0, band / quality.strips, i * 2.4, 1 / quality.strips, ground, ground, ground);
-    record(outlet, 1, 0, 0, 0, ground, ground, ground);
-  }
-  for (let i = 0; i < quality.soil; i++) {
-    const outlet = outlets[i % outlets.length],
-      angle = i * 2.39996323,
-      spread = ((i * 13) % 29) / 29;
-    const dx = Math.cos(angle),
-      dz = Math.sin(angle),
-      reach = 6.4 + 3.4 * spread;
-    const x = site.x + outlet[0],
-      z = site.z + outlet[1];
-    record(
-      outlet,
-      2,
-      i / quality.soil,
-      angle,
-      spread,
-      heightAt(x, z),
-      heightAt(x + dx * 3, z + dz * 3),
-      heightAt(x + dx * reach, z + dz * reach),
-    );
+      record(outlet, 0, band / quality.strips, i * 2.4, 1 / quality.strips, ground);
+    record(outlet, 1, 0, 0, 0, ground);
   }
   geometry.setAttribute("flowOutlet", new InstancedBufferAttribute(outletData, 4));
   geometry.setAttribute("flowParticle", new InstancedBufferAttribute(particleData, 4));
-  geometry.setAttribute("flowGround", new InstancedBufferAttribute(groundData, 3));
+  geometry.setAttribute("flowGround", new InstancedBufferAttribute(groundData, 1));
   const uniforms = {
     uClock: { value: 0 },
     uHull: { value: new Matrix4() },
-    uSite: { value: site },
     uGas: { value: 0 },
-    uSoil: { value: 0 },
-    uAfter: { value: 0 },
     uLength: { value: 0 },
-    uSoilWeight: { value: (0.55 * 64) / quality.soil },
-    uDustColor: { value: dustColor },
   };
   const material = new ShaderMaterial({
     uniforms,
@@ -30246,43 +30736,35 @@ function createDescentGas(
   mesh.visible = false;
   mesh.renderOrder = 3;
   scene.add(mesh);
+  const powder = createPowderAndVapour(scene, landerGroup, heightAt, tier, site);
   let currentPhase = "",
     currentAltitude = 0;
   return {
+    face: powder.face,
     update(seconds, phase, phaseTime, altitude) {
       const time = Math.max(0, phaseTime || 0);
       currentAltitude = Math.max(0, altitude || 0);
       currentPhase = phase;
       let gas = 0,
-        soil = 0,
-        after = 0;
+        load = 0; // how hard the jets work the snow
       if (phase === "landing") {
         const upper = MathUtils.smoothstep(currentAltitude, 0, 6);
         const braking = 1 - MathUtils.smoothstep(currentAltitude, 9, 64);
         const valve = 1 - MathUtils.smoothstep(time, 15.62, 16);
         gas = valve * (0.34 + 0.26 * upper + 0.34 * braking);
-        soil = Math.exp(-currentAltitude * 0.52) * (0.72 + 0.28 * valve);
+        load = valve * Math.exp(-currentAltitude * 0.42);
       } else if (phase === "lift-off") {
-        // Dust coasts out of the landing footprint after the jet has cleared it.
         const ignition = MathUtils.smootherstep(time, 1.08, 1.96);
         gas = ignition * (.82 + .12 * MathUtils.smoothstep(currentAltitude, 0, 5));
-        after = Math.max(0, time - 2.6);
-        soil = ignition * .8 * Math.exp(-after * .64) *
-          (1 - MathUtils.smoothstep(currentAltitude, 1.2, 10));
-      } else if (phase === "deploy" || phase === "egress") {
-        after = time + (phase === "egress" ? BAY_HATCH.end : 0);
-        soil = 0.72 * Math.exp(-after * 0.63) * (1 - MathUtils.smoothstep(after, 2.1, 4));
+        load = ignition * Math.exp(-currentAltitude * 0.34);
       }
       uniforms.uClock.value = seconds;
       uniforms.uGas.value = gas;
-      uniforms.uSoil.value = soil;
-      uniforms.uAfter.value = after;
-      uniforms.uLength.value = 1.7 + gas * 7.6;
-      mesh.visible = gas > 0.001 || soil > 0.001;
-      if (mesh.visible) {
-        landerGroup.updateWorldMatrix(true, false);
-        uniforms.uHull.value.copy(landerGroup.matrixWorld);
-      }
+      uniforms.uLength.value = 2.2 + gas * 9;
+      mesh.visible = gas > 0.001;
+      landerGroup.updateWorldMatrix(true, false);
+      if (mesh.visible) uniforms.uHull.value.copy(landerGroup.matrixWorld);
+      powder.update(seconds, load, phase !== "lift-off");
     },
     snapshot() {
       return {
@@ -30290,15 +30772,15 @@ function createDescentGas(
         altitude: currentAltitude,
         visible: mesh.visible,
         gasPower: uniforms.uGas.value,
-        dustPower: uniforms.uSoil.value,
+        parcels: powder.parcels.alive,
         outlets: outlets.length,
         gasInstances: gasCount,
-        dustInstances: quality.soil,
         drawCalls: mesh.visible ? 1 : 0,
         site: site.toArray(),
       };
     },
     dispose() {
+      powder.dispose();
       mesh.removeFromParent();
       mesh.dispose();
       geometry.dispose();
@@ -31188,13 +31670,7 @@ function createSurface(scene2, tier2, bakedLight = null) {
     group,
     material,
     heightAt,
-    dustTint(x, z) {
-      // Use the basin's neutral dust with a local contribution from the sunlit terrain.
-      const index = axisCell(zs, z) * (segments + 1) + axisCell(xs, x);
-      const soil = new Color().fromBufferAttribute(geometry.attributes.color, index);
-      const light = geometry.attributes.basinSunlight.getX(index);
-      return new Color(0xaaa49b).lerp(soil, 0.18).multiplyScalar(0.88 + 0.12 * light);
-    },
+    ground: { mesh: terrain, xs, zs, segments },
     observerHeight: heightAt(850, 1800),
     update(seconds) {
       skyUniforms.elapsed.value = seconds;
@@ -54672,14 +55148,17 @@ function budgetPixelRatio(ratio, w, h) {
 var shadowBudget;
 var start2 = { x: -1456, z: 3180 };
 
-// Pad sinkage on the candidate basin (0.8 g). Load: an assumed 18 t landed mass on
-// four 0.9 m pads, 35.3 kN and 13.9 kPa per pad. A wind-packed crust 5.5 cm thick
-// fails in shear around the pad rim (2*pi*a*t*tau below the load), so the pad drops
-// through it; the soil below adds ~1 mm (Bekker, sandy loam n 0.7, kc 5.27, kphi 1515).
+// Pad sinkage on the candidate basin (0.8 g). An assumed 18 t landed mass stands on four
+// 0.9 m pads: 35.3 kN each at rest, 42.7 kN while the last 0.6 m/s (assumed) are stopped
+// within the 0.11 m leg stroke, or 16.8 kPa. A wind-packed crust 5.5 cm thick fails in shear
+// round the pad (2 pi a t tau stays below the load), so the pad drops through it and then
+// presses the settled snow below: Bekker z = (p / (kc/b + kphi))^(1/n), n and kc as measured
+// for snow (Wong), kphi raised to 3 MPa for a wind-packed bed (assumed). 94 mm in all.
+// Snow does not spring back, so the deepest point stays.
 var CANDIDATE_PAD_SINK = (() => {
-  const load = (18e3 * 9.81 * 0.8) / 4 / 1e3,
+  const load = (18e3 * (9.81 * 0.8 + 0.6 ** 2 / (2 * 0.11))) / 4 / 1e3,
     pressure = load / (Math.PI * 0.81);
-  return 0.055 + Math.pow(pressure / (5.27 / 0.9 + 1515.04), 1 / 0.7);
+  return 0.055 + Math.pow(pressure / (4.37 / 0.9 + 3e3), 1 / 1.6);
 })();
 // Crust flexes and holds, then punches through, then the soil compacts.
 function candidatePadPenetration(ms) {
@@ -54689,8 +55168,199 @@ function candidatePadPenetration(ms) {
   if (t < 220) return 0.1 + 0.78 * MathUtils.smootherstep(t, 150, 220);
   return 0.88 + 0.12 * MathUtils.smoothstep(t, 220, 1e3);
 }
-function installPadImprint(material, feet, sink) {
+// The crust round each pad breaks into nine plates. [start angle, radius of the straight outer
+// break, share of the pad depth its inner edge is dragged down, length of the crack beside it].
+// The same numbers shape the ground mesh and its shading.
+const PAD_PLATES = 9,
+  PAD_EDGE = 0.935;
+function breakPadCrust() {
+  let seed = 90217;
+  const next = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  return Array.from({ length: 4 * PAD_PLATES }, (_, i) => {
+    const j = i % PAD_PLATES,
+      whole = next() < 0.22;
+    return new Vector4(
+      -Math.PI + ((j + 0.5 + 0.62 * (next() - 0.5)) * 2 * Math.PI) / PAD_PLATES,
+      1.1 + 0.42 * next(),
+      whole ? 0.04 : 0.2 + 0.4 * next(),
+      0.2 + 0.55 * next(),
+    );
+  });
+}
+// The ground mesh is 20 to 50 m wide per cell. Under the lander its cells are cut along straight
+// lines so that a square falls out round each pad; the rest stays on the very same planes, and
+// round patches with the pits fill the squares. Same material and vertex colours: no seam.
+function carvePadGround({ mesh, xs, zs, segments }, feet, plates, sink, tier) {
+  const R = 2,
+    row = segments + 1,
+    src = mesh.geometry,
+    names = ["position", "normal", "color", "basinOcclusion", "basinSunlight"],
+    data = names.map(() => []),
+    index = [],
+    cellOf = (axis, v) => {
+      let i = 0;
+      while (i < segments - 1 && axis[i + 1] <= v) i++;
+      return i;
+    },
+    // Every attribute between the corners of one cell, on its own two triangles.
+    add = (ix, iz, fx, fz, drop = 0) => {
+      const a = iz * row + ix,
+        b = a + row,
+        w =
+          fx + fz <= 1
+            ? [[a, 1 - fx - fz], [a + 1, fx], [b, fz]]
+            : [[b + 1, fx + fz - 1], [b, 1 - fx], [a + 1, 1 - fz]];
+      names.forEach((name, n) => {
+        const { array, itemSize } = src.attributes[name];
+        for (let k = 0; k < itemSize; k++) {
+          let v = 0;
+          for (const [i, share] of w) v += array[i * itemSize + k] * share;
+          data[n].push(n === 0 && k === 1 ? v - drop : v);
+        }
+      });
+      return data[0].length / 3 - 1;
+    },
+    at = (x, z) => {
+      const ix = cellOf(xs, x),
+        iz = cellOf(zs, z);
+      return add(ix, iz, (x - xs[ix]) / (xs[ix + 1] - xs[ix]), (z - zs[iz]) / (zs[iz + 1] - zs[iz]));
+    },
+    cells = new Map();
+  for (const f of feet)
+    for (let iz = cellOf(zs, f.z - R - 0.2); iz <= cellOf(zs, f.z + R + 0.2); iz++)
+      for (let ix = cellOf(xs, f.x - R - 0.2); ix <= cellOf(xs, f.x + R + 0.2); ix++)
+        cells.set(iz * segments + ix, [ix, iz]);
+  // Cutting lines across one cell, 0 to 1. The same for every cell of a row or column.
+  const lines = (axis, i, key) => {
+    const at01 = feet
+      .flatMap((f) => [f[key] - R, f[key] + R])
+      .map((v) => (v - axis[i]) / (axis[i + 1] - axis[i]))
+      .filter((t) => t > 1e-4 && t < 1 - 1e-4);
+    return [...new Set([0, ...at01, 1])].sort((a, b) => a - b);
+  };
+  for (const [cell, [ix, iz]] of cells) {
+    for (let k = 0; k < 6; k++) src.index.setX(cell * 6 + k, 0);
+    const w = xs[ix + 1] - xs[ix],
+      d = zs[iz + 1] - zs[iz],
+      us = lines(xs, ix, "x"),
+      vs = lines(zs, iz, "z");
+    for (let j = 0; j + 1 < vs.length; j++)
+      for (let i = 0; i + 1 < us.length; i++) {
+        const [u0, u1, v0, v1] = [us[i], us[i + 1], vs[j], vs[j + 1]],
+          mx = xs[ix] + (w * (u0 + u1)) / 2,
+          mz = zs[iz] + (d * (v0 + v1)) / 2;
+        if (feet.some((f) => Math.abs(mx - f.x) < R && Math.abs(mz - f.z) < R)) continue;
+        // The cell is two triangles that meet on u + v = 1; keep that fold.
+        const box = [[u0, v0], [u0, v1], [u1, v1], [u1, v0]];
+        for (const side of [1, -1]) {
+          const part = [];
+          box.forEach((p, k) => {
+            const q = box[(k + 1) % 4],
+              a = side * (1 - p[0] - p[1]),
+              b = side * (1 - q[0] - q[1]);
+            if (a >= -1e-9) part.push(p);
+            if ((a > 1e-9 && b < -1e-9) || (a < -1e-9 && b > 1e-9)) {
+              const t = a / (a - b);
+              part.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+            }
+          });
+          if (part.length < 3) continue;
+          const ids = part.map(([u, v]) => add(ix, iz, u, v));
+          for (let k = 1; k + 1 < ids.length; k++) index.push(ids[0], ids[k], ids[k + 1]);
+        }
+      }
+    // A short curtain closes hairline gaps toward the uncut cells.
+    const curtain = (cuts, place) => {
+      for (let i = 0; i + 1 < cuts.length; i++) {
+        const [p, q, pd, qd] = [
+          add(ix, iz, ...place(cuts[i])),
+          add(ix, iz, ...place(cuts[i + 1])),
+          add(ix, iz, ...place(cuts[i]), 0.3),
+          add(ix, iz, ...place(cuts[i + 1]), 0.3),
+        ];
+        index.push(p, q, pd, q, qd, pd, p, pd, q, q, pd, qd);
+      }
+    };
+    curtain(us, (t) => [t, 0]);
+    curtain(us, (t) => [t, 1]);
+    curtain(vs, (t) => [0, t]);
+    curtain(vs, (t) => [1, t]);
+  }
+  // Rings from the foot (-1) and the top (-2) of the crust wall outward. The last one follows the
+  // square, a little over its edge. Few rings: thin triangles make the snow shader run twice.
+  const radii = {
+      high: [-1, -2, 1.1, 1.3, 1.54, 0],
+      mid: [-1, -2, 1.2, 1.5, 0],
+      low: [-1, -2, 1.4, 0],
+    }[tier],
+    around = { high: 48, mid: 40, low: 32 }[tier],
+    pits = [];
+  feet.forEach((f, foot) => {
+    const centre = at(f.x, f.z);
+    pits.push([centre, 1, 0, 0]);
+    for (const ring of radii)
+      for (let i = 0; i < around; i++) {
+        const a = -Math.PI + (i / around) * 2 * Math.PI,
+          edge = PAD_EDGE + 0.016 * Math.sin(a * 7 + foot) + 0.01 * Math.sin(a * 17 + 2 * foot),
+          r =
+            ring > 0
+              ? ring
+              : ring < 0
+                ? edge - 0.03 * (ring + 2)
+                : (R + 0.05) / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))),
+          qx = Math.cos(a) * r,
+          qz = Math.sin(a) * r,
+          own = foot * PAD_PLATES,
+          turn = a < plates[own].x ? a + 2 * Math.PI : a;
+        let j = PAD_PLATES - 1;
+        while (j > 0 && turn < plates[own + j].x) j--;
+        const { x: lo, y: break_, z: dip } = plates[own + j],
+          hi = j === PAD_PLATES - 1 ? plates[own].x + 2 * Math.PI : plates[own + j + 1].x,
+          d = Math.cos((lo + hi) / 2) * qx + Math.sin((lo + hi) / 2) * qz,
+          up = MathUtils.smoothstep(r, edge - 0.03, edge),
+          bent = MathUtils.clamp((break_ - d) / (break_ - PAD_EDGE), 0, 1);
+        pits.push([at(f.x + qx, f.z + qz), 1 - up, up * bent * dip, up * 0.009 * Math.exp(-(((d - break_) / 0.06) ** 2))]);
+      }
+    for (let ring = 0; ring < radii.length; ring++)
+      for (let i = 0; i < around; i++) {
+        const a = centre + 1 + ring * around + i,
+          b = centre + 1 + ring * around + ((i + 1) % around);
+        if (ring === 0) index.push(centre, b, a);
+        else index.push(a - around, b, a, a - around, b - around, b);
+      }
+  });
+  src.index.needsUpdate = true;
+  const geometry = new BufferGeometry();
+  names.forEach((name, n) =>
+    geometry.setAttribute(name, new Float32BufferAttribute(data[n], src.attributes[name].itemSize)),
+  );
+  geometry.setIndex(index);
+  geometry.computeBoundingSphere();
+  const ground = new Mesh(geometry, mesh.material),
+    place = geometry.attributes.position,
+    level = pits.map(([i]) => place.getY(i));
+  ground.receiveShadow = true;
+  mesh.parent.add(ground);
+  let shown = 0;
+  return (press) => {
+    if (press === shown) return;
+    shown = press;
+    const broken = MathUtils.smoothstep(press, 0.25, 0.45);
+    pits.forEach(([i, pit, plate, lip], k) =>
+      place.setY(i, level[k] - sink * press * (pit + plate * broken) + lip * broken),
+    );
+    place.needsUpdate = true;
+  };
+}
+function installPadImprint(surface, feet, sink, tier) {
+  const { material } = surface,
+    plates = breakPadCrust(),
+    press = carvePadGround(surface.ground, feet, plates, sink, tier);
   const uniforms = {
+    padPlate: { value: plates },
     tracks: { value: 0 },
     padFeet: { value: feet.map((f) => new Vector4(f.x, f.y, f.z, 1)) },
     padPress: { value: 0 },
@@ -54710,7 +55380,10 @@ function installPadImprint(material, feet, sink) {
     previous(shader);
     Object.assign(shader.uniforms, uniforms);
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>${PAD_GLSL_COMMON}`)
+      .replace(
+        "#include <common>",
+        `#include <common>\n${tier === "low" ? "" : "#define PAD_GRAIN\n"}${PAD_GLSL_COMMON}`,
+      )
       .replace(
         // after every colour layer, including the basin frost that gives the snow tone
         "#include <roughnessmap_fragment>",
@@ -54721,11 +55394,12 @@ function installPadImprint(material, feet, sink) {
         `#include <normal_fragment_maps>${PAD_GLSL_NORMAL}`,
       );
   };
-  material.customProgramCacheKey = () => `${key.call(material)}-pad-crust-v3`;
+  material.customProgramCacheKey = () => `${key.call(material)}-pad-crust-v4-${tier}`;
   material.needsUpdate = true;
   return {
     setPress(value) {
       uniforms.padPress.value = value;
+      press(value);
     },
     setTracks(visible) {
       uniforms.tracks.value = visible ? 1 : 0;
@@ -54743,67 +55417,68 @@ function installPadImprint(material, feet, sink) {
 var PAD_GLSL_COMMON = `
       uniform vec4 padFeet[4]; uniform float padPress; uniform float padDepth; uniform vec3 padSun;
       uniform float padScour, tracks; uniform vec2 padSite;
-      float padSeed;
-      float padHash(float n){return fract(sin((n+padSeed*19.)*127.1+311.7)*43758.5453);}
-      // Crust punch-through mark around one pad, q = offset from the pad centre (m).
-      // Returns (dh/dx, dh/dz, sun factor, albedo tone).
-      vec4 padCrust(vec2 q,float aa){
-        float r=length(q)+1e-5;
+      uniform vec4 padPlate[36];
+      float padIce;
+      float basinNoise(vec2 p);
+      // The mark of pad k, q = offset from its centre (m). The crust gives way along the pad (a
+      // 55 mm step) and its plates hinge down along their straight outer break; heights as in
+      // carvePadGround. Returns (dh/dx, dh/dz, sun factor, albedo tone); padIce = pressed snow.
+      vec4 padCrust(vec2 q,int k,float aa){
+        float r=length(q)+1e-5,a=atan(q.y,q.x),K=float(k);
         vec2 dir=q/r;
-        float D=padDepth*padPress;
-        float hole=.9;
-        float rc=hole-.33*min(D,.16)/.16;
-        float a=atan(q.y,q.x);
-        // Radial cracks run along nine jittered boundaries, jagged at centimetre scale,
-        // of varying reach; some boundaries stay unbroken. Between two of them the
-        // crust may break again along a straight chord, so the outer edge is polygonal.
-        float sector=6.2831853/9.;
-        float base=floor(a/sector);
-        float width=.0045+aa;
-        float radial=0.;
-        for(int j=-1;j<=2;j++){
-          float kb=mod(base+float(j),9.);
-          float hb=padHash(kb+17.),hp=padHash(kb+3.);
-          float ang=(base+float(j)+.6*(hb-.5))*sector;
-          float jag=.011*sin(r*23.+hp*6.28)+.005*sin(r*61.+hb*6.28);
-          float lateral=abs(abs(mod(a-ang+3.1415927,6.2831853)-3.1415927)*r+jag);
-          float reach=.22+.5*padHash(kb+29.);
-          radial=max(radial,(1.-smoothstep(width*.45,width,lateral))
-            *(1.-smoothstep(hole+reach*.6,hole+reach,r))*step(.2,hp));
+        float D=padDepth*padPress,broken=smoothstep(.25,.45,padPress);
+        float edge=.935+.016*sin(a*7.+K)+.01*sin(a*17.+2.*K);
+        // Which plate: the breaks stray by less than a third of a plate from even spacing.
+        int j=int(floor((a+3.1415927)*1.4323945-.5));
+        if(j<0){j=8;a+=6.2831853;}
+        if(a<padPlate[k*9+j].x){j--;if(j<0){j=8;a+=6.2831853;}}
+        else if(a>=(j==8?padPlate[k*9].x+6.2831853:padPlate[k*9+j+1].x)){j++;if(j>8){j=0;a-=6.2831853;}}
+        vec4 plate=padPlate[k*9+j],after=padPlate[k*9+(j==8?0:j+1)];
+        float hi=after.x+(j==8?6.2831853:0.),mid=.5*(plate.x+hi);
+        vec2 axis=vec2(cos(mid),sin(mid));
+        float d=dot(q,axis),span=1./(plate.y-.935),e=(d-plate.y)/.06,lip=.009*exp(-e*e);
+        float bent=clamp((plate.y-d)*span,0.,1.),wall=clamp((r-edge)/.03+1.,0.,1.);
+        float up=wall*wall*(3.-2.*wall),h=broken*(lip-D*plate.z*bent);
+        vec2 slope=axis*(up*broken*(D*plate.z*span*step(d,plate.y)*step(.935,d)-lip*e/.03))
+          +dir*((h+D)*6.*wall*(1.-wall)/max(.03,aa*1.5));
+        float tone=1.;
+        #ifdef PAD_GRAIN
+        // Crust crumbled to grains where it broke; faint pressing marks under the pad.
+        float loose=(1.-smoothstep(.015,.06,aa))*broken*mix(.05,.34*(1.-smoothstep(.98,1.3,r)),up);
+        if(loose>.004){
+          vec2 g=q*41.+K*11.;
+          slope+=(vec2(basinNoise(g),basinNoise(g.yx+37.))-.5)*1.5*loose;
         }
-        radial*=step(hole,r);
-        float lo=(base+.6*(padHash(mod(base,9.)+17.)-.5))*sector;
-        float hi=(base+1.+.6*(padHash(mod(base+1.,9.)+17.)-.5))*sector;
-        float own=base+(a<lo?-1.:a>hi?1.:0.);
-        float ownLo=(own+.6*(padHash(mod(own,9.)+17.)-.5))*sector;
-        float ownHi=(own+1.+.6*(padHash(mod(own+1.,9.)+17.)-.5))*sector;
-        float hc=padHash(mod(own,9.)+41.);
-        vec2 axis=vec2(cos(.5*(ownLo+ownHi)),sin(.5*(ownLo+ownHi)));
-        float chordR=hole+.17+.15*padHash(mod(own,9.)+73.)+.006*sin(dot(q,axis.yx)*37.);
-        float hasChord=step(.35,hc);
-        float chord=(1.-smoothstep(width*.45,width,abs(dot(q,axis)-chordR)))*hasChord*step(hole,r);
-        float ringR=mix(hole,chordR,hasChord);
-        float broken=smoothstep(.25,.45,padPress);
-        float crack=max(radial,chord)*broken;
-        float plate=step(hole,r)*(1.-step(ringR,dot(q,axis)))*hasChord;
-        float dhdr=D*.3/max(ringR-hole,.05)*plate*broken;
-        float wallW=max(.012,aa*1.5);
-        float t=clamp((r-(hole-wallW))/wallW,0.,1.);
-        dhdr+=D*.7*6.*t*(1.-t)/wallW;
-        float gap=step(rc,r)*(1.-smoothstep(hole-wallW,hole,r))*smoothstep(.002,.01,D);
+        #endif
+        // Shade of the crust wall on the pressed floor.
         vec2 s=normalize(padSun.xz);float tanE=padSun.y/length(padSun.xz);
-        float b=dot(q,s);
-        float exit=-b+sqrt(max(b*b-r*r+hole*hole,0.));
-        float shadow=gap*smoothstep(-.003,.004,D-exit*tanE);
-        return vec4(dhdr*dir,1.-.7*shadow,(1.-.5*gap)*(1.-.5*crack));
+        float b=dot(q,s),leave=-b+sqrt(max(b*b-r*r+edge*edge,0.));
+        float light=1.-.55*(1.-up)*smoothstep(-.004,.012,D+h-leave*tanE);
+        // Cracks: beside the plate, jagged at centimetre scale, and along its outer break.
+        float width=.0035+aa*.8;
+        vec2 sides=vec2(plate.x,hi),jag=.011*sin(r*23.+K*2.1+sides*6.)+.005*sin(r*61.+sides*9.);
+        vec2 gap=abs(sin(vec2(a-plate.x,hi-a))*r+vec2(jag.x,-jag.y));
+        vec2 beside=(1.-smoothstep(vec2(width*.45),vec2(width),gap))*(1.-smoothstep(vec2(.75),vec2(1.),(r-.935)/vec2(plate.w,after.w)));
+        float hinge=(1.-smoothstep(width*.4,width,abs(d-plate.y+.006*sin(dot(q,axis.yx)*37.))))*step(.1,plate.z);
+        float crack=max(max(beside.x,beside.y),hinge)*step(.93,r)*broken*(.0035/width);
+        // Under the pad the snow is pressed dense: smoother and bluer. The twelve-sided plate
+        // leaves its outline, and little sky reaches the foot of the wall.
+        float floor_=1.-smoothstep(.89,.93,r);
+        padIce=max(padIce,floor_*smoothstep(.3,.9,padPress));
+        float side=.869/cos(mod(a+.2618,.5236)-.2618);
+        tone*=1.-.12*(1.-smoothstep(.004,.012+aa,abs(r-side)))*floor_*padPress;
+        tone*=1.-.3*exp(-abs(r-.925)/.03)*smoothstep(.01,.05,D);
+        tone*=1.+.05*sin(mid*13.+K)*step(.935,r)*step(d,plate.y)*broken;
+        return vec4(slope,light,tone*(1.-.62*crack));
       }`;
 var PAD_GLSL_COLOR = `
-      vec4 padMark=vec4(0.,0.,1.,1.);
-      if(padPress>.001){
+      vec4 padMark=vec4(0.,0.,1.,1.);padIce=0.;
+      vec2 padAway=basinPosition.xz-padSite;
+      if(padPress>.001&&dot(padAway,padAway)<64.){
         float padAA=length(fwidth(basinPosition.xz));
         for(int i=0;i<4;i++){
           vec2 q=basinPosition.xz-padFeet[i].xz;
-          if(dot(q,q)<2.6){padSeed=float(i);vec4 m=padCrust(q,padAA);padMark.xy+=m.xy;padMark.z=min(padMark.z,m.z);padMark.w*=m.w;}
+          if(dot(q,q)<3.4){vec4 m=padCrust(q,i,padAA);padMark.xy+=m.xy;padMark.z=min(padMark.z,m.z);padMark.w*=m.w;}
         }
       }
       float scourAA=length(fwidth(basinPosition.xz));
@@ -54812,7 +55487,7 @@ var PAD_GLSL_COLOR = `
         // vectors (|m| = wall shear; opposed jets cancel in fountain seams). Loose powder
         // is stripped to the denser, bluer crust where shear x exposure passes the
         // threshold; thrown powder settles a little brighter at the edge.
-        vec2 sq=basinPosition.xz-padSite;
+        vec2 sq=padAway;
         // Both passes share the straight 4 m on the ground just before the ramp.
         // No marks on the ramp itself and no invented path beyond the alignment point.
         if(tracks>.5 && abs(sq.x)<1.4 && sq.y< -8.5 && sq.y> -13.){
@@ -54855,7 +55530,7 @@ var PAD_GLSL_COLOR = `
           diffuseColor.rgb*=1.+.06*fringe;
         }
       }
-      diffuseColor.rgb*=padMark.w*padMark.z;`;
+      diffuseColor.rgb*=padMark.w*padMark.z*mix(vec3(1.),vec3(.84,.9,.98),padIce);`;
 var PAD_GLSL_NORMAL = `
       normal=normalize(normal+(viewMatrix*vec4(-padMark.x,0.,-padMark.y,0.)).xyz);`;
 var padImprint = null;
@@ -55635,6 +56310,7 @@ function renderLiftOff(t) {
   renderer.domElement.style.opacity = String(
     MathUtils.smootherstep(t, 0, .63) * (1 - MathUtils.smootherstep(t, 7.55, LIFT_DURATION)),
   );
+  descentGas?.face(camera);
   renderer.render(scene, camera);
 }
 function update(dt, draw = true) {
@@ -56043,6 +56719,7 @@ function render(dt = 0, vehicleStateReady = false) {
   });
   if (test) window.TI_PAD_VIEW?.(camera, lander, padImprint);
   updatePenumbraShadow(sun, 130);
+  descentGas?.face(camera);
   renderer.render(scene, camera);
   vehicleRecorder.sample({
     kind: state.phase === "survey" || state.phase === "return" ? "rover" : "surveyor",
@@ -56330,9 +57007,10 @@ try {
   });
   habitat.update(0);
   padImprint = installPadImprint(
-    surface.material,
+    surface,
     lander.padFeet().map(([x, , z]) => ({ x: lander.site.x + x, y: 0, z: lander.site.z + z })),
     CANDIDATE_PAD_SINK,
+    tier,
   );
   const light = (sun = new DirectionalLight(14806271, 2.45));
   light.target.position.set(-1400, surface.heightAt(-1400, 3300), 3300);
@@ -56368,8 +57046,7 @@ try {
   uplink = createUplink(lander.group);
   uplink.setRhythm(state.observationSeconds);
   descentGas = createDescentGas(
-    scene, lander.group, surface.heightAt, tier, SURVEY_DESCENT_OUTLETS, null,
-    surface.dustTint(landing.x, landing.z),
+    scene, lander.group, surface.heightAt, tier, SURVEY_DESCENT_OUTLETS,
   );
   restoreRover();
   applyVehicleState();

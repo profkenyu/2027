@@ -50681,40 +50681,54 @@ var<${access}> ${name} : ${structName};`;
       ),
     ),
     FOOT_RADIUS = 6;
-  // Pad sinkage under the lander's own weight. Load: an assumed 18 t landed mass
-  // on four 0.9 m pads, at each planet's stated surface gravity
-  // (2026-12-10: P1 0.2 g, P2 0.3 g, P3 0.1 g; P4 keeps 0.8 g in its own page).
-  //   terra   fibre mat, van Wyk compression p = K((T0/T)^3 - 1)
-  //   desert  loose dune sand, Bekker z = (p / (kc/b + kphi))^(1/n); n and kc are
-  //           dry-sand values (Wong), kphi is lowered for an uncompacted dune skin
+  // How deep the pads go. Load on one pad: an assumed 18 t landed mass times the planet's
+  // gravity (P1 0.2 g, P2 0.3 g, P3 0.1 g; P4 has 0.8 g in its own page), and for the moment
+  // of touchdown also what it takes to stop the last 0.6 m/s (assumed) within the leg stroke:
+  //   F = m (g + v^2 / 2s) / 4      at rest 8.8, 13.2, 4.4 kN; at touchdown 24 to 25 kN
+  //   terra   fibre mat, van Wyk compression p = K((T0/T)^3 - 1). It gives way under the
+  //           touchdown load and comes back part of the way once only the weight is left.
+  //   desert  loose dune sand, Bekker z = (p / (kc/b + kphi))^(1/n). It keeps the deepest
+  //           point. n and kc are dry-sand values (Wong), kphi is lowered for a loose skin.
   //   granite rigid punch on an elastic half-space s = P(1-v^2)/(2aE): micrometres;
-  //           only the loose grit skin compacts
-  var PAD_LOAD = Object.freeze({ mass: 18e3, pads: 4, radius: 0.9, g: 9.81 }),
+  //           only the loose grit skin is crushed.
+  var PAD_LOAD = Object.freeze({ mass: 18e3, pads: 4, radius: 0.9, g: 9.81, touchdown: 0.6 }),
     PAD_SOILS = Object.freeze({
-      terra: Object.freeze({ gravity: 0.2, model: "fibre", mat: 0.12, modulus: 4.8 }),
-      desert: Object.freeze({ gravity: 0.3, model: "bekker", n: 1.1, kc: 0.99, kphi: 300 }),
+      terra: Object.freeze({ gravity: 0.2, model: "fibre", mat: 0.2, modulus: 4.8, kept: 0.4 }),
+      desert: Object.freeze({ gravity: 0.3, model: "bekker", n: 1.1, kc: 0.99, kphi: 200 }),
       granite: Object.freeze({
         gravity: 0.1,
         model: "elastic",
         modulus: 5e7,
         poisson: 0.25,
-        skin: 0.002,
+        skin: 0.003,
       }),
     }),
     PAD_WORLD = "terra";
-  // Loose grains and purge condensate fall at the current planet's gravity.
+  // Loose grains fall at the current planet's gravity.
   // Ballistic arcs lengthen as 1/g; life stretches so they land, not vanish.
   var dustGravity = () => (PAD_SOILS[PAD_WORLD] ?? PAD_SOILS.terra).gravity * 9.81,
     dustLife = (life) => Math.min(4.5, life * Math.max(1, 3.71 / dustGravity()));
-  function padSinkage(world) {
+  // kN on one pad, standing or at touchdown.
+  function padForce(world, touchdown = false) {
+    let { gravity } = PAD_SOILS[world] ?? PAD_SOILS.terra,
+      stop = touchdown ? PAD_LOAD.touchdown ** 2 / (2 * padStroke(world)) : 0;
+    return (PAD_LOAD.mass * (PAD_LOAD.g * gravity + stop)) / PAD_LOAD.pads / 1e3;
+  }
+  function padDepth(world, touchdown) {
     let soil = PAD_SOILS[world] ?? PAD_SOILS.terra,
-      load = (PAD_LOAD.mass * PAD_LOAD.g * soil.gravity) / PAD_LOAD.pads / 1e3,
+      load = padForce(world, touchdown),
       pressure = load / (Math.PI * PAD_LOAD.radius ** 2);
     return soil.model === "bekker"
       ? Math.pow(pressure / (soil.kc / PAD_LOAD.radius + soil.kphi), 1 / soil.n)
       : soil.model === "fibre"
         ? soil.mat * (1 - Math.pow(1 + pressure / soil.modulus, -1 / 3))
         : (load * (1 - soil.poisson ** 2)) / (2 * PAD_LOAD.radius * soil.modulus) + soil.skin;
+  }
+  // Depth a second after touchdown: terra 44 mm, desert 65 mm, granite 3 mm.
+  function padSinkage(world) {
+    let peak = padDepth(world, true),
+      { model, kept } = PAD_SOILS[world] ?? PAD_SOILS.terra;
+    return model === "fibre" ? padDepth(world, false) * (1 - kept) + peak * kept : peak;
   }
   // Leg stroke at touchdown. A spring leg's static deflection is linear in g; it is
   // drawn as sqrt(g) so a light landing still reads (P3 0.1 g: 39 mm).
@@ -50908,11 +50922,10 @@ var<${access}> ${name} : ${structName};`;
     if (t >= 1e3) return 1;
     if (world === "desert")
       return Math.min(1, 0.8 * (1 - Math.exp(-t / 85)) + 0.2 * MathUtils.smoothstep(t, 120, 1e3));
-    if (world === "terra")
-      return (
-        (1 - Math.exp(-t / 60)) *
-        (1 + 0.24 * Math.sin(Math.PI * Math.min(1, t / 900)) ** 2 * (1 - Math.min(1, t / 900)))
-      );
+    if (world === "terra") {
+      let over = padDepth("terra", true) / padSinkage("terra") - 1;
+      return (1 - Math.exp(-t / 45)) * (1 + over * (1 - MathUtils.smoothstep(t, 120, 1e3)));
+    }
     return MathUtils.smoothstep(t, 0, 120);
   }
   function deviceTier() {
@@ -50984,27 +50997,6 @@ var<${access}> ${name} : ${structName};`;
         nearFade: 1.35,
         segments: pick({ high: 22, mid: 18, low: 12 }),
         rings: pick({ high: 14, mid: 12, low: 8 }),
-      },
-      dust: {
-        gravity: 3.71,
-        maxParticles: pick({ high: 640, mid: 420, low: 192 }),
-        maxEmitPerFrame: pick({ high: 12, mid: 8, low: 5 }),
-        minSpeed: 0.18,
-        emitPerMetre: 26,
-        slamBoost: 2.4,
-        kickBase: 0.55,
-        kickSpeed: 0.22,
-        kickShock: 0.7,
-        liftBase: 1.05,
-        liftVariance: 0.65,
-        liftShock: 0.85,
-        releaseHeight: 0.045,
-        lateral: 0.24,
-        spread: 0.34,
-        life: 1.6,
-        size: 2.2,
-        opacity: 0.44,
-        color: [0.42, 0.37, 0.34],
       },
       power: {
         array: 6.2,
@@ -51204,11 +51196,13 @@ var<${access}> ${name} : ${structName};`;
           (this.tracks = { ax: 0, az: 0, bx: 0, bz: 0, left: 0, right: 0, tau: 70 }),
           (this.sinkDepth = uniform2(0)),
           (this.sinkRim = uniform2(0)),
-          (this.sinkWall = uniform2(0.1)),
-          (this.sinkMoat = uniform2(0.6)),
           (this.soilSand = uniform2(0)),
           (this.soilRock = uniform2(0)),
           (this.soilFibre = uniform2(1)),
+          // The pad has left the ground, 0..1. Sand then slides into the pit.
+          (this.lifted = uniform2(0)),
+          // The ground mesh makes room for the real shape of the four marks (padPatch).
+          (this.patched = uniform2(0)),
           (this.pressClock = null),
           (this.pressFinal = 0),
           (this.pressRatio = uniform2(0)),
@@ -51246,12 +51240,97 @@ var<${access}> ${name} : ${structName};`;
               value
             );
           })),
+          // Height of the ground round one pad, against the untouched surface. p: offset from
+          // the pad, x pointing away from the hull; k: foot number; m: depth, rim, lifted.
+          //   sand   grains run up the sloping pad and stand round it as an uneven rim, higher
+          //          on the outer side, toward which the splayed leg pushes. When the pad has
+          //          gone the rim slides in at about 32 degrees.
+          //   fibre  the mat is a membrane held down by the pad: w'' + w'/r = 0 gives a
+          //          logarithmic dish, crossed by the folds of a cloth under tension.
+          //   Two steps: what varies round the pad (reliefTurn), then the profile outward.
+          (this.reliefTurn = Fn2(([a, k]) => {
+            let s = k.mul(2.4);
+            if (entryPlanet === "terra")
+              return vec22(sin2(a.mul(13).add(sin2(a.mul(3).add(s)).mul(2.2)).add(s)), 0);
+            let outer = cos2(a).toVar(),
+              lobe = sin2(a.mul(3).add(s.mul(1.7)))
+                .mul(0.5)
+                .add(sin2(a.mul(5).sub(s.mul(2.3))).mul(0.3))
+                .add(sin2(a.mul(11).add(s.mul(3.1))).mul(0.2)),
+              wave = sin2(a.mul(4).sub(s.mul(1.3)))
+                .mul(0.6)
+                .add(sin2(a.mul(7).add(s.mul(2.9))).mul(0.4));
+            return vec22(
+              float2(1).add(lobe.mul(0.4)).add(outer.mul(0.3)),
+              wave.mul(0.045).add(outer.mul(0.05)).add(1.02),
+            );
+          }).setLayout({
+            name: "padReliefTurn",
+            type: "vec2",
+            inputs: [
+              { name: "a", type: "float" },
+              { name: "k", type: "float" },
+            ],
+          })),
+          (this.reliefAt = Fn2(([r, turn, m]) => {
+            if (entryPlanet === "terra") {
+              let reach = smoothstep3(0.86, 1.12, r).mul(float2(1).sub(smoothstep3(1.25, 2.1, r)));
+              return m.x.mul(
+                clamp3(log3(float2(2.5).div(r)).div(Math.log(2.5 / 0.9)), 0, 1)
+                  .negate()
+                  .add(turn.x.mul(reach).mul(0.13)),
+              );
+            }
+            let H = m.y.mul(turn.x).toVar(),
+              x = r.sub(turn.y).toVar(),
+              flank = exp3(x.mul(x).div(-0.03)).mul(0.78).add(exp3(max2(x, 0).div(-0.34)).mul(0.22)).toVar(),
+              banked = mix2(float2(1).sub(smoothstep3(0, 0.3, x.negate()).mul(0.3)), flank, step2(0, x)),
+              // Slope at the angle of repose, rounded where it leaves the rim and meets the floor.
+              side = H.sub(sqrt2(x.mul(x).add(0.0009)).sub(x).mul(0.31)),
+              floor = m.x.negate(),
+              over = side.sub(floor).toVar(),
+              pit = floor.add(over.add(sqrt2(over.mul(over).add(0.0004))).mul(0.5));
+            return mix2(H.mul(banked), min2(pit, H.mul(mix2(1, flank, step2(0, x)))), m.z);
+          }).setLayout({
+            name: "padReliefAt",
+            type: "float",
+            inputs: [
+              { name: "r", type: "float" },
+              { name: "turn", type: "vec2" },
+              { name: "m", type: "vec3" },
+            ],
+          })),
+          (this.relief = (p, k, m) =>
+            this.reliefAt(length2(p).add(1e-4), this.reliefTurn(atan2(p.y, p.x), k), m)),
+          (this.reliefState = () => vec32(this.sinkDepth, this.sinkRim, this.lifted)),
+          // World offset q from foot i, turned so that x points away from the hull.
+          (this.footFrame = (q, foot) => {
+            let out = normalize3(foot.xz.sub(this.site.xz)).toVar();
+            return { p: vec22(q.dot(out), q.y.mul(out.x).sub(q.x.mul(out.y))), out };
+          }),
+          // How far the dish of planet 1 lowers the mat, for the strands that stand on it.
+          (this.dish = Fn2(([p]) => {
+            let low = float2(0).toVar(),
+              d = p.sub(this.site.xz);
+            return (
+              If2(this.sinkDepth.greaterThan(1e-4).and(d.dot(d).lessThan(100)), () => {
+                for (let i = 0; i < LANDING_MOUNTS.length; i++) {
+                  let q = p.sub(this.footNodes.element(i).xz),
+                    f = clamp3(log3(float2(6.25).div(q.dot(q).add(1e-3))).div(2 * Math.log(2.5 / 0.9)), 0, 1);
+                  low.assign(max2(low, f.mul(this.sinkDepth)));
+                }
+              }),
+              low
+            );
+          })),
           // Jet scour, emitted into the clipmap colour (imprint). Lander-local frame; the
           // five bells' wall jets as momentum-flux vectors; streamlines of five sources.
           (this.scourInto = (out, position, pix) => {
             let site = this.scourSite,
               d = position.xz.sub(site.xy).toVar(),
-              full = cfg().tier !== "low";
+              full = cfg().tier !== "low",
+              // The planet 3 page never draws the sand or fibre terms below.
+              rock = entryPlanet === "granite";
             If2(
               this.scour.greaterThan(0.001).and(d.dot(d).lessThan(SCOUR_REACH * SCOUR_REACH)),
               () => {
@@ -51289,7 +51368,8 @@ var<${access}> ${name} : ${structName};`;
                     mz.addAssign(U2.mul(ez)),
                     tsum.addAssign(U2),
                     stag.addAssign(exp3(rr.mul(-1 / (b * b))).mul((a / 0.88) ** 2)),
-                    burn.addAssign(exp3(rr.mul(main ? -1 / 1.56 : -1 / 0.3)).mul(main ? 1 : 0.6)));
+                    rock ||
+                      burn.addAssign(exp3(rr.mul(main ? -1 / 1.56 : -1 / 0.3)).mul(main ? 1 : 0.6)));
                   if (main || full) {
                     // theta_i and its gradient (-e.z, e.x) / r^2, weighted by the streak count.
                     let th = atan2(e.y, e.x),
@@ -51299,12 +51379,13 @@ var<${access}> ${name} : ${structName};`;
                     (main && th0.assign(th),
                       pA.addAssign(th.mul(nA)),
                       pB.addAssign(th.mul(nB)),
-                      pC.addAssign(th.mul(nC)),
-                      bX.addAssign(tx.mul(nB)),
-                      bZ.addAssign(tz.mul(nB)));
+                      rock ||
+                        (pC.addAssign(th.mul(nC)),
+                        bX.addAssign(tx.mul(nB)),
+                        bZ.addAssign(tz.mul(nB))));
                   }
                   // Sand: a bowl under each bell, h = -D (1 - (r/R)^2)^2.
-                  If2(sand, () => {
+                  rock || If2(sand, () => {
                     let D = main ? 0.12 : 0.05,
                       R = main ? 1.9 : 0.75,
                       u = r.div(R),
@@ -51377,7 +51458,7 @@ var<${access}> ${name} : ${structName};`;
                   gz = hZ.toVar(),
                   tone = float2(1).toVar();
                 // P2 sand: stripped, darker unsorted grains in grooves; settled fines downwind.
-                If2(sand, () => {
+                rock || If2(sand, () => {
                   let strip = smoothstep3(0.12, 0.4, zeta.mul(reach)).mul(I),
                     // Shallow grooves along the coarse streamlines, between crater and halo edge.
                     groove = strip
@@ -51399,7 +51480,7 @@ var<${access}> ${name} : ${structName};`;
                 });
                 // P1 fibre: strands laid along the streamlines, charred under the bells;
                 // along the seams the opposed jets stand them up instead.
-                If2(this.soilFibre.greaterThan(0.5), () => {
+                rock || If2(this.soilFibre.greaterThan(0.5), () => {
                   let laid = smoothstep3(0.2, 0.5, zeta.mul(reach)).mul(I).mul(float2(1).sub(seam)),
                     comb = sin2(pC.add(sin2(r0.mul(7)).mul(1.4))).mul(aaC),
                     fl = max2(tau, float2(1e-4)),
@@ -51483,90 +51564,160 @@ var<${access}> ${name} : ${structName};`;
               out
             );
           })),
-          // Pad imprint: a radial height field h(r) around each stamped foot, read as a
-          // slope (x,z), a sun-occlusion factor from the pit wall (z) and an albedo tone (w).
-          // The clipmap cell (~0.9 m) cannot carry it, so it is shaded, not displaced.
+          // The mark of the nearest pad: slope of the relief (x,z), light (z) and tone (w).
           (this.imprint = Fn2(([position]) => {
             // Pixel footprint is taken here, in uniform control flow (WGSL requires it).
             let out = vec42(0, 0, 1, 1).toVar(),
               pix = length2(fwidth2(position.xz)).toVar(),
               d = position.xz.sub(this.site.xz).toVar();
             return (
-              If2(this.sinkDepth.greaterThan(1e-4).and(d.dot(d).lessThan(196)), () => {
-                let C = cfg(),
-                  sl = Math.hypot(C.sun[0], C.sun[2]) || 1,
-                  sunX = C.sun[0] / sl,
-                  sunZ = C.sun[2] / sl,
-                  tanE = C.sun[1] / sl,
-                  D = this.sinkDepth,
-                  Dm = D.mul(this.sinkMoat),
-                  H = this.sinkRim,
-                  rc = float2(0.9).sub(min2(D, float2(0.16)).mul(0.33 / 0.16)),
-                  gx = float2(0).toVar(),
-                  gz = float2(0).toVar(),
-                  light = float2(1).toVar(),
-                  tone = float2(1).toVar();
+              If2(this.sinkDepth.greaterThan(1e-4).and(d.dot(d).lessThan(100)), () => {
+                let near = float2(1e3).toVar(),
+                  which = float2(0).toVar(),
+                  foot = vec32(0).toVar();
                 for (let i = 0; i < LANDING_MOUNTS.length; i++) {
                   let f = this.footNodes.element(i),
-                    q = position.xz.sub(f.xz).toVar(),
+                    q = position.xz.sub(f.xz),
                     rr = q.dot(q);
-                  If2(f.w.greaterThan(0.5).and(rr.lessThan(6.25)), () => {
-                    let r = sqrt2(rr.add(1e-6)),
-                      w = max2(this.sinkWall, pix.mul(1.5)),
-                      t = clamp3(r.sub(rc).div(w), 0, 1),
-                      s = t.mul(t).mul(float2(3).sub(t.mul(2))),
-                      ds = t.mul(float2(1).sub(t)).mul(6).div(w),
-                      rimWidth = float2(0.27),
-                      u = r.sub(rc.add(w).add(0.2)).div(rimWidth),
-                      g0 = exp3(u.mul(u).negate()),
-                      dg0 = g0.mul(u).mul(-2).div(rimWidth),
-                      // Granular wall and berm (sand; granite at millimetre scale).
-                      hs = Dm.negate().mul(float2(1).sub(s)).add(H.mul(g0).mul(s)),
-                      dhs = Dm.mul(ds).add(H.mul(dg0.mul(s).add(g0.mul(ds)))),
-                      // Fibre mat acts as a tensioned membrane: w'' + w'/r = 0 gives a
-                      // logarithmic dish from the pad edge out to Ro.
-                      Ro = rc.add(1.25),
-                      span = log3(Ro.div(rc)),
-                      inDish = step2(rc, r).mul(float2(1).sub(step2(Ro, r))),
-                      edgeFade = float2(1).sub(smoothstep3(Ro.sub(0.35), Ro, r)),
-                      hf = Dm.negate().mul(clamp3(log3(Ro.div(r)).div(span), 0, 1)),
-                      dhf = Dm.div(r.mul(span)).mul(inDish).mul(edgeFade),
-                      fibre = this.soilFibre,
-                      h = mix2(hs, hf, fibre),
-                      dh = mix2(dhs, dhf, fibre),
-                      dir = q.div(r);
-                    (gx.addAssign(dh.mul(dir.x)), gz.addAssign(dh.mul(dir.y)));
-                    // Cast shadow inside the pit: distance to the wall toward the sun,
-                    // against the depth below the crest. The fibre dish is shallower
-                    // than the sun's elevation, so it casts none.
-                    let R = rc.add(w.mul(0.5)),
-                      b = q.x.mul(sunX).add(q.y.mul(sunZ)),
-                      exit = b.negate().add(sqrt2(max2(b.mul(b).sub(rr).add(R.mul(R)), 0))),
-                      below = h.negate().add(H.mul(0.7)),
-                      inside = float2(1).sub(step2(R, r)),
-                      shade = smoothstep3(-0.004, 0.006, below.sub(exit.mul(tanE)))
-                        .mul(inside)
-                        .mul(float2(1).sub(fibre));
-                    light.assign(min2(light, float2(1).sub(shade.mul(0.72))));
-                    // Sand: the sheared wall and berm expose darker, unsorted grains.
-                    let disturbed = float2(1).sub(s).add(g0.mul(s).mul(0.5));
-                    tone.mulAssign(float2(1).sub(this.soilSand.mul(disturbed).mul(0.15)));
-                    // Fibre: strands combed outward and flattened around the pad.
-                    let zone = float2(1).sub(smoothstep3(rc.add(0.2), rc.add(1.2), r)),
-                      angle = atan2(q.y, q.x),
-                      phase = angle.mul(118).add(sin2(r.mul(7).add(angle.mul(5))).mul(2.2)),
-                      combAA = float2(1).sub(smoothstep3(0.45, 1.3, pix.mul(118).div(r))),
-                      comb = sin2(phase).mul(combAA),
-                      flatten = this.soilFibre.mul(zone);
-                    (tone.mulAssign(float2(1).sub(flatten.mul(float2(0.1).add(comb.mul(0.08))))),
-                      gx.addAssign(dir.y.negate().mul(comb).mul(flatten).mul(0.1)),
-                      gz.addAssign(dir.x.mul(comb).mul(flatten).mul(0.1)));
-                    // Granite: no pit; grit crushed under the pad rim reads paler.
-                    let grit = exp3(r.sub(0.93).div(0.055).pow(2).negate());
-                    tone.mulAssign(float2(1).add(this.soilRock.mul(grit).mul(0.16)));
+                  If2(f.w.greaterThan(0.5).and(rr.lessThan(near)), () => {
+                    (near.assign(rr), which.assign(i), foot.assign(f.xyz));
                   });
                 }
-                out.assign(vec42(gx, gz, light, tone));
+                If2(near.lessThan(entryPlanet === "granite" ? 3 : entryPlanet === "desert" ? 4.4 : 5.8), () => {
+                  let C = cfg(),
+                    sl = Math.hypot(C.sun[0], C.sun[2]) || 1,
+                    tanE = C.sun[1] / sl,
+                    { p: turned, out: axis } = this.footFrame(position.xz.sub(foot.xz), foot),
+                    p = turned.toVar(),
+                    sun = vec22(
+                      axis.x.mul(C.sun[0] / sl).add(axis.y.mul(C.sun[2] / sl)),
+                      axis.x.mul(C.sun[2] / sl).sub(axis.y.mul(C.sun[0] / sl)),
+                    ).toVar(),
+                    r = sqrt2(near.add(1e-6)).toVar(),
+                    a = atan2(p.y, p.x).toVar(),
+                    s = which.mul(2.4),
+                    D = this.sinkDepth,
+                    slope = vec22(0).toVar(),
+                    light = float2(1).toVar(),
+                    tone = float2(1).toVar(),
+                    // The pad is a twelve-sided plate, one flat side facing outward.
+                    side = 0.9 * Math.cos(Math.PI / 12),
+                    edge = float2(side).div(cos2(a.add(Math.PI / 12).mod(Math.PI / 6).sub(Math.PI / 12))),
+                    grain = entryPlanet === "desert" ? null : vnoise(p.mul(34).add(s)).sub(0.5).toVar(),
+                    fine = float2(1).sub(smoothstep3(0.02, 0.09, pix)).toVar();
+                  if (entryPlanet === "granite") {
+                    // Bedrock does not give. The plate has crushed the grit under it, most at
+                    // its edge, where a stiff plate presses hardest (1 / sqrt(1 - r2/a2)), and
+                    // has driven the powder out through the gap in short, uneven spurts.
+                    let rel = clamp3(r.div(edge), 0, 0.985),
+                      punch = min2(float2(1).div(sqrt2(float2(1).sub(rel.mul(rel)))), 3.2).div(3.2),
+                      under = float2(1).sub(smoothstep3(-0.012, 0.012, r.sub(edge))),
+                      gap = r.sub(edge),
+                      burst = vnoise(vec22(a.mul(7), s)).mul(0.65).add(vnoise(vec22(a.mul(19), s.add(9))).mul(0.35)),
+                      squeezed = smoothstep3(0.36, 0.82, burst),
+                      reach = squeezed.mul(0.6).add(0.05),
+                      spurt = float2(1)
+                        .sub(smoothstep3(0, 1, gap.div(reach)))
+                        .mul(step2(0, gap))
+                        .mul(squeezed.mul(0.75).add(0.25)),
+                      ledge = exp3(gap.sub(0.02).div(0.018).pow(2).negate()).mul(fine);
+                    tone.assign(
+                      float2(1)
+                        .add(under.mul(punch.mul(0.5).add(0.06)))
+                        .add(spurt.mul(0.95))
+                        .add(grain.mul(spurt.add(under)).mul(0.22).mul(fine)),
+                    );
+                    slope.assign(p.div(r).mul(ledge.mul(this.lifted).mul(-0.08)));
+                    // The plate shuts out the sky where it meets the rock.
+                    light.assign(
+                      float2(1).sub(
+                        exp3(max2(gap, 0).div(-0.05))
+                          .mul(step2(0, gap))
+                          .mul(float2(1).sub(this.lifted))
+                          .mul(0.55),
+                      ),
+                    );
+                  } else {
+                    let m = this.reliefState().toVar(),
+                      e = max2(pix.mul(0.75), 0.012).toVar(),
+                      turn = this.reliefTurn(a, which).toVar(),
+                      h = this.reliefAt(r, turn, m).toVar(),
+                      out_ = p.div(r).toVar(),
+                      along = this.reliefAt(r.add(e), turn, m).sub(h),
+                      round = this.reliefAt(r, this.reliefTurn(a.add(e.div(r)), which), m).sub(h),
+                      far = float2(1).sub(
+                        entryPlanet === "desert" ? smoothstep3(1.75, 2.08, r) : smoothstep3(1.9, 2.4, r),
+                      );
+                    slope.assign(out_.mul(along).add(vec22(out_.y.negate(), out_.x).mul(round)).div(e));
+                    if (entryPlanet === "desert") {
+                      // Shade cast by the rim and by the wall of the pit.
+                      const steps = C.tier === "low" ? 2 : 4;
+                      let cover = float2(0).toVar();
+                      for (let i = 1; i <= steps; i++) {
+                        const t = 0.42 * (i / steps) ** 1.6;
+                        cover.assign(
+                          max2(cover, this.reliefAt(length2(p.add(sun.mul(t))), turn, m).sub(h).sub(t * tanE)),
+                        );
+                      }
+                      light.assign(float2(1).sub(smoothstep3(0, 0.028, cover).mul(far).mul(0.42)));
+                    }
+                    if (entryPlanet === "desert") {
+                      // Turned-up grains are unsorted and a little darker; the rim is lumpy.
+                      let rim = saturate2(h.div(max2(this.sinkRim, 1e-4))).toVar(),
+                        lump = vnoise(p.mul(5).sub(s)).sub(0.5).toVar(),
+                        fleck = vnoise(p.mul(17).add(3)).sub(0.5).mul(fine).toVar();
+                      tone.assign(
+                        float2(1)
+                          .sub(rim.mul(0.1))
+                          .add(
+                            lump
+                              .mul(0.1)
+                              .add(fleck.mul(0.06))
+                              .mul(rim.add(this.lifted.mul(step2(r, 1)).mul(0.5))),
+                          ),
+                      );
+                      slope.addAssign(vec22(fleck, lump.sub(fleck)).mul(rim).mul(0.12));
+                      // Pressed flat and dense where the plate stood.
+                      tone.mulAssign(
+                        float2(1).sub(
+                          this.lifted
+                            .mul(float2(1).sub(smoothstep3(-0.02, 0.02, r.sub(edge.sub(0.12)))))
+                            .mul(0.12),
+                        ),
+                      );
+                    } else {
+                      // Strands lie flat and close together on the way down to the pad.
+                      let lying = float2(1).sub(smoothstep3(0.95, 1.9, r)),
+                        beside = smoothstep3(0.74, 0.96, r),
+                        streak = vnoise(vec22(a.mul(46), r.mul(3).add(s))).sub(0.5).mul(fine).mul(beside);
+                      // Under the pad the mat is pressed smooth; its outline stays as a crease.
+                      tone.assign(
+                        float2(1)
+                          .sub(lying.mul(0.2))
+                          .add(streak.mul(lying).mul(0.34))
+                          .add(float2(1).sub(beside).mul(grain.mul(0.1).add(0.1)))
+                          .sub(exp3(r.sub(edge).div(0.022).pow(2).negate()).mul(0.3).mul(fine)),
+                      );
+                      slope.addAssign(
+                        vec22(p.y.negate(), p.x).div(r).mul(streak.mul(lying).mul(0.34)),
+                      );
+                    }
+                    slope.mulAssign(far);
+                    // The crease between pad and ground gets little of the sky.
+                    let contact = float2(0.9).sub(D.add(h).mul(0.33 / 0.16)),
+                      crease = exp3(max2(r.sub(contact), 0).div(-0.045)).mul(step2(contact, r));
+                    light.mulAssign(float2(1).sub(crease.mul(float2(1).sub(this.lifted)).mul(0.5)));
+                  }
+                  // Back from the foot's frame to the world.
+                  out.assign(
+                    vec42(
+                      slope.x.mul(axis.x).sub(slope.y.mul(axis.y)),
+                      slope.x.mul(axis.y).add(slope.y.mul(axis.x)),
+                      light,
+                      tone,
+                    ),
+                  );
+                });
               }),
               this.scourInto(out, position, pix),
               out
@@ -51591,7 +51742,7 @@ var<${access}> ${name} : ${structName};`;
                       let r = sqrt2(rr.add(1e-6)),
                         press = min2(this.pressRatio, float2(1.25)),
                         comb = float2(1)
-                          .sub(smoothstep3(1.25, 2.1, r))
+                          .sub(smoothstep3(0.98, 1.75, r))
                           .mul(press),
                         crush = float2(1)
                           .sub(smoothstep3(0.8, 1.0, r))
@@ -51650,14 +51801,14 @@ var<${access}> ${name} : ${structName};`;
           (this.soilSand.value = soil === "desert" ? 1 : 0),
           (this.soilRock.value = soil === "granite" ? 1 : 0),
           (this.soilFibre.value = soil === "terra" ? 1 : 0),
-          (this.sinkMoat.value = soil === "desert" ? 0.62 : soil === "terra" ? 0.9 : 0),
-          (this.sinkWall.value = soil === "desert" ? 0.24 : soil === "terra" ? 0.11 : 0.02),
-          // Berm: part of the displaced sand volume heaps at the rim (incompressible share 0.4).
-          (this.sinkRim.value =
+          (this.lifted.value = 0),
+          (this.patched.value = 0),
+          // Rim: 40 % of the sand the pad displaces is heaped round it (0.21 m of full height).
+          (this.rimFinal =
             soil === "desert"
-              ? (0.4 * Math.PI * PAD_LOAD.radius ** 2 * this.pressFinal) /
-                (2 * Math.PI * (PAD_LOAD.radius + 0.4) * 0.27 * Math.sqrt(Math.PI))
-              : 0));
+              ? (0.4 * PAD_LOAD.radius ** 2 * this.pressFinal) / (2 * (PAD_LOAD.radius + 0.17) * 0.21)
+              : 0),
+          (this.sinkRim.value = 0));
         ((this.profile = TRACE_PROFILES[world] ?? TRACE_PROFILES.terra),
           (this.plume.value = this.profile.plume),
           (this.contrast.value = this.profile.contrast),
@@ -51675,7 +51826,9 @@ var<${access}> ${name} : ${structName};`;
       stamp(lander, heightAt, impact = !1) {
         ((this.pressClock = impact ? 0 : null),
           (this.sinkDepth.value = impact ? 0 : this.pressFinal),
-          (this.pressRatio.value = impact ? 0 : 1));
+          (this.pressRatio.value = impact ? 0 : 1),
+          (this.sinkRim.value = impact ? 0 : this.rimFinal),
+          (this.lifted.value = 0));
         (this.site.value.set(
           lander.group.position.x,
           lander.group.position.y,
@@ -51710,7 +51863,17 @@ var<${access}> ${name} : ${structName};`;
             ((this.pressClock += Math.max(0, dt) * 1e3),
             (this.pressRatio.value = padPenetration(this.soilWorld, this.pressClock)),
             (this.sinkDepth.value = this.pressFinal * this.pressRatio.value),
+            (this.sinkRim.value = this.rimFinal * Math.min(1, this.pressRatio.value)),
             this.pressClock >= 1e3 && (this.pressClock = null)));
+        // After lift-off sand slides into the pit; the mat comes back to less than half.
+        if (this.stamped && this.blastAge < 0.2 && this.blastAlt > 0.02 && this.lifted.value < 1) {
+          this.lifted.value = Math.min(1, this.lifted.value + Math.max(0, dt) / 0.6);
+        }
+        if (this.lifted.value > 0 && this.soilWorld === "terra") {
+          let rest = 0.42 * this.pressFinal;
+          this.sinkDepth.value = rest + (this.sinkDepth.value - rest) * Math.exp(-Math.max(0, dt) / 0.9);
+          this.pressRatio.value = this.sinkDepth.value / this.pressFinal;
+        }
         // Smouldering fibre cools once the jets leave it (time constant 3 s).
         this.scourHeat.value > 0 &&
           this.blastAge > 0.15 &&
@@ -52787,6 +52950,45 @@ var<${access}> ${name} : ${structName};`;
     for (const width of basinBands) d = d.sub(max2(d.sub(half - width), 0).mul(.5));
     return sign3(local).mul(d).add(half);
   }
+  // Planet 2 only. Lowers the drawn ground beyond 160 m from the camera; the height
+  // field, the rover and every measurement keep the unbent surface.
+  function basinDrop(point) {
+    const past = max2(length2(point.sub(cameraPosition2.xz)).sub(160), 0);
+    return past.mul(past).div(2000);
+  }
+  // The ground grid is about 0.9 m wide, far too coarse for a pad mark. Round each pad it is
+  // lowered out of sight and a round patch takes its place. The patches are part of the same
+  // mesh and material, so the ground runs on across their edge without a seam.
+  // Vertices: x, z offset from the pad, y the number of the pad + 1 (0 for the grid).
+  const PAD_PATCH = 3.3;
+  function padPatches(tier) {
+    const radii = {
+        high: [0.5, 0.74, 0.84, 0.91, 0.97, 1.03, 1.1, 1.2, 1.35, 1.6, 2.1, PAD_PATCH],
+        mid: [0.6, 0.8, 0.9, 0.98, 1.06, 1.18, 1.36, 1.7, 2.3, PAD_PATCH],
+        low: [0.7, 0.88, 0.98, 1.1, 1.3, 1.7, PAD_PATCH],
+      }[tier],
+      around = { high: 60, mid: 44, low: 30 }[tier],
+      place = [],
+      index = [];
+    for (let foot = 0; foot < LANDING_MOUNTS.length; foot++) {
+      const centre = place.length / 3;
+      place.push(0, foot + 1, 0);
+      for (const r of radii)
+        for (let i = 0; i < around; i++) {
+          const a = (i / around) * 2 * Math.PI;
+          place.push(Math.cos(a) * r, foot + 1, Math.sin(a) * r);
+        }
+      for (let ring = 0; ring < radii.length; ring++)
+        for (let i = 0; i < around; i++) {
+          const j = (i + 1) % around,
+            a = centre + 1 + ring * around + i,
+            b = centre + 1 + ring * around + j;
+          if (ring === 0) index.push(centre, b, a);
+          else index.push(a - around, b, a, a - around, b - around, b);
+        }
+    }
+    return { place, index };
+  }
   var Clipmap = class {
     constructor({ height, shade, albedo, wake, contactOcclusion = null, surfaceTraces = null }) {
       ((this.contactOcclusion = contactOcclusion), (this.surfaceTraces = surfaceTraces));
@@ -52852,7 +53054,21 @@ var<${access}> ${name} : ${structName};`;
             mix2(mix2(a.z, b.z, fx), mix2(c.z, d.z, fx), fz),
           );
         })),
-        (this.mesh = new Mesh(buildGrid(N2, SPAN), this.buildMaterial(shade, albedo, wake))),
+        // Height and normal between the grid points, as `sample` above gives height and slope.
+        (this.surfaceAt = Fn2(([local]) => {
+          const indexAt = (x) => basin ? basinIndexGPU(x, N2, CELL)
+            : x.div(SPAN).add(.5).mul(N2 - 1);
+          let gx = clamp3(indexAt(local.x), 0, N2 - 1.002).toVar(),
+            gz = clamp3(indexAt(local.y), 0, N2 - 1.002).toVar(),
+            i00 = uint2(int2(floor2(gz)).mul(int2(N2)).add(int2(floor2(gx)))).toVar(),
+            fx = gx.sub(floor2(gx)),
+            fz = gz.sub(floor2(gz)),
+            at = (k) => this.bufN.element(i00.add(uint2(k)));
+          return mix2(mix2(at(0), at(1), fx), mix2(at(N2), at(N2 + 1), fx), fz);
+        })),
+        // Planet 3 is bare rock: its pads leave no relief and the grid stays closed.
+        (this.pads = surfaceTraces && entryPlanet !== "granite" ? padPatches(C.tier) : null),
+        (this.mesh = new Mesh(buildGrid(N2, SPAN, this.pads), this.buildMaterial(shade, albedo, wake))),
         (this.mesh.frustumCulled = !1),
         (this.stats = { vertices: COUNT, triangles: (N2 - 1) * (N2 - 1) * 2, cell: CELL }));
     }
@@ -52860,24 +53076,85 @@ var<${access}> ${name} : ${structName};`;
       let C = cfg(),
         [f0, f1] = C.clipmap.edgeFade,
         SPAN = C.clipmap.span,
+        N2 = this.N,
         mat = new MeshBasicNodeMaterial();
+      const traces = this.surfaceTraces,
+        patch = this.pads ? positionGeometry2.y.greaterThan(0.5) : null,
+        footOf = () => traces.footNodes.element(int2(max2(positionGeometry2.y.sub(0.5), 0))),
+        // Where a vertex stands, from the middle of the grid.
+        place = this.pads
+          ? Fn2(() => {
+              const at = positionGeometry2.xz.toVar();
+              If2(patch, () => {
+                at.addAssign(footOf().xz.sub(this.uOrigin));
+              });
+              return at;
+            })()
+          : positionGeometry2.xz,
+        ground = this.pads
+          ? Fn2(() => {
+              // Read once outside the branch: the WebGL2 path keeps the texture size it looks
+              // up on the first read, and a size found inside a branch is lost after it.
+              const t = this.bufN.element(min2(vertexIndex2, uint2(N2 * N2 - 1))).toVar();
+              If2(patch, () => {
+                t.assign(this.surfaceAt(place));
+              });
+              return t;
+            })()
+          : this.bufN.element(vertexIndex2);
       mat.positionNode = Fn2(() => {
-        let t = this.bufN.element(vertexIndex2);
-        return vec32(positionLocal2.x, t.w, positionLocal2.z);
+        let t = ground.toVar(),
+          y = (entryPlanet === "desert"
+            ? t.w.sub(basinDrop(positionLocal2.xz.add(this.uOrigin)))
+            : t.w).toVar();
+        if (!this.pads) return vec32(positionLocal2.x, y, positionLocal2.z);
+        const at = place.toVar();
+        If2(patch, () => {
+          const foot = footOf(),
+            { p } = traces.footFrame(positionGeometry2.xz, foot),
+            fade = float2(1).sub(smoothstep3(2.3, 2.95, length2(p)));
+          y.assign(
+            t.w.add(traces.relief(p, positionGeometry2.y.sub(1), traces.reliefState()).mul(fade)),
+          );
+          // Without a mark the patch folds up below the ground.
+          y.subAssign(float2(1).sub(traces.patched).mul(1e3));
+        }).Else(() => {
+          const world = at.add(this.uOrigin),
+            d = world.sub(traces.site.xz);
+          If2(traces.patched.greaterThan(0.5).and(d.dot(d).lessThan(81)), () => {
+            const room = (PAD_PATCH - 0.05 - 1.4143 * C.clipmap.cell) ** 2;
+            for (let i = 0; i < LANDING_MOUNTS.length; i++) {
+              const q = world.sub(traces.footNodes.element(i).xz);
+              y.subAssign(float2(1).sub(step2(room, q.dot(q))).mul(0.6));
+            }
+          });
+        });
+        return vec32(at.x, y, at.y);
       })();
       // The shear warp varies over hundreds of metres. Interpolate it at the
       // existing grid spacing and share the colony's real seed with the roots.
-      const bed = positionGeometry2.xz.add(this.uOrigin);
+      const bed = place.add(this.uOrigin);
       const shear = entryPlanet === "terra" ? varying2(vec32(
         fbm(bed.mul(T2.warpFreq).add(T2.warpOffA), T2.warpOct),
         fbm(bed.mul(T2.warpFreq).add(T2.warpOffB), T2.warpOct),
         fbm(bed.mul(.0075).add(this.uPatchShift), 2),
       )) : null;
-      let vT = varying2(this.bufN.element(vertexIndex2)),
-        vEdge = varying2(max2(abs2(positionLocal2.x), abs2(positionLocal2.z)).div(SPAN * 0.5)),
+      let vT = varying2(ground),
+        vEdge = varying2(max2(abs2(place.x), abs2(place.y)).div(SPAN * 0.5)),
         vWake =
           wake && cfg().wake.relief > 0
-            ? varying2(wake.gradient(positionLocal2.x, positionLocal2.z))
+            ? varying2(Fn2(() => {
+                // The wheel tracks cover the middle of the grid only. Past their edge the
+                // answer is always zero, so the twelve look-ups per vertex are left out there.
+                const relief = vec32(0).toVar();
+                If2(
+                  max2(abs2(place.x), abs2(place.y)).lessThan(wake.stats.span / 2 + 2 * wake.stats.cell),
+                  () => {
+                    relief.assign(wake.gradient(place.x, place.y));
+                  },
+                );
+                return relief;
+              })())
             : null;
       return (
         (mat.colorNode = Fn2(() => {
@@ -52923,7 +53200,7 @@ var<${access}> ${name} : ${structName};`;
             const fade = max2(smoothstep3(0, 1, fog), smoothstep3(f0, f1, vEdge));
             return vec42(mix2(surface(), vec32(...C.color.horizon), fade), 1);
           }
-          // By 315 m the ridge shader has taken over completely. Skip the
+          // By 315 m the horizon shader has taken over completely. Skip the
           // invisible rock, mineral, shadow and lamp work on the outer grid.
           const range = positionView2.length().toVar();
           const haze = entryPlanet === "granite" ? G.horizon : D2.horizon;
@@ -52933,7 +53210,7 @@ var<${access}> ${name} : ${structName};`;
           });
           If2(range.greaterThan(230), () => {
             const ray = normalize3(positionWorld2.sub(cameraPosition2)).toVar();
-            const far = shadeSky({ dir: ray, elev: ray.y, sunDot: saturate2(dot2(ray, sun)) });
+            const far = shadeSky({ dir: ray, elev: ray.y, sunDot: saturate2(dot2(ray, sun)), ground: true });
             terrain.assign(mix2(terrain, far, smoothstep3(230, 315, range)));
           });
           return vec42(terrain, 1);
@@ -52945,6 +53222,7 @@ var<${access}> ${name} : ${structName};`;
       let q = cfg().snap,
         sx = Math.round(x / q) * q,
         sz = Math.round(z / q) * q;
+      this.seatPads(sx, sz);
       return sx === this.origin.x && sz === this.origin.y && this.recentres > 0
         ? !1
         : (this.origin.set(sx, sz),
@@ -52952,6 +53230,15 @@ var<${access}> ${name} : ${structName};`;
           this.mesh.position.set(sx, 0, sz),
           this.recentres++,
           !0);
+    }
+    // The patches need the fine middle of the grid under the lander; far off, shading is enough.
+    seatPads(x = this.origin.x, z = this.origin.y) {
+      const traces = this.surfaceTraces;
+      if (!this.pads || !traces) return;
+      const fine = (this.N / 2 - 60) * this.cell - 12,
+        { x: px, z: pz } = traces.site.value;
+      traces.patched.value =
+        traces.stamped && Math.max(Math.abs(px - x), Math.abs(pz - z)) < fine ? 1 : 0;
     }
     async recompute(renderer) {
       await renderer.computeAsync(this.passHeight);
@@ -52973,11 +53260,12 @@ var<${access}> ${name} : ${structName};`;
       };
     }
   };
-  function buildGrid(N2, SPAN) {
+  function buildGrid(N2, SPAN, pads = null) {
     let COUNT = N2 * N2,
-      pos = new Float32Array(COUNT * 3),
-      uv3 = new Float32Array(COUNT * 2),
-      idx = new Uint32Array((N2 - 1) * (N2 - 1) * 6),
+      ALL = COUNT + (pads ? pads.place.length / 3 : 0),
+      pos = new Float32Array(ALL * 3),
+      uv3 = new Float32Array(ALL * 2),
+      idx = new Uint32Array((N2 - 1) * (N2 - 1) * 6 + (pads?.index.length ?? 0)),
       p = 0,
       t = 0;
     const axis = Float32Array.from({ length: N2 }, (_, i) => entryPlanet !== "terra"
@@ -53004,6 +53292,10 @@ var<${access}> ${name} : ${structName};`;
           (idx[k++] = c),
           (idx[k++] = d));
       }
+    if (pads) {
+      pos.set(pads.place, COUNT * 3);
+      for (const i of pads.index) idx[k++] = COUNT + i;
+    }
     let geo = new BufferGeometry();
     return (
       geo.setAttribute("position", new BufferAttribute(pos, 3)),
@@ -53261,6 +53553,7 @@ var<${access}> ${name} : ${structName};`;
           padPress = clipmap.surfaceTraces
             ? clipmap.surfaceTraces.strandPress(A.xyz).toVar()
             : vec42(0, 1, 0, 0),
+          dish = entryPlanet === "terra" && clipmap.surfaceTraces ? clipmap.surfaceTraces.dish(A.xz) : 0,
           dir = normalize3(mix2(vec22(B3.x, B3.y), padPress.xy, saturate2(padPress.z).mul(0.85))),
           perp = vec22(dir.y.negate(), dir.x),
           wakeAt = wake.sample(A.x.sub(uOrigin.x), A.z.sub(uOrigin.y)),
@@ -53290,7 +53583,7 @@ var<${access}> ${name} : ${structName};`;
           rise = st.div(theta).mul(float2(1).sub(laid)),
           live = vec32(
             A.x.add(dir.x.mul(A.w).mul(lean)).add(perp.x.mul(sideS).mul(w)),
-            A.y.add(A.w.mul(rise)),
+            A.y.sub(dish).add(A.w.mul(rise)),
             A.z.add(dir.y.mul(A.w).mul(lean)).add(perp.y.mul(sideS).mul(w)),
           ),
           mat = new MeshBasicNodeMaterial({ side: DoubleSide });
@@ -53596,10 +53889,10 @@ var<${access}> ${name} : ${structName};`;
       g
     );
   }
-  // Phones and tablets leave out the dust thrown off the wheels. The quality tier cannot
-  // pick them out: a desktop without WebGPU also runs LOW. iPadOS and some Android tablets
-  // send a desktop user agent, but touch stays their primary pointer. On a touch laptop,
-  // Windows or Mac, the primary pointer is the trackpad or mouse.
+  // Phones and tablets open planets 1-3 in the green SCOPE. The quality tier cannot pick them
+  // out: a desktop without WebGPU also runs LOW. iPadOS and some Android tablets send a
+  // desktop user agent, but touch stays their primary pointer. On a touch laptop, Windows or
+  // Mac, the primary pointer is the trackpad or mouse.
   function isPhoneOrTablet(device = navigator, viewport3 = globalThis) {
     if (!(device.maxTouchPoints > 0)) return false;
     const agent = device.userAgent || "";
@@ -53608,173 +53901,6 @@ var<${access}> ${name} : ${structName};`;
     // A touch-only exhibition PC (?venue=1) is still a venue display; an iPad is not.
     return !viewport3.TIVenue || /Macintosh/i.test(agent);
   }
-  var Dust = class {
-    // wheelDust false: only the landing jet lifts grains.
-    constructor(heightAt, supportAt = () => null, { wheelDust = true } = {}) {
-      let D3 = cfg().dust;
-      ((this.wheelDust = wheelDust),
-        (this.max = D3.maxParticles),
-        (this.pos = new Float32Array(this.max * 3)),
-        (this.vel = new Float32Array(this.max * 3)),
-        (this.life = new Float32Array(this.max)),
-        (this.fadeWindow = new Float32Array(this.max)),
-        (this.colors = new Uint8Array(this.max * 4).fill(255)),
-        (this.heightAt = heightAt),
-        (this.supportAt = supportAt),
-        (this.cursor = 0),
-        (this.carry = 0));
-      for (let i = 0; i < this.max; i++) this.pos[i * 3 + 1] = -1e6;
-      let geo = new BufferGeometry(),
-        attr = new BufferAttribute(this.pos, 3);
-      (attr.setUsage(DynamicDrawUsage),
-        geo.setAttribute("position", attr),
-        geo.setAttribute("color", new BufferAttribute(this.colors, 4, true).setUsage(DynamicDrawUsage)),
-        geo.setDrawRange(0, this.max));
-      let mat = new PointsMaterial({
-        color: new Color(...D3.color),
-        vertexColors: true,
-        size: D3.size,
-        sizeAttenuation: !0,
-        transparent: !0,
-        opacity: D3.opacity,
-        depthWrite: !1,
-        blending: NormalBlending,
-      });
-      ((this.points = new Points(geo, mat)), (this.points.frustumCulled = !1));
-    }
-    emit(source, heading, speed, severity) {
-      let D3 = cfg().dust,
-        i = this.cursor++ % this.max,
-        p = i * 3;
-      if (this.supportAt(source.x, source.z, this.heightAt(source.x, source.z)) != null) return;
-      let a = (i * 2.399963229728653 + performance.now() * 0.0017) % (Math.PI * 2),
-        spread = (Math.sin(a * 1.73) + Math.cos(a * 0.61)) * 0.5,
-        forwardX = -Math.sin(heading),
-        forwardZ = -Math.cos(heading),
-        sideX = -forwardZ,
-        sideZ = forwardX,
-        kick = D3.kickBase + speed * D3.kickSpeed + severity * D3.kickShock;
-      ((this.pos[p] = source.x - forwardX * 0.1 + sideX * spread * D3.spread),
-        (this.pos[p + 1] = source.y + D3.releaseHeight),
-        (this.pos[p + 2] = source.z - forwardZ * 0.1 + sideZ * spread * D3.spread),
-        (this.vel[p] = -forwardX * kick + sideX * spread * D3.lateral),
-        (this.vel[p + 1] =
-          D3.liftBase + Math.abs(spread) * D3.liftVariance + severity * D3.liftShock),
-        (this.vel[p + 2] = -forwardZ * kick + sideZ * spread * D3.lateral),
-        this.release(i, dustLife(D3.life), D3.releaseHeight));
-    }
-    release(i, life, height) {
-      // Fade in the last 18% of the shorter of the lifetime and estimated
-      // ballistic flight. The local terrain still decides actual contact.
-      const g = dustGravity(), vy = this.vel[i * 3 + 1];
-      const flight = (vy + Math.sqrt(vy * vy + 2 * g * Math.max(0, height - 0.012))) / g;
-      this.life[i] = life;
-      this.fadeWindow[i] = 0.18 * Math.min(life, flight);
-      const a = i * 4 + 3;
-      if (this.colors[a] !== 255) {
-        this.colors[a] = 255;
-        this.points.geometry.attributes.color.needsUpdate = true;
-      }
-    }
-    clear() {
-      (this.life.fill(0), this.vel.fill(0));
-      for (let i = 0; i < this.max; i++) this.pos[i * 3 + 1] = -1e6;
-      ((this.carry = 0), (this.points.geometry.attributes.position.needsUpdate = !0));
-    }
-    landingBurst(source, intensity = 1) {
-      const D = cfg().dust;
-      const count = Math.min(this.max, Math.round(Math.min(126, this.max / 4) * intensity));
-      const jitter = (value) => value - Math.floor(value);
-      for (let n = 0; n < count; n++) {
-        const i = this.cursor++ % this.max,
-          p = i * 3;
-        const seed = this.cursor * 0.61803398875;
-        // Sample roughly in proportion to exit area: the central engine displaces
-        // most of the grains; the four peripheral streams retain separate sources.
-        const selector = jitter(seed);
-        const index = selector < 0.7 ? 0 : 1 + Math.min(3, Math.floor((selector - 0.7) / 0.075));
-        const port = source.outlets?.[index] ?? source;
-        const angle = jitter(this.cursor * 0.754877666) * Math.PI * 2;
-        const rx = Math.cos(angle),
-          rz = Math.sin(angle);
-        const radius = (port.radius ?? 0.7) * (0.48 + 1.3 * jitter(seed * 7.31));
-        const x = port.x + rx * radius,
-          z = port.z + rz * radius;
-        const outwardX = rx + (port.x - source.x) * 0.48,
-          outwardZ = rz + (port.z - source.z) * 0.48;
-        const strength = (3.1 + 4.9 * jitter(seed * 4.17)) / Math.hypot(outwardX, outwardZ);
-        this.pos[p] = x;
-        this.pos[p + 1] = this.heightAt(x, z) + 0.045;
-        this.pos[p + 2] = z;
-        this.vel[p] = outwardX * strength;
-        this.vel[p + 2] = outwardZ * strength;
-        this.vel[p + 1] = 0.19 + jitter(seed * 8.31) * 0.85;
-        this.release(i, Math.min(D.life, 0.22 + 0.46 * jitter(seed * 3.73)), 0.045);
-      }
-      if (count) this.points.geometry.attributes.position.needsUpdate = true;
-    }
-    emitFromWheels(dt, probe) {
-      let D3 = cfg().dust,
-        rate =
-          Math.max(0, probe.speed - D3.minSpeed) *
-          D3.emitPerMetre *
-          (1 + probe.slam * D3.slamBoost);
-      this.carry += rate * dt;
-      // Discard excess whole grains on capped frames. Carrying a backlog
-      // would leave the wheels ejecting dust after the rover has stopped.
-      const requested = Math.floor(this.carry);
-      const count = Math.min(D3.maxEmitPerFrame, requested);
-      this.carry -= requested;
-      if (count && probe.wheelContacts?.length)
-        for (let n = 0; n < count; n++) {
-          let source = probe.wheelContacts[this.cursor % probe.wheelContacts.length];
-          this.emit(
-            source,
-            probe.heading + (probe.signedSpeed < 0 ? Math.PI : 0),
-            probe.speed,
-            probe.slam,
-          );
-        }
-    }
-    update(dt, probe) {
-      if (this.wheelDust) this.emitFromWheels(dt, probe);
-      let changed = false, faded = false;
-      const gravity = dustGravity(), dv = gravity * dt;
-      for (let i = 0; i < this.max; i++) {
-        if (this.life[i] <= 0) continue;
-        changed = true;
-        let p = i * 3;
-        this.life[i] -= dt;
-        this.pos[p] += this.vel[p] * dt;
-        this.pos[p + 1] += (this.vel[p + 1] - 0.5 * dv) * dt;
-        this.vel[p + 1] -= dv;
-        this.pos[p + 2] += this.vel[p + 2] * dt;
-        let terrain = this.heightAt(this.pos[p], this.pos[p + 2]),
-          support = this.supportAt(this.pos[p], this.pos[p + 2], terrain),
-          floor4 = support == null ? terrain : Math.max(terrain, support);
-        const gap = this.pos[p + 1] - floor4 - 0.012;
-        if (this.life[i] <= 0 || gap <= 0) {
-          this.life[i] = 0;
-          this.pos[p + 1] = -1e6;
-          continue;
-        }
-        const fade = this.fadeWindow[i], down = -this.vel[p + 1];
-        let left = this.life[i];
-        if (down > 0 && gap < (down + 0.5 * gravity * fade) * fade)
-          left = Math.min(left, (Math.sqrt(down * down + 2 * gravity * gap) - down) / gravity);
-        if (left < fade) {
-          const t = left / fade, a = 4 * i + 3;
-          const alpha = Math.round(255 * t * t * (3 - 2 * t));
-          if (alpha < this.colors[a]) {
-            this.colors[a] = alpha;
-            faded = true;
-          }
-        }
-      }
-      if (faded) this.points.geometry.attributes.color.needsUpdate = true;
-      if (changed) this.points.geometry.attributes.position.needsUpdate = true;
-    }
-  };
   // Planet 03 keeps its continuous bedrock, fracture traces and five flush
   // mineral signatures. Planet 02 shares the noise helpers for its damp fines.
   var NATURAL = (() => {
@@ -54296,12 +54422,9 @@ var<${access}> ${name} : ${structName};`;
     };
     return API;
   })();
-  // Material raised where the engine jets reach the ground, on descent and liftoff.
-  //   desert  fine sand: a brownout cloud that grows by entrainment, then drifts downwind
-  //   terra   fibre torn from the mat: light, high-drag flecks that tumble and settle
-  //   granite nothing new; its sparse grit stays with the dust points
-  // The wall jet keeps pushing material outward while it lies in the near-ground layer.
-  var JetDebris = (() => {
+  // Fibre torn from the mat of planet 1 where the engine jets reach it: light flecks that
+  // tumble, are soon held back by the thin air and settle. The finer lint is in DustAndVapour.
+  var TornFibre = (() => {
     const {
       Fn,
       float,
@@ -54309,7 +54432,6 @@ var<${access}> ${name} : ${structName};`;
       uniform,
       attribute,
       varying,
-      mix,
       smoothstep,
       length,
       sin,
@@ -54319,25 +54441,20 @@ var<${access}> ${name} : ${structName};`;
       cameraPosition,
       positionGeometry: corner,
     } = TSL;
-    const rand = (n) => {
-      let x = Math.sin(n * 91.345 + 17.13) * 43758.5453;
-      return x - Math.floor(x);
-    };
-    return class JetDebris {
+    return class TornFibre {
       constructor(heightAt) {
-        this.max = { high: 900, mid: 600, low: 360 }[cfg().tier] ?? 600;
+        this.max = { high: 340, mid: 240, low: 150 }[cfg().tier] ?? 240;
         this.heightAt = heightAt;
         const geometry = new InstancedBufferGeometry(),
           plane = new PlaneGeometry(1, 1);
         (geometry.copy(plane), plane.dispose());
-        this.a = new Float32Array(this.max * 4); // x, y, z, size
-        this.b = new Float32Array(this.max * 4); // alpha, aspect, angle, kind (1 fibre)
+        this.a = new Float32Array(this.max * 4); // x, y, z, length
+        this.b = new Float32Array(this.max * 4); // alpha, aspect, angle, light
         this.v = new Float32Array(this.max * 3);
         this.age = new Float32Array(this.max);
         this.life = new Float32Array(this.max);
         this.floor = new Float32Array(this.max);
-        this.size0 = new Float32Array(this.max);
-        this.alpha0 = new Float32Array(this.max);
+        this.size = new Float32Array(this.max);
         this.spin = new Float32Array(this.max);
         this.attrA = new InstancedBufferAttribute(this.a, 4);
         this.attrB = new InstancedBufferAttribute(this.b, 4);
@@ -54347,8 +54464,7 @@ var<${access}> ${name} : ${structName};`;
         this.right = uniform(new Vector3(1, 0, 0));
         this.up = uniform(new Vector3(0, 1, 0));
         this.pixel = uniform(0.0015);
-        this.sand = uniform(new Color(0xb99a82));
-        this.fibre = uniform(new Color(0xc4c8ce));
+        this.fibre = uniform(new Color().setRGB(0.6, 0.19, 0.21));
         const A = attribute("jetA", "vec4"),
           B = attribute("jetB", "vec4");
         // Fibre stays at least ~1.4 px wide; its alpha then carries the true width.
@@ -54368,15 +54484,15 @@ var<${access}> ${name} : ${structName};`;
         material.positionNode = A.xyz
           .add(this.right.mul(qx.mul(c).sub(qy.mul(s))))
           .add(this.up.mul(qx.mul(s).add(qy.mul(c))));
-        const uv = varying(corner.xy),
+        const along = varying(corner.y),
           tone = varying(B),
           cover = varying(clamp(trueW.div(minW), 0.3, 1));
         material.colorNode = Fn(() => {
-          const puff = uv.dot(uv).mul(-12).exp(),
-            blade = float(1).sub(smoothstep(0.3, 0.5, uv.y.abs())),
-            mask = mix(puff, blade.mul(cover), tone.w),
-            glint = mix(float(1), float(0.7).add(cos(tone.z.mul(2)).mul(0.3)), tone.w);
-          return vec4(mix(this.sand, this.fibre, tone.w).mul(glint), tone.x.mul(mask));
+          const blade = float(1).sub(smoothstep(0.3, 0.5, along.abs())),
+            glint = float(0.7)
+              .add(cos(tone.z.mul(2)).mul(0.3))
+              .mul(tone.w);
+          return vec4(this.fibre.mul(glint), tone.x.mul(blade).mul(cover));
         })();
         this.mesh = new Mesh(geometry, material);
         this.mesh.name = "jet-debris";
@@ -54386,67 +54502,44 @@ var<${access}> ${name} : ${structName};`;
         this.cursor = 0;
         this.carry = 0;
         this.alive = 0;
-        this.jet = { x: 0, z: 0, power: 0, age: 1 };
       }
-      blast(x, z, power) {
-        const jet = this.jet;
-        ((jet.x = x), (jet.z = z), (jet.power = Math.max(0, Math.min(1, power))), (jet.age = 0));
-      }
-      spawn(fibre) {
+      spawn(jet) {
         const k = this.cursor++ % this.max,
-          seed = this.cursor * 1.618034,
-          jet = this.jet,
-          p = jet.power;
-        const ang = rand(seed) * Math.PI * 2,
+          seed = this.cursor * 1.618034;
+        const ang = hash4(seed) * Math.PI * 2,
           cs = Math.cos(ang),
           sn = Math.sin(ang);
-        const r = fibre ? 1.4 + 5.6 * Math.sqrt(rand(seed + 1)) : 1.1 + 2.6 * rand(seed + 1);
-        const x = jet.x + cs * r,
+        const r = 1.4 + 5.6 * Math.sqrt(hash4(seed + 1)),
+          x = jet.x + cs * r,
           z = jet.z + sn * r,
-          floor = this.heightAt(x, z);
-        const vr = (fibre ? 2 + 4.5 * rand(seed + 2) : 6 + 8 * rand(seed + 2)) * (0.45 + 0.55 * p);
-        ((this.v[k * 3] = cs * vr),
-          (this.v[k * 3 + 1] = fibre ? 1.8 + 3.2 * rand(seed + 3) : 0.4 + 1.6 * rand(seed + 3)),
-          (this.v[k * 3 + 2] = sn * vr),
-          this.a.set([x, floor + (fibre ? 0.06 : 0.12), z, 0], k * 4),
-          // P1 torn fibre halved with the standing strands (was 0.22 + 0.34 r).
-          (this.size0[k] = fibre ? 0.11 + 0.17 * rand(seed + 4) : 0.9 + 0.9 * rand(seed + 4)),
-          (this.alpha0[k] = fibre ? 0.85 : 0.1 + 0.08 * rand(seed + 5)),
-          (this.life[k] = fibre ? 2.6 + 2.2 * rand(seed + 6) : 2.4 + 2.2 * rand(seed + 6)),
-          (this.age[k] = 0),
-          (this.floor[k] = floor),
-          (this.spin[k] = fibre
-            ? (rand(seed + 7) < 0.5 ? -1 : 1) * (3 + 7 * rand(seed + 8))
-            : (rand(seed + 7) - 0.5) * 0.6),
-          // Torn fibre thinned with the standing strands (12-09, aspect was 0.05).
-          this.b.set([0, fibre ? 0.032 : 1, rand(seed + 9) * 6.2832, fibre ? 1 : 0], k * 4));
+          floor = this.heightAt(x, z),
+          vr = (2 + 4.5 * hash4(seed + 2)) * (0.45 + 0.55 * jet.power);
+        this.v.set([cs * vr, 1.8 + 3.2 * hash4(seed + 3), sn * vr], k * 3);
+        this.a.set([x, floor + 0.06, z, 0], k * 4);
+        this.size[k] = 0.11 + 0.17 * hash4(seed + 4);
+        this.life[k] = 2.6 + 2.2 * hash4(seed + 6);
+        this.age[k] = 0;
+        this.floor[k] = floor;
+        this.spin[k] = (hash4(seed + 7) < 0.5 ? -1 : 1) * (3 + 7 * hash4(seed + 8));
+        this.b.set([0, 0.032, hash4(seed + 9) * 6.2832, 0.45 + 0.9 * hash4(seed + 5)], k * 4);
       }
-      update(dt, camera, world) {
-        dt = Math.min(0.05, Math.max(0, dt));
-        const jet = this.jet;
-        jet.age += dt;
-        const firing = jet.age < 0.2 ? jet.power : 0,
-          mode = world === "desert" ? 1 : world === "terra" ? 2 : 0;
-        if (firing > 0.02 && mode) {
-          this.carry += dt * firing * (mode === 1 ? 300 : 220) * (this.max / 900);
-          for (; this.carry >= 1; this.carry -= 1) this.spawn(mode === 2);
+      update(dt, camera, jet) {
+        const firing = jet.power;
+        if (firing > 0.02) {
+          this.carry += dt * firing * 0.244 * this.max;
+          for (; this.carry >= 1; this.carry -= 1) this.spawn(jet);
         } else this.carry = 0;
-        if (!this.alive && !(firing > 0.02 && mode)) {
+        if (!this.alive && !(firing > 0.02)) {
           this.mesh.visible = false;
           return;
         }
         const e = camera.matrixWorld.elements;
-        (this.right.value.set(e[0], e[1], e[2]),
-          this.up.value.set(e[4], e[5], e[6]),
-          (this.pixel.value =
-            (2 * Math.tan((camera.fov * Math.PI) / 360) * 1.4) / Math.max(1, innerHeight)));
-        const g = (PAD_SOILS[world] ?? PAD_SOILS.terra).gravity * 9.81,
-          windX = mode === 1 ? D2.windCos * 1.8 : 0,
-          windZ = mode === 1 ? D2.windSin * 1.8 : 0,
-          sandDrag = Math.exp(-dt / 1.2),
-          sandRise = Math.exp(-dt / 1.4),
-          fibreDrag = Math.exp(-dt / 0.5),
-          fibreFall = Math.exp(-dt / 0.22);
+        (this.right.value.set(e[0], e[1], e[2]), this.up.value.set(e[4], e[5], e[6]));
+        this.pixel.value =
+          (2 * Math.tan((camera.fov * Math.PI) / 360) * 1.4) / Math.max(1, innerHeight);
+        const g = dustGravity(),
+          drag = Math.exp(-dt / 0.5),
+          fall = Math.exp(-dt / 0.22);
         let alive = 0;
         for (let i = 0; i < this.max; i++) {
           const p = i * 4,
@@ -54457,55 +54550,870 @@ var<${access}> ${name} : ${structName};`;
           }
           alive++;
           const t = (this.age[i] += dt),
-            life = this.life[i],
-            fibre = this.b[p + 3] > 0.5;
+            life = this.life[i];
           let x = this.a[p],
             y = this.a[p + 1],
             z = this.a[p + 2],
             vx = this.v[q],
             vy = this.v[q + 1],
             vz = this.v[q + 2];
+          // The wall jet keeps pushing while the fleck lies in the layer near the ground.
           const dx = x - jet.x,
             dz = z - jet.z,
             r = Math.hypot(dx, dz) + 1e-3,
-            push =
-              firing *
-              Math.max(0, 1 - r / 10) *
-              (y - this.floor[i] < 2.5 ? 1 : 0.3) *
-              (fibre ? 10 : 16) *
-              dt;
-          ((vx += (dx / r) * push), (vz += (dz / r) * push));
-          let size, alpha;
-          if (fibre) {
-            ((vx *= fibreDrag), (vz *= fibreDrag), (vy = (vy - g * dt) * fibreFall));
-            ((x += vx * dt + Math.sin(t * 6.1 + i) * 0.3 * dt),
-              (y += vy * dt),
-              (z += vz * dt + Math.cos(t * 5.3 + i * 1.7) * 0.3 * dt));
-            if (y <= this.floor[i] + 0.02) {
-              ((y = this.floor[i] + 0.02), (vx = vy = vz = 0), (this.spin[i] = 0));
-              life - t > 0.9 && (this.life[i] = t + 0.9);
-            }
-            size = this.size0[i];
-            alpha = this.alpha0[i];
-          } else {
-            ((vx = vx * sandDrag + windX * (1 - sandDrag)),
-              (vz = vz * sandDrag + windZ * (1 - sandDrag)));
-            vy = vy * sandRise - 0.015 * g * dt;
-            ((x += vx * dt), (y += vy * dt), (z += vz * dt));
-            y < this.floor[i] + 0.1 && ((y = this.floor[i] + 0.1), (vy = Math.abs(vy) * 0.2));
-            size = this.size0[i] * (1 + 2.4 * t);
-            alpha = this.alpha0[i] / (1 + 0.7 * t);
+            push = firing * Math.max(0, 1 - r / 10) * (y - this.floor[i] < 2.5 ? 1 : 0.3) * 10 * dt;
+          ((vx = (vx + (dx / r) * push) * drag), (vz = (vz + (dz / r) * push) * drag));
+          vy = (vy - g * dt) * fall;
+          ((x += vx * dt + Math.sin(t * 6.1 + i) * 0.3 * dt),
+            (y += vy * dt),
+            (z += vz * dt + Math.cos(t * 5.3 + i * 1.7) * 0.3 * dt));
+          if (y <= this.floor[i] + 0.02) {
+            ((y = this.floor[i] + 0.02), (vx = vy = vz = 0), (this.spin[i] = 0));
+            life - t > 0.9 && (this.life[i] = t + 0.9);
           }
-          const fadeIn = Math.min(1, t / 0.18),
-            out = Math.max(0, Math.min(1, (t - 0.5 * this.life[i]) / (0.5 * this.life[i])));
-          alpha *= fadeIn * (1 - out * out * (3 - 2 * out));
-          ((this.a[p] = x), (this.a[p + 1] = y), (this.a[p + 2] = z), (this.a[p + 3] = size));
+          const out = Math.max(0, Math.min(1, (t - 0.5 * this.life[i]) / (0.5 * this.life[i])));
+          ((this.a[p] = x), (this.a[p + 1] = y), (this.a[p + 2] = z), (this.a[p + 3] = this.size[i]));
           ((this.v[q] = vx), (this.v[q + 1] = vy), (this.v[q + 2] = vz));
-          ((this.b[p] = alpha), (this.b[p + 2] += this.spin[i] * dt));
+          this.b[p] = 0.85 * Math.min(1, t / 0.18) * (1 - out * out * (3 - 2 * out));
+          this.b[p + 2] += this.spin[i] * dt;
         }
         this.alive = alive;
         this.mesh.visible = alive > 0;
         ((this.attrA.needsUpdate = true), (this.attrB.needsUpdate = true));
+      }
+    };
+  })();
+  // Planet 3: loose grit driven off the granite by the engine jets, landing and liftoff.
+  // The body pulls at 0.1 g and its haze (assumed ~1 Pa, like Pluto's) holds back almost
+  // nothing, so the grit neither hangs nor billows. Like the dust in the Apollo descent films
+  // it leaves as a low, streaked sheet, thins as it spreads (2 pi r) and drops out where each
+  // arc meets the rock. When the engines stop, its inner edge runs outward after the rest.
+  //   One polar mesh, drawn once per class of grain, each at the height of its own arc and at
+  //   its own speed. A ring shows the emission of an earlier moment, E(t - r / v), so the CPU
+  //   keeps a short emission history and moves no grains. Density and light are worked out
+  //   per vertex; the wide, soft surface itself costs one blend per pixel.
+  //   Loose grit is scarce on rock: the jets bare the middle first and then lift from farther
+  //   out, so the sheet is thin under the lander and densest just outside its feet.
+  //   Drawn speeds (7-16 m/s) and launch angles (3-7 deg) are assumed. Real exhaust drives dust
+  //   far faster, and on the Moon mostly at 1-3 deg.
+  var JetSheet = (() => {
+    const {
+      Fn,
+      float,
+      int,
+      vec3,
+      vec4,
+      uniform,
+      uniformArray,
+      attribute,
+      instanceIndex,
+      varying,
+      exp,
+      sin,
+      dot,
+      max,
+      saturate,
+      positionGeometry,
+      modelWorldMatrix,
+      cameraPosition,
+    } = TSL;
+    const INNER = 1.1,
+      OUTER = 19,
+      STEP = 1 / 30,
+      PAST = 84, // 2.8 s: by then every grain has landed or crossed the rim
+      // Speed (m/s), launch angle (rad) and share of the grit, one layer each. The first also
+      // carries the others when the sheet is seen from above, where their heights do not show.
+      GRAINS = [
+        [10, 0.07, 0.34],
+        [7, 0.06, 0.3],
+        [13, 0.1, 0.22],
+        [16, 0.13, 0.14],
+      ],
+      // LOW: two classes stand for the four.
+      FEW_GRAINS = [
+        [9, 0.068, 0.62],
+        [14, 0.11, 0.38],
+      ];
+    // Smooth random value round the circle: `cells` knots, so no seam where it closes.
+    const roundNoise = (turn, cells, seed) => {
+      const x = turn * cells,
+        i = Math.floor(x),
+        f = x - i,
+        u = f * f * (3 - 2 * f),
+        a = hash4((i % cells) + seed),
+        b = hash4(((i + 1) % cells) + seed);
+      return a + (b - a) * u;
+    };
+    return class JetSheet {
+      constructor(heightAt) {
+        const tier = cfg().tier;
+        this.heightAt = heightAt;
+        this.ringCount = { high: 18, mid: 16, low: 12 }[tier] ?? 16;
+        this.sectors = { high: 96, mid: 80, low: 48 }[tier] ?? 80;
+        this.grains = tier === "low" ? FEW_GRAINS : GRAINS;
+        this.layers = this.grains.length;
+        this.radii = Array.from(
+          { length: this.ringCount },
+          (_, k) => INNER + (OUTER - INNER) * (k / (this.ringCount - 1)) ** 1.4,
+        );
+        const row = this.sectors + 1,
+          count = row * this.ringCount,
+          index = [];
+        this.place = new Float32Array(count * 3); // offset x, ground height, offset z
+        this.trait = new Float32Array(count * 4); // ring, engine light, share of the jet, phase
+        // Sector by sector: neighbouring triangles then share vertices the GPU still holds.
+        for (let i = 0; i < this.sectors; i++)
+          for (let k = 0; k + 1 < this.ringCount; k++) {
+            const a = k * row + i,
+              b = a + row;
+            index.push(a, a + 1, b, b, a + 1, b + 1);
+          }
+        const geometry = (this.geometry = new InstancedBufferGeometry());
+        geometry.setAttribute("position", new BufferAttribute(this.place, 3));
+        geometry.setAttribute("sheetTrait", new BufferAttribute(this.trait, 4));
+        geometry.setIndex(index);
+        geometry.instanceCount = this.layers;
+        // Per grain class and ring: depth, height, travel time, radius factor.
+        this.rings = Array.from({ length: this.layers * this.ringCount }, () => new Vector4());
+        this.depth = new Float32Array(this.rings.length);
+        this.clock = uniform(0);
+        this.glow = uniform(0);
+        const sun = new Vector3(...cfg().sun).normalize();
+        const trait = attribute("sheetTrait", "vec4"),
+          layer = int(instanceIndex),
+          ring = uniformArray(this.rings, "vec4")
+            .element(layer.mul(this.ringCount).add(int(trait.x.add(0.5))))
+            .toVar(),
+          left = this.clock.sub(ring.z).toVar(), // when this grit left the jet
+          phase = trait.w,
+          // The jets flicker, so all grains leave in the same bunches; fast ones outrun slow.
+          bunch = max(
+            sin(
+              left
+                .mul(7.3)
+                .add(phase)
+                .add(sin(left.mul(3.1).sub(phase.mul(1.7))).mul(1.2)),
+            )
+              .mul(0.6)
+              .add(sin(left.mul(15.7).sub(phase.mul(2.3))).mul(0.4))
+              .add(1),
+            0,
+          ).toVar(),
+          // Bunches differ in density, not in height: uneven layers fold over each other at a
+          // low line of sight and look like cloth.
+          place = positionGeometry
+            .mul(vec3(ring.w, 1, ring.w))
+            .add(vec3(0, ring.y, 0))
+            .toVar();
+        const dust = Fn(() => {
+          const ray = modelWorldMatrix
+            .mul(vec4(place, 1))
+            .xyz.sub(cameraPosition)
+            .normalize()
+            .toVar();
+          // A flat layer looks denser the lower the line of sight.
+          const depth = ring.x
+            .mul(trait.z)
+            .mul(bunch)
+            .mul(float(1).div(ray.y.abs().add(0.17)).add(0.9));
+          // Low sun: grains pass most of the light onward, toward a viewer facing it.
+          const facing = saturate(dot(ray, vec3(sun.x, sun.y, sun.z))),
+            light = facing.mul(facing).mul(0.6).add(0.95);
+          return vec4(
+            vec3(0.108, 0.108, 0.107)
+              .mul(light)
+              .add(vec3(0.05, 0.044, 0.036).mul(this.glow.mul(trait.y))),
+            float(1).sub(exp(depth.negate())),
+          );
+        })();
+        const material = new MeshBasicNodeMaterial({
+          transparent: true,
+          depthWrite: false,
+          side: DoubleSide,
+        });
+        material.positionNode = place;
+        material.colorNode = varying(dust);
+        this.mesh = new Mesh(geometry, material);
+        this.mesh.name = "jet-ground-sheet";
+        this.mesh.frustumCulled = false;
+        this.mesh.visible = false;
+        this.mesh.renderOrder = 2;
+        this.past = new Float32Array(PAST);
+        this.head = 0;
+        this.time = 0;
+        this.quiet = Infinity;
+        this.laid = 0;
+        this.jet = { x: NaN, z: NaN, yaw: 0, drift: true, power: 0, reach: 0, swept: 0 };
+      }
+      get alive() {
+        return this.mesh.visible ? this.ringCount : 0;
+      }
+      // power and altitude follow the flight; swept is the lasting scour under the lander.
+      blast(x, z, power, yaw = 0, altitude = 0, swept = 0) {
+        const jet = this.jet;
+        // The approach drifts sideways high up, and so does the ascent. The mesh follows only
+        // near the ground and never while grit is in flight.
+        jet.drift = !(Math.hypot(jet.x - x, jet.z - z) + Math.abs(jet.yaw - yaw) < 0.02);
+        if (jet.drift && altitude < 14 && this.quiet > PAST * STEP) {
+          ((jet.x = x), (jet.z = z), (jet.yaw = yaw), (this.laid = 0));
+          this.mesh.position.set(x, 0, z);
+        }
+        // Grit lifted: jet load near the ground times what earlier blasts have left there.
+        jet.power = (power / (1 + altitude / 2.4)) * Math.exp(-0.55 * swept);
+        jet.reach = power;
+        jet.swept = swept;
+      }
+      // Ground heights and jet shares, a few vertices per frame.
+      layOut(budget) {
+        const row = this.sectors + 1,
+          total = row * this.ringCount,
+          area = LANDER_NOZZLES.reduce((sum, n) => sum + n[2] * n[2], 0),
+          { x, z, yaw } = this.jet,
+          c = Math.cos(yaw),
+          s = Math.sin(yaw);
+        for (; budget > 0 && this.laid < total; budget--, this.laid++) {
+          const k = Math.floor(this.laid / row),
+            turn = ((this.laid - k * row) % this.sectors) / this.sectors,
+            r = this.radii[k],
+            dx = Math.cos(turn * Math.PI * 2) * r,
+            dz = Math.sin(turn * Math.PI * 2) * r;
+          this.place.set([dx, this.heightAt(x + dx, z + dz), dz], this.laid * 3);
+          // Lander frame, as in the scour marks: the five wall jets add as momentum, and the
+          // same sector weights decide where rays cluster. Dust and marks share their rays.
+          const qx = dx * c - dz * s,
+            qz = dx * s + dz * c;
+          let mx = 0,
+            mz = 0;
+          for (const [nx, nz, width] of LANDER_NOZZLES) {
+            const ex = qx - nx,
+              ez = qz - nz,
+              pull = (width * width) / (ex * ex + ez * ez + 0.2);
+            ((mx += pull * ex), (mz += pull * ez));
+          }
+          const push = (Math.hypot(mx, mz) * r) / area,
+            th = Math.atan2(qz, qx),
+            sector =
+              0.5 +
+              0.5 *
+                (0.4 * Math.sin(3 * th + 1.3) +
+                  0.3 * Math.sin(7 * th + 4.1) +
+                  0.2 * Math.sin(11 * th + 2.2)),
+            ray = 0.5 + roundNoise(turn, 32, 11);
+          this.trait.set(
+            [
+              k,
+              1 / (1 + (r / 1.7) ** 2),
+              push * push * (0.5 + sector) * ray,
+              16 * roundNoise(turn, 16, 401),
+            ],
+            this.laid * 4,
+          );
+        }
+        if (this.laid === total) {
+          this.geometry.attributes.position.needsUpdate = true;
+          this.geometry.attributes.sheetTrait.needsUpdate = true;
+        }
+      }
+      emission(age) {
+        const back = age / STEP;
+        if (back >= PAST - 2) return 0;
+        const n = Math.floor(back),
+          f = back - n,
+          at = (m) => this.past[(this.head - m + PAST * 2) % PAST];
+        return at(n) * (1 - f) + at(n + 1) * f;
+      }
+      update(dt, camera) {
+        const jet = this.jet,
+          total = this.trait.length / 4;
+        dt = Math.min(0.1, Math.max(0, dt));
+        // The flight calls blast() every frame while the engines run, and not after.
+        const lifted = jet.power;
+        this.glow.value = jet.reach;
+        ((jet.power = 0), (jet.reach = 0));
+        this.time += dt;
+        for (; this.time >= STEP; this.time -= STEP) {
+          this.head = (this.head + 1) % PAST;
+          this.past[this.head] = lifted;
+        }
+        this.quiet = lifted > 0.002 ? 0 : this.quiet + dt;
+        if (!jet.drift && this.laid < total) this.layOut(150);
+        this.mesh.visible = this.quiet < (PAST - 2) * STEP && this.laid === total;
+        if (!this.mesh.visible) return;
+        this.clock.value += dt;
+        // Seen from above, one layer carries all the grit.
+        const eye = camera.position,
+          rise = eye.y - this.place[1],
+          steep = rise / Math.hypot(eye.x - jet.x, eye.z - jet.z, rise),
+          merge = Math.min(1, Math.max(0, (steep - 0.3) / 0.2));
+        this.geometry.instanceCount = merge < 1 ? this.layers : 1;
+        const g = dustGravity(),
+          bare = 2.2 + 3 * Math.sqrt(jet.swept); // the ground inside this has little left to give
+        this.depth.fill(0);
+        for (let j = 0; j < this.layers; j++) {
+          const [speed, angle, share] = this.grains[j];
+          for (let k = 0; k < this.ringCount; k++) {
+            const r = this.radii[k],
+              path = r - INNER,
+              age = path / speed,
+              height = path * angle - 0.5 * g * age * age,
+              // Past its range the grain lies on the rock again.
+              flying = path ? Math.min(1, Math.max(0, height / 0.09)) : 1,
+              rim = Math.min(1, (OUTER - r) / 7),
+              given = 1 - Math.exp(-((r / bare) ** 2)),
+              amount = (2.05 / r) * share * flying * rim * given * this.emission(age);
+            this.depth[j * this.ringCount + k] += j ? amount * (1 - merge) : amount;
+            if (j) this.depth[k] += amount * merge;
+            this.rings[j * this.ringCount + k].set(0, 0.05 + Math.max(0, height), age, 1);
+          }
+        }
+        let drawn = false;
+        for (let j = 0; j < this.geometry.instanceCount; j++) {
+          const from = j * this.ringCount;
+          let first = this.ringCount,
+            last = -1;
+          for (let k = 0; k < this.ringCount; k++) {
+            if (this.depth[from + k] < 0.0015) continue;
+            ((first = Math.min(first, k)), (last = k));
+            this.rings[from + k].x = this.depth[from + k];
+          }
+          // Rings without grit fold onto the nearest one that borders the sheet, so the bare
+          // ground inside and outside it costs no pixels.
+          ((first = Math.max(0, first - 1)), (last = Math.min(this.ringCount - 1, last + 1)));
+          for (let k = 0; k < this.ringCount; k++)
+            this.rings[from + k].w = this.radii[Math.min(last, Math.max(first, k))] / this.radii[k];
+          drawn ||= first < last;
+        }
+        this.mesh.visible = drawn;
+      }
+    };
+  })();
+  // Whatever a landing blows into air obeys one law here. A parcel of gas mixes with the air it
+  // moves through: its half-width w grows with the distance covered (dw = MIX |v| dt) and, since
+  // the momentum is shared out, its speed falls as 1 / w. Tank vapour is cold and heavier than
+  // the air, so it also gains speed downward, less and less as it is diluted (reduced gravity
+  // ~ 1 / w). In still air the rise comes out within 20 % of 2.46 w0 Fr, Fr = v0 / sqrt(g' w0),
+  // the steady height measured for heavy fountains (Turner 1966).
+  // Dust uses the same law along the ground, where the parcels roll instead of sinking.
+  class AirParcels {
+    constructor(dust, vapour, world) {
+      const n = dust + vapour;
+      this.world = world; // wind [x, z] m/s, settle m/s, heavy m/s2, heightAt, hull, round
+      this.dust = dust;
+      this.count = n;
+      this.place = new Float32Array(n * 4); // x, y, z, half-width
+      this.speed = new Float32Array(n * 3);
+      this.age = new Float32Array(n);
+      this.life = new Float32Array(n);
+      this.mass = new Float32Array(n);
+      this.first = new Float32Array(n);
+      this.floor = new Float32Array(n);
+      this.alive = 0;
+      this.beat = 0;
+    }
+    clear() {
+      this.life.fill(0);
+      this.alive = 0;
+    }
+    // A parcel is never taken back while it can be seen.
+    free(vapour) {
+      const end = vapour ? this.count : this.dust;
+      for (let i = vapour ? this.dust : 0; i < end; i++) if (this.age[i] >= this.life[i]) return i;
+      return -1;
+    }
+    add(vapour, x, y, z, vx, vy, vz, width, mass, life) {
+      const i = this.free(vapour);
+      if (i < 0) return;
+      this.place.set([x, y, z, width], i * 4);
+      this.speed.set([vx, vy, vz], i * 3);
+      this.age[i] = 0;
+      this.life[i] = life;
+      this.mass[i] = mass;
+      this.first[i] = width;
+      this.floor[i] = this.world.heightAt(x, z);
+    }
+    step(dt) {
+      const { wind, settle, heavy, heightAt, hull } = this.world,
+        { place, speed } = this;
+      this.beat++;
+      let alive = 0;
+      for (let i = 0; i < this.count; i++) {
+        if (this.age[i] >= this.life[i]) continue;
+        this.age[i] += dt;
+        alive++;
+        const p = i * 4,
+          s = i * 3,
+          vapour = i >= this.dust;
+        let w = place[p + 3],
+          vx = speed[s] - wind[0],
+          vy = speed[s + 1],
+          vz = speed[s + 2] - wind[1];
+        const grown = 0.1 * Math.hypot(vx, vy, vz) + 0.05,
+          keep = Math.exp((-grown * dt) / w);
+        vx = vx * keep + wind[0];
+        vy *= keep;
+        vz = vz * keep + wind[1];
+        if (vapour) vy -= ((heavy * this.first[i]) / w) * dt;
+        w += grown * dt;
+        let x = place[p] + vx * dt,
+          y = place[p + 1] + vy * dt,
+          z = place[p + 2] + vz * dt;
+        // Cold vapour that falls back runs down over the hull.
+        if (vapour && hull?.live) {
+          const ex = (x - hull.x) / hull.rx,
+            ey = (y - hull.y) / hull.ry,
+            ez = (z - hull.z) / hull.rz,
+            e = Math.hypot(ex, ey, ez);
+          if (e < 1 && this.age[i] > 0.5) {
+            let nx = ex / hull.rx,
+              ny = ey / hull.ry,
+              nz = ez / hull.rz;
+            const l = Math.hypot(nx, ny, nz) + 1e-6,
+              into = (vx * nx + vy * ny + vz * nz) / l;
+            ((nx /= l), (ny /= l), (nz /= l));
+            if (into < 0) ((vx -= nx * into), (vy -= ny * into), (vz -= nz * into));
+            const out = (1 / Math.max(e, 0.2) - 1) * Math.min(1, dt * 7);
+            ((x += (x - hull.x) * out), (y += (y - hull.y) * out), (z += (z - hull.z) * out));
+          }
+        }
+        if ((i + this.beat) % 6 === 0) this.floor[i] += (heightAt(x, z) - this.floor[i]) * 0.5;
+        const rest = this.floor[i] + w * (vapour ? 0.42 : 0.5);
+        if (vapour) {
+          if (y < rest) {
+            // On the ground the fall turns into spreading.
+            const cx = hull ? x - hull.x : vx,
+              cz = hull ? z - hull.z : vz,
+              c = Math.hypot(cx, cz) + 1e-3,
+              turned = Math.max(0, -vy) * 0.55;
+            ((vx += (cx / c) * turned), (vz += (cz / c) * turned));
+            ((y = rest), (vy = 0));
+          }
+        } else {
+          // Snow falls out of the cloud as it slows; fine sand dust stays up.
+          if (settle) {
+            y -= settle * dt;
+            this.mass[i] *= Math.exp((-settle * dt) / (1.5 * w));
+          }
+          if (y < rest) ((y += (rest - y) * Math.min(1, dt * 8)), (vy = Math.max(vy, 0)));
+        }
+        ((place[p] = x), (place[p + 1] = y), (place[p + 2] = z), (place[p + 3] = w));
+        ((speed[s] = vx), (speed[s + 1] = vy), (speed[s + 2] = vz));
+      }
+      this.alive = alive;
+    }
+    // Camera-facing instances, far to near:
+    //   a  centre, half-width   b  long axis on screen (x, y), length factor, optical depth
+    //   c  floor, light, atlas cell, vapour 1 or dust 0
+    draw(a, b, c, eye, right, up, gap) {
+      const order = (this.order ??= new Uint16Array(this.count)),
+        far = (this.far ??= new Float32Array(this.count));
+      let n = 0;
+      for (let i = 0; i < this.count; i++) {
+        if (this.age[i] >= this.life[i]) continue;
+        const p = i * 4,
+          d = Math.hypot(this.place[p] - eye.x, this.place[p + 1] - eye.y, this.place[p + 2] - eye.z);
+        far[i] = d;
+        let k = n++;
+        for (; k > 0 && far[order[k - 1]] < d; k--) order[k] = order[k - 1];
+        order[k] = i;
+      }
+      const round = this.world.round ?? 2;
+      let shown = 0;
+      for (let k = 0; k < n; k++) {
+        const i = order[k],
+          p = i * 4,
+          s = i * 3,
+          vapour = i >= this.dust,
+          w = this.place[p + 3],
+          t = this.age[i] / this.life[i],
+          near = Math.min(1, Math.max(0, (far[i] / w - 1.1) / 1.6)),
+          shut = Math.min(1, Math.max(0, (t - 0.45) / 0.55)),
+          fade =
+            Math.min(1, this.age[i] / (vapour ? 0.06 : 0.35)) *
+            (1 - shut * shut * (3 - 2 * shut)) *
+            near;
+        const vx = this.speed[s],
+          vy = this.speed[s + 1],
+          vz = this.speed[s + 2];
+        // Close behind the mouth a parcel is still a stretch of jet, one emission gap long.
+        // Of four dust parcels `round` are billows; the others are wisps, drawn out along their way.
+        let ax = vx * right.x + vy * right.y + vz * right.z,
+          ay = vx * up.x + vy * up.y + vz * up.z;
+        const v = Math.hypot(ax, ay),
+          wisp = !vapour && i % 4 >= round,
+          long = vapour
+            ? 1 + Math.min(4, (v * gap * 0.75) / w)
+            : wisp
+              ? 1.55 + Math.min(1.25, v * 0.25)
+              : 1.15,
+          spin = i * 2.399963;
+        if (long < 1.3) ((ax = Math.cos(spin)), (ay = Math.sin(spin)));
+        else ((ax /= v + 1e-4), (ay /= v + 1e-4));
+        const depth = (this.mass[i] / (w * w * long)) * fade;
+        if (depth < 0.004) continue;
+        const q = shown++ * 4,
+          // The upper parts of the cloud stand in the sun, the lower ones in its shade.
+          high = Math.min(1, Math.max(0, (this.place[p + 1] - this.floor[i]) / 2.6));
+        ((a[q] = this.place[p]), (a[q + 1] = this.place[p + 1]), (a[q + 2] = this.place[p + 2]));
+        ((a[q + 3] = w * 1.6), (b[q] = ax), (b[q + 1] = ay), (b[q + 2] = long), (b[q + 3] = depth));
+        ((c[q] = this.floor[i]), (c[q + 1] = vapour ? 1 : 0.45 + 0.55 * high));
+        ((c[q + 2] = (i % 2) + (vapour || wisp ? 2 : 0)), (c[q + 3] = vapour ? 1 : 0));
+      }
+      return shown;
+    }
+  }
+  // Four soft shapes, 64 x 64 each: two billows for dust, two wisps for vapour.
+  // Red and green hold the surface normal across the line of sight, blue the thickness.
+  function parcelAtlas() {
+    const cell = 64,
+      size = cell * 2,
+      data = new Uint8Array(size * size * 4),
+      rand = (n) => {
+        const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+        return x - Math.floor(x);
+      },
+      noise = (x, y, seed) => {
+        const i = Math.floor(x),
+          j = Math.floor(y),
+          u = x - i,
+          v = y - j,
+          a = u * u * (3 - 2 * u),
+          b = v * v * (3 - 2 * v),
+          h = (p, q) => rand(p * 7.13 + q * 57.31 + seed);
+        return (
+          (h(i, j) * (1 - a) + h(i + 1, j) * a) * (1 - b) +
+          (h(i, j + 1) * (1 - a) + h(i + 1, j + 1) * a) * b
+        );
+      };
+    for (let k = 0; k < 4; k++) {
+      const relief = new Float32Array(cell * cell);
+      if (k < 2) {
+        // A billow: rounded lobes of several sizes, heaped toward the middle.
+        for (let n = 0; n < 46; n++) {
+          const turn = rand(n + k * 90) * 6.2832,
+            off = 0.62 * Math.sqrt(rand(n + k * 90 + 0.37)),
+            r = 0.13 + 0.24 * rand(n + k * 90 + 0.71) * (1.1 - off),
+            cx = Math.cos(turn) * off,
+            cy = Math.sin(turn) * off,
+            cz = 0.45 * Math.sqrt(1 - off * off);
+          for (let y = 0; y < cell; y++)
+            for (let x = 0; x < cell; x++) {
+              const dx = ((x + 0.5) / cell) * 2 - 1 - cx,
+                dy = ((y + 0.5) / cell) * 2 - 1 - cy,
+                d = r * r - dx * dx - dy * dy;
+              if (d > 0) {
+                const i = y * cell + x;
+                relief[i] = Math.max(relief[i], cz + Math.sqrt(d));
+              }
+            }
+        }
+      } else
+        for (let y = 0; y < cell; y++)
+          for (let x = 0; x < cell; x++) {
+            const px = (x / cell) * 4,
+              py = (y / cell) * 4,
+              bend = noise(px * 0.8, py * 0.8, k * 31) * 2.2;
+            relief[y * cell + x] =
+              0.6 * noise(px + bend, py - bend, k * 17) +
+              0.4 * noise(px * 2.3 - bend, py * 2.3, k * 53);
+          }
+      // Two passes of a small blur: the lobes keep their form and lose their creases.
+      for (let pass = 0; pass < 2; pass++) {
+        const from = relief.slice();
+        for (let y = 1; y < cell - 1; y++)
+          for (let x = 1; x < cell - 1; x++) {
+            const i = y * cell + x;
+            relief[i] =
+              (from[i] * 2 + from[i - 1] + from[i + 1] + from[i - cell] + from[i + cell]) / 6;
+          }
+      }
+      for (let y = 0; y < cell; y++)
+        for (let x = 0; x < cell; x++) {
+          const i = y * cell + x,
+            px = ((x + 0.5) / cell) * 2 - 1,
+            py = ((y + 0.5) / cell) * 2 - 1,
+            r2 = px * px + py * py,
+            at = (a, b) =>
+              relief[Math.min(cell - 1, Math.max(0, b)) * cell + Math.min(cell - 1, Math.max(0, a))],
+            slope = k < 2 ? 3.8 : 2.2,
+            gx = (at(x + 1, y) - at(x - 1, y)) * slope,
+            gy = (at(x, y + 1) - at(x, y - 1)) * slope,
+            edge = k < 2 ? Math.min(1, relief[i] * 1.6) : 1, // no crease along the outline
+            nx = px * 0.8 - gx * edge * edge,
+            ny = py * 0.8 - gy * edge * edge,
+            l = Math.max(1, Math.hypot(nx, ny) * 1.02),
+            round = Math.max(0, 1 - r2 * 1.08),
+            thick =
+              k < 2
+                ? round ** 1.5 * Math.min(1, relief[i] * 1.4) ** 2 * (0.4 + 0.85 * relief[i])
+                : round * round * Math.max(0, 1.7 * relief[i] - 0.25) * 1.25,
+            to = ((y + (k >> 1) * cell) * size + x + (k & 1) * cell) * 4;
+          data[to] = Math.round((nx / l) * 127 + 128);
+          data[to + 1] = Math.round((ny / l) * 127 + 128);
+          data[to + 2] = Math.round(Math.min(1, thick) * 255);
+          data[to + 3] = 255;
+        }
+    }
+    return { data, size };
+  }
+  // Planets 1 and 2, landing and lift-off: air stops what planet 3 lets fly. The jets drive the
+  // dust along the ground; the air catches it, so it rolls up at the front, slows and spreads.
+  //   desert  about 700 Pa assumed, as on Mars, 0.3 g: fine sand dust stays up and is carried
+  //           off by the wind of the dunes. The tank vapour leaves as a turbulent jet, bends
+  //           over with the wind and drifts away while it sinks.
+  //   terra   about 50 Pa assumed, 0.2 g: lint of broken fibre, a low, dark cloud that sinks
+  //           back onto the mat, with longer pieces tumbling in it (TornFibre). In air this
+  //           thin the tank vapour leaves the mouth wide and thin; it mixes slowly, so at
+  //           0.2 g it rises higher than on planet 2 and sinks later.
+  // AirParcels computes the motion. Pressures, amounts, drawn speeds and colours are assumed.
+  var DustAndVapour = (() => {
+    const {
+      Fn,
+      float,
+      vec2,
+      vec3,
+      vec4,
+      uniform,
+      attribute,
+      varying,
+      mix,
+      smoothstep,
+      saturate,
+      texture,
+      dot,
+      exp,
+      positionGeometry: corner,
+    } = TSL;
+    const AIR = {
+      desert: {
+        share: { high: [110, 40], mid: [84, 32], low: [46, 20] }, // dust, vapour
+        wind: [1.78, 0.246], // 1.8 m/s along the dunes' wind (D2)
+        settle: 0,
+        heavy: 1.2, // cold tank gas in thin air, 0.3 g, m/s2
+        mouth: [0.24, 0.34], // half-width and amount of a parcel of vapour as it leaves
+        loft: [0.08, 0.2],
+        mass: [0.35, 0.85],
+        life: [5, 1.4],
+        lit: [0.23, 0.15, 0.092],
+        shade: [0.08, 0.051, 0.032],
+        vapour: { lit: [0.5, 0.44, 0.38], shade: [0.24, 0.185, 0.145] },
+      },
+      terra: {
+        share: { high: [90, 40], mid: [70, 32], low: [38, 20] },
+        wind: [0.5, 0.15],
+        settle: 0.16, // lint, m/s
+        heavy: 0.8, // the same gas at 0.2 g
+        mouth: [0.38, 0.27],
+        loft: [0.05, 0.13],
+        mass: [0.4, 0.9],
+        life: [4, 1.4],
+        lit: [0.2, 0.028, 0.042],
+        shade: [0.04, 0.006, 0.012],
+        vapour: { lit: [0.36, 0.3, 0.305], shade: [0.13, 0.08, 0.09] },
+      },
+    };
+    return class DustAndVapour {
+      constructor(heightAt, landerNow) {
+        const air = (this.air = AIR[entryPlanet]),
+          [dust, vapour] = air.share[cfg().tier] ?? air.share.mid;
+        this.landerNow = landerNow;
+        this.parcels = new AirParcels(dust, vapour, {
+          wind: air.wind,
+          settle: air.settle,
+          heavy: air.heavy,
+          heightAt,
+          hull: null,
+          round: cfg().tier === "low" ? 0 : 1, // few parcels: only wisps join up into one cloud
+        });
+        this.dustRate = dust / (air.life[0] + air.life[1]);
+        this.laden = Math.sqrt(air.share.high[0] / dust); // fewer parcels carry more dust each
+        this.ventRate = vapour / 2.5;
+        const n = dust + vapour,
+          geometry = (this.geometry = new InstancedBufferGeometry()),
+          quad = new PlaneGeometry(2, 2),
+          buffers = ["parcelPlace", "parcelShape", "parcelLight"].map((name) => {
+            const a = new InstancedBufferAttribute(new Float32Array(n * 4), 4);
+            return (a.setUsage(DynamicDrawUsage), geometry.setAttribute(name, a), a);
+          });
+        geometry.index = quad.index;
+        geometry.setAttribute("position", quad.attributes.position);
+        geometry.instanceCount = 0;
+        this.buffers = buffers;
+        const { data, size } = parcelAtlas(),
+          atlas = new DataTexture(data, size, size);
+        atlas.magFilter = LinearFilter;
+        atlas.minFilter = LinearMipmapLinearFilter;
+        atlas.generateMipmaps = true;
+        atlas.needsUpdate = true;
+        this.right = uniform(new Vector3(1, 0, 0));
+        this.up = uniform(new Vector3(0, 1, 0));
+        this.sun = uniform(new Vector3(0, 0, 1)); // seen from the camera: right, up, toward it
+        this.glow = uniform(new Vector4(0, 0, 0, 0)); // engine light on the dust: place, strength
+        const place = attribute("parcelPlace", "vec4"),
+          shape = attribute("parcelShape", "vec4"),
+          light = attribute("parcelLight", "vec4"),
+          turned = vec2(
+            corner.y.mul(shape.x).mul(shape.z).sub(corner.x.mul(shape.y)),
+            corner.y.mul(shape.y).mul(shape.z).add(corner.x.mul(shape.x)),
+          ).mul(place.w),
+          at = place.xyz.add(this.right.mul(turned.x)).add(this.up.mul(turned.y)).toVar(),
+          cell = vec2(light.z.mod(2), light.z.div(2).floor()),
+          near = at.sub(this.glow.xyz);
+        const uv = varying(corner.xy.mul(0.484).add(0.5).add(cell).mul(0.5)),
+          axis = varying(shape),
+          // Height above the ground in half-widths, light, vapour, warmth of the engines.
+          state = varying(
+            vec4(
+              at.y.sub(light.x).div(place.w),
+              light.y,
+              light.w,
+              this.glow.w.div(dot(near, near).mul(0.3).add(1)),
+            ),
+          );
+        const material = new MeshBasicNodeMaterial({
+          transparent: true,
+          depthWrite: false,
+          side: DoubleSide,
+        });
+        material.positionNode = at;
+        material.colorNode = Fn(() => {
+          const puff = texture(atlas, uv).toVar(),
+            q = puff.xy.mul(2).sub(1),
+            n = vec3(
+              q.y.mul(axis.x).sub(q.x.mul(axis.y)),
+              q.y.mul(axis.y).add(q.x.mul(axis.x)),
+              float(1).sub(dot(q, q)).max(0).sqrt(),
+            ),
+            depth = puff.z
+              .mul(axis.w)
+              .mul(smoothstep(-0.04, 0.42, state.x))
+              .mul(2)
+              .toVar(),
+            clear = exp(depth.negate()).toVar(),
+            facing = saturate(dot(n, this.sun).mul(0.62).add(0.38)),
+            // Thin parts let the sun through toward a viewer who faces it.
+            through = saturate(this.sun.z.negate())
+              .pow(3)
+              .mul(clear.mul(0.75).add(0.25))
+              .mul(state.z.mul(1.1).add(0.35)),
+            lit = mix(vec3(...air.lit), vec3(...air.vapour.lit), state.z),
+            shade = mix(vec3(...air.shade), vec3(...air.vapour.shade), state.z);
+          return vec4(
+            mix(shade, lit, facing.add(through).mul(state.y)).add(
+              vec3(0.34, 0.24, 0.14).mul(state.w),
+            ),
+            float(1).sub(clear),
+          );
+        })();
+        this.puffs = new Mesh(geometry, material);
+        this.puffs.name = "jet-dust-and-vapour";
+        this.puffs.frustumCulled = false;
+        this.puffs.renderOrder = 3;
+        this.puffs.visible = false;
+        this.fibre = entryPlanet === "terra" ? new TornFibre(heightAt) : null;
+        this.mesh = new Group();
+        this.mesh.add(this.puffs);
+        this.fibre && this.mesh.add(this.fibre.mesh);
+        ((this.dustDue = 0), (this.ventDue = 0), (this.count = 0), (this.lastY = null));
+        this.jet = { x: 0, z: 0, power: 0 };
+        this.mouth = new Vector3();
+        this.axis = new Vector3();
+      }
+      get alive() {
+        return this.parcels.alive;
+      }
+      blast(x, z, power) {
+        ((this.jet.x = x), (this.jet.z = z), (this.jet.power = power));
+      }
+      raise(load) {
+        const k = ++this.count,
+          turn = k * 2.399963 + 0.7 * hash4(k),
+          c = Math.cos(turn),
+          s = Math.sin(turn),
+          r = 2.1 + 1.5 * hash4(k + 0.31),
+          x = this.jet.x + c * r,
+          z = this.jet.z + s * r,
+          v = (5.5 + 4.5 * hash4(k + 0.57)) * (0.4 + 0.6 * load),
+          w = 0.42 + 0.3 * hash4(k + 0.83),
+          { loft, mass, life } = this.air;
+        this.parcels.add(
+          false,
+          x,
+          this.parcels.world.heightAt(x, z) + w * 0.5,
+          z,
+          c * v,
+          v * (loft[0] + loft[1] * hash4(k + 0.13)),
+          s * v,
+          w,
+          (mass[0] + mass[1] * hash4(k + 0.47)) * load * this.laden,
+          life[0] + life[1] * hash4(k + 0.91),
+        );
+      }
+      vent(flow, vent, carry, m) {
+        const k = ++this.count;
+        this.mouth.fromArray(vent.position).applyMatrix4(m);
+        this.axis.fromArray(vent.direction).transformDirection(m);
+        const v = 11 * Math.sqrt(flow),
+          [width, amount] = this.air.mouth,
+          stray = (n) => (hash4(k + n) - 0.5) * 0.13,
+          a = this.axis;
+        this.parcels.add(
+          true,
+          this.mouth.x,
+          this.mouth.y,
+          this.mouth.z,
+          (a.x + stray(0.2)) * v,
+          (a.y + stray(0.4)) * v + carry,
+          (a.z + stray(0.6)) * v,
+          width + 0.1 * hash4(k + 0.8),
+          amount * flow * (0.55 + 0.9 * hash4(k + 0.1)),
+          4 + 1.6 * hash4(k + 0.5),
+        );
+      }
+      update(dt, camera) {
+        dt = Math.min(0.1, Math.max(0, dt));
+        this.mesh.visible = true;
+        this.fibre?.update(dt, camera, this.jet);
+        const lander = this.landerNow(),
+          load = this.jet.power,
+          y = lander.group.position.y,
+          carry = this.lastY === null || !dt ? 0 : Math.max(-9, Math.min(9, (y - this.lastY) / dt));
+        ((this.jet.power = 0), (this.lastY = y));
+        this.dustDue = load > 0.03 ? this.dustDue + dt * this.dustRate * Math.min(1, load * 2.5) : 0;
+        for (; this.dustDue >= 1; this.dustDue--) this.raise(load);
+        const purge = lander.purge,
+          flow = purge?.flow ?? 0;
+        this.ventDue = flow > 0.02 ? this.ventDue + dt * this.ventRate : 0;
+        for (; this.ventDue >= 1; this.ventDue--)
+          this.vent(flow, purge.vent, carry, lander.group.matrixWorld);
+        this.puffs.visible = false;
+        if (this.parcels.alive || this.count) this.parcels.step(dt);
+        if (!this.parcels.alive) return;
+        const e = camera.matrixWorld.elements,
+          [a, b, c] = this.buffers,
+          sun = (this.sunward ??= new Vector3(...cfg().sun).normalize());
+        (this.right.value.set(e[0], e[1], e[2]), this.up.value.set(e[4], e[5], e[6]));
+        this.sun.value.set(
+          sun.dot(this.right.value),
+          sun.dot(this.up.value),
+          sun.x * e[8] + sun.y * e[9] + sun.z * e[10],
+        );
+        this.glow.value.set(this.jet.x, y + 0.2, this.jet.z, load);
+        const shown = this.parcels.draw(
+          a.array,
+          b.array,
+          c.array,
+          camera.position,
+          this.right.value,
+          this.up.value,
+          1 / this.ventRate,
+        );
+        for (const buffer of this.buffers) {
+          buffer.clearUpdateRanges();
+          buffer.addUpdateRange(0, shown * 4);
+          buffer.needsUpdate = true;
+        }
+        this.geometry.instanceCount = shown;
+        this.puffs.visible = shown > 0;
       }
     };
   })();
@@ -60729,7 +61637,6 @@ body.ti-voyage #ti-transfer-trigger {
       onSpace,
       onCue,
       onComplete,
-      onLandingDust,
       onExhaust = null,
     }) {
       ((this.lander = lander),
@@ -60742,7 +61649,6 @@ body.ti-voyage #ti-transfer-trigger {
         (this.onSpace = onSpace),
         (this.onCue = onCue),
         (this.onComplete = onComplete),
-        (this.onLandingDust = onLandingDust),
         (this.onExhaust = onExhaust),
         (this.phase = "idle"),
         (this.t0 = 0),
@@ -60754,7 +61660,6 @@ body.ti-voyage #ti-transfer-trigger {
         (this.liftReleased = !1),
         (this.foldCued = !1),
         (this.hatchCued = !1),
-        (this.nextExhaustDustAt = 0),
         (this._camera = new Vector3()),
         (this._aim = new Vector3()),
         (this._target = new Vector3()),
@@ -60801,8 +61706,7 @@ body.ti-voyage #ti-transfer-trigger {
           (this.liftReleased = !1),
           (this.foldCued = !1),
           (this.hatchCued = !1),
-          (this.nextExhaustDustAt = 0),
-          this.lander.setFlightThrust?.(0),
+            this.lander.setFlightThrust?.(0),
           this.lander.group.scale.setScalar(1),
           (this.rover.auto = !1),
           (this.rover.scriptedDrive = { throttle: 0, steer: 0 }),
@@ -61101,21 +62005,6 @@ body.ti-voyage #ti-transfer-trigger {
         this.lander.group.rotation.y,
         Math.max(0, altitude),
       );
-      if (intensity < 0.05 || altitude > 8 || now < this.nextExhaustDustAt) return;
-      const outlets = this.lander.exhaust?.outlets;
-      const position = this.lander.group.position;
-      const gap = Math.max(0, position.y - (outlets?.[0].y ?? this.baseY));
-      const load = 1 - smooth4(gap / 7);
-      if (load <= 0) return;
-      const surface = this.phase === "lift" ? this.departureProfile.key : this.arrivalProfile.key;
-      const looseFraction = surface === "desert" ? 1 : surface === "granite" ? 0.41 : 0.72;
-      this.nextExhaustDustAt = now + 120;
-      this.onLandingDust?.(
-        { x: position.x, y: this.baseY, z: position.z, outlets },
-        now,
-        this.destination,
-        load * intensity * looseFraction * 0.25,
-      );
     }
     reset() {
       (this.ambient?.setFlightEdit?.(1),
@@ -61128,7 +62017,6 @@ body.ti-voyage #ti-transfer-trigger {
         (this.swapPending = !1),
         (this.group.visible = !1),
         this.lander.setFlightThrust?.(0),
-        (this.nextExhaustDustAt = 0),
         document.body.classList.remove("ti-voyage", "ti-epilogue", "ti-epilogue-quiet"),
         this.onSpace?.(!1),
         this.ambient?.setVoyage(!1),
@@ -66709,6 +67597,18 @@ body.ti-voyage #ti-transfer-trigger {
   ]);
   var LANDER_EXIT_Y = 0.45;
 
+  // How far the exhaust spreads depends on the air it meets. Planet 3 has almost none, so its
+  // jets open as a wide fan. Air of about 50 Pa (planet 1) and 700 Pa (planet 2), both assumed,
+  // turns the gas back: it swells past the exit, then runs on as a column that tightens and
+  // swells again, with a bright cell wherever it tightens. The thinner the air, the wider the
+  // swelling and the longer the cells. Sizes and spacing are drawn after that order.
+  //   swell   width after the first expansion, exit radii    turn  how soon it gets there
+  //   pulse   change of width from cell to cell              cell  spacing, exit radii
+  //   spread  widening by mixing                             reach length: per thrust, fixed
+  const HELD_EXHAUST = {
+    terra: { swell: 2.05, turn: 0.75, pulse: 0.16, cell: 8.4, spread: 0.075, reach: [7.6, 4] },
+    desert: { swell: 1.44, turn: 1.5, pulse: 0.08, cell: 4.6, spread: 0.05, reach: [8.6, 4.2] },
+  };
   var LanderExhaust = (() => {
     const {
       Fn,
@@ -66727,6 +67627,7 @@ body.ti-voyage #ti-transfer-trigger {
     } = TSL;
     return class LanderExhaust {
       constructor() {
+        const held = HELD_EXHAUST[entryPlanet];
         const steps = { low: 4, mid: 6, high: 8 }[cfg().tier];
         const geometry = new InstancedBufferGeometry();
         const box = new BoxGeometry(1, 1, 1);
@@ -66762,10 +67663,14 @@ body.ti-voyage #ti-transfer-trigger {
         const mouth = attribute("surveyMouth", "vec4");
         const floor = attribute("surveyGround", "vec3");
         const radius = mouth.w,
-          freeLength = radius.mul(this.power.mul(6.8).add(3.7));
+          freeLength = radius.mul(
+            this.power.mul(held?.reach[0] ?? 6.8).add(held?.reach[1] ?? 3.7),
+          );
         const groundClearance = this.bodyY.add(mouth.y).sub(floor.x);
         const length = freeLength.min(groundClearance.add(1.3).max(0.04));
-        const halfWidth = radius.add(length.mul(0.26));
+        const halfWidth = held
+          ? radius.mul(held.swell + held.pulse).add(length.mul(held.spread))
+          : radius.add(length.mul(0.26));
         const entry = vec3(
           positionGeometry.x.mul(halfWidth).mul(2),
           positionGeometry.y.sub(0.5).mul(length),
@@ -66799,7 +67704,15 @@ body.ti-voyage #ti-transfer-trigger {
             const p = p0.add(ray.mul(stepSize.mul(i + 0.5))).toVar();
             const travel = p.y.negate().max(0);
             const axial = travel.div(lip.w);
-            const aperture = lip.w.add(travel.mul(0.26));
+            const wave = held ? axial.mul((2 * Math.PI) / held.cell).cos().toVar() : null;
+            const aperture = held
+              ? lip.w.mul(
+                  float(held.swell)
+                    .sub(exp(axial.mul(-held.turn)).mul(held.swell - held.pulse - 1))
+                    .sub(wave.mul(held.pulse))
+                    .add(axial.mul(held.spread)),
+                )
+              : lip.w.add(travel.mul(0.26));
             const radial2 = p.xz.dot(p.xz).div(aperture.mul(aperture));
             // A narrow hot interior, cool shear layer and dilution with area.
             // Small convected variations are confined to the fading outer shear layer.
@@ -66816,7 +67729,8 @@ body.ti-voyage #ti-transfer-trigger {
               .add(lip.y)
               .add(p.y)
               .sub(plane.x.add(plane.y.mul(p.x)).add(plane.z.mul(p.z)));
-            const visible = smoothstep(0.004, 0.095, atGround);
+            // In air the column breaks up in the spray over the ground.
+            const visible = held ? smoothstep(0, 1.1, atGround) : smoothstep(0.004, 0.095, atGround);
             const taper = float(1).sub(smoothstep(0.35, 1, travel.div(limits.z)));
             const mass = exp(radial2.mul(-1.7))
               .mul(edge)
@@ -66826,7 +67740,15 @@ body.ti-voyage #ti-transfer-trigger {
               .mul(stepSize)
               .div(lip.w);
             column.addAssign(mass);
-            hotColumn.addAssign(mass.mul(exp(axial.mul(-0.7).sub(radial2.mul(1.8)))));
+            hotColumn.addAssign(
+              mass.mul(
+                held
+                  ? exp(axial.mul(-0.2).sub(radial2.mul(2.6))).mul(
+                      wave.mul(0.5).add(0.5).pow(4).mul(0.85).add(0.15),
+                    )
+                  : exp(axial.mul(-0.7).sub(radial2.mul(1.8))),
+              ),
+            );
           }
           const heat = hotColumn.div(column.max(0.0001));
           const alpha = float(1).sub(exp(column.mul(this.power).mul(-0.82)));
@@ -67090,167 +68012,202 @@ body.ti-voyage #ti-transfer-trigger {
       let x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
       return x - Math.floor(x);
     },
-    CryogenicPurge = class {
+    // Planet 3: the relief valves of the tanks, drawn as vapour. Tank boil-off vented into a haze of
+    // about 1 Pa (assumed) expands freely for the first ten metres, so it does not curl or
+    // billow: it leaves the mouth as one soft fan, freezes to fine ice and thins as it widens.
+    // The haze slows the ice a little (Epstein drag, time constant SLOW), so the fan gathers
+    // softly toward its end. Each cross-section shows what the valve released one flight time
+    // earlier. One quad strip; no grains.
+    //   The Gaussian fan, the drag and the 0.1 g droop are computed. The rounded, uneven front
+    //   is drawn by hand, and the speed is far below that of real vented gas so that the rise
+    //   can be seen.
+    VentPlume = (() => {
+      const REACH = 11,
+        SPEED = 11,
+        SLOW = 1.5, // drag time, s: ice grains of 15-20 um in cold nitrogen at 1 Pa
+        CROSSING = -SLOW * Math.log(1 - REACH / (SPEED * SLOW)), // mouth to end, s
+        SPREAD = 0.19, // standard deviation of the fan, rad
+        MOUTH = 0.4, // distance behind the mouth where the fan would meet, m
+        FADE = 0.95; // blow-down time of the valve, s
+      return class VentPlume {
+        constructor(vents) {
+          const {
+            Fn,
+            float,
+            vec2,
+            vec3,
+            vec4,
+            uniform,
+            varying,
+            mix,
+            smoothstep,
+            exp,
+            floor,
+            fract,
+            dot,
+            cross,
+            max,
+            positionGeometry: strip,
+            modelWorldMatrixInverse,
+            cameraPosition,
+          } = TSL;
+          const tier = cfg().tier;
+          this.vents = vents;
+          this.mouth = uniform(new Vector3());
+          this.axis = uniform(new Vector3(0, 1, 0));
+          this.age = uniform(0);
+          this.hold = uniform(2);
+          this.fall = uniform(0.5 * dustGravity());
+          this.seed = uniform(0);
+          const steps = 10,
+            place = [],
+            index = [];
+          for (let k = 0; k <= steps; k++) {
+            place.push(-1, k / steps, 0, 1, k / steps, 0);
+            const a = k * 2;
+            k < steps && index.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
+          }
+          const geometry = new BufferGeometry();
+          geometry.setAttribute("position", new BufferAttribute(new Float32Array(place), 3));
+          geometry.setIndex(index);
+          const along = strip.y.mul(REACH),
+            flight = along
+              .div(-SPEED * SLOW)
+              .add(1)
+              .log()
+              .mul(-SLOW),
+            centre = this.mouth
+              .add(this.axis.mul(along))
+              .sub(vec3(0, this.fall.mul(flight).mul(flight), 0)),
+            toEye = modelWorldMatrixInverse
+              .mul(vec4(cameraPosition, 1))
+              .xyz.sub(centre)
+              .normalize(),
+            across = cross(this.axis, toEye),
+            broad = max(across.length(), 0.3),
+            offset = strip.x.mul(along.add(MOUTH).mul(SPREAD * 3.2));
+          const material = new MeshBasicNodeMaterial({
+            transparent: true,
+            depthWrite: false,
+            side: DoubleSide,
+          });
+          material.positionNode = centre.add(across.div(broad).mul(offset));
+          const at = varying(vec4(offset, along, broad, flight));
+          const cell = (p) => {
+            const a = fract(vec3(p.x, p.y, p.x).mul(vec3(0.1031, 0.103, 0.0973)));
+            const b = a.add(dot(a, a.yzx.add(33.33)));
+            return fract(b.x.add(b.y).mul(b.z));
+          };
+          const wisp = (p) => {
+            const i = floor(p).toVar(),
+              f = fract(p).toVar(),
+              u = f
+                .mul(f)
+                .mul(vec2(3).sub(f.mul(2)))
+                .toVar();
+            return mix(
+              mix(cell(i), cell(i.add(vec2(1, 0))), u.x),
+              mix(cell(i.add(vec2(0, 1))), cell(i.add(vec2(1, 1))), u.x),
+              u.y,
+            );
+          };
+          material.colorNode = Fn(() => {
+            const gone = at.y.add(MOUTH).toVar(),
+              lean = at.x.div(gone.mul(SPREAD)).toVar(), // off the axis, in units of the spread
+              // Time after opening at which this parcel left the valve; the rim of the fan is slower.
+              left = this.age.sub(at.w.mul(lean.mul(lean).mul(0.06).add(1))).toVar(),
+              drift = left.mul(3.7).add(this.seed);
+            // Every parcel keeps its direction, so unevenness widens with the fan.
+            let body = wisp(vec2(lean.mul(0.9).add(this.seed), drift));
+            if (tier !== "low")
+              body = body
+                .mul(0.65)
+                .add(wisp(vec2(lean.mul(1.9).sub(this.seed), drift.mul(2.2))).mul(0.35));
+            body = body.toVar();
+            const since = left.add(body.sub(0.5).mul(0.3)).toVar(),
+              flow = smoothstep(0, 0.26, since)
+                .mul(exp(max(since, 0).div(-FADE)))
+                .mul(float(1).sub(smoothstep(this.hold.sub(0.5), this.hold, since))),
+              bent = lean.add(body.sub(0.5).mul(1.7)),
+              column = flow
+                .mul(exp(bent.mul(bent).mul(-0.5)))
+                .mul(float(1).sub(smoothstep(1.6, 3, lean.abs())))
+                .mul(body.mul(1.1).add(0.45))
+                .mul(MOUTH * 5.5)
+                .div(gone.mul(at.z).mul(float(1).sub(at.y.div(SPEED * SLOW))))
+                .mul(float(1).sub(smoothstep(REACH * 0.45, REACH, at.y)));
+            return vec4(vec3(0.36, 0.39, 0.42), float(1).sub(exp(column.negate())).mul(0.82));
+          })();
+          this.mesh = new Mesh(geometry, material);
+          this.mesh.name = "lander-vent-vapour";
+          this.mesh.userData.matterPassage = false;
+          this.mesh.frustumCulled = false;
+          this.mesh.visible = false;
+          this.mesh.renderOrder = 3;
+          ((this.active = false),
+            (this.nextBurst = 0),
+            (this.burstStart = 0), // 0: no burst; shiftSceneClocks leaves zero alone
+            (this.burstIndex = 0));
+        }
+        reset(now2 = 0) {
+          ((this.burstIndex = 0),
+            (this.burstStart = 0),
+            (this.mesh.visible = false),
+            (this.nextBurst = this.active ? now2 + 4800 : 0));
+        }
+        update(now2, active) {
+          if (active !== this.active) {
+            this.active = active;
+            ((this.burstStart = 0), (this.nextBurst = active ? now2 + 4800 : 0));
+          }
+          if (active && now2 >= this.nextBurst) {
+            this.burstStart = now2;
+            this.burstIndex++;
+            const vent = this.vents[this.burstIndex % this.vents.length];
+            this.mouth.value.fromArray(vent.position);
+            this.axis.value.fromArray(vent.direction).normalize();
+            this.seed.value = 17 + hash11(this.burstIndex * 17) * 60;
+            this.hold.value = 1.9 + hash11(this.burstIndex * 41) * 0.7;
+            this.fall.value = 0.5 * dustGravity();
+            this.nextBurst = now2 + 11e3 + hash11(this.burstIndex * 53) * 27e3;
+          }
+          const age = (now2 - this.burstStart) / 1e3;
+          this.age.value = age;
+          this.mesh.visible = active && this.burstStart > 0 && age < this.hold.value + CROSSING;
+        }
+      };
+    })(),
+    // Planets 1 and 2: the timing of the relief valves alone. DustAndVapour draws what they let out.
+    VentCycle = class {
       constructor(vents) {
-        let low = cfg().clipmap.grid < 450;
-        ((this.vents = vents),
-          (this.count = low ? 72 : 144),
-          (this.pos = new Float32Array(this.count * 3)),
-          (this.vel = new Float32Array(this.count * 3)),
-          (this.life = new Float32Array(this.count)),
-          (this.maxLife = new Float32Array(this.count)),
-          (this.color = new Float32Array(this.count * 3)),
-          (this.cursor = 0),
-          (this.active = !1),
-          (this.last = 0),
-          (this.nextBurst = 0),
-          (this.burstStart = -1),
-          (this.burstIndex = 0),
-          (this.activeVent = 0),
-          (this.carry = 0),
-          (this.forcedUntil = 0),
-          (this.forcedVentStart = 0),
-          (this.forcedVentCount = 1),
-          (this.lastCarrierY = null));
-        for (let i = 0; i < this.count; i++) this.pos[i * 3 + 1] = -1e6;
-        let geometry = new BufferGeometry(),
-          position = new BufferAttribute(this.pos, 3),
-          colour = new BufferAttribute(this.color, 3);
-        (position.setUsage(DynamicDrawUsage),
-          colour.setUsage(DynamicDrawUsage),
-          geometry.setAttribute("position", position),
-          geometry.setAttribute("color", colour));
-        let material = new PointsMaterial({
-          size: low ? 0.72 : 0.6,
-          sizeAttenuation: !0,
-          transparent: !0,
-          opacity: low ? 0.31 : 0.36,
-          depthWrite: !1,
-          blending: NormalBlending,
-          vertexColors: !0,
-        });
-        ((this.points = new Points(geometry, material)),
-          (this.points.frustumCulled = !1),
-          (this.points.visible = !1));
+        this.vents = vents;
+        ((this.active = false), (this.nextBurst = 0), (this.burstStart = 0), (this.burstIndex = 0));
+        ((this.hold = 2), (this.flow = 0));
       }
-      clear() {
-        (this.life.fill(0), this.vel.fill(0), this.color.fill(0));
-        for (let i = 0; i < this.count; i++) this.pos[i * 3 + 1] = -1e6;
-        ((this.carry = 0),
-          (this.burstStart = -1),
-          (this.forcedUntil = 0),
-          (this.lastCarrierY = null),
-          (this.points.geometry.attributes.position.needsUpdate = !0),
-          (this.points.geometry.attributes.color.needsUpdate = !0));
-      }
-      setActive(active, now2) {
-        active !== this.active &&
-          ((this.active = active),
-          (this.points.visible = active),
-          (this.last = now2),
-          active ? (this.nextBurst = now2 + 4800) : (this.clear(), (this.nextBurst = 0)));
+      get vent() {
+        return this.vents[this.burstIndex % this.vents.length];
       }
       reset(now2 = 0) {
-        (this.clear(),
-          (this.burstIndex = 0),
-          (this.last = now2),
-          (this.nextBurst = this.active ? now2 + 4800 : 0));
+        ((this.burstIndex = 0), (this.burstStart = 0), (this.flow = 0));
+        this.nextBurst = this.active ? now2 + 4800 : 0;
       }
-      forceBurst(now2, ventStart = 0, ventCount = 1, duration = 2100) {
-        (this.setActive(!0, now2),
-          this.burstIndex++,
-          (this.burstStart = now2),
-          (this.forcedUntil = now2 + duration),
-          (this.forcedVentStart = Math.max(0, Math.min(this.vents.length - 1, ventStart))),
-          (this.forcedVentCount = Math.max(
-            1,
-            Math.min(ventCount, this.vents.length - this.forcedVentStart),
-          )),
-          (this.nextBurst = this.forcedUntil + 9e3),
-          (this.last = now2));
-      }
-      emit(forced = !1) {
-        let i = this.cursor++ % this.count,
-          p = i * 3,
-          seed = this.cursor + this.burstIndex * 193,
-          ventIndex = forced
-            ? this.forcedVentStart + (this.cursor % this.forcedVentCount)
-            : this.activeVent,
-          vent = this.vents[ventIndex] ?? this.vents[0],
-          speed = forced ? 1.8 + hash11(seed + 3) * 4.2 : 3.5 + hash11(seed + 3) * 5.5,
-          dx = vent.direction[0] + (hash11(seed + 11) - 0.5) * 0.58,
-          dy = vent.direction[1] + (hash11(seed + 23) - 0.5) * 0.42,
-          dz = vent.direction[2] + (hash11(seed + 43) - 0.5) * 0.58,
-          length3 = Math.hypot(dx, dy, dz) || 1;
-        ((this.pos[p] = vent.position[0] + (hash11(seed + 31) - 0.5) * 0.1),
-          (this.pos[p + 1] = vent.position[1] + (hash11(seed + 37) - 0.5) * 0.1),
-          (this.pos[p + 2] = vent.position[2] + (hash11(seed + 47) - 0.5) * 0.1),
-          (this.vel[p] = (dx / length3) * speed),
-          (this.vel[p + 1] = (dy / length3) * speed),
-          (this.vel[p + 2] = (dz / length3) * speed),
-          (this.life[i] = this.maxLife[i] =
-            forced ? 0.35 + hash11(seed + 59) * 0.35 : 0.65 + hash11(seed + 59) * 0.82));
-      }
-      update(now2, active, carrierY = 0) {
-        if ((this.setActive(active, now2), !active)) return;
-        let dt = Math.min(0.05, Math.max(0, (now2 - this.last) / 1e3));
-        this.last = now2;
-        let carrierDeltaY = this.lastCarrierY == null ? 0 : carrierY - this.lastCarrierY;
-        ((this.lastCarrierY = carrierY),
-          now2 >= this.nextBurst &&
-            ((this.burstStart = now2),
-            this.burstIndex++,
-            (this.activeVent = this.vents.length > 1 ? this.burstIndex % this.vents.length : 0),
-            (this.pulseA = 110 + hash11(this.burstIndex * 17) * 130),
-            (this.gap = 90 + hash11(this.burstIndex * 29) * 170),
-            (this.pulseB = 240 + hash11(this.burstIndex * 41) * 390),
-            (this.nextBurst =
-              now2 +
-              this.pulseA +
-              this.gap +
-              this.pulseB +
-              11e3 +
-              hash11(this.burstIndex * 53) * 27e3)));
-        let age = now2 - this.burstStart,
-          forced = now2 < this.forcedUntil,
-          emitting =
-            forced ||
-            (age >= 0 &&
-              (age <= this.pulseA ||
-                (age >= this.pulseA + this.gap && age <= this.pulseA + this.gap + this.pulseB)));
-        if (
-          ((this.points.material.size = forced ? 0.62 : this.count < 100 ? 0.72 : 0.6),
-          (this.points.material.opacity = forced ? 0.38 : this.count < 100 ? 0.31 : 0.36),
-          emitting)
-        ) {
-          let rate = forced ? 120 : 48 + hash11(this.burstIndex * 67) * 46;
-          this.carry += rate * dt;
-          let emitCount = Math.min(forced ? 8 : 5, Math.floor(this.carry));
-          this.carry -= emitCount;
-          for (let i = 0; i < emitCount; i++) this.emit(forced);
+      update(now2, active) {
+        if (active !== this.active) {
+          this.active = active;
+          ((this.burstStart = 0), (this.nextBurst = active ? now2 + 4800 : 0));
         }
-        for (let i = 0; i < this.count; i++) {
-          if (this.life[i] <= 0) continue;
-          let p = i * 3;
-          if (
-            ((this.pos[p + 1] -= carrierDeltaY),
-            (this.life[i] -= dt),
-            (this.vel[p + 1] -= dustGravity() * dt),
-            (this.pos[p] += this.vel[p] * dt),
-            (this.pos[p + 1] += this.vel[p + 1] * dt),
-            (this.pos[p + 2] += this.vel[p + 2] * dt),
-            this.life[i] <= 0)
-          ) {
-            ((this.pos[p + 1] = -1e6), (this.color[p] = this.color[p + 1] = this.color[p + 2] = 0));
-            continue;
-          }
-          let fade = Math.min(1, this.life[i] / 0.22, (this.maxLife[i] - this.life[i]) / 0.075);
-          ((this.color[p] = 0.66 * fade),
-            (this.color[p + 1] = 0.72 * fade),
-            (this.color[p + 2] = 0.75 * fade));
+        if (active && now2 >= this.nextBurst) {
+          this.burstStart = now2;
+          this.burstIndex++;
+          this.hold = 1.9 + hash11(this.burstIndex * 41) * 0.7;
+          this.nextBurst = now2 + 11e3 + hash11(this.burstIndex * 53) * 27e3;
         }
-        ((this.points.geometry.attributes.position.needsUpdate = !0),
-          (this.points.geometry.attributes.color.needsUpdate = !0));
+        const age = (now2 - this.burstStart) / 1e3;
+        // Opens at once, then the tank pressure runs down.
+        this.flow =
+          active && this.burstStart > 0 && age < this.hold
+            ? Math.min(1, age / 0.18) * Math.exp(-age / 1.1) * Math.min(1, (this.hold - age) / 0.4)
+            : 0;
       }
     };
   function facetedHullGeometry() {
@@ -68320,11 +69277,11 @@ body.ti-voyage #ti-transfer-trigger {
           ventCollar,
           ventMouth,
         ),
-        (this.purge = new CryogenicPurge([
+        (this.purge = new (entryPlanet === "granite" ? VentPlume : VentCycle)([
           { position: [-3.78, 3.73, 0.15], direction: [-1, 0.04, 0.12] },
           { position: [0.58, 6.89, 0.41], direction: [0.18, 0.94, 0.3] },
         ])),
-        this.group.add(this.purge.points),
+        this.purge.mesh && this.group.add(this.purge.mesh),
         this.crown.position.set(0, 5.55, 0),
         this.core.add(this.crown));
       let crownParts = [],
@@ -69309,11 +70266,11 @@ body.ti-voyage #ti-transfer-trigger {
       torSource = CPU.fbm(x * G.torFreq + 404.2, z * G.torFreq + 404.2, G.torOct),
       tor = CPU.smoothstep(G.torLo, G.torHi, torSource) * (0.38 + dome * 0.62);
     // Keep the survey radius (80 m) plus the solar horizon test (80 m)
-    // untouched. Lift the same strata into a broken escarpment beyond it.
+    // untouched. Beyond it the ground steps up into low, level-topped blocks.
     const span = Math.hypot(x - G.start[0], z - G.start[1]);
     const rise = CPU.smoothstep(165, 240, span);
     const block = CPU.smoothstep(.45, .64, torSource + .32 * (domeSource - .5));
-    const relief = rise * (block * 10 + shelf * 4 + dome * 3 + weather * 5);
+    const relief = rise * (block * 6.5 + shelf * 1.6 - dome * G.domeAmp * 0.7 - tor * G.torAmp * 0.8);
     return macro + shelf + dome * G.domeAmp + weather + tor * G.torAmp - joints * G.jointDepth + relief;
   }
   // Four contact patches sample the height field around a two-metre footprint.
@@ -69797,7 +70754,7 @@ body.ti-voyage #ti-transfer-trigger {
         ),
         rise = smoothstep3(165, 240, length2(p.sub(vec22(...G.start)))),
         block = smoothstep3(.45, .64, torSource.add(domeSource.sub(.5).mul(.32))),
-        relief = rise.mul(block.mul(10).add(shelf.mul(4)).add(dome.mul(3)).add(weather.mul(5)));
+        relief = rise.mul(block.mul(6.5).add(shelf.mul(1.6)).sub(dome.mul(G.domeAmp * 0.7)).sub(tor.mul(G.torAmp * 0.8)));
       return macro
         .add(shelf)
         .add(dome.mul(G.domeAmp))
@@ -70015,7 +70972,7 @@ body.ti-voyage #ti-transfer-trigger {
       return albedo.mul(ndl.mul(1.42).mul(float2(1).sub(outer.mul(.94)))
         .add(sky.mul(.209).mul(float2(1).sub(outer.mul(.72)))));
     },
-    shadeSky = ({ dir, elev, sunDot }) => {
+    shadeSky = ({ dir, elev, sunDot, ground = false }) => {
       let C = cfg(),
         airMass = float2(1).div(max2(elev, float2(0.025)).add(0.055)),
         rayleigh = float2(1).add(sunDot.mul(sunDot)).mul(0.5),
@@ -70065,36 +71022,56 @@ body.ti-voyage #ti-transfer-trigger {
               .mul(uFirstDawn),
           );
       if (entryPlanet === "desert") {
-        // The sky and far surface share the same distant ridges. Only
-        // rays within this narrow elevation band need the two noise fields.
-        const altitude = elev.add(cameraPosition2.y.mul(.00082)).toVar();
+        // Linear dunes after Titan's sand seas: long ridges parallel to the wind on a plain
+        // that curves away under dust. Crests are kept lower than Titan's at the skyline.
+        // The body is drawn with an 11 km radius so that its limb reads in one lens.
+        // The sky and the outer mesh share this ray, so the join cannot open.
+        const RADIUS = 11000, SPACING = 96;
+        const lean = cfg().tier === "low";
+        const bearing = dir.xz.div(sqrt2(max2(float2(.05), float2(1).sub(elev.mul(elev))))).toVar();
+        const wind = vec22(D2.windCos, D2.windSin), across = vec22(-D2.windSin, D2.windCos);
+        // Crest height, its slope across the wind, and how far the ridge is developed.
+        const dunes = (p) => {
+          const u = dot2(p, wind), v = dot2(p, across);
+          const bend = geologyNoise2(vec22(u.mul(.0034), v.mul(.0062)).add(36.7), lean ? 1 : 2);
+          const phase = v.div(SPACING).add(bend.mul(3.4)).mul(Math.PI * 2);
+          const grown = smoothstep3(.34, .7, geologyNoise2(vec22(u.mul(.0047), v.mul(.0093)).add(9.3), lean ? 1 : 2));
+          return vec32(cos2(phase).mul(.5).add(.5), sin2(phase).negate(), grown.mul(.92).add(.08));
+        };
+        // Small-angle geometry of a sphere: the limb lies sqrt(2h/R) below level.
+        const height = max2(cameraPosition2.y, 0).add(2);
+        const dip = sqrt2(height.mul(2 / RADIUS)).toVar();
+        const edge = dunes(cameraPosition2.xz.add(bearing.mul(dip.mul(RADIUS)))).toVar();
+        const limb = edge.x.mul(edge.z).mul(2.4).div(dip.mul(RADIUS)).min(.0055)
+          .add(vnoise(bearing.mul(1.15).add(36.7)).sub(.5).mul(.012)).sub(dip).toVar();
         const colour = vec32(...D2.horizon).toVar();
-        If2(altitude.greaterThan(.091), () => {
+        const depth = limb.sub(elev).toVar();
+        if (ground) depth.assign(max2(depth, .0004));
+        If2(depth.lessThan(-.003), () => {
           colour.assign(desert);
-        }).ElseIf(altitude.greaterThan(-.074), () => {
-          const rim = geologyNoise2(dir.xz.mul(6.4).add(36.7), 3).sub(.5).toVar();
-          const toe = geologyNoise2(dir.xz.mul(14.5).sub(5.8), 2).sub(.5).toVar();
-          // The asymmetric wind-cut shelves stay in the same narrow sky band.
-          const ridge = smoothstep3(-.09, .28, rim);
-          const transverse = dir.z.mul(D2.windCos).sub(dir.x.mul(D2.windSin));
-          const phase = fract2(transverse.mul(6.1).add(rim.mul(.55)).add(toe.mul(.28))).toVar();
-          // Unequal slopes: a long weathered ramp and a short lee face.
-          const ramp = min2(phase.mul(1.22), float2(1).sub(phase).mul(5.56));
-          const crest = rim.mul(.056).add(.02).add(toe.mul(.012)).add(ridge.mul(.013))
-            .add(ramp.mul(ridge.mul(.016).add(.008)));
-          const ledge = toe.mul(.038).add(.007).add(ramp.mul(.02).mul(ridge));
-          const litLip = smoothstep3(crest.sub(.015), crest, altitude);
-          const distant = mix2(vec32(.088, .049, .027)
-            .mul(rim.mul(.16).add(1).add(litLip.mul(.18))), desert, smoothstep3(crest.sub(.001), crest.add(.002), altitude));
-          const foot = smoothstep3(ledge.sub(.036), ledge, altitude);
-          const near = mix2(colour, vec32(.046, .027, .016)
-            .mul(toe.mul(.29).add(1).add(ramp.mul(.24))), foot);
-          colour.assign(mix2(near, distant, smoothstep3(ledge.sub(.001), ledge.add(.0018), altitude)));
+        }).Else(() => {
+          // Where the ray meets the sphere, and how much ground one pixel covers there.
+          const down = max2(depth, .00002).add(dip).toVar();
+          const root = sqrt2(max2(down.mul(down).sub(dip.mul(dip)), .000012)).toVar();
+          const reach = down.sub(root).mul(RADIUS).toVar();
+          const pixel = reach.mul(.0013).mul(abs2(dot2(bearing, across)).div(root).add(1));
+          const seen = float2(1).sub(smoothstep3(.12, .42, pixel.div(SPACING)));
+          const point = cameraPosition2.xz.add(bearing.mul(reach)).toVar();
+          const dune = dunes(point);
+          const lit = dune.y.mul(dune.z).mul(dot2(across, solar.xz)).mul(seen);
+          const sheet = vnoise(point.mul(vec22(.0043, .0091)).add(5.8)).sub(.5);
+          // Dark sand gathers in the ridges; the swept ground between them is paler.
+          const plain = vec32(...D2.horizon).mul(float2(.9).add(lit.mul(.36))
+            .sub(dune.x.mul(dune.z).sub(.3).mul(.24).mul(seen)).add(sheet.mul(.26)));
+          const air = mix2(vec32(.094, .053, .027), desert, .3);
+          const veil = float2(1).sub(exp3(reach.mul(-.00115)));
+          colour.assign(mix2(mix2(plain, air, veil), desert, smoothstep3(.0002, -.0024, depth)));
         });
         return colour;
       }
       if (entryPlanet === "granite") {
-        // Separate apparent slopes for the far divide and the closer front.
+        // Fretted upland after Deuteronilus Mensae on Mars: a level plateau broken into
+        // mesas by flat-floored valleys. Steep scarps stand on convex debris aprons.
         // Parallax reflects the descent; the sky and the outer mesh share this ray.
         const altitude = elev.add(cameraPosition2.y.mul(.00073)).toVar();
         const colour = vec32(...G.horizon).toVar();
@@ -70106,32 +71083,59 @@ body.ti-voyage #ti-transfer-trigger {
             exp3(abs2(altitude.sub(.026)).mul(-10)).mul(light.mul(.48).add(.52))))
             .add(vec32(.19, .147, .10).mul(glow));
           colour.assign(sky);
-          If2(altitude.lessThan(.2), () => {
-            const coarse = geologyNoise2(dir.xz.mul(5.5).add(81.45), 3).sub(.5).toVar();
-            const folds = geologyNoise2(dir.xz.mul(17).add(6.65), 3, true).toVar();
-            const shelf = geologyNoise2(dir.xz.mul(8.5).sub(13.1), 2).sub(.5).toVar();
-            const spur = geologyNoise2(dir.xz.mul(42).add(102.7), lean ? 1 : 2, true);
-            // Lower both silhouettes about the basin floor before applying parallax.
-            const ridge = h => h.add(.06).mul(.8).sub(.06);
-            const divide = ridge(coarse.mul(.168).add(folds.mul(.048)).add(.033).add(spur.mul(.015)));
-            const front = ridge(shelf.mul(.118).sub(.001).add(folds.mul(.013)).add(spur.mul(.008)))
-              .sub(cameraPosition2.y.mul(.00084));
-            // Oblique faces fold away from the higher skyline. Their sunward
-            // sides pick up light while their bases lose contrast in haze.
-            const bevel = dir.xz.mul(25).add(altitude.mul(dir.xz.mul(47).add(vec22(-13, 11))));
-            const flutes = geologyNoise2(bevel.add(coarse.mul(2)), lean ? 2 : 3, true);
-            const lip = smoothstep3(divide.sub(.085), divide, altitude);
-            const wall = vec32(.047, .064, .091)
-              .add(vec32(.06, .064, .073).mul(flutes).mul(lip));
-            const cold = mix2(vec32(.082, .108, .145), wall, lip).mul(light.mul(.38).add(.88))
-              .add(vec32(.067, .054, .043).mul(glow));
-            const far = mix2(cold, sky, smoothstep3(divide.sub(.001), divide.add(.0025), altitude));
-            const crags = geologyNoise2(dir.xz.mul(31).add(shelf.mul(1.7))
-              .add(altitude.mul(dir.xz.mul(53).add(vec22(16, -15)))), lean ? 1 : 2);
-            const face = mix2(vec32(...G.horizon), vec32(.019, .028, .041)
-              .add(vec32(.035, .042, .052).mul(crags.mul(crags))),
-              smoothstep3(front.sub(.07), front, altitude));
-            colour.assign(mix2(face, far, smoothstep3(front.sub(.001), front.add(.002), altitude)));
+          If2(altitude.lessThan(.085), () => {
+            const bearing = dir.xz.div(sqrt2(max2(float2(.05), float2(1).sub(elev.mul(elev))))).toVar();
+            const side = vec22(bearing.y.negate(), bearing.x);
+            const dip = geologyNoise2(bearing.mul(.9).add(12.3), 2).sub(.5).toVar();
+            // One erosion law for both ranges. The plateau stands where a broad field is
+            // high; its edge drops as a scarp, then the apron spreads over the plain.
+            const upland = (scale, seed, tall) => {
+              const ragged = geologyNoise2(bearing.mul(scale * 8.2).add(seed + 6.65), lean ? 2 : 4).sub(.5).toVar();
+              const inside = geologyNoise2(bearing.mul(scale).add(seed), 2).add(ragged.mul(.13)).sub(.45).toVar();
+              const divide = abs2(vnoise(bearing.mul(scale * 1.9).add(seed + 29.4)).mul(2).sub(1)).add(ragged.mul(.12));
+              const valley = float2(1).sub(smoothstep3(.05, .22, divide)).mul(smoothstep3(.05, .14, inside)).mul(dip.mul(1.6).add(.48));
+              const summit = dip.mul(.6).add(.84).add(smoothstep3(.02, .24, inside).mul(.3)).mul(tall).toVar();
+              const reach = saturate2(inside.div(.12).add(1));
+              const apron = sqrt2(reach).mul(smoothstep3(0, .2, reach)).mul(.34);
+              const scarp = smoothstep3(-.008, .046, inside).mul(float2(1).sub(valley));
+              return { ragged, summit, rim: max2(apron, scarp).add(ragged.mul(.11)).mul(summit) };
+            };
+            const far = upland(1.45, 81.45, .031), front = upland(2.5, 13.1, .0145);
+            const rim = far.rim.sub(.004).toVar();
+            const floor = cameraPosition2.y.mul(-.00084).sub(.0065).toVar();
+            const bench = front.rim.add(floor).toVar();
+            if (ground) altitude.assign(min2(altitude, max2(rim, bench).sub(.0006)));
+            // Gullies on the faces, lit from the sun's side; beds show only in the scarp.
+            const across = dot2(side, solar.xz);
+            const relief = (scale, seed, level) => {
+              const at = (p) => geologyNoise2(p.mul(scale).add(seed).add(level.mul(vec22(.07, .03))), lean ? 1 : 3);
+              return at(bearing).sub(at(bearing.add(side.mul(.3 / scale)))).mul(across);
+            };
+            const facing = float2(1).sub(sunDot).mul(.62).add(.38);
+            const rock = (body, level, gully, base) => {
+              const wall = smoothstep3(.2, .56, level.add(body.ragged.mul(.7)).add(gully.mul(.35)));
+              const beds = vnoise(vec22(level.mul(8.5).add(dip.mul(5)), dip.mul(3).add(body.ragged.mul(.6)))).sub(.5);
+              const cliff = base.mul(float2(.8).add(gully.mul(.5)).add(beds.mul(.2).mul(facing)));
+              const talus = base.mul(float2(1.06).add(gully.mul(.3)));
+              return mix2(talus, cliff, wall);
+            };
+            const farLevel = altitude.add(.004).div(far.summit).toVar();
+            const stone = rock(far, farLevel, relief(31, 6.65, farLevel), vec32(.083, .102, .13).mul(facing.mul(.34).add(.78)));
+            // Thin haze lies in sheets against the low sun, as over Pluto's plains.
+            const sheets = vnoise(vec22(altitude.mul(330).add(dip.mul(2)), 4.7)).sub(.5).mul(light.mul(.2).add(.05));
+            const haze = saturate2(float2(.8).sub(farLevel.mul(.62)).add(sheets));
+            const cold = mix2(stone, vec32(.083, .108, .143), haze)
+              .mul(light.mul(.38).add(.88)).add(vec32(.067, .054, .043).mul(glow));
+            const distant = mix2(cold, sky, smoothstep3(rim.sub(.0007), rim.add(.0011), altitude));
+            const nearLevel = altitude.sub(floor).div(front.summit).toVar();
+            const block = rock(front, nearLevel, relief(47, 102.7, nearLevel), vec32(.05, .064, .085));
+            // Below the blocks the valley floor runs back towards the viewer.
+            const sink = max2(floor.sub(altitude), 0).toVar();
+            const run = float2(1).div(sink.add(.012));
+            const patchy = geologyNoise2(bearing.mul(run).mul(.16).add(5.8), lean ? 1 : 2).sub(.5);
+            const plain = vec32(...G.horizon).mul(patchy.mul(.62).add(.96));
+            const near = mix2(mix2(block, vec32(...G.horizon), .3), plain, smoothstep3(-.0015, .004, sink.sub(max2(altitude.sub(floor), 0))));
+            colour.assign(mix2(near, distant, smoothstep3(bench.sub(.0007), bench.add(.0011), altitude)));
           });
         });
         return colour;
@@ -71177,8 +72181,8 @@ body.ti-voyage #ti-transfer-trigger {
   // An adapter may be available even when a render pipeline cannot be created.
   // iPadOS may identify itself as desktop macOS when requesting a desktop site.
   const COMPAT_RENDERER = "btk:planet-renderer:v1";
-  // SCOPE / SOURCE choice of this visit. v2 ignores the earlier automatic SCOPE default.
-  const DISPLAY_KEY = "terra-incognita:display:v2";
+  // SCOPE / SOURCE choice of this visit. v4 ignores defaults saved by earlier versions.
+  const DISPLAY_KEY = "terra-incognita:display:v4";
   function preferWebGL2(device, mode) {
     if (mode === "webgl") return true;
     if (mode === "webgpu") return false;
@@ -71788,7 +72792,6 @@ body.ti-voyage #ti-transfer-trigger {
       ground,
       field,
       wake,
-      dust,
       jetDebris,
       scatter,
       beam,
@@ -71822,12 +72825,14 @@ body.ti-voyage #ti-transfer-trigger {
       world = "terra",
       landerPresent = !0,
       archiveMode = !1,
-      greenMonitorManual = !1,
-      // Phones, tablets and the WebGL2 path open in source colour. SCOPE is a choice.
-      rawMonitorManual = !0;
+      // Phones and tablets open in green SCOPE; every other display opens in source colour.
+      // The manual flag also covers a tablet on WebGPU, where nothing else asks for green.
+      scopeFirst = isPhoneOrTablet(),
+      greenMonitorManual = scopeFirst,
+      rawMonitorManual = !scopeFirst;
     try {
       let saved = JSON.parse((globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).getItem(DISPLAY_KEY) || "null");
-      ((greenMonitorManual = saved?.green === !0), (rawMonitorManual = saved?.raw !== !1));
+      ((greenMonitorManual = saved?.green ?? scopeFirst), (rawMonitorManual = saved?.raw ?? !scopeFirst));
     } catch {}
     let archivePacer = new FramePacer("low", 0.58, (value) => adaptive.lockAt(value), {
         minimum: 0.5,
@@ -71902,17 +72907,10 @@ body.ti-voyage #ti-transfer-trigger {
         syncGreenMonitor(),
         (kiosk = new Kiosk(window.TIVenue?.projector ? 1 / 0 : CFG.kiosk.idleMs)),
         (wake = new Wake()),
-        (dust = off("dust")
-          ? null
-          : new Dust(
-              heightCPU,
-              (x, z, terrain) =>
-                landerPresent && lander?.restorationComplete
-                  ? lander.dockingSupport(x, z, terrain)
-                  : null,
-              { wheelDust: !isPhoneOrTablet() },
-            )),
-        (jetDebris = new JetDebris(heightCPU)),
+        (jetDebris = new (entryPlanet === "granite" ? JetSheet : DustAndVapour)(
+          heightCPU,
+          () => lander,
+        )),
         (ground = new Clipmap({
           contactOcclusion,
           surfaceTraces,
@@ -72022,7 +73020,7 @@ body.ti-voyage #ti-transfer-trigger {
             ((landmark.visible = !1),
               (geologicalMemory.group.visible =
                 !active && world === "granite" && geologicalMemory.state !== "inactive"),
-              active && (dust?.clear(), (geologicalMemory.group.visible = !1)));
+              active && (geologicalMemory.group.visible = !1));
           },
           onCue: (phase, now2, destination) => {
             phase === "touchdown" && surfaceTraces.stamp(lander, heightCPU, !0);
@@ -72060,11 +73058,9 @@ body.ti-voyage #ti-transfer-trigger {
                 ARRIVAL_BREATH_MS - 350,
               ));
           },
-          onLandingDust: (source, now2, destination, intensity = 1) =>
-            dust?.landingBurst(source, intensity),
           onExhaust: (x, z, power, yaw, altitude) => (
             surfaceTraces.setBlast(x, z, power, yaw, altitude),
-            jetDebris.blast(x, z, power)
+            jetDebris.blast(x, z, power, yaw, altitude, surfaceTraces.scour.value)
           ),
         })),
         (shotDirector = new ShotDirector({
@@ -72101,7 +73097,6 @@ body.ti-voyage #ti-transfer-trigger {
           waterMission.group,
           geologicalMemory.group,
           voyage.group,
-          ...(dust ? [dust.points] : []),
           jetDebris.mesh,
           rover.group,
           survey.group,
@@ -72823,7 +73818,7 @@ body.ti-voyage #ti-transfer-trigger {
       hud.set("limits", `${a.storageBuffers} storage / ${a.maxBufferMB} MB buffer`),
       (hasTimestamp = enableTimestamps(renderer)),
       hasTimestamp || (hud.set("gc", "unsupported"), hud.set("gr", "unsupported")));
-    let disabledSubsystems = ["beam", "dust", "lens", "wake"].filter(off);
+    let disabledSubsystems = ["beam", "lens", "wake"].filter(off);
     disabledSubsystems.length &&
       hud.set("backend", `WebGPU · without ${disabledSubsystems.join(", ")}`, !0);
     // Shared by all quality tiers. Capture and archive code still reads #gl alone.
@@ -72884,24 +73879,6 @@ body.ti-voyage #ti-transfer-trigger {
         granite: { instances: 0, candidates: 0, triangles: [], syncMs: 0, largest: 0 },
       })),
       (window.TI_AUDIO = () => ambient.snapshot()),
-      TEST &&
-        (window.TI_DUST = () => ({
-          wheels: rover.contacts().map((p) => ({
-            ...p,
-            supported: dust?.supportAt(p.x, p.z, heightCPU(p.x, p.z)) != null,
-          })),
-          particles: dust
-            ? Array.from(dust.life, (life, i) => {
-                if (life <= 0) return null;
-                let x = dust.pos[i * 3],
-                  y = dust.pos[i * 3 + 1],
-                  z = dust.pos[i * 3 + 2],
-                  terrain = heightCPU(x, z),
-                  support = dust.supportAt(x, z, terrain);
-                return { x, y, z, floor: support == null ? terrain : Math.max(terrain, support) };
-              }).filter(Boolean)
-            : [],
-        })),
       (window.TI_OBSERVED = () => ({
         ...restoration.snapshot(),
         suspended: completionTableau?.pausedAt != null,
@@ -73296,7 +74273,7 @@ body.ti-voyage #ti-transfer-trigger {
         shift(geologicalMemory, ["startedAt", "completedAt"]),
         shift(geologicalMemory?.event, ["t0"]),
         docking?.active && shift(docking, ["t0"]),
-        voyage?.active && shift(voyage, ["t0", "nextExhaustDustAt"]),
+        voyage?.active && shift(voyage, ["t0"]),
         fleetUplink?.active && shift(fleetUplink, ["t0"]),
         shift(shotDirector, ["lastManualAt", "lastExperienceAt", "lastCutAt"]),
         shift(shotDirector?.transition, ["t0"]),
@@ -73398,8 +74375,8 @@ body.ti-voyage #ti-transfer-trigger {
         });
       }
       include(lander.exhaust?.mesh);
+      include(lander.purge?.mesh);
       include(jetDebris.mesh);
-      include(dust?.points);
       if (!rover.group.visible) include(rover.group);
       include(transferFx.group);
     }
@@ -73881,7 +74858,7 @@ body.ti-voyage #ti-transfer-trigger {
       }
       if (
         (surfaceTraces.update(dt),
-        voyage.inSpace || dust?.update(dt, v),
+        ground.seatPads(),
         voyage.inSpace ? (jetDebris.mesh.visible = !1) : jetDebris.update(dt, camera, PAD_WORLD),
         lander.update(now2, landerPresent || voyage.active),
         contactOcclusion.update(rover, lander, v, camera, heightCPU, now2, voyage.inSpace),
@@ -74670,8 +75647,7 @@ body.ti-voyage #ti-transfer-trigger {
         (landmark.visible = !1));
       for (let mesh of scatter.meshes) mesh.visible = !1;
       for (let mesh of beam.meshes) mesh.visible = !1;
-      (dust?.clear(),
-        waterMission.reset(),
+      (waterMission.reset(),
         geologicalMemory.reset(),
         power.reset(planet.initialCharge));
       let heading = Math.atan2(planet.start[0], planet.start[1]);
@@ -74730,8 +75706,8 @@ body.ti-voyage #ti-transfer-trigger {
         (document.getElementById("ti-dawn-title").style.opacity = "0"),
         missionMemory.resetJourney(),
         (document.getElementById("ti-ending-archive").hidden = !0),
-        (greenMonitorManual = !1),
-        (rawMonitorManual = !0),
+        (greenMonitorManual = scopeFirst),
+        (rawMonitorManual = !scopeFirst),
         syncGreenMonitor(),
         (pendingArrival = null),
         (driveReleaseAt = 0),
@@ -74753,8 +75729,7 @@ body.ti-voyage #ti-transfer-trigger {
         (landmark.visible = !1));
       for (let mesh of scatter.meshes) mesh.visible = !0;
       for (let mesh of beam.meshes) mesh.visible = !0;
-      (dust?.clear(),
-        power.reset(),
+      (power.reset(),
         (rover.disabled = !1),
         (rover.transmitting = !1),
         (rover.missionHold = !1),
