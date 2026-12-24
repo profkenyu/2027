@@ -1349,16 +1349,15 @@ html.ti-venue #opening-links {
           "#bdedeb",
           "#5d8489",
           "#4b7176",
-          "#477379",
+          "#5f939a",
           "#a7c4c8",
           "#d6f4f1",
           "#86aeb2",
         ].map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)),
         POV_NEAR = 0.03,
         POV_LENS = { k1: 0.18, k2: 0.02, shoulder: 1.7 },
-        // Bay turntable as in planet-engine.js: the rover is turned 180 degrees after stowing, then clamped.
+        // Turntable centre as in planet-engine.js: the rover is turned 180 degrees after stowing, then clamped.
         TT_Z = -1.2,
-        TT_R = 1.6,
         // Camera keys in bay space (rover stowed nose-out on the turntable, facing the ramp).
         POV_KEYS = [
           { t: 0, p: [17.5, 9.2, -20.5], a: [0, 3.7, -1.6], fov: 34 },
@@ -1495,106 +1494,12 @@ html.ti-venue #opening-links {
           ((head[0] /= hn || 1), (head[2] /= hn || 1), (head[1] = headY + 2.61 - 0.07));
           this.head = head;
           let lc = lander.coords;
-          // Bay boxes the engine widened by 0.12 m a side: [|x| faces], [y faces], [z faces].
-          let widened = [
-              [
-                [1.53, 1.79],
-                [2.02, 4.94],
-                [-4.04, -2.72],
-              ], // hatch side frames
-              [[1.81], [4.88, 5.1], [-4.06, -2.7]], // lintel
-              [[1.63], [1.94, 2.04], [-3.88, 0.9]], // floor
-              [
-                [1.53, 1.63],
-                [2.04, 4.98],
-                [-3.84, 0.94],
-              ], // side walls
-              [[1.63], [4.9, 5.0], [-3.84, 0.94]], // ceiling
-              [[1.59], [2.04, 4.98], [0.84, 0.96]], // back bulkhead
-            ],
-            near = (v, list) => list.some((c) => Math.abs(v - c) < 0.006),
-            corner = (P, [X, Y, Z]) => near(Math.abs(P[0]), X) && near(P[1], Y) && near(P[2], Z),
-            widen = (P) => [P[0] + Math.sign(P[0]) * 0.12, P[1], P[2]],
-            // floor strips stop at the turntable seam (the disc carries its own pair)
-            z0 = TT_Z - TT_R - 0.05,
-            z1 = TT_Z + TT_R + 0.05,
-            onFloor = (P) => Math.abs(P[0]) < 1.45 && P[1] < 2.6;
-          for (let i = 0; i < lander.segmentParts.length; i++) {
-            let j = i * 6,
-              g = 8 + Math.min(3, lander.segmentParts[i]),
-              A = [lc[j], lc[j + 1], lc[j + 2]],
-              B = [lc[j + 3], lc[j + 4], lc[j + 5]];
-            if (g === 11) {
-              if (widened.some((box) => corner(A, box) && corner(B, box)))
-                ((A = widen(A)), (B = widen(B)));
-              else if (onFloor(A) && onFloor(B)) {
-                let lo = Math.min(A[2], B[2]),
-                  hi = Math.max(A[2], B[2]);
-                if (hi > z0 && lo < z1) {
-                  if (hi - lo < 1e-3) continue;
-                  let at = (z) => {
-                    let k = (z - A[2]) / (B[2] - A[2]);
-                    return [A[0] + (B[0] - A[0]) * k, A[1] + (B[1] - A[1]) * k, z];
-                  };
-                  lo < z0 && (push(...at(lo), g), push(...at(z0), g));
-                  hi > z1 && (push(...at(z1), g), push(...at(hi), g));
-                  continue;
-                }
-              }
+          // parts 0-5: core, legs, hull, bay + ramp, wheel hold-downs, turntable
+          for (let i = 0; i < lander.segmentParts.length; i++)
+            for (let e = 0; e < 2; e++) {
+              let j = i * 6 + e * 3;
+              push(lc[j], lc[j + 1], lc[j + 2], 8 + lander.segmentParts[i]);
             }
-            (push(...A, g), push(...B, g));
-          }
-          // turntable deck, edge and seam with its lane pair (13); wheel hold-downs closed (12), as in the engine
-          let F = 2.04,
-            line = (a, b, g) => (push(...a, g), push(...b, g)),
-            ring = (r, y, n = 64) => {
-              for (let k = 0; k < n; k++) {
-                let u = (k / n) * 2 * Math.PI,
-                  v = ((k + 1) / n) * 2 * Math.PI;
-                line(
-                  [Math.sin(u) * r, y, TT_Z + Math.cos(u) * r],
-                  [Math.sin(v) * r, y, TT_Z + Math.cos(v) * r],
-                  13,
-                );
-              }
-            },
-            box = (cx, cy, cz, w, h, d) => {
-              let X = [cx - w / 2, cx + w / 2],
-                Y = [cy - h / 2, cy + h / 2],
-                Z = [cz - d / 2, cz + d / 2];
-              for (let a of [0, 1])
-                for (let b of [0, 1])
-                  (line([X[0], Y[a], Z[b]], [X[1], Y[a], Z[b]], 12),
-                    line([X[a], Y[0], Z[b]], [X[a], Y[1], Z[b]], 12),
-                    line([X[a], Y[b], Z[0]], [X[a], Y[b], Z[1]], 12));
-            };
-          (ring(TT_R, F + 0.004), ring(TT_R, F - 0.026), ring(TT_R + 0.035, F - 0.005));
-          for (let k = 0; k < 16; k++) {
-            let u = (k / 16) * 2 * Math.PI,
-              x = Math.sin(u) * TT_R,
-              z = TT_Z + Math.cos(u) * TT_R;
-            line([x, F + 0.004, z], [x, F - 0.026, z], 13);
-          }
-          for (let side of [-1, 1]) {
-            let lx = side * 0.69,
-              hw = 0.221,
-              L = TT_R - 0.08,
-              y = F + 0.007;
-            (line([lx - hw, y, TT_Z - L], [lx - hw, y, TT_Z + L], 13),
-              line([lx + hw, y, TT_Z - L], [lx + hw, y, TT_Z + L], 13),
-              line([lx - hw, y, TT_Z - L], [lx + hw, y, TT_Z - L], 13),
-              line([lx - hw, y, TT_Z + L], [lx + hw, y, TT_Z + L], 13));
-            for (let axle of [-0.98, 0.98]) {
-              // jaw closed against the outer wheel face; the crossed face marks a fixed fixture
-              let cx = side * 0.927,
-                cy = F + 0.29,
-                cz = TT_Z + axle,
-                fx = cx + side * 0.04;
-              (box(cx, cy, cz, 0.08, 0.18, 0.25),
-                line([fx, cy - 0.09, cz - 0.125], [fx, cy + 0.09, cz + 0.125], 12),
-                line([fx, cy + 0.09, cz - 0.125], [fx, cy - 0.09, cz + 0.125], 12));
-            }
-          }
           // The bay stays visible longest. Pack the remaining groups in reveal order
           // so each frame can submit a single prefix of this static line buffer.
           const data = new Float32Array(groups.reduce((sum, group) => sum + group.length, 0));
@@ -5543,44 +5448,16 @@ html.ti-venue #opening-links {
       var SCENE_MODEL_ASSETS = Object.freeze({
         opening: {
           high: {
-            file: "high-13a47779ee034686.json",
-            bytes: 867192,
+            file: "high-7ca4920a402c8ddb.json",
+            bytes: 631744,
           },
           mid: {
-            file: "mid-a0849a6e7d144a51.json",
-            bytes: 867191,
+            file: "mid-e9c687d99ea10464.json",
+            bytes: 631743,
           },
           low: {
-            file: "low-85666acd1af7d178.json",
-            bytes: 588840,
-          },
-        },
-        transit: {
-          high: {
-            file: "high-79495a2902a01a78.json",
-            bytes: 862769,
-          },
-          mid: {
-            file: "mid-7f3bc0b77dd2954f.json",
-            bytes: 652959,
-          },
-          low: {
-            file: "low-105d30978b4f6e61.json",
-            bytes: 404990,
-          },
-        },
-        arrival: {
-          high: {
-            file: "high-247f3348896582a6.json",
-            bytes: 908169,
-          },
-          mid: {
-            file: "mid-b86bfae0d7d69e2a.json",
-            bytes: 693160,
-          },
-          low: {
-            file: "low-f934429838612642.json",
-            bytes: 441730,
+            file: "low-505e864af1019e3a.json",
+            bytes: 409824,
           },
         },
       });
@@ -6406,7 +6283,7 @@ html.ti-venue #opening-links {
           !Object.values(PLANET_PAGES).includes(nextPage())
         ) return;
         engineRequested = true;
-        const url = journeyURL("planet-engine.js?v=f9740795c8fc118a");
+        const url = journeyURL("planet-engine.js?v=fe71401ed5aaa989");
         const link = document.createElement("link");
         if (link.relList?.supports?.("prefetch")) {
           link.rel = "prefetch";

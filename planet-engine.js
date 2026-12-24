@@ -50601,13 +50601,11 @@ var<${access}> ${name} : ${structName};`;
       inverseBay.value.copy(lander.group.matrixWorld).invert(),
       inverseRamp.value.copy(lander.rampPivot.matrixWorld).invert());
     let plate = lander.ramp;
-    plate.geometry.boundingBox || plate.geometry.computeBoundingBox();
-    let bounds = plate.geometry.boundingBox;
     if (
-      (plateMin.value.copy(bounds.min).multiply(plate.scale).add(plate.position),
-      plateMax.value.copy(bounds.max).multiply(plate.scale).add(plate.position),
+      (plateMin.value.set(...plate.min),
+      plateMax.value.set(...plate.max),
       (plateCount.value = 0),
-      !!plate.visible)
+      !!plate.mesh.visible)
     ) {
       plateCount.value = 1;
       for (let leaf of lander.rampLeaves) {
@@ -51164,8 +51162,9 @@ var<${access}> ${name} : ${structName};`;
         this.nextLanderUpdate = now2 + 1e3 / 15;
         for (let i = 0; i < this.points.length - this.roverCount; i++) {
           let target = this.points[i + this.roverCount],
-            pad = lander.legs[i]?.pad;
-          if (((target.w = 0), !pad?.visible)) continue;
+            leg = lander.legs[i],
+            pad = leg?.pad;
+          if (((target.w = 0), !leg?.padMesh.visible)) continue;
           pad.getWorldPosition(this.point);
           let ground = heightAt(this.point.x, this.point.z);
           target.set(
@@ -51178,10 +51177,12 @@ var<${access}> ${name} : ${structName};`;
       }
     }
   };
+  // gain: how readily the ground takes a wheel track. Zero is bare rock (planet 3): the track
+  // grid (Wake) is never built, so the wheels leave neither a groove nor a darker strip.
   var TRACE_PROFILES = {
       terra: { gain: 0.55, tau: 70, contrast: 0.1, plume: 0.075 },
       desert: { gain: 1, tau: 100, contrast: 0.16, plume: 0.12 },
-      granite: { gain: 0.22, tau: 40, contrast: 0.055, plume: 0.045 },
+      granite: { gain: 0, tau: 40, contrast: 0, plume: 0.045 },
     },
     SurfaceTraces = class {
       constructor() {
@@ -52140,8 +52141,8 @@ var<${access}> ${name} : ${structName};`;
   }
   // Dust on the shielded surfaces. Sky-facing faces collect it; the wave walks it
   // sideways from the centre line, piling a ridge just ahead of the front.
-  function edsDust(n, halfWidth, up = !0) {
-    let s = TSL.abs(positionLocal2.x).div(halfWidth),
+  function edsDust(n, halfWidth, up = !0, along = positionLocal2.x) {
+    let s = TSL.abs(along).div(halfWidth),
       lie = up ? pow5(max2(n.y, float2(0)), float2(2)) : float2(1),
       base = lie.mul(roverExposure.mul(1.5).add(0.12)),
       cleared = float2(1).sub(TSL.smoothstep(edsFront.sub(0.05), edsFront.add(0.03), s)),
@@ -52153,8 +52154,8 @@ var<${access}> ${name} : ${structName};`;
   }
   // Electrode lines along the panel (12 mm pitch, exaggerated so they resolve
   // at close range); they fade out before they can alias.
-  function edsTrace() {
-    let u = positionLocal2.x.div(0.012),
+  function edsTrace(along = positionLocal2.x) {
+    let u = along.div(0.012),
       fw = TSL.fwidth(u),
       d = TSL.abs(TSL.fract(u).sub(0.5)),
       line = float2(1).sub(TSL.smoothstep(float2(0.06), float2(0.06).add(fw), d));
@@ -52647,40 +52648,10 @@ var<${access}> ${name} : ${structName};`;
         (Object.assign(this, { lander, camera, heightAt }),
           (this.active = !1),
           (this.received = !1));
-        let metal = new MeshBasicNodeMaterial();
-        ((metal.colorNode = vec42(
-          vec32(0.28, 0.33, 0.35).mul(
-            max2(dot2(normalWorld2, vec32(-0.35, 0.8, 0.48)), 0)
-              .mul(0.7)
-              .add(0.23),
-          ),
-          1,
-        )),
-          (metal.side = DoubleSide),
-          (this.rig = new Group()),
-          (this.rig.name = "fleet-uplink-gimbal"),
-          this.rig.position.set(-1, 0.73, 0),
-          lander.crown.add(this.rig));
-        let base = new Mesh(new CylinderGeometry(0.13, 0.18, 0.24, 12), metal);
-        (this.rig.add(base),
-          (this.azimuth = new Group()),
-          (this.azimuth.position.y = 0.15),
-          this.rig.add(this.azimuth),
-          (this.elevation = new Group()),
+        // The dish belongs to the lander; the uplink only turns it.
+        (({ azimuth: this.azimuth, elevation: this.elevation } = lander.uplink),
+          (this.azimuth.rotation.y = 0),
           (this.elevation.rotation.z = -0.65),
-          this.azimuth.add(this.elevation));
-        let profile = Array.from({ length: 9 }, (_, j) => {
-            let r = (0.48 * j) / 8;
-            return new Vector2(r, (r * r) / 1.2);
-          }),
-          dish = new Mesh(new LatheGeometry(profile, tier === "low" ? 16 : 32), metal);
-        this.elevation.add(dish);
-        let feed = new Mesh(new CylinderGeometry(0.02, 0.025, 0.29, 6), metal);
-        ((feed.position.y = 0.2), this.elevation.add(feed));
-        let rim = new Mesh(new TorusGeometry(0.48, 0.018, 4, tier === "low" ? 16 : 32), metal);
-        ((rim.rotation.x = Math.PI / 2),
-          (rim.position.y = 0.192),
-          this.elevation.add(rim),
           (this.panel = document.createElement("div")),
           (this.panel.id = "ti-fleet-uplink"),
           (this.panel.hidden = !0),
@@ -53444,6 +53415,8 @@ var<${access}> ${name} : ${structName};`;
       for (let col = 0; col < ring.side; col++) {
         const radius = Math.hypot((col - half) * ring.cell, (row - half) * ring.cell);
         if (radius - margin >= ring.r1 || radius + margin <= ring.r0) continue;
+        // One ring may be drawn in two parts, each strand in one of them.
+        if (radius < (ring.from ?? 0) || radius >= (ring.until ?? Infinity)) continue;
         const index = row * ring.side + col;
         if (ring.distantDensity < 1) {
           // Keep the overlap with the middle ring dense; thin gradually beyond it.
@@ -53461,6 +53434,8 @@ var<${access}> ${name} : ${structName};`;
     Scatter = class {
       constructor(clipmap, field, wake, { shade, lengthOf, dirOf } = {}) {
         let S = cfg().scatter;
+        this.turn = 0;
+        this.origin = clipmap.uOrigin.value;
         ((this.rings = S.rings.map((r) =>
           this.buildRing(r, clipmap, field, wake, { shade, lengthOf, dirOf }),
         )),
@@ -53509,6 +53484,9 @@ var<${access}> ${name} : ${structName};`;
                 .sub(smoothstep3(ring.r1 - S.fadeBand, ring.r1, rr))
                 .toVar();
             ring.r0 > 0 && gate.mulAssign(smoothstep3(ring.r0, ring.r0 + S.fadeBand, rr));
+            // Always 1 here. It keeps the two parts of a ring from having the same shader
+            // text: the WebGL2 path would then write both parts into the first one's buffers.
+            ring.from && gate.mulAssign(step2(ring.from - CELL, rr));
             let ts = clipmap.sample(lx, lz).toVar(),
               fs = field.sample(lx, lz).toVar(),
               slopeFall = float2(1).sub(smoothstep3(S.slopeGate[0], S.slopeGate[1], ts.y)),
@@ -53574,7 +53552,13 @@ var<${access}> ${name} : ${structName};`;
           minW = float2(2 * tanHalf * S.minPixels)
             .mul(dist)
             .div(screenSize2.y),
-          w = max2(float2(S.width), minW).mul(float2(1).sub(pow5(t, 1.6))),
+          // Width along the strand: to a point, or to a blunt tip of the same covered area
+          // when a single piece draws it (the third coordinate of the ribbon).
+          pointed = float2(1).sub(pow5(t, 1.6)),
+          taper = ring.light
+            ? mix2(pointed, t.mul(0.8).oneMinus(), positionGeometry2.z)
+            : pointed,
+          w = max2(float2(S.width), minW).mul(taper),
           laid = min2(
             max2(saturate2(padPress.z).mul(0.7), saturate2(padPress.w).mul(0.92)),
             float2(0.92),
@@ -53623,11 +53607,40 @@ var<${access}> ${name} : ${structName};`;
             fog3 = float2(1).sub(exp3(positionView2.length().mul(-C.atmosphere.fogDensity)));
           return vec42(mix2(shifted, vec32(...C.color.horizon), smoothstep3(0, 1, fog3)), 1);
         })();
-        let mesh = new Mesh(ribbonGeometry(ring.seg, CNT), mat);
-        return ((mesh.frustumCulled = !1), { ring, pass: pass3, mesh, bufA, bufB, sourceIndex });
+        // Two equal ribbons each, see recompute().
+        const pair = (seg, blunt) => {
+            const one = ribbonGeometry(seg, CNT, blunt);
+            return [one, one.clone()];
+          },
+          full = pair(ring.seg),
+          light = ring.light ? pair(ring.light.seg, ring.light.seg === 1 ? 1 : 0) : full;
+        let mesh = new Mesh(full[0], mat);
+        return (
+          (mesh.frustumCulled = !1),
+          { ring, pass: pass3, mesh, bufA, bufB, sourceIndex, full, light, shape: full }
+        );
       }
       async recompute(renderer) {
         for (let r of this.rings) await renderer.computeAsync(r.pass);
+        // The WebGL2 path computes into two buffers in turn, but keeps reading the one a
+        // geometry was first drawn with. Another geometry object makes it look again;
+        // without this every second set of strands stayed around the previous grid point.
+        this.turn ^= 1;
+        for (const r of this.rings) r.mesh.geometry = r.shape[this.turn];
+      }
+      // The strands lie around the rover's grid point, but the camera may stand elsewhere,
+      // for example beside the lander. Near strands then get all their pieces back.
+      update(camera, heightAt) {
+        if (!this.rings.some((r) => r.ring.light)) return;
+        const { x, y, z } = camera.position,
+          height = y - heightAt(x, z);
+        for (const r of this.rings) {
+          const { from, r0, light } = r.ring;
+          if (!light) continue;
+          const gap = Math.max(0, (from ?? r0) - Math.hypot(x - this.origin.x, z - this.origin.y));
+          r.shape = Math.hypot(gap, height) > light.beyond ? r.light : r.full;
+          r.mesh.geometry = r.shape[this.turn];
+        }
       }
     },
     defaultLength = ({ seed, clumpH }) =>
@@ -53641,7 +53654,7 @@ var<${access}> ${name} : ${structName};`;
         mix2(vec32(...colour.fil).mul(0.28), vec32(...colour.fil).mul(1.4), pow5(t, 0.8))
           .mul(float2(0.86).add(seed.mul(0.28)))
           .mul(ndl.mul(1.55).add(0.06)));
-  function ribbonGeometry(seg, count) {
+  function ribbonGeometry(seg, count, blunt = 0) {
     let verts = (seg + 1) * 2,
       pos = new Float32Array(verts * 3);
     for (let r = 0; r <= seg; r++) {
@@ -53649,7 +53662,8 @@ var<${access}> ${name} : ${structName};`;
       ((pos[r * 2 * 3] = -0.5),
         (pos[r * 2 * 3 + 1] = t),
         (pos[(r * 2 + 1) * 3] = 0.5),
-        (pos[(r * 2 + 1) * 3 + 1] = t));
+        (pos[(r * 2 + 1) * 3 + 1] = t),
+        (pos[r * 2 * 3 + 2] = pos[(r * 2 + 1) * 3 + 2] = blunt));
     }
     let idx = new Uint32Array(seg * 6);
     for (let r = 0, k = 0; r < seg; r++) {
@@ -55644,13 +55658,14 @@ var<${access}> ${name} : ${structName};`;
             index = mesh.geometry.index,
             triCount = Math.floor((index?.count ?? attr.count) / 3),
             colour = this.colourOf(mesh, part);
+          for (let placed of placements(mesh))
           for (let i = 0; i < triCount; i++) {
             let ia = index ? index.getX(i * 3) : i * 3,
               ib = index ? index.getX(i * 3 + 1) : i * 3 + 1,
               ic = index ? index.getX(i * 3 + 2) : i * 3 + 2;
-            (this._a.fromBufferAttribute(attr, ia).applyMatrix4(mesh.matrixWorld),
-              this._b.fromBufferAttribute(attr, ib).applyMatrix4(mesh.matrixWorld),
-              this._c.fromBufferAttribute(attr, ic).applyMatrix4(mesh.matrixWorld),
+            (this._a.fromBufferAttribute(attr, ia).applyMatrix4(placed),
+              this._b.fromBufferAttribute(attr, ib).applyMatrix4(placed),
+              this._c.fromBufferAttribute(attr, ic).applyMatrix4(placed),
               this._ab.subVectors(this._b, this._a),
               this._ac.subVectors(this._c, this._a));
             let area2 = this._ab.cross(this._ac).length() * 0.5;
@@ -58530,6 +58545,14 @@ var<${access}> ${name} : ${structName};`;
     let colour = Array.isArray(mesh.material) ? mesh.material[0]?.color : mesh.material?.color;
     return colour?.isColor && colour.getHex() !== 16777215 ? colour.getHex() : fallback;
   }
+  // World matrix of every copy a mesh draws: one, or one per instance.
+  function placements(mesh) {
+    if (!mesh.isInstancedMesh) return [mesh.matrixWorld];
+    return Array.from({ length: mesh.count }, (_, i) => {
+      let matrix = new Matrix4();
+      return (mesh.getMatrixAt(i, matrix), matrix.premultiply(mesh.matrixWorld));
+    });
+  }
   function surfaceTriangles(root, fallback) {
     root.updateMatrixWorld(!0);
     let triangles = [],
@@ -58547,19 +58570,20 @@ var<${access}> ${name} : ${structName};`;
         let index = mesh.geometry.index,
           triCount = Math.floor((index?.count ?? position.count) / 3),
           colour = transferColour(mesh, fallback);
-        for (let triangle = 0; triangle < triCount; triangle++) {
-          let ia = index ? index.getX(triangle * 3) : triangle * 3,
-            ib = index ? index.getX(triangle * 3 + 1) : triangle * 3 + 1,
-            ic = index ? index.getX(triangle * 3 + 2) : triangle * 3 + 2;
-          (a.fromBufferAttribute(position, ia).applyMatrix4(mesh.matrixWorld),
-            b.fromBufferAttribute(position, ib).applyMatrix4(mesh.matrixWorld),
-            c.fromBufferAttribute(position, ic).applyMatrix4(mesh.matrixWorld));
-          let area2 = ab.subVectors(b, a).cross(ac.subVectors(c, a)).length() * 0.5;
-          !Number.isFinite(area2) ||
-            area2 < 1e-8 ||
-            ((total += area2),
-            triangles.push({ a: a.clone(), b: b.clone(), c: c.clone(), colour, end: total }));
-        }
+        for (let placed of placements(mesh))
+          for (let triangle = 0; triangle < triCount; triangle++) {
+            let ia = index ? index.getX(triangle * 3) : triangle * 3,
+              ib = index ? index.getX(triangle * 3 + 1) : triangle * 3 + 1,
+              ic = index ? index.getX(triangle * 3 + 2) : triangle * 3 + 2;
+            (a.fromBufferAttribute(position, ia).applyMatrix4(placed),
+              b.fromBufferAttribute(position, ib).applyMatrix4(placed),
+              c.fromBufferAttribute(position, ic).applyMatrix4(placed));
+            let area2 = ab.subVectors(b, a).cross(ac.subVectors(c, a)).length() * 0.5;
+            !Number.isFinite(area2) ||
+              area2 < 1e-8 ||
+              ((total += area2),
+              triangles.push({ a: a.clone(), b: b.clone(), c: c.clone(), colour, end: total }));
+          }
       }),
       { triangles, total }
     );
@@ -61066,15 +61090,12 @@ body.tx-active #fh-keys {
     },
     wrap = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle)),
     DockingSequence = class {
-      // direct: drive one continuous curve to the ramp (planet 1). Planets 2 and 3 keep
-      // the waypoint return, because the planet-2 dust event is timed to it.
-      constructor({ rover, lander, effect, camera, onCue = null, direct = () => !1 }) {
+      constructor({ rover, lander, effect, camera, onCue = null }) {
         ((this.rover = rover),
           (this.lander = lander),
           (this.effect = effect),
           (this.camera = camera),
           (this.onCue = onCue),
-          (this.direct = direct),
           (this.returnCurve = null),
           (this.phase = "idle"),
           (this.t0 = 0),
@@ -61094,8 +61115,9 @@ body.tx-active #fh-keys {
             (this.phase = physicalReturn ? "returning" : "compress-out"),
             (this.returnLeg = 0),
             (this.returnPath = physicalReturn ? this.buildReturnPath() : []),
-            (this.returnCurve =
-              physicalReturn && this.direct() ? returnCurve(this.lander, this.rover) : null),
+            // One continuous curve to the ramp. The waypoints are for a rover that has no
+            // room to turn beside the lander.
+            (this.returnCurve = physicalReturn ? returnCurve(this.lander, this.rover) : null),
             this.lander.setHoldDown(0),
             (this.t0 = now2),
             (this.rover.auto = !1),
@@ -61502,7 +61524,6 @@ body.ti-voyage #ti-transfer-trigger {
   function wheelDistance(distance3, yawDelta, lateralOffset) {
     return distance3 + yawDelta * lateralOffset;
   }
-  var LANDING_UP = new Vector3(0, 1, 0);
   var LANDING_MECHANICS = Object.freeze({
     sleeveLength: 1.3,
     minimumLength: 1.65,
@@ -61532,66 +61553,7 @@ body.ti-voyage #ti-transfer-trigger {
     (leg.a.set(...leg.shoulder),
       leg.b.set(cx * radius, y, cz * radius),
       leg.c.set(...foot),
-      renderLandingLeg(leg, fold));
-  }
-  function renderLandingLeg(leg, fold = 0) {
-    let angle = Math.atan2(leg.shoulder[2], leg.shoulder[0]),
-      cx = Math.cos(angle),
-      cz = Math.sin(angle),
-      fork = LANDING_MECHANICS.forkOffset * leg.tangentSide,
-      lower = leg.lowerExtension;
-    (fitLink(leg.upper, leg.a, leg.b),
-      fitLink(leg.lowerCore, leg.b, leg.c),
-      leg.braceA
-        .copy(leg.b)
-        .sub(leg.c)
-        .normalize()
-        .multiplyScalar(LANDING_MECHANICS.sleeveLength)
-        .add(leg.c),
-      fitLink(leg.lower, leg.braceA, leg.c),
-      leg.sleeveEnd
-        .copy(leg.c)
-        .sub(leg.b)
-        .normalize()
-        .multiplyScalar(LANDING_MECHANICS.sleeveLength)
-        .add(leg.b),
-      fitLink(leg.sleeve, leg.b, leg.sleeveEnd),
-      leg.braceA.copy(leg.c).sub(leg.b).normalize(),
-      leg.braceB
-        .copy(leg.b)
-        .addScaledVector(leg.braceA, (lower - LANDING_MECHANICS.sleeveLength) * 0.5),
-      leg.sleeveEnd.copy(leg.braceB).addScaledVector(leg.braceA, LANDING_MECHANICS.sleeveLength),
-      fitLink(leg.middle, leg.braceB, leg.sleeveEnd),
-      leg.braceA.copy(leg.a),
-      leg.braceB.copy(leg.b),
-      (leg.braceA.x -= cz * fork),
-      (leg.braceA.z += cx * fork),
-      (leg.braceB.x -= cz * fork),
-      (leg.braceB.z += cx * fork),
-      fitLink(leg.brace, leg.braceA, leg.braceB),
-      leg.elbowJoint.position.copy(leg.b),
-      leg.pad.quaternion.copy(leg.padRotation).slerp(leg.stowPadRotation, fold),
-      leg.padCore.quaternion.copy(leg.pad.quaternion),
-      leg.braceA.copy(LANDING_UP).applyQuaternion(leg.pad.quaternion),
-      leg.pad.position.copy(leg.c).addScaledVector(leg.braceA, -0.08),
-      leg.padCore.position.copy(leg.c).addScaledVector(leg.braceA, 0.02),
-      leg.ankleJoint.position.copy(leg.c),
-      leg.kneeDrive.position.copy(leg.b),
-      (leg.kneeDrive.position.x -= cz * 0.31 * leg.tangentSide),
-      (leg.kneeDrive.position.z += cx * 0.31 * leg.tangentSide),
-      leg.actuatorTip.copy(leg.a).lerp(leg.b, 0.7),
-      (leg.actuatorTip.x -= cz * 0.28 * leg.tangentSide),
-      (leg.actuatorTip.z += cx * 0.28 * leg.tangentSide),
-      leg.braceA.subVectors(leg.actuatorTip, leg.actuatorAnchor).normalize(),
-      leg.actuatorEnd
-        .copy(leg.actuatorAnchor)
-        .addScaledVector(leg.braceA, LANDING_MECHANICS.actuatorLength),
-      leg.actuatorStart
-        .copy(leg.actuatorTip)
-        .addScaledVector(leg.braceA, -LANDING_MECHANICS.actuatorLength),
-      fitLink(leg.actuatorBarrel, leg.actuatorAnchor, leg.actuatorEnd),
-      fitLink(leg.actuatorRod, leg.actuatorStart, leg.actuatorTip),
-      (leg.actuatorExtension = leg.actuatorAnchor.distanceTo(leg.actuatorTip)));
+      leg.render(fold));
   }
   function poseLandingContact(legs, altitude = 0, settleMilliseconds = null, stroke = 0.11) {
     let ease2 = (x) => MathUtils.smoothstep(x, 0, 1),
@@ -64521,8 +64483,7 @@ body.ti-voyage #ti-transfer-trigger {
       disk = radius * Math.sqrt(Math.max(0, 1 + along * along + across * across - dot3 * dot3));
     return h + disk + shoulder * Math.abs(dot3) + Math.max(0, (left + right) * 0.5 - h);
   }
-  var ROVER_REFERENCE_POINT = Object.freeze([0.22, 0.205, -1.01]),
-    surveyLineOfSight = new Vector3();
+  var surveyLineOfSight = new Vector3();
   function poseSurveyMast(
     { hinge, head, reference: reference3 },
     deployment,
@@ -64601,222 +64562,7 @@ body.ti-voyage #ti-transfer-trigger {
       leafWidth: 6.2,
       fastener: 0.3,
       gripThickness: 0.32,
-    }),
-    VEHICLE_DETAIL = Object.freeze({ fastenerRadius: 0.012, sealWidth: 0.026, cableRadius: 0.009 });
-  function mergeGeometries(geometries, useGroups = !1) {
-    let isIndexed = geometries[0].index !== null,
-      attributesUsed = new Set(Object.keys(geometries[0].attributes)),
-      morphAttributesUsed = new Set(Object.keys(geometries[0].morphAttributes)),
-      attributes = {},
-      morphAttributes = {},
-      morphTargetsRelative = geometries[0].morphTargetsRelative,
-      mergedGeometry = new BufferGeometry(),
-      offset = 0;
-    for (let i = 0; i < geometries.length; ++i) {
-      let geometry = geometries[i],
-        attributesCount = 0;
-      if (isIndexed !== (geometry.index !== null))
-        return (
-          console.error(
-            "THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " +
-              i +
-              ". All geometries must have compatible attributes; make sure index attribute exists among all geometries, or in none of them.",
-          ),
-          null
-        );
-      for (let name in geometry.attributes) {
-        if (!attributesUsed.has(name))
-          return (
-            console.error(
-              "THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " +
-                i +
-                '. All geometries must have compatible attributes; make sure "' +
-                name +
-                '" attribute exists among all geometries, or in none of them.',
-            ),
-            null
-          );
-        (attributes[name] === void 0 && (attributes[name] = []),
-          attributes[name].push(geometry.attributes[name]),
-          attributesCount++);
-      }
-      if (attributesCount !== attributesUsed.size)
-        return (
-          console.error(
-            "THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " +
-              i +
-              ". Make sure all geometries have the same number of attributes.",
-          ),
-          null
-        );
-      if (morphTargetsRelative !== geometry.morphTargetsRelative)
-        return (
-          console.error(
-            "THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " +
-              i +
-              ". .morphTargetsRelative must be consistent throughout all geometries.",
-          ),
-          null
-        );
-      for (let name in geometry.morphAttributes) {
-        if (!morphAttributesUsed.has(name))
-          return (
-            console.error(
-              "THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " +
-                i +
-                ".  .morphAttributes must be consistent throughout all geometries.",
-            ),
-            null
-          );
-        (morphAttributes[name] === void 0 && (morphAttributes[name] = []),
-          morphAttributes[name].push(geometry.morphAttributes[name]));
-      }
-      if (useGroups) {
-        let count;
-        if (isIndexed) count = geometry.index.count;
-        else if (geometry.attributes.position !== void 0)
-          count = geometry.attributes.position.count;
-        else
-          return (
-            console.error(
-              "THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " +
-                i +
-                ". The geometry must have either an index or a position attribute",
-            ),
-            null
-          );
-        (mergedGeometry.addGroup(offset, count, i), (offset += count));
-      }
-    }
-    if (isIndexed) {
-      let indexOffset = 0,
-        mergedIndex = [];
-      for (let i = 0; i < geometries.length; ++i) {
-        let index = geometries[i].index;
-        for (let j = 0; j < index.count; ++j) mergedIndex.push(index.getX(j) + indexOffset);
-        indexOffset += geometries[i].attributes.position.count;
-      }
-      mergedGeometry.setIndex(mergedIndex);
-    }
-    for (let name in attributes) {
-      let mergedAttribute = mergeAttributes(attributes[name]);
-      if (!mergedAttribute)
-        return (
-          console.error(
-            "THREE.BufferGeometryUtils: .mergeGeometries() failed while trying to merge the " +
-              name +
-              " attribute.",
-          ),
-          null
-        );
-      mergedGeometry.setAttribute(name, mergedAttribute);
-    }
-    for (let name in morphAttributes) {
-      let numMorphTargets = morphAttributes[name][0].length;
-      if (numMorphTargets !== 0) {
-        ((mergedGeometry.morphAttributes = mergedGeometry.morphAttributes || {}),
-          (mergedGeometry.morphAttributes[name] = []));
-        for (let i = 0; i < numMorphTargets; ++i) {
-          let morphAttributesToMerge = [];
-          for (let j = 0; j < morphAttributes[name].length; ++j)
-            morphAttributesToMerge.push(morphAttributes[name][j][i]);
-          let mergedMorphAttribute = mergeAttributes(morphAttributesToMerge);
-          if (!mergedMorphAttribute)
-            return (
-              console.error(
-                "THREE.BufferGeometryUtils: .mergeGeometries() failed while trying to merge the " +
-                  name +
-                  " morphAttribute.",
-              ),
-              null
-            );
-          mergedGeometry.morphAttributes[name].push(mergedMorphAttribute);
-        }
-      }
-    }
-    return mergedGeometry;
-  }
-  function mergeAttributes(attributes) {
-    let TypedArray,
-      itemSize,
-      normalized,
-      gpuType = -1,
-      arrayLength = 0;
-    for (let i = 0; i < attributes.length; ++i) {
-      let attribute3 = attributes[i];
-      if (
-        (TypedArray === void 0 && (TypedArray = attribute3.array.constructor),
-        TypedArray !== attribute3.array.constructor)
-      )
-        return (
-          console.error(
-            "THREE.BufferGeometryUtils: .mergeAttributes() failed. BufferAttribute.array must be of consistent array types across matching attributes.",
-          ),
-          null
-        );
-      if (
-        (itemSize === void 0 && (itemSize = attribute3.itemSize), itemSize !== attribute3.itemSize)
-      )
-        return (
-          console.error(
-            "THREE.BufferGeometryUtils: .mergeAttributes() failed. BufferAttribute.itemSize must be consistent across matching attributes.",
-          ),
-          null
-        );
-      if (
-        (normalized === void 0 && (normalized = attribute3.normalized),
-        normalized !== attribute3.normalized)
-      )
-        return (
-          console.error(
-            "THREE.BufferGeometryUtils: .mergeAttributes() failed. BufferAttribute.normalized must be consistent across matching attributes.",
-          ),
-          null
-        );
-      if ((gpuType === -1 && (gpuType = attribute3.gpuType), gpuType !== attribute3.gpuType))
-        return (
-          console.error(
-            "THREE.BufferGeometryUtils: .mergeAttributes() failed. BufferAttribute.gpuType must be consistent across matching attributes.",
-          ),
-          null
-        );
-      arrayLength += attribute3.count * itemSize;
-    }
-    let array3 = new TypedArray(arrayLength),
-      result = new BufferAttribute(array3, itemSize, normalized),
-      offset = 0;
-    for (let i = 0; i < attributes.length; ++i) {
-      let attribute3 = attributes[i];
-      if (attribute3.isInterleavedBufferAttribute) {
-        let tupleOffset = offset / itemSize;
-        for (let j = 0, l = attribute3.count; j < l; j++)
-          for (let c = 0; c < itemSize; c++) {
-            let value = attribute3.getComponent(j, c);
-            result.setComponent(j + tupleOffset, c, value);
-          }
-      } else array3.set(attribute3.array, offset);
-      offset += attribute3.count * itemSize;
-    }
-    return (gpuType !== void 0 && (result.gpuType = gpuType), result);
-  }
-  function windowFrameGeometry(width, height, depth3, lip) {
-    let parts = [];
-    for (let side of [-1, 1])
-      (parts.push(new BoxGeometry(width, lip, depth3).translate(0, side * (height - lip) * 0.5, 0)),
-        parts.push(
-          new BoxGeometry(lip, height - lip * 2, depth3).translate(
-            side * (width - lip) * 0.5,
-            0,
-            0,
-          ),
-        ));
-    let geometry = mergeGeometries(parts);
-    return (parts.forEach((p) => p.dispose()), geometry);
-  }
-  function routedCableGeometry(points, radius, tier) {
-    let curve = new CatmullRomCurve3(points.map((p) => new Vector3(...p)));
-    return new TubeGeometry(curve, tier === "high" ? 18 : 10, radius, tier === "low" ? 5 : 7, !1);
-  }
+    });
   var words = [
       "TR-Q1",
       "TR-X01",
@@ -65162,96 +64908,6 @@ body.ti-voyage #ti-transfer-trigger {
       },
     };
   }
-  function markSurveyor(parent, targets, tier = "mid") {
-    const b = markingBatch(parent, tier);
-    // Follow the forward ceramic facet, clear of the hatch jamb and visor.
-    function axes(normal) {
-      const right = new Vector3(0, 1, 0).cross(normal).normalize();
-      const up = normal.cross(right).normalize();
-      return [right.toArray(), up.toArray()];
-    }
-    const front = axes(new Vector3(-0.45, 0.54, -0.71));
-    b.project("TR-Q1", targets, [-3.117, 4.305, -2.509], ...front, 0.42, 0.116, true, 0.003);
-    for (const side of [-1, 1]) {
-      // Keep both dark lines on one tile. Use light ink on the steel skirt below.
-      const [right, up] = axes(new Vector3(side * 0.73, 0.57, 0.374));
-      b.project("TR-Q1", targets, [side * 3.787, 4.341, 1.518], right, up, 0.32, 0.088, true, 0.003);
-      b.project(
-        "TERRAFORMING_PROJECT", targets, [side * 3.824, 4.302, 1.537],
-        right, up, 0.294, 0.031, true, 0.003,
-      );
-      b.project(
-        "SUPPLY / SERVICE", targets, [side * 3.895, 3.96, 1.55],
-        right, [0, 1, 0], 0.25, 0.031, false, 0.003,
-      );
-    }
-    return b.finish();
-  }
-  function markSurveyorEngine(parent, targets, tier = "mid") {
-    const b = markingBatch(parent, tier);
-    // Use one flat facet of the octagonal heat shield, above the bell.
-    for (const side of [-1, 1])
-      b.project(
-        "I77", targets, [0.48, 1.04, 0],
-        [side, 0, 0], [0, 1, 0], 0.156, 0.066, false, 0.003,
-      );
-    return b.finish();
-  }
-  function markRover(chassis, targets, tier, width, length3) {
-    const b = markingBatch(chassis, tier);
-    // Keep the stencil within the forward service cover and clear of the suspension pivot.
-    for (const side of [-1, 1]) {
-      const right = [0, 0, -side];
-      const z = length3 * -0.13;
-      b.project("TR-R01", targets, [0, 0.049, z], right, [0, 1, 0], length3 * 0.064, 0.040, true, 0.002);
-      b.project(
-        "OBSERVE / SAMPLE", targets, [0, 0.018, z],
-        right, [0, 1, 0], length3 * 0.061, 0.015, true, 0.002,
-      );
-    }
-    // The aft bumper is fixed even when the solar array unfolds.
-    b.project(
-      "NO STEP", targets, [0, -0.05, length3 * 0.51],
-      [1, 0, 0], [0, 0, -1], width * 0.127, 0.034, true, 0.002,
-    );
-    return b.finish();
-  }
-  var axis = new Vector3(0, 1, 0),
-    direction = new Vector3();
-  function fitLink(mesh, a, b) {
-    direction.subVectors(b, a);
-    let length3 = direction.length();
-    (mesh.position.copy(a).add(b).multiplyScalar(0.5),
-      length3 > 1e-8 &&
-        mesh.quaternion.setFromUnitVectors(axis, direction.multiplyScalar(1 / length3)),
-      (mesh.scale.y = length3 / mesh.userData.baseLength));
-  }
-  function makeLink(radius, length3, material, segments = 10) {
-    let mesh = new Mesh(new CylinderGeometry(radius, radius, length3, segments), material);
-    return ((mesh.userData.baseLength = length3), mesh);
-  }
-  function solveSuspension(rig, wheelY) {
-    let { anchor, hub, elbow, linkLength, side } = rig;
-    hub.y = wheelY;
-    let dx = hub.x - anchor.x,
-      dy = hub.y - anchor.y,
-      distance3 = Math.hypot(dx, dy),
-      rise = Math.sqrt(Math.max(0, linkLength * linkLength - distance3 * distance3 * 0.25));
-    (elbow.set(
-      (anchor.x + hub.x) * 0.5 - ((side * dy) / distance3) * rise,
-      (anchor.y + hub.y) * 0.5 + ((side * dx) / distance3) * rise,
-      anchor.z,
-    ),
-      fitLink(rig.upper, anchor, elbow),
-      fitLink(rig.lower, elbow, hub),
-      rig.joint.position.copy(elbow),
-      rig.axle.position.copy(hub),
-      rig.direction.subVectors(hub, rig.damperAnchor).normalize(),
-      rig.barrelEnd.copy(rig.damperAnchor).addScaledVector(rig.direction, 0.34),
-      rig.rodStart.copy(hub).addScaledVector(rig.direction, -0.34),
-      fitLink(rig.barrel, rig.damperAnchor, rig.barrelEnd),
-      fitLink(rig.rod, rig.rodStart, hub));
-  }
   var cache3 = new Map(),
     AEROSPACE_FINISH = Object.freeze({
       white: { color: 14211541, roughness: 0.76, metalness: 0.025, bump: 0.0015 },
@@ -65463,173 +65119,10 @@ body.ti-voyage #ti-transfer-trigger {
     return (cache3.set(key3, result), result);
   }
 
-  // Packed survey geometry keeps the two end faces of each folded cassette
-  // together. Identify them by their opposite winding and the formed edge,
-  // so the coating stops at the actual joint, including on older model files.
-  function coatSurveyPanels(geometry) {
-    const p = geometry.attributes.position,
-      n = geometry.attributes.normal;
-    if (geometry.index || !p || !n) return false;
-    const xyz = p.array,
-      nx = n.array;
-    const same = (a, b) =>
-      xyz[a] === xyz[b] && xyz[a + 1] === xyz[b + 1] && xyz[a + 2] === xyz[b + 2];
-    let values,
-      tiles = 0;
-    for (let i = 0; i + 179 < xyz.length; i += 9) {
-      if (
-        xyz[i + 1] < 4.1 ||
-        !same(i, i + 9) ||
-        !same(i + 3, i + 15) ||
-        !same(i + 18, i + 27) ||
-        !same(i + 24, i + 30)
-      )
-        continue;
-      const depth = Math.hypot(
-        xyz[i] - xyz[i + 18],
-        xyz[i + 1] - xyz[i + 19],
-        xyz[i + 2] - xyz[i + 20],
-      );
-      const opposed = nx[i] * nx[i + 18] + nx[i + 1] * nx[i + 19] + nx[i + 2] * nx[i + 20];
-      if (depth < 0.003 || depth > 0.11 || opposed > -0.93) continue;
-      if (!values) values = new Uint8Array(xyz.length).fill(255);
-      const x = (xyz[i + 18] + xyz[i + 24]) * 0.5,
-        y = (xyz[i + 19] + xyz[i + 25]) * 0.5;
-      const z = (xyz[i + 20] + xyz[i + 26]) * 0.5;
-      const lot =
-        Math.abs(Math.round(x * 7) * 17 + Math.round(y * 6) * 11 + Math.round(z * 9) * 13) % 17;
-      // H1: neutral matte white coat. A few replacement covers come from a greyer
-      // coating lot. The recessed return collects more fines than the face.
-      const face =
-        lot < 3
-          ? [0.88, 0.885, 0.89]
-          : [0.975 - lot * 0.006, 0.975 - lot * 0.006, 0.975 - lot * 0.006];
-      for (let j = 0; j < 60; j++) {
-        const edge = j < 6 || (j >= 12 && j < 36) ? 0.73 : j >= 36 ? 0.92 : 1;
-        for (let c = 0; c < 3; c++) values[i + j * 3 + c] = Math.round(255 * face[c] * edge);
-      }
-      tiles++;
-      i += 171;
-    }
-    if (!tiles) return false;
-    geometry.setAttribute("color", new BufferAttribute(values, 3, true));
-    geometry.userData.coatedCassettes = tiles;
-    return true;
-  }
 
-  // The removable battery lids and side covers use an anodized return flange.
-  // Work is concentrated near the release tab and the folded perimeter.
-  function coatRoverCovers(geometry) {
-    const p = geometry.attributes.position;
-    let pigment;
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i),
-        y = p.getY(i),
-        z = p.getZ(i),
-        ax = Math.abs(x);
-      const lid =
-        Math.abs(y - 0.215) < 0.018 && Math.abs(ax - 0.273) < 0.191 && Math.abs(z - 0.059) < 0.241;
-      const side =
-        Math.abs(ax - 0.637) < 0.047 &&
-        Math.abs(y - 0.025) < 0.115 &&
-        Math.min(Math.abs(z + 0.255), Math.abs(z - 0.608)) < 0.176;
-      if (!lid && !side) continue;
-      if (!pigment) pigment = new Uint8Array(p.count * 3).fill(255);
-      const rim = lid
-        ? Math.max(Math.abs(ax - 0.273) / 0.186, Math.abs(z - 0.059) / 0.235)
-        : Math.max(
-            Math.min(Math.abs(z + 0.255), Math.abs(z - 0.608)) / 0.17,
-            Math.abs(y - 0.025) / 0.108,
-          );
-      const burnish = Math.min(1, Math.max(0, (rim - 0.74) / 0.24));
-      const cool = lid ? x < 0 : z > 0;
-      const face = cool ? [0.86, 0.865, 0.87] : [0.97, 0.97, 0.965];
-      for (let c = 0; c < 3; c++)
-        pigment[3 * i + c] = 255 * (face[c] * (1 - burnish) + [0.62, 0.62, 0.62][c] * burnish);
-    }
-    if (!pigment) return false;
-    geometry.setAttribute("color", new BufferAttribute(pigment, 3, true));
-    return true;
-  }
 
-  const rampFinishes = new Map();
-  function surveyRampFinish(tier = "mid") {
-    if (rampFinishes.has(tier)) return rampFinishes.get(tier);
-    const size = tier === "low" ? 64 : tier === "high" ? 256 : 128;
-    const color = new Uint8Array(size * size * 4),
-      surface = new Uint8Array(color.length);
-    const ease = (a, b, v) => {
-      const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
-      return t * t * (3 - 2 * t);
-    };
-    for (let y = 0; y < size; y++)
-      for (let x = 0; x < size; x++) {
-        const u = (x + 0.5) / size,
-          v = (y + 0.5) / size;
-        const across = (u - 0.5) * 3.14,
-          along = v * 2.74;
-        // The 0.285 m wheels follow two 0.69 m half-track paths. Exposed
-        // anti-slip teeth polish across the direction of travel; the valleys stay dark.
-        const lane = 1 - ease(0.092, 0.165, Math.abs(Math.abs(across) - 0.69));
-        const roll = Math.sin(2 * Math.PI * (along / 0.124 + 0.24 * Math.abs(across)));
-        const tooth = ease(0.1, 0.78, roll);
-        const grain = 0.5 + 0.5 * Math.sin(291 * across + 3 * Math.sin(11 * along));
-        const pass = 0.74 + 0.26 * Math.sin(7 * along + 2 * Math.sin(14 * across));
-        const wear = lane * pass * (0.35 + 0.65 * tooth);
-        const zone = ease(0.018, 0.13, along) * (1 - ease(2.6, 2.735, along));
-        const grip = (1 - ease(1.21, 1.43, Math.abs(across))) * zone;
-        const tone = 0.44 + grip * (0.05 * tooth + wear * (0.29 + 0.13 * grain));
-        const i = (y * size + x) * 4;
-        color[i] = 255 * tone;
-        color[i + 1] = 255 * (tone + 0.017 * wear * zone);
-        color[i + 2] = 255 * (tone + 0.023 * wear * zone);
-        color[i + 3] = 255;
-        surface[i] = 255 * (0.42 + grip * (0.2 * tooth - 0.06 * wear));
-        surface[i + 1] = 255 * (0.96 - grip * wear * 0.48);
-        surface[i + 2] = 0;
-        surface[i + 3] = 255;
-      }
-    const tex = (bytes) => {
-      const map = new DataTexture(bytes, size, size);
-      map.magFilter = LinearFilter;
-      map.minFilter = LinearMipmapLinearFilter;
-      map.generateMipmaps = true;
-      map.needsUpdate = true;
-      map.anisotropy = tier === "high" ? 4 : 2;
-      return map;
-    };
-    const maps = { color: tex(color), surface: tex(surface) };
-    rampFinishes.set(tier, maps);
-    return maps;
-  }
 
-  // Only the upward rolling surface is worked. The underside and the curb
-  // sample a quiet corner even when the complete ramp rotates into its hatch.
-  function surveyRampUV(geometry) {
-    const p = geometry.attributes.position,
-      n = geometry.attributes.normal,
-      uv = new Float32Array(p.count * 2);
-    for (let i = 0; i < p.count; i++)
-      if (n.getY(i) > 0.8) {
-        uv[2 * i] = 0.5 + p.getX(i) / 3.14;
-        uv[2 * i + 1] = -p.getZ(i) / 2.74;
-      }
-    geometry.setAttribute("uv", new BufferAttribute(uv, 2));
-    return geometry;
-  }
 
-  function finishPackedRamp(mesh, tier) {
-    const m = mesh.material,
-      maps = surveyRampFinish(tier);
-    surveyRampUV(mesh.geometry);
-    m.map = maps.color;
-    m.color.multiplyScalar(1 / 0.44);
-    m.roughness = 0.84;
-    m.roughnessMap = maps.surface;
-    m.bumpMap = tier === "low" ? null : maps.surface;
-    m.bumpScale = 0.0022;
-    m.userData.rollingSurface = true;
-  }
 
   function aerospaceNode(kind, tier, scale2 = 1) {
     let maps = aerospaceTextures(kind, tier),
@@ -65689,147 +65182,6 @@ body.ti-voyage #ti-transfer-trigger {
       grazing = pow5(float2(1).sub(nv), 5).mul(float2(1).sub(rough).mul(0.25)),
       reflection = f0.add(vec32(1).sub(f0).mul(grazing)).mul(fill).mul(1.6);
     return direct.add(surface.mul(fill).mul(float2(1).sub(metal))).add(reflection);
-  }
-  var _tempNormal = new Vector3();
-  function getUv(faceDirVector, normal2, uvAxis, projectionAxis, radius, sideLength) {
-    let totArcLength = (2 * Math.PI * radius) / 4,
-      centerLength = Math.max(sideLength - 2 * radius, 0),
-      halfArc = Math.PI / 4;
-    (_tempNormal.copy(normal2), (_tempNormal[projectionAxis] = 0), _tempNormal.normalize());
-    let arcUvRatio = (0.5 * totArcLength) / (totArcLength + centerLength),
-      arcAngleRatio = 1 - _tempNormal.angleTo(faceDirVector) / halfArc;
-    return Math.sign(_tempNormal[uvAxis]) === 1
-      ? arcAngleRatio * arcUvRatio
-      : centerLength / (totArcLength + centerLength) +
-          arcUvRatio +
-          arcUvRatio * (1 - arcAngleRatio);
-  }
-  var RoundedBoxGeometry = class _RoundedBoxGeometry extends BoxGeometry {
-    constructor(width = 1, height = 1, depth3 = 1, segments = 2, radius = 0.1) {
-      let totalSegments = segments * 2 + 1;
-      if (
-        ((radius = Math.min(width / 2, height / 2, depth3 / 2, radius)),
-        super(1, 1, 1, totalSegments, totalSegments, totalSegments),
-        (this.type = "RoundedBoxGeometry"),
-        (this.parameters = { width, height, depth: depth3, segments, radius }),
-        totalSegments === 1)
-      )
-        return;
-      let geometry2 = this.toNonIndexed();
-      ((this.index = null),
-        (this.attributes.position = geometry2.attributes.position),
-        (this.attributes.normal = geometry2.attributes.normal),
-        (this.attributes.uv = geometry2.attributes.uv));
-      let position = new Vector3(),
-        normal2 = new Vector3(),
-        box = new Vector3(width, height, depth3).divideScalar(2).subScalar(radius),
-        positions = this.attributes.position.array,
-        normals = this.attributes.normal.array,
-        uvs = this.attributes.uv.array,
-        faceTris = positions.length / 6,
-        faceDirVector = new Vector3(),
-        halfSegmentSize = 0.5 / totalSegments;
-      for (let i = 0, j = 0; i < positions.length; i += 3, j += 2)
-        switch (
-          (position.fromArray(positions, i),
-          normal2.copy(position),
-          (normal2.x -= Math.sign(normal2.x) * halfSegmentSize),
-          (normal2.y -= Math.sign(normal2.y) * halfSegmentSize),
-          (normal2.z -= Math.sign(normal2.z) * halfSegmentSize),
-          normal2.normalize(),
-          (positions[i + 0] = box.x * Math.sign(position.x) + normal2.x * radius),
-          (positions[i + 1] = box.y * Math.sign(position.y) + normal2.y * radius),
-          (positions[i + 2] = box.z * Math.sign(position.z) + normal2.z * radius),
-          (normals[i + 0] = normal2.x),
-          (normals[i + 1] = normal2.y),
-          (normals[i + 2] = normal2.z),
-          Math.floor(i / faceTris))
-        ) {
-          case 0:
-            (faceDirVector.set(1, 0, 0),
-              (uvs[j + 0] = getUv(faceDirVector, normal2, "z", "y", radius, depth3)),
-              (uvs[j + 1] = 1 - getUv(faceDirVector, normal2, "y", "z", radius, height)));
-            break;
-          case 1:
-            (faceDirVector.set(-1, 0, 0),
-              (uvs[j + 0] = 1 - getUv(faceDirVector, normal2, "z", "y", radius, depth3)),
-              (uvs[j + 1] = 1 - getUv(faceDirVector, normal2, "y", "z", radius, height)));
-            break;
-          case 2:
-            (faceDirVector.set(0, 1, 0),
-              (uvs[j + 0] = 1 - getUv(faceDirVector, normal2, "x", "z", radius, width)),
-              (uvs[j + 1] = getUv(faceDirVector, normal2, "z", "x", radius, depth3)));
-            break;
-          case 3:
-            (faceDirVector.set(0, -1, 0),
-              (uvs[j + 0] = 1 - getUv(faceDirVector, normal2, "x", "z", radius, width)),
-              (uvs[j + 1] = 1 - getUv(faceDirVector, normal2, "z", "x", radius, depth3)));
-            break;
-          case 4:
-            (faceDirVector.set(0, 0, 1),
-              (uvs[j + 0] = 1 - getUv(faceDirVector, normal2, "x", "y", radius, width)),
-              (uvs[j + 1] = 1 - getUv(faceDirVector, normal2, "y", "x", radius, height)));
-            break;
-          case 5:
-            (faceDirVector.set(0, 0, -1),
-              (uvs[j + 0] = getUv(faceDirVector, normal2, "x", "y", radius, width)),
-              (uvs[j + 1] = 1 - getUv(faceDirVector, normal2, "y", "x", radius, height)));
-            break;
-        }
-    }
-    static fromJSON(data) {
-      return new _RoundedBoxGeometry(
-        data.width,
-        data.height,
-        data.depth,
-        data.segments,
-        data.radius,
-      );
-    }
-  };
-  function fabricatedPanel(corners, thickness3, bevel) {
-    let centre = corners.reduce((v, p) => v.add(p), new Vector3()).multiplyScalar(0.25),
-      normal2 = corners[1]
-        .clone()
-        .sub(corners[0])
-        .cross(corners[3].clone().sub(corners[0]))
-        .normalize(),
-      shortest = Math.min(...corners.map((p, i) => p.distanceTo(corners[(i + 1) % 4]))),
-      inset = Math.min(0.12, (2 * bevel) / shortest),
-      rings = [
-        corners,
-        corners.map((p) => p.clone().addScaledVector(normal2, thickness3 * 0.55)),
-        corners.map((p) => p.clone().lerp(centre, inset).addScaledVector(normal2, thickness3)),
-      ],
-      positions = [],
-      tri2 = (a, b, c) => positions.push(...a.toArray(), ...b.toArray(), ...c.toArray());
-    (tri2(rings[0][0], rings[0][2], rings[0][1]),
-      tri2(rings[0][0], rings[0][3], rings[0][2]),
-      tri2(rings[2][0], rings[2][1], rings[2][2]),
-      tri2(rings[2][0], rings[2][2], rings[2][3]));
-    for (let r = 0; r < 2; r++)
-      for (let i = 0; i < 4; i++) {
-        let j = (i + 1) % 4,
-          a = rings[r],
-          b = rings[r + 1];
-        (tri2(a[i], a[j], b[j]), tri2(a[i], b[j], b[i]));
-      }
-    let geometry = new BufferGeometry();
-    return (
-      geometry.setAttribute("position", new Float32BufferAttribute(positions, 3)),
-      geometry.computeVertexNormals(),
-      (geometry.userData.fabricatedPanel = !0),
-      geometry
-    );
-  }
-  function formedBox(width, height, depth3, radius = 0.015) {
-    return new RoundedBoxGeometry(
-      width,
-      height,
-      depth3,
-      1,
-      Math.min(radius, width * 0.2, height * 0.2, depth3 * 0.2),
-    );
   }
   var B2 = {
       turnRate: 1.15,
@@ -65946,6 +65298,7 @@ body.ti-voyage #ti-transfer-trigger {
         (this.surveyMast = built.surveyMast),
         (this.mastDeployment = 1),
         (this.wheels = built.wheels),
+        (this.poseWheel = built.poseWheel),
         (this.lid = built.lid),
         (this.wings = built.wings),
         (this.lampMounts = built.lampMounts),
@@ -66219,7 +65572,7 @@ body.ti-voyage #ti-transfer-trigger {
         let w = this.wheels[i];
         ((w.rotation.x -= wheelDistance(this.speed * dt, yawDelta, w.position.x) / D.wheelR),
           (w.position.y = w.userData.restY + this.sus[i]),
-          solveSuspension(w.userData.suspension, w.position.y));
+          this.poseWheel(i, w.position.y));
       }
       if ((this.group.updateMatrixWorld(!0), this.acquisitionGlow)) {
         let age = (performance.now() - this.acquisitionGlowStart) / 1e3,
@@ -66410,224 +65763,27 @@ body.ti-voyage #ti-transfer-trigger {
         this.mobileMode && !this.disabled && (this.lamps = !0));
     }
   };
-  function Merged() {
-    let parts = [];
-    return {
-      add(geo, matrix) {
-        return (parts.push(geo.clone().applyMatrix4(matrix)), this);
-      },
-      build() {
-        let vc = 0,
-          ic = 0;
-        for (let g of parts)
-          ((vc += g.attributes.position.count),
-            (ic += g.index ? g.index.count : g.attributes.position.count));
-        let pos = new Float32Array(vc * 3),
-          nrm = new Float32Array(vc * 3),
-          idx = new Uint32Array(ic),
-          vo = 0,
-          io = 0;
-        for (let g of parts) {
-          (pos.set(g.attributes.position.array, vo * 3),
-            nrm.set(g.attributes.normal.array, vo * 3));
-          let n = g.attributes.position.count;
-          if (g.index) {
-            let gi = g.index.array;
-            for (let i = 0; i < gi.length; i++) idx[io + i] = gi[i] + vo;
-            io += gi.length;
-          } else {
-            for (let i = 0; i < n; i++) idx[io + i] = vo + i;
-            io += n;
-          }
-          ((vo += n), g.dispose());
-        }
-        let out = new BufferGeometry();
-        return (
-          out.setAttribute("position", new BufferAttribute(pos, 3)),
-          out.setAttribute("normal", new BufferAttribute(nrm, 3)),
-          out.setIndex(new BufferAttribute(idx, 1)),
-          out.computeBoundingSphere(),
-          out
-        );
-      },
-    };
-  }
-  var xf = (p, r = [0, 0, 0], s = [1, 1, 1]) =>
-    new Matrix4().compose(
-      new Vector3(...p),
-      new Quaternion().setFromEuler(new Euler(...r)),
-      new Vector3(...s),
-    );
-  function mirrorTyre(tyre) {
-    const mirrored = tyre.clone().scale(-1, 1, 1);
-    // Reflection reverses winding. Keep the outer face and its normal together.
-    const triangles = mirrored.index.array;
-    for (let i = 0; i < triangles.length; i += 3) {
-      const b = triangles[i + 1];
-      triangles[i + 1] = triangles[i + 2];
-      triangles[i + 2] = b;
-    }
-    return mirrored;
-  }
-  function buildWheel() {
-    let R = D.wheelR,
-      W = D.wheelW,
-      tier = cfg().tier,
-      divisions = tier === "high" ? 44 : tier === "mid" ? 32 : 24,
-      cleats = tier === "low" ? 18 : 24,
-      tyre = Merged(),
-      rim = Merged(),
-      axle = [0, 0, Math.PI / 2],
-      profile = [
-        [0.64, -0.48],
-        [0.73, -0.54],
-        [0.83, -0.57],
-        [0.89, -0.5],
-        [0.91, -0.41],
-        [0.91, 0.41],
-        [0.89, 0.5],
-        [0.83, 0.57],
-        [0.73, 0.54],
-        [0.64, 0.48],
-        [0.64, -0.48],
-      ];
-    tyre.add(
-      new LatheGeometry(
-        profile.map(([r, x]) => new Vector2(r * R, x * W)),
-        divisions,
-      ),
-      xf([0, 0, 0], axle),
-    );
-    let vertices = [],
-      stations = [-0.56, -0.41, 0, 0.41, 0.56].map((x) => {
-        let shoulder = Math.abs(x) > 0.5,
-          angle = x * 0.51,
-          root = shoulder ? 0.83 : 0.9,
-          tip = shoulder ? 0.945 : 1;
-        return [
-          [-0.049, root],
-          [-0.023, tip],
-          [0.025, tip],
-          [0.055, root],
-        ].map(([offset, radius]) => {
-          let a = angle + offset;
-          return [x * W, radius * R * Math.cos(a), radius * R * Math.sin(a)];
-        });
-      });
-    for (let i = 0; i < stations.length - 1; i++)
-      for (let j = 0; j < 4; j++) {
-        let k = (j + 1) % 4,
-          near = stations[i],
-          far = stations[i + 1];
-        vertices.push(...near[j], ...near[k], ...far[k], ...near[j], ...far[k], ...far[j]);
-      }
-    let first = stations[0],
-      last = stations.at(-1);
-    (vertices.push(...first[0], ...first[3], ...first[2], ...first[0], ...first[2], ...first[1]),
-      vertices.push(...last[0], ...last[1], ...last[2], ...last[0], ...last[2], ...last[3]));
-    let grouser = new BufferGeometry();
-    (grouser.setAttribute("position", new Float32BufferAttribute(vertices, 3)),
-      grouser.computeVertexNormals());
-    let chevrons = Merged();
-    for (let i = 0; i < cleats; i++)
-      chevrons.add(grouser, xf([0, 0, 0], [(i * Math.PI * 2) / cleats, 0, 0]));
-    let rimLip = new TorusGeometry(R * 0.68, R * 0.044, 6, divisions),
-      ring = new TorusGeometry(R * 0.4, R * 0.039, 6, divisions),
-      spoke = new BoxGeometry(W * 0.115, R * 0.36, R * 0.133),
-      bolt = new CylinderGeometry(R * 0.034, R * 0.04, W * 0.065, 6);
-    for (let side of [-1, 1]) {
-      (rim.add(rimLip, xf([side * W * 0.5, 0, 0], [0, Math.PI / 2, 0])),
-        rim.add(ring, xf([side * W * 0.48, 0, 0], [0, Math.PI / 2, 0])));
-      for (let i = 0; i < 8; i++) {
-        let a = (i * Math.PI) / 4;
-        (rim.add(
-          spoke,
-          xf(
-            [side * W * 0.46, Math.cos(a) * R * 0.54, Math.sin(a) * R * 0.54],
-            [a, 0, side * 0.08],
-          ),
-        ),
-          rim.add(
-            bolt,
-            xf([side * W * 0.55, Math.cos(a) * R * 0.32, Math.sin(a) * R * 0.32], axle),
-          ));
-      }
-    }
-    return (
-      rim.add(new CylinderGeometry(R * 0.395, R * 0.395, W * 1.04, divisions), xf([0, 0, 0], axle)),
-      rim.add(new CylinderGeometry(R * 0.215, R * 0.215, W * 1.14, 16), xf([0, 0, 0], axle)),
-      { tyre: tyre.build(), cleats: chevrons.build(), rim: rim.build() }
-    );
-  }
-  function wedgeGeometry(width, height, length3, frontScale = 0.72) {
-    let wb = width * 0.5,
-      wf = wb * frontScale,
-      y0 = -height * 0.5,
-      y1 = height * 0.5,
-      yf = height * 0.12,
-      zf = -length3 * 0.5,
-      zb = length3 * 0.5,
-      p = new Float32Array([
-        -wf,
-        y0,
-        zf,
-        wf,
-        y0,
-        zf,
-        -wf,
-        yf,
-        zf,
-        wf,
-        yf,
-        zf,
-        -wb,
-        y0,
-        zb,
-        wb,
-        y0,
-        zb,
-        -wb,
-        y1,
-        zb,
-        wb,
-        y1,
-        zb,
-      ]),
-      i = new Uint16Array([
-        0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3, 2, 3, 7, 2, 7, 6, 0,
-        4, 5, 0, 5, 1,
-      ]),
-      g = new BufferGeometry();
-    return (
-      g.setAttribute("position", new BufferAttribute(p, 3)),
-      g.setIndex(new BufferAttribute(i, 1)),
-      g.computeVertexNormals(),
-      g
-    );
-  }
-  function cylinderBetween(a, b, radius, material, radial = 9) {
-    let av = new Vector3(...a),
-      bv = new Vector3(...b),
-      dir = bv.clone().sub(av),
-      len = dir.length(),
-      mesh = new Mesh(new CylinderGeometry(radius, radius, len, radial), material);
-    return (
-      mesh.position.copy(av).add(bv).multiplyScalar(0.5),
-      mesh.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), dir.normalize()),
-      mesh
-    );
-  }
   function wheelSedimentColor() {
     let fines = mix2(vec32(0.073, 0.079, 0.09), vec32(0.19, 0.14, 0.09), uWorldMix);
     return mix2(fines, vec32(0.155, 0.148, 0.135), uWorldGranite);
   }
+  // What the shared unit script (assets/runtime/units-*.js) builds with.
+  const UNIT_CLASSES = {
+    Group,
+    Mesh,
+    InstancedMesh,
+    BufferGeometry,
+    BufferAttribute,
+    Vector3,
+    Quaternion,
+    Matrix4,
+    MeshStandardMaterial,
+    DataTexture,
+  };
   function buildRover(wheelSoil) {
     let W0 = D.bodyHalfWidth * 2,
       C = cfg(),
-      group = new Group(),
-      chassis = new Group();
-    group.add(chassis);
-    let L = normalize3(vec32(...C.sun)),
+      L = normalize3(vec32(...C.sun)),
       paint2 = (
         rgb,
         emissive3 = 0,
@@ -66660,7 +65816,7 @@ body.ti-voyage #ti-transfer-trigger {
               surface = vec32(...rgb)
                 .mul(finish ? finish.color : grainHash.mul(grain2 * 2).add(1 - grain2))
                 .mul(weave ? weave.shade : float2(1))
-                .mul(eds ? edsTrace() : float2(1)),
+                .mul(eds ? edsTrace(eds.along) : float2(1)),
               dustMask =
                 profile === "aluminum"
                   ? float2(1)
@@ -66682,7 +65838,7 @@ body.ti-voyage #ti-transfer-trigger {
                   : frontWheel
                     ? dustMask.mul(0.24)
                     : eds
-                      ? edsDust(n, eds)
+                      ? edsDust(n, eds.half, !0, eds.along)
                       : dustMask,
               soil = frontWheel && wheelSoil ? wheelSoil : vec32(...C.color.dust),
               coated = mix2(surface, soil, coverage),
@@ -66744,12 +65900,12 @@ body.ti-voyage #ti-transfer-trigger {
               : TSL.max(wa, wb).greaterThan(0.5).or(unresolved.greaterThan(0.5)),
         };
       })(),
-      // H1: neutral matte white coat, bead-blasted titanium, black hard coat in
-      // place of rubber, aerogel blankets in place of exposed foil.
-      hull = paint2([0.603, 0.603, 0.603], 0, 0.11, 30, 0.008, 0.035, "white"),
-      dark = paint2([0.022, 0.023, 0.027], 0, 0.035, 18, 0.012, 0.075, "thermal"),
+      // White: the warm box. Titanium: what carries load or touches the ground.
+      // Black and charcoal: sensor slots, joints and motors.
+      hull = paint2([0.66, 0.66, 0.66], 0, 0.11, 30, 0.008, 0.03, "white"),
+      dark = paint2([0.056, 0.056, 0.058], 0, 0.035, 18, 0.012, 0.05, "cmc"),
+      black = paint2([0.024, 0.025, 0.028], 0, 0.035, 18, 0.012, 0.05, "thermal"),
       metal = paint2([0.42, 0.4, 0.38], 0, 0.4, 68, 0.012, 0.022, "titanium"),
-      armour = paint2([0.738, 0.738, 0.738], 0, 0.12, 36, 0.008, 0.025, "white"),
       wheelTread = paint2(
         [0.52, 0.51, 0.49],
         0,
@@ -66784,8 +65940,6 @@ body.ti-voyage #ti-transfer-trigger {
         "following-tread",
       ),
       frontCleat = paint2([0.42, 0.4, 0.38], 0, 0.3, 60, 0.02, 0.075, "titanium", "tread"),
-      foil = paint2([0.71, 0.725, 0.74], 0, 0.06, 20, 0.01, 0.012, "aerogel"),
-      mark = paint2(C.color.crimson, 0.85, 0.12, 34, 0.025, 0.015),
       beaconPulse = uniform2(0),
       beaconGlow = new MeshBasicNodeMaterial();
     beaconGlow.colorNode = vec42(vec32(...C.color.beacon).mul(beaconPulse.mul(4.4).add(0.018)), 1);
@@ -66818,7 +65972,7 @@ body.ti-voyage #ti-transfer-trigger {
     for (let m of [wheelTread, frontTread, wheelCleat, frontCleat])
       m.positionNode = tyreSagNode(D.wheelR);
     let edsLouvre = paint2(
-        [0.738, 0.738, 0.738],
+        [0.7, 0.7, 0.7],
         0,
         0.12,
         36,
@@ -66827,7 +65981,8 @@ body.ti-voyage #ti-transfer-trigger {
         "white",
         null,
         null,
-        W0 * 0.17,
+        // The louvres stand on the flanks, so the wave runs along the vehicle from their middle.
+        { half: 0.2, along: positionLocal2.z.sub(0.72) },
       ),
       edsGlass = new MeshBasicNodeMaterial();
     ((edsGlass.userData.flightSurface = cell.userData.flightSurface),
@@ -66840,586 +65995,6 @@ body.ti-voyage #ti-transfer-trigger {
         ),
         1,
       )));
-    let transferTag = (object, part, colour, rig = !1) => (
-      (object.userData.transferPart = part),
-      colour != null && (object.userData.transferColor = colour),
-      rig && (object.userData.transferRig = !0),
-      object
-    );
-    chassis.userData.transferChassis = !0;
-    let deck = 0,
-      W = D.bodyHalfWidth * 2,
-      LEN = D.wheelBase * 2,
-      tub = Merged();
-    (tub.add(formedBox(W * 0.99, 0.31, LEN * 0.66, 0.025), xf([0, deck + 0.045, LEN * 0.09])),
-      tub.add(wedgeGeometry(W * 0.99, 0.3, LEN * 0.43, 0.97), xf([0, deck + 0.03, -LEN * 0.35])),
-      tub.add(new BoxGeometry(W * 0.66, 0.1, LEN * 0.94), xf([0, deck - 0.17, 0])));
-    for (let side of [-1, 1])
-      (tub.add(
-        new BoxGeometry(0.11, 0.24, LEN * 0.48),
-        xf([side * W * 0.455, deck + 0.015, LEN * 0.09]),
-      ),
-        tub.add(
-          new BoxGeometry(0.055, 0.09, LEN * 1.1),
-          xf([side * D.bodyHalfWidth * 0.8, deck - 0.19, 0]),
-        ));
-    (tub.add(new BoxGeometry(W * 0.78, 0.1, 0.1), xf([0, deck - 0.1, -LEN * 0.57])),
-      tub.add(new BoxGeometry(W * 0.7, 0.1, 0.08), xf([0, deck - 0.1, LEN * 0.51])));
-    let tubMesh = new Mesh(tub.build(), hull);
-    ((tubMesh.userData.designRole = "armoured-hull"), chassis.add(tubMesh));
-    let liftEyes = Merged();
-    for (let side of [-1, 1])
-      for (let z of [-LEN * 0.37, LEN * 0.34])
-        (liftEyes.add(
-          new TorusGeometry(0.046, 0.012, 6, C.tier === "low" ? 10 : 16),
-          xf([side * W * 0.39, 0.2, z], [0, Math.PI / 2, 0]),
-        ),
-          liftEyes.add(new BoxGeometry(0.034, 0.045, 0.11), xf([side * W * 0.39, 0.17, z])));
-    let liftingHardware = new Mesh(liftEyes.build(), metal);
-    ((liftingHardware.name = "chassis-lifting-eyes"),
-      chassis.add(transferTag(liftingHardware, "body", 8950937)));
-    let access = Merged();
-    for (let side of [-1, 1]) {
-      for (let i = 0; i < 4; i++)
-        access.add(
-          new BoxGeometry(0.014, 0.024, 0.16),
-          xf([side * W * 0.515, deck + 0.055 + i * 0.045, LEN * 0.15], [0, 0, 0]),
-        );
-      access.add(
-        new BoxGeometry(0.015, 0.18, 0.26),
-        xf([side * W * 0.515, deck + 0.02, LEN * 0.35]),
-      );
-    }
-    chassis.add(transferTag(new Mesh(access.build(), metal), "body", 10133928));
-    let servicePanels = transferTag(new Group(), "body", 6910073, !0);
-    servicePanels.userData.designRole = "service-panels";
-    let panelPlate = Merged(),
-      panelFastener = Merged(),
-      panelRecess = Merged();
-    for (let side of [-1, 1])
-      for (let z of [-LEN * 0.13, LEN * 0.31]) {
-        (panelPlate.add(
-          formedBox(0.018, 0.215, 0.34, 0.004),
-          xf([side * W * 0.514, deck + 0.025, z]),
-        ),
-          panelRecess.add(
-            new BoxGeometry(0.022, 0.145, 0.255),
-            xf([side * W * 0.526, deck + 0.025, z]),
-          ));
-        for (let y of [deck - 0.055, deck + 0.105])
-          for (let dz of [-0.125, 0.125])
-            panelFastener.add(
-              new CylinderGeometry(0.014, 0.014, 0.027, 10),
-              xf([side * W * 0.541, y, z + dz], [0, 0, Math.PI / 2]),
-            );
-      }
-    for (let x of [-W * 0.22, W * 0.22])
-      (panelPlate.add(
-        formedBox(W * 0.3, 0.025, LEN * 0.24, 0.005),
-        xf([x, deck + 0.215, LEN * 0.03]),
-      ),
-        panelFastener.add(
-          new BoxGeometry(0.09, 0.028, 0.035),
-          xf([x, deck + 0.242, -LEN * 0.035]),
-        ));
-    const coverGeometry = panelPlate.build(),
-      coverFinish = armour.clone();
-    if (coatRoverCovers(coverGeometry))
-      coverFinish.colorNode = vec42(
-        armour.colorNode.rgb.mul(attribute2("color", "vec3")),
-        armour.colorNode.a,
-      );
-    (servicePanels.add(new Mesh(coverGeometry, coverFinish)),
-      servicePanels.add(new Mesh(panelRecess.build(), dark)),
-      servicePanels.add(new Mesh(panelFastener.build(), metal)),
-      chassis.add(servicePanels));
-    let chassisPaint = markRover(chassis, [tubMesh, ...servicePanels.children], C.tier, W, LEN);
-    chassisPaint && transferTag(chassisPaint, "body", 3160124);
-    let blankets = Merged(),
-      blanketTabs = Merged();
-    for (let side of [-1, 1])
-      for (let z of [-LEN * 0.13, LEN * 0.31]) {
-        blankets.add(new BoxGeometry(0.024, 0.142, 0.25), xf([side * W * 0.529, deck + 0.025, z]));
-        for (let y of [-0.036, 0.086])
-          blanketTabs.add(
-            new BoxGeometry(0.029, 0.012, 0.036),
-            xf([side * W * 0.545, deck + y, z - 0.1]),
-          );
-      }
-    let insulation = transferTag(new Group(), "body", 11372867, !0);
-    ((insulation.userData.designRole = "grounded-thermal-blankets"),
-      insulation.add(new Mesh(blankets.build(), foil), new Mesh(blanketTabs.build(), metal)),
-      chassis.add(insulation));
-    let mechanicalMetal = Merged(),
-      mechanicalDark = Merged();
-    for (let side of [-1, 1]) {
-      mechanicalMetal.add(
-        new CylinderGeometry(0.026, 0.026, LEN * 0.88, 12),
-        xf([side * W * 0.455, deck + 0.205, LEN * 0.01], [Math.PI / 2, 0, 0]),
-      );
-      for (let dz of D.axles)
-        (mechanicalMetal.add(
-          new CylinderGeometry(0.062, 0.062, 0.038, 18),
-          xf([side * W * 0.505, deck - 0.155, -dz], [0, 0, Math.PI / 2]),
-        ),
-          mechanicalDark.add(
-            new TorusGeometry(0.045, 0.008, 6, 18),
-            xf([side * W * 0.528, deck - 0.155, -dz], [0, Math.PI / 2, 0]),
-          ));
-    }
-    // H2: sky-facing white louvre radiator in place of the deck vents.
-    let louvres = Merged();
-    louvres.add(new BoxGeometry(W * 0.34, 0.008, LEN * 0.2), xf([0, deck + 0.205, -LEN * 0.205]));
-    for (let i = 0; i < 7; i++)
-      louvres.add(
-        new BoxGeometry(W * 0.32, 0.004, 0.05),
-        xf([0, deck + 0.221, -LEN * (0.12 + i * 0.029)], [-0.45, 0, 0]),
-      );
-    let mechanicalGroup = transferTag(new Group(), "body", 10133928, !0);
-    ((mechanicalGroup.userData.designRole = "suspension-pivots"),
-      mechanicalGroup.add(new Mesh(mechanicalMetal.build(), metal)),
-      mechanicalGroup.add(new Mesh(mechanicalDark.build(), dark)),
-      mechanicalGroup.add(new Mesh(louvres.build(), edsLouvre)),
-      chassis.add(mechanicalGroup));
-    let frontDetail = transferTag(new Group(), "body", 10133928, !0);
-    frontDetail.userData.designRole = "front-service-array";
-    let fascia = Merged();
-    fascia.add(formedBox(W * 0.98, 0.33, 0.16, 0.035), xf([0, deck + 0.005, -LEN * 0.566]));
-    for (let side of [-1, 1])
-      (fascia.add(
-        new BoxGeometry(W * 0.19, 0.235, 0.145),
-        xf([side * W * 0.365, deck + 0.035, -LEN * 0.558], [0, side * 0.1, 0]),
-      ),
-        fascia.add(
-          new BoxGeometry(W * 0.17, 0.045, 0.105),
-          xf([side * W * 0.365, deck + 0.175, -LEN * 0.56], [0, side * 0.1, 0]),
-        ));
-    frontDetail.add(new Mesh(fascia.build(), armour));
-    let recess = Merged();
-    for (let side of [-1, 1])
-      recess.add(
-        new BoxGeometry(W * 0.145, 0.09, 0.03),
-        xf([side * W * 0.365, deck + 0.06, -LEN * 0.601]),
-      );
-    frontDetail.add(new Mesh(recess.build(), dark));
-    // H2: no air intake. Heat leaves by radiation to the sky (deck louvres), so the
-    // nose is a closed white cover carrying a sapphire sensor band and stereo ports.
-    let noseCover = Merged(),
-      sensorPorts = Merged();
-    noseCover.add(formedBox(W * 0.52, 0.213, 0.03, 0.012), xf([0, deck - 0.006, -LEN * 0.606]));
-    sensorPorts.add(
-      new BoxGeometry(W * 0.34, 0.034, 0.008),
-      xf([0, deck + 0.03, -LEN * 0.606 - 0.019]),
-    );
-    for (let x of [-W * 0.2, W * 0.2])
-      sensorPorts.add(
-        new CylinderGeometry(0.018, 0.018, 0.01, 16),
-        xf([x, deck - 0.045, -LEN * 0.606 - 0.018], [Math.PI / 2, 0, 0]),
-      );
-    frontDetail.add(new Mesh(noseCover.build(), armour), new Mesh(sensorPorts.build(), edsGlass));
-    let noseHardware = Merged();
-    (noseHardware.add(new BoxGeometry(W * 0.58, 0.045, 0.075), xf([0, deck + 0.185, -LEN * 0.56])),
-      noseHardware.add(
-        formedBox(W * 0.96, 0.085, 0.085, 0.012),
-        xf([0, deck - 0.165, -LEN * 0.605]),
-      ),
-      noseHardware.add(
-        new BoxGeometry(W * 0.47, 0.07, 0.045),
-        xf([0, deck - 0.235, -LEN * 0.595], [0.1, 0, 0]),
-      ));
-    for (let side of [-1, 1])
-      (noseHardware.add(
-        new BoxGeometry(0.035, 0.205, 0.055),
-        xf([side * W * 0.435, deck - 0.045, -LEN * 0.619]),
-      ),
-        noseHardware.add(
-          new BoxGeometry(W * 0.16, 0.028, 0.05),
-          xf([side * W * 0.365, deck + 0.13, -LEN * 0.615]),
-        ));
-    for (let x of [-W * 0.25, W * 0.25])
-      noseHardware.add(new TorusGeometry(0.058, 0.012, 6, 18), xf([x, deck - 0.205, -LEN * 0.63]));
-    (frontDetail.add(new Mesh(noseHardware.build(), metal)), chassis.add(frontDetail));
-    let wheelGeo = buildWheel(),
-      leftTyre = mirrorTyre(wheelGeo.tyre),
-      leftCleats = mirrorTyre(wheelGeo.cleats),
-      grid = C.clipmap.grid,
-      segments = grid >= 600 ? 14 : grid >= 450 ? 10 : 6,
-      wheels = [];
-    for (let dz of D.axles)
-      for (let dx of [-D.track, D.track]) {
-        let lz = -dz,
-          w = transferTag(new Group(), "wheel", null, !0),
-          tyre = transferTag(
-            new Mesh(
-              dx < 0 ? leftTyre : wheelGeo.tyre,
-              dz === D.axles[0] ? frontTread : wheelTread,
-            ),
-            "wheel",
-            2368809,
-          ),
-          rim = transferTag(
-            new Mesh(wheelGeo.rim, dz === D.axles[0] ? frontRim : wheelMetal),
-            "wheel",
-            9410206,
-          );
-        w.add(
-          tyre,
-          rim,
-          transferTag(
-            new Mesh(
-              dx < 0 ? leftCleats : wheelGeo.cleats,
-              dz === D.axles[0] ? frontCleat : wheelCleat,
-            ),
-            "wheel",
-            9410206,
-          ),
-        );
-        let restY = deck - D.clearance;
-        (w.position.set(dx, restY, lz), chassis.add(w));
-        let side = Math.sign(dx),
-          anchor = new Vector3(dx * 0.48, -0.055, lz),
-          hub = new Vector3(dx, restY, lz),
-          upper = makeLink(0.035, 0.34, armour, segments),
-          lower = makeLink(0.027, 0.34, metal, segments),
-          barrel = makeLink(0.035, 0.34, dark, segments),
-          rod = makeLink(0.017, 0.34, metal, segments),
-          joint = new Mesh(new CylinderGeometry(0.061, 0.061, 0.075, segments), dark);
-        joint.rotation.x = Math.PI / 2;
-        let jointCaps = Merged();
-        for (let capSide of [-1, 1])
-          jointCaps.add(
-            new CylinderGeometry(0.048, 0.048, 0.009, segments),
-            xf([0, capSide * 0.041, 0]),
-          );
-        let caps = new Mesh(jointCaps.build(), metal);
-        ((caps.name = "suspension-axis-covers"), joint.add(caps));
-        let axle = new Mesh(new CylinderGeometry(0.065, 0.065, 0.13, segments), metal);
-        axle.rotation.z = Math.PI / 2;
-        for (let mesh of [upper, lower, barrel, rod, joint, axle])
-          (transferTag(mesh, "wheel", 10133928, !0), chassis.add(mesh));
-        let suspension = {
-          anchor,
-          hub,
-          elbow: new Vector3(),
-          linkLength: 0.34,
-          side,
-          upper,
-          lower,
-          barrel,
-          rod,
-          joint,
-          axle,
-          damperAnchor: new Vector3(dx * 0.35, -0.03, lz + 0.085),
-          direction: new Vector3(),
-          barrelEnd: new Vector3(),
-          rodStart: new Vector3(),
-        };
-        ((upper.userData.designRole = "fixed-suspension-link"),
-          (barrel.userData.designRole = "telescopic-damper"),
-          Object.assign(w.userData, { restY, suspension }),
-          solveSuspension(suspension, restY),
-          wheels.push(w));
-      }
-    let panelWidth = D.lidWidth,
-      panelLength = D.lidLen * 0.82,
-      panelFront = -LEN * 0.145,
-      panelY = deck + 0.46,
-      panelRig = transferTag(new Group(), "panel", 10133928, !0);
-    panelRig.userData.designRole = "solar-gimbal";
-    let panelSill = new Mesh(formedBox(0.74, 0.055, 0.14, 0.008), hull);
-    (panelSill.position.set(0, deck + 0.2, panelFront + 0.17),
-      (panelSill.userData.designRole = "array-load-spreader"),
-      panelRig.add(panelSill));
-    for (let x of [-0.34, 0.34]) {
-      panelRig.add(
-        cylinderBetween([x, deck + 0.2, panelFront + 0.17], [x, panelY, panelFront], 0.027, metal),
-      );
-      let joint = new Mesh(new CylinderGeometry(0.075, 0.075, 0.055, 18), dark);
-      (joint.position.set(x, panelY, panelFront),
-        (joint.rotation.z = Math.PI / 2),
-        panelRig.add(joint));
-      let bearingCap = new Mesh(new CylinderGeometry(0.06, 0.06, 0.018, 12), metal);
-      (bearingCap.position.set(x + Math.sign(x) * 0.037, panelY, panelFront),
-        (bearingCap.rotation.z = Math.PI / 2),
-        panelRig.add(bearingCap));
-    }
-    let rootShaft = new Mesh(new CylinderGeometry(0.034, 0.034, 0.77, 12), metal);
-    (rootShaft.position.set(0, panelY, panelFront),
-      (rootShaft.rotation.z = Math.PI / 2),
-      panelRig.add(rootShaft),
-      chassis.add(panelRig));
-    let lid = new Group();
-    (transferTag(lid, "panel", null, !0),
-      (lid.userData.designRole = "solar-array"),
-      lid.position.set(0, panelY, panelFront),
-      chassis.add(lid));
-    let frame = Merged();
-    frame.add(new BoxGeometry(panelWidth, 0.035, panelLength), xf([0, 0, panelLength / 2]));
-    for (let x of [-panelWidth * 0.485, panelWidth * 0.485])
-      frame.add(new BoxGeometry(0.032, 0.055, panelLength), xf([x, 0.012, panelLength / 2]));
-    for (let z of [0.015, panelLength * 0.5, panelLength - 0.015])
-      frame.add(new BoxGeometry(panelWidth, 0.055, 0.032), xf([0, 0.012, z]));
-    let backplane = transferTag(new Mesh(frame.build(), hull), "panel", 6910073);
-    ((backplane.userData.designRole = "solar-backplane"), lid.add(backplane));
-    let cellW = panelWidth * 0.9,
-      cellL = panelLength * 0.9,
-      array3 = new Mesh(new BoxGeometry(cellW, 0.012, cellL), cell);
-    (array3.position.set(0, 0.04, panelLength * 0.5),
-      (array3.userData.designRole = "solar-cell-matrix"),
-      lid.add(transferTag(array3, "panel", 2182003)));
-    let arrayGrid = Merged(),
-      arrayBus = Merged();
-    for (let row = 1; row < 12; row++)
-      arrayGrid.add(
-        new BoxGeometry(cellW, 0.008, 0.008),
-        xf([0, 0.05, panelLength * 0.05 + (cellL * row) / 12]),
-      );
-    for (let col = 1; col < 6; col++)
-      arrayGrid.add(
-        new BoxGeometry(0.009, 0.008, cellL),
-        xf([-cellW / 2 + (cellW * col) / 6, 0.05, panelLength * 0.5]),
-      );
-    for (let col = 0; col < 6; col++)
-      arrayBus.add(
-        new BoxGeometry(0.0035, 0.009, cellL * 0.97),
-        xf([-cellW / 2 + (cellW * (col + 0.5)) / 6, 0.054, panelLength * 0.5]),
-      );
-    for (let x of [-cellW / 2, cellW / 2])
-      for (let z of [panelLength * 0.05, panelLength * 0.95])
-        arrayBus.add(new BoxGeometry(0.045, 0.016, 0.045), xf([x, 0.052, z]));
-    (arrayBus.add(new BoxGeometry(cellW * 0.96, 0.011, 0.008), xf([0, 0.055, panelLength * 0.5])),
-      lid.add(transferTag(new Mesh(arrayGrid.build(), dark), "panel", 2368809)),
-      lid.add(transferTag(new Mesh(arrayBus.build(), metal), "panel", 12040629)));
-    let underside = transferTag(new Group(), "panel", 10133928),
-      torqueTube = new Mesh(new CylinderGeometry(0.034, 0.034, panelWidth * 1.04, 18), metal);
-    (torqueTube.position.set(0, -0.04, panelLength * 0.08),
-      (torqueTube.rotation.z = Math.PI / 2),
-      underside.add(torqueTube),
-      underside.add(
-        cylinderBetween(
-          [-panelWidth * 0.43, -0.035, panelLength * 0.1],
-          [panelWidth * 0.43, -0.035, panelLength * 0.9],
-          0.014,
-          metal,
-          8,
-        ),
-      ),
-      underside.add(
-        cylinderBetween(
-          [panelWidth * 0.43, -0.035, panelLength * 0.1],
-          [-panelWidth * 0.43, -0.035, panelLength * 0.9],
-          0.014,
-          metal,
-          8,
-        ),
-      ));
-    let junction = new Mesh(new BoxGeometry(0.22, 0.075, 0.16), armour);
-    (junction.position.set(0, -0.065, panelLength * 0.62),
-      underside.add(junction),
-      lid.add(underside));
-    let wings = [];
-    for (let side of [-1, 1]) {
-      let wing = transferTag(new Group(), "panel", null);
-      ((wing.userData.side = side),
-        wing.position.set(side * panelWidth * 0.49, 0.02, panelLength * 0.5));
-      let wingW = panelWidth * 0.17,
-        wingL = panelLength * 0.97,
-        wingX = side * wingW * 0.5,
-        wingBack = new Mesh(new BoxGeometry(wingW, 0.026, wingL), hull);
-      (wingBack.position.set(wingX, 0, 0), wing.add(transferTag(wingBack, "panel", 6910073)));
-      let wingCellW = wingW * 0.88,
-        wingCellL = wingL * 0.9,
-        wingCell = new Mesh(new BoxGeometry(wingCellW, 0.011, wingCellL), cell);
-      (wingCell.position.set(wingX, 0.022, 0), wing.add(transferTag(wingCell, "panel", 2182003)));
-      let wingGrid = Merged(),
-        wingRail = Merged();
-      for (let row = 1; row < 8; row++)
-        wingGrid.add(
-          new BoxGeometry(wingCellW, 0.008, 0.007),
-          xf([wingX, 0.031, -wingCellL / 2 + (wingCellL * row) / 8]),
-        );
-      for (let col = 1; col < 2; col++)
-        wingGrid.add(
-          new BoxGeometry(0.008, 0.008, wingCellL),
-          xf([wingX - wingCellW / 2 + (wingCellW * col) / 2, 0.031, 0]),
-        );
-      for (let x of [wingX - side * wingW * 0.48, wingX + side * wingW * 0.48])
-        wingRail.add(new BoxGeometry(0.024, 0.042, wingL), xf([x, 0.01, 0]));
-      for (let z of [-wingL * 0.49, wingL * 0.49])
-        wingRail.add(new BoxGeometry(wingW, 0.042, 0.024), xf([wingX, 0.01, z]));
-      let hinge2 = new Mesh(new CylinderGeometry(0.033, 0.033, 0.16, 16), metal);
-      (hinge2.position.set(0, -0.005, 0),
-        (hinge2.rotation.x = Math.PI / 2),
-        wing.add(transferTag(new Mesh(wingGrid.build(), dark), "panel", 2368809)),
-        wing.add(transferTag(new Mesh(wingRail.build(), metal), "panel", 12040629)),
-        wing.add(hinge2),
-        lid.add(wing),
-        wings.push(wing));
-    }
-    let avionics = new Mesh(formedBox(W * 0.58, 0.19, LEN * 0.25, 0.012), armour);
-    (avionics.position.set(0, deck + 0.25, LEN * 0.34),
-      (avionics.userData.designRole = "avionics-pod"),
-      chassis.add(transferTag(avionics, "body", 6910073)));
-    let radiator = Merged();
-    for (let i = 0; i < 8; i++)
-      radiator.add(
-        new BoxGeometry(0.055, 0.075, 0.018),
-        xf([-0.23 + i * 0.066, deck + 0.36, LEN * 0.43]),
-      );
-    chassis.add(transferTag(new Mesh(radiator.build(), dark), "body", 2368809));
-    let surveyDrums = transferTag(new Group(), "signal", 6910073, !0);
-    surveyDrums.userData.designRole = "survey-canisters";
-    for (let side of [-1, 1]) {
-      let drum = new Mesh(new CylinderGeometry(0.105, 0.125, 0.3, 18), armour);
-      ((drum.rotation.z = Math.PI / 2),
-        drum.position.set(side * W * 0.57, deck + 0.25, LEN * 0.28),
-        surveyDrums.add(drum));
-      let cap = new Mesh(new CylinderGeometry(0.075, 0.095, 0.055, 18), dark);
-      ((cap.rotation.z = Math.PI / 2),
-        cap.position.set(side * W * 0.71, deck + 0.25, LEN * 0.28),
-        surveyDrums.add(cap),
-        surveyDrums.add(
-          cylinderBetween(
-            [side * W * 0.46, deck + 0.18, LEN * 0.13],
-            [side * W * 0.56, deck + 0.32, LEN * 0.34],
-            0.016,
-            metal,
-            8,
-          ),
-        ));
-    }
-    chassis.add(surveyDrums);
-    let arm = transferTag(new Group(), "body", 10133928, !0);
-    ((arm.userData.designRole = "surface-imaging-arm"),
-      arm.position.set(-W * 0.44, deck - 0.01, -LEN * 0.18));
-    let armPts = [
-      [0, 0, 0],
-      [-0.16, 0.08, -0.28],
-      [-0.12, -0.14, -0.58],
-      [-0.03, -0.25, -0.82],
-    ];
-    for (let i = 0; i < armPts.length - 1; i++) {
-      arm.add(cylinderBetween(armPts[i], armPts[i + 1], i === 0 ? 0.038 : 0.03, metal, 16));
-      let joint = new Mesh(
-        new CylinderGeometry(0.06 - i * 0.006, 0.06 - i * 0.006, 0.055, 18),
-        dark,
-      );
-      (joint.position.set(...armPts[i]), (joint.rotation.z = Math.PI / 2), arm.add(joint));
-    }
-    let wrist = new Mesh(new CylinderGeometry(0.04, 0.047, 0.1, 16), dark);
-    (wrist.position.set(...armPts.at(-1)), (wrist.rotation.x = Math.PI / 2), arm.add(wrist));
-    let contactHood = new Mesh(new CylinderGeometry(0.06, 0.066, 0.045, 12, 1, !0), dark);
-    ((contactHood.rotation.x = Math.PI / 2),
-      contactHood.position.set(armPts.at(-1)[0], armPts.at(-1)[1], armPts.at(-1)[2] - 0.07),
-      arm.add(contactHood),
-      chassis.add(arm));
-    let mastMount = transferTag(new Group(), "signal", 6910073, !0);
-    mastMount.userData.designRole = "camera-mast-structure";
-    let baseZ = D.camZ + 0.09,
-      hinge = new Group(),
-      scienceHead = new Group();
-    ((hinge.name = "survey-mast-hinge"),
-      hinge.position.set(0, deck + 0.55, D.camZ - 0.125),
-      (scienceHead.name = "survey-instrument-gimbal"),
-      scienceHead.position.set(0, D.camY - 0.55, 0.125),
-      hinge.add(scienceHead),
-      chassis.add(hinge));
-    let optics = new Group();
-    (optics.position.set(0, -deck - D.camY, -D.camZ), scienceHead.add(optics));
-    let tower = Merged();
-    tower.add(formedBox(0.38, 0.065, 0.43, 0.012), xf([0, deck + 0.165, baseZ]));
-    let basePin = new Vector3(0, deck + 0.22, D.camZ + 0.14),
-      elbow = hinge.position,
-      mastLink = (start, end, width, depth3) => {
-        let span = end.clone().sub(start),
-          link = new Mesh(formedBox(width, span.length(), depth3, 0.012), hull);
-        return (
-          link.position.copy(start).addScaledVector(span, 0.5),
-          link.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), span.normalize()),
-          link
-        );
-      };
-    mastMount.add(mastLink(basePin, elbow, 0.135, 0.132));
-    for (let x of [-0.088, 0.088])
-      (tower.add(formedBox(0.04, 0.11, 0.15, 0.008), xf([x, basePin.y - 0.018, basePin.z])),
-        mastMount.add(
-          cylinderBetween(
-            [x, deck + 0.18, D.camZ - 0.1],
-            [x, elbow.y - 0.045, elbow.z],
-            0.017,
-            metal,
-            8,
-          ),
-        ));
-    mastMount.add(new Mesh(tower.build(), hull));
-    let upperLink = mastLink(new Vector3(), scienceHead.position, 0.142, 0.118);
-    ((upperLink.name = "stereo-mast-upper-link"),
-      hinge.add(transferTag(upperLink, "signal", 12104870, !0)));
-    let wristPin = new Mesh(new CylinderGeometry(0.064, 0.064, 0.22, 16), metal);
-    (wristPin.position.copy(scienceHead.position),
-      (wristPin.rotation.z = Math.PI / 2),
-      hinge.add(transferTag(wristPin, "signal", 10133928, !0)));
-    let headHousing = new Mesh(formedBox(0.55, 0.163, 0.2, 0.018), hull);
-    (headHousing.position.set(0, deck + D.camY, D.camZ),
-      optics.add(transferTag(headHousing, "signal", 6910073, !0)));
-    let mastJoint = Merged();
-    for (let x of [-0.086, 0.086])
-      mastJoint.add(
-        new CylinderGeometry(0.069, 0.069, 0.038, 16),
-        xf([x, hinge.position.y, hinge.position.z], [0, 0, Math.PI / 2]),
-      );
-    mastMount.add(new Mesh(mastJoint.build(), metal));
-    let cableDuct = new Mesh(new BoxGeometry(0.026, 0.39, 0.028), dark);
-    (cableDuct.position.copy(basePin).lerp(elbow, 0.5),
-      (cableDuct.position.x = 0.075),
-      (cableDuct.rotation.x = Math.atan2(elbow.z - basePin.z, elbow.y - basePin.y)),
-      mastMount.add(cableDuct));
-    let harness = new Mesh(
-      routedCableGeometry(
-        [
-          [0.075, elbow.y - 0.06, elbow.z + 0.048],
-          [0.11, elbow.y - 0.02, elbow.z + 0.09],
-          [0.115, elbow.y + 0.035, elbow.z + 0.045],
-          [0.098, elbow.y + 0.025, elbow.z],
-        ],
-        VEHICLE_DETAIL.cableRadius,
-        C.tier,
-      ),
-      dark,
-    );
-    ((harness.name = "mast-instrument-harness"), mastMount.add(harness));
-    let clamps = Merged();
-    for (let t of [0.22, 0.72]) {
-      let point = basePin.clone().lerp(elbow, t);
-      clamps.add(
-        formedBox(0.028, 0.018, 0.046, 0.004),
-        xf([0.078, point.y, point.z], [cableDuct.rotation.x, 0, 0]),
-      );
-    }
-    let retainers = new Mesh(clamps.build(), metal);
-    ((retainers.name = "mast-harness-retainers"), mastMount.add(retainers), chassis.add(mastMount));
-    let lidar = new Mesh(formedBox(0.17, 0.12, 0.15, 0.006), armour);
-    (lidar.position.set(0, deck + D.camY + 0.145, D.camZ + 0.015),
-      (lidar.userData.designRole = "lidar-cluster"),
-      optics.add(transferTag(lidar, "signal", 6910073, !0)));
-    let dishStem = new Mesh(new CylinderGeometry(0.022, 0.03, 0.13, 12), metal);
-    (dishStem.position.set(0.44, deck + 0.25, -0.49),
-      (dishStem.rotation.z = -0.18),
-      chassis.add(transferTag(dishStem, "signal", 10133928, !0)));
-    let dishFoot = new Mesh(new CylinderGeometry(0.055, 0.065, 0.06, 12), armour);
-    (dishFoot.position.set(0.43, deck + 0.18, -0.49),
-      chassis.add(transferTag(dishFoot, "signal", 6910073, !0)));
-    let dish = new Mesh(new SphereGeometry(0.11, 16, 6, 0, Math.PI * 2, 0, Math.PI * 0.45), metal);
-    (dish.position.set(0.44, deck + 0.315, -0.49),
-      (dish.rotation.x = -0.88),
-      chassis.add(transferTag(dish, "signal", 10133928, !0)));
-    let instrument = new Mesh(new CylinderGeometry(0.075, 0.09, 0.21, 18), dark);
-    (instrument.position.set(-0.3, deck + 0.29, 0.27),
-      (instrument.rotation.z = Math.PI / 2),
-      chassis.add(transferTag(instrument, "signal", 2368809, !0)));
-    let instrumentSaddle = new Mesh(new BoxGeometry(0.17, 0.04, 0.12), armour);
-    (instrumentSaddle.position.set(-0.3, deck + 0.205, 0.27),
-      chassis.add(transferTag(instrumentSaddle, "signal", 6910073, !0)));
     let glass = new MeshBasicNodeMaterial();
     ((glass.userData.flightSurface = {
       rgb: [0.002, 0.006, 0.009],
@@ -67440,146 +66015,86 @@ body.ti-voyage #ti-transfer-trigger {
           1,
         );
       })()));
-    let optic = (radius, depth3) => {
-        let group2 = new Group(),
-          segments2 = C.tier === "low" ? 12 : 24,
-          profile = [
-            [radius * 1.12, depth3 * 0.5],
-            [radius * 1.12, -depth3 * 0.5],
-            [radius * 0.92, -depth3 * 0.5],
-            [radius * 0.92, depth3 * 0.2],
-            [radius * 1.12, depth3 * 0.5],
-          ],
-          barrel = new LatheGeometry(
-            profile.map((p) => new Vector2(...p)),
-            segments2,
-          );
-        barrel.rotateX(Math.PI / 2);
-        let baffle = new Mesh(barrel, dark);
-        group2.add(baffle);
-        let lensSurface = new SphereGeometry(
-          radius * 0.925,
-          segments2,
-          C.tier === "low" ? 4 : 8,
-          0,
-          Math.PI * 2,
-          0,
-          Math.PI / 2,
-        );
-        (lensSurface.scale(1, 0.13, 1), lensSurface.rotateX(-Math.PI / 2));
-        let window2 = new Mesh(lensSurface, glass);
-        return (
-          (window2.position.z = -depth3 * 0.18),
-          group2.add(window2),
-          (group2.userData.designRole = "recessed-optical-window"),
-          group2
-        );
-      },
-      lensBezelGeo = new TorusGeometry(0.069, 0.011, 7, 24);
-    for (let sx of [-0.135, 0.135]) {
-      let l = optic(0.059, 0.062);
-      (l.position.set(sx, deck + D.camY, D.camZ - 0.11),
-        optics.add(transferTag(l, "signal", 8885157, !0)));
-      let bezel = new Mesh(lensBezelGeo, metal);
-      (bezel.position.set(sx, deck + D.camY, D.camZ - 0.145),
-        optics.add(transferTag(bezel, "signal", 10133928, !0)));
-    }
-    let scanWindow = (width, height, depth3) => {
-        let window2 = new Group(),
-          baffle = new Mesh(formedBox(width + 0.024, height + 0.024, depth3, 0.004), dark),
-          lens = new Mesh(new PlaneGeometry(width, height), glass);
-        return (
-          (lens.position.z = -depth3 * 0.5 - 0.001),
-          (lens.rotation.y = Math.PI),
-          window2.add(baffle, lens),
-          (window2.userData.designRole = "recessed-scan-window"),
-          window2
-        );
-      },
-      lidarLens = scanWindow(0.112, 0.038, 0.025);
-    (lidarLens.position.set(0, deck + D.camY + 0.145, D.camZ - 0.075),
-      optics.add(transferTag(lidarLens, "signal", 8885157, !0)));
-    let sensorBrow = new Mesh(new BoxGeometry(0.43, 0.025, 0.055), armour);
-    (sensorBrow.position.set(0, deck + D.camY + 0.095, D.camZ - 0.105),
-      optics.add(transferTag(sensorBrow, "signal", 6910073, !0)));
-    let crown = transferTag(new Group(), "signal", 6910073, !0);
-    crown.userData.designRole = "panoramic-optical-crown";
-    let crownShell = new Mesh(formedBox(0.54, 0.105, 0.16, 0.01), armour);
-    (crownShell.position.set(0, deck + D.camY + 0.024, D.camZ - 0.005), crown.add(crownShell));
-    let visor = new Mesh(formedBox(0.56, 0.024, 0.085, 0.006), dark);
-    (visor.position.set(0, deck + D.camY + 0.095, D.camZ - 0.105), crown.add(visor));
-    for (let x of [-0.232, 0, 0.232]) {
-      let lens = scanWindow(x ? 0.058 : 0.078, 0.028, 0.026);
-      (lens.position.set(x, deck + D.camY + 0.03, D.camZ - 0.125), crown.add(lens));
-    }
-    ((crown.userData.instrument = "reflectance-spectrometer"), optics.add(crown));
-    let reference3 = transferTag(new Group(), "signal", 6910073, !0);
-    ((reference3.name = "reflectance-calibration-target"),
-      reference3.position.fromArray(ROVER_REFERENCE_POINT));
-    let tray = new Mesh(formedBox(0.24, 0.025, 0.105, 0.006), metal);
-    ((tray.position.y = -0.019), reference3.add(tray));
-    for (let [index, surface] of [dark, hull, armour].entries()) {
-      let swatch = new Mesh(new BoxGeometry(0.062, 0.009, 0.072), surface);
-      (swatch.position.set((index - 1) * 0.072, -0.0045, 0), reference3.add(swatch));
-    }
-    chassis.add(reference3);
-    for (let x of [-0.38, 0.38]) {
-      let whip = new Mesh(new CylinderGeometry(0.008, 0.012, 0.24, 7), dark);
-      (whip.position.set(x, deck + 0.31, -LEN * 0.2),
-        (whip.rotation.z = x < 0 ? -0.1 : 0.1),
-        chassis.add(transferTag(whip, "signal", 2368809, !0)));
-    }
     let glow = new MeshBasicNodeMaterial();
     glow.colorNode = vec42(vec32(...C.headlight.colour).mul(uLampPower.mul(1.9).add(0.018)), 1);
-    let canGeo = formedBox(0.19, 0.115, 0.1, 0.012),
-      lensG = new PlaneGeometry(0.145, 0.035),
-      lampMounts = [];
-    for (let sgn of [-1, 1]) {
-      let mount = new Object3D();
-      (mount.position.set(sgn * C.headlight.offset, deck + 0.07, -LEN * 0.617),
-        chassis.add(mount),
-        lampMounts.push(mount));
-      let can = new Mesh(canGeo, hull);
-      (can.position.set(sgn * C.headlight.offset, deck + 0.07, -LEN * 0.585),
-        chassis.add(transferTag(can, "body", 6910073)));
-      for (let dy of [-0.025, 0.025]) {
-        let le = new Mesh(lensG, glow);
-        (le.position.set(sgn * C.headlight.offset, deck + 0.07 + dy, -LEN * 0.617),
-          (le.rotation.y = Math.PI),
-          chassis.add(transferTag(le, "body", 14210498)));
-      }
-    }
-    let beaconRig = transferTag(new Group(), "signal", 16757276, !0);
-    beaconRig.userData.designRole = "communications-beacon";
-    let beaconBase = new Mesh(new CylinderGeometry(0.06, 0.078, 0.065, 16), dark);
-    (beaconBase.position.set(W * 0.34, deck + 0.245, LEN * 0.31), beaconRig.add(beaconBase));
-    let beaconLens = new Mesh(new CylinderGeometry(0.048, 0.048, 0.115, 18), beaconGlow);
-    (beaconLens.position.set(W * 0.34, deck + 0.33, LEN * 0.31), beaconRig.add(beaconLens));
-    for (let y of [deck + 0.275, deck + 0.385]) {
-      let guard = new Mesh(new TorusGeometry(0.06, 0.01, 6, 20), metal);
-      ((guard.rotation.x = Math.PI / 2),
-        guard.position.set(W * 0.34, y, LEN * 0.31),
-        beaconRig.add(guard));
-    }
-    chassis.add(beaconRig);
-    let stripe = new Mesh(new BoxGeometry(0.08, 0.045, 0.34), mark);
-    (stripe.position.set(-W * 0.42, deck + 0.02, -0.26),
-      chassis.add(transferTag(stripe, "body", 12588330)));
-    let head = new Object3D();
+
+    // The shape comes from the shared unit script; this page supplies the surfaces.
+    let finishes = {
+        white: hull,
+        ti: metal,
+        dark,
+        black,
+        glass,
+        port: edsGlass,
+        louvre: edsLouvre,
+        cell,
+        lamp: glow,
+        beacon: beaconGlow,
+        tyre: wheelTread,
+        "tyre-front": frontTread,
+        cleat: wheelCleat,
+        "cleat-front": frontCleat,
+        rim: wheelMetal,
+        "rim-front": frontRim,
+      },
+      unit = createPlanetaryUnits(UNIT_CLASSES, {
+        tier: C.tier,
+        finish: (name) => finishes[name],
+        markingBatch,
+      }).rover(),
+      chassis = unit.body;
+    unit.wheels.forEach((w) => (w.userData.restY = w.position.y));
+
+    // The particle transfer moves four groups one after another and samples these colours.
+    let transferTag = (object, part, rig = !1) => {
+        object.userData.transferPart = part;
+        rig && (object.userData.transferRig = !0);
+      },
+      transferColours = new Map([
+        [metal, 10133928],
+        [dark, 2368809],
+        [black, 2368809],
+        [cell, 2182003],
+        [glow, 14210498],
+        [beaconGlow, 16757276],
+        [glass, 8885157],
+        [edsGlass, 8885157],
+        [wheelTread, 2368809],
+        [frontTread, 2368809],
+        [wheelCleat, 9410206],
+        [frontCleat, 9410206],
+        [wheelMetal, 9410206],
+        [frontRim, 9410206],
+      ]);
+    chassis.userData.transferChassis = !0;
+    transferTag(chassis, "body");
+    for (let object of [...unit.wheels, ...unit.suspension]) transferTag(object, "wheel", !0);
+    transferTag(unit.lid, "panel", !0);
+    transferTag(unit.mast.hinge, "signal", !0);
+    chassis.traverse((mesh) => {
+      mesh.isMesh && (mesh.userData.transferColor = transferColours.get(mesh.material) ?? 6910073);
+    });
+
+    let head = new Object3D(),
+      lampMounts = unit.lamps.map((at) => {
+        let mount = new Object3D();
+        return (mount.position.set(...at), chassis.add(mount), mount);
+      });
     return (
-      head.position.set(0, deck + D.camY, D.camZ - 0.13),
+      head.position.set(0, D.camY, D.camZ - 0.13),
       chassis.add(head),
-      (group.frustumCulled = !1),
+      (unit.group.frustumCulled = !1),
       {
-        group,
+        group: unit.group,
         chassis,
         head,
-        wheels,
-        lid,
-        wings,
+        wheels: unit.wheels,
+        poseWheel: unit.poseWheel,
+        lid: unit.lid,
+        wings: unit.leaves,
         beaconPulse,
         lampMounts,
-        surveyMast: { hinge, head: scienceHead, reference: reference3 },
+        surveyMast: unit.mast,
       }
     );
   }
@@ -67807,75 +66322,6 @@ body.ti-voyage #ti-transfer-trigger {
       }
     };
   })();
-  function createFlightHardware(tier, materials = {}) {
-    let group = new Group(),
-      radiators = [],
-      panelMaterial =
-        materials.graphite ??
-        new MeshStandardMaterial({ color: 2304043, roughness: 0.8, metalness: 0.25 }),
-      frameMaterial =
-        materials.metal ??
-        new MeshStandardMaterial({ color: 9012864, roughness: 0.53, metalness: 0.47 });
-    for (let side of [-1, 1]) {
-      let bar = function (w, h, d, x, y, z) {
-          let geo = new BoxGeometry(w, h, d);
-          (geo.translate(side * x, y, z), strips.push(geo));
-        },
-        pivot = new Group();
-      (pivot.position.set(side * 3.04, 4.96, 1.22),
-        (pivot.rotation.order = "YXZ"),
-        (pivot.rotation.y = -side * 0.4),
-        group.add(pivot));
-      let panel = new Mesh(new BoxGeometry(1.84, 0.105, 2.08), panelMaterial);
-      ((panel.name = "shoulder-radiator-face"), (panel.position.x = side * 0.93), pivot.add(panel));
-      let strips = [];
-      for (let x of [0.035, 1.83]) bar(0.06, 0.14, 2.15, x, 0, 0);
-      for (let z of [-1.045, 1.045]) bar(1.84, 0.14, 0.055, 0.93, 0, z);
-      let lines = tier === "high" ? 16 : tier === "mid" ? 10 : 6;
-      for (let i = 0; i < lines; i++) {
-        let z = -0.94 + (1.88 * i) / (lines - 1);
-        bar(1.69, 0.121, 0.015, 0.93, 0, z);
-      }
-      let rim = new Mesh(mergeGeometries(strips), frameMaterial);
-      (strips.forEach((g) => g.dispose()), pivot.add(rim));
-      let hinge = new Mesh(new CylinderGeometry(0.105, 0.105, 2.21, 12), frameMaterial);
-      ((hinge.rotation.x = Math.PI / 2), pivot.add(hinge), radiators.push({ pivot, side }));
-    }
-    group.traverse((o) => {
-      o.isMesh && ((o.userData.flightHardware = !0), (o.castShadow = o.receiveShadow = !0));
-    });
-    let setDeployment = (value) => {
-      for (let { pivot, side } of radiators)
-        pivot.rotation.z = side * (1 - MathUtils.clamp(value, 0, 1)) * 1.17;
-    };
-    return (setDeployment(0), { group, radiators, setDeployment });
-  }
-  var HULL_OUTLINE = [
-      [0, -3.32],
-      [2.04, -3.24],
-      [3.55, -2.28],
-      [4.18, -0.68],
-      [4.04, 1.16],
-      [3.22, 2.76],
-      [1.84, 3.65],
-      [0, 3.93],
-      [-1.84, 3.65],
-      [-3.22, 2.76],
-      [-4.04, 1.16],
-      [-4.18, -0.68],
-      [-3.55, -2.28],
-      [-2.04, -3.24],
-    ],
-    HULL_RINGS = [
-      [1.88, 0.78],
-      [2.32, 0.87],
-      [2.72, 0.94],
-      [3.22, 0.99],
-      [4.15, 1],
-      [4.68, 0.91],
-      [5.13, 0.68],
-      [5.49, 0.34],
-    ];
   var Y = new Vector3(0, 1, 0),
     LEG = Object.freeze({
       sleeveLength: 1.3,
@@ -67899,34 +66345,6 @@ body.ti-voyage #ti-transfer-trigger {
     ]),
     STRUCTURAL_ASSEMBLY_BY_PART = Object.freeze([0, 1, 2, 2, 3, 3, 3, 3]),
     STRUCTURAL_ASSEMBLY_COUNT = 4;
-  function cylinderBetween2(a, b, radius, material, radial = 12) {
-    let av = new Vector3(...a),
-      bv = new Vector3(...b),
-      dir = bv.clone().sub(av),
-      len = dir.length(),
-      mesh = new Mesh(new CylinderGeometry(radius, radius, len, radial), material);
-    return (
-      mesh.position.copy(av).add(bv).multiplyScalar(0.5),
-      mesh.quaternion.setFromUnitVectors(Y, dir.normalize()),
-      (mesh.userData.baseLength = len),
-      mesh
-    );
-  }
-  function cylinderWithBayCut(radiusTop, radiusBottom, height, radialSegments = 12) {
-    let radius = Math.max(radiusTop, radiusBottom),
-      halfWidth = 1.53,
-      angle = Math.asin(halfWidth / radius),
-      shape = new Shape();
-    for (let i = 0; i <= radialSegments; i++) {
-      let theta = Math.PI + angle + (i / radialSegments) * (Math.PI * 2 - angle * 2),
-        x = Math.sin(theta) * radius,
-        z = Math.cos(theta) * radius;
-      i === 0 ? shape.moveTo(x, z) : shape.lineTo(x, z);
-    }
-    (shape.lineTo(halfWidth, 0.96), shape.lineTo(-halfWidth, 0.96), shape.closePath());
-    let geometry = new ExtrudeGeometry(shape, { depth: height, bevelEnabled: !1, steps: 1 });
-    return (geometry.rotateX(Math.PI / 2), geometry.translate(0, height / 2, 0), geometry);
-  }
   function shaded(rgb, sheen3 = 0.08, gloss = 26, profile = null, receivesHeadlights = !1) {
     let C = cfg(),
       L = normalize3(vec32(...C.sun)),
@@ -67941,20 +66359,12 @@ body.ti-voyage #ti-transfer-trigger {
           v = normalize3(cameraPosition2.sub(positionWorld2)),
           ndl = max2(dot2(n, L), float2(0)),
           halfVector = normalize3(L.add(v)),
-          rollingCoat = receivesHeadlights ? texture2(surveyRampFinish(C.tier).color).rgb : null,
-          polish = rollingCoat ? rollingCoat.r.sub(0.49).mul(2).clamp(0, 1) : null,
           spec = pow5(
             max2(dot2(n, halfVector), float2(0)),
-            finish
-              ? finish.roughness.mul(-gloss * 0.5).add(gloss)
-              : polish
-                ? polish.mul(50).add(gloss)
-                : float2(gloss),
-          ).mul(polish ? polish.mul(0.24).add(sheen3) : sheen3),
+            finish ? finish.roughness.mul(-gloss * 0.5).add(gloss) : float2(gloss),
+          ).mul(sheen3),
           rim = pow5(float2(1).sub(abs2(dot2(n, v))), float2(3)).mul(sheen3 * 0.14),
-          rawSurface = vec32(...rgb).mul(
-            rollingCoat ? rollingCoat.mul(1 / 0.44) : finish ? finish.color : float2(1),
-          ),
+          rawSurface = vec32(...rgb).mul(finish ? finish.color : float2(1)),
           deposit = profile
             ? float2(1)
                 .sub(smoothstep3(0.4, 3.7, positionLocal2.y))
@@ -68210,59 +66620,6 @@ body.ti-voyage #ti-transfer-trigger {
             : 0;
       }
     };
-  function facetedHullGeometry() {
-    let rings = HULL_RINGS,
-      points = [],
-      n = HULL_OUTLINE.length,
-      clip = (poly, axis2, edge, sign4) => {
-        let out = [];
-        for (let i = 0; i < poly.length; i++) {
-          let a = poly[i],
-            b = poly[(i + 1) % poly.length],
-            da = (a[axis2] - edge) * sign4,
-            db = (b[axis2] - edge) * sign4;
-          (da >= 0 && out.push(a),
-            da >= 0 != db >= 0 && out.push(a.map((v, k) => v + ((b[k] - v) * da) / (da - db))));
-        }
-        return out;
-      },
-      emit = (poly) => {
-        for (let i = 1; i < poly.length - 1; i++) {
-          let a = poly[0],
-            b = poly[i],
-            c = poly[i + 1],
-            ab = new Vector3(...b).sub(new Vector3(...a)),
-            ac = new Vector3(...c).sub(new Vector3(...a));
-          ab.cross(ac).lengthSq() > 1e-14 && points.push(...a, ...b, ...c);
-        }
-      },
-      outsideBay = (poly) => {
-        (emit(clip(poly, 0, -1.53, -1)), emit(clip(poly, 0, 1.53, 1)));
-        let centre = clip(clip(poly, 0, -1.53, 1), 0, 1.53, -1);
-        (emit(clip(centre, 2, 0.96, 1)), emit(clip(clip(centre, 2, 0.96, -1), 1, 4.9, 1)));
-      },
-      vertex = (r, i) => [
-        HULL_OUTLINE[i % n][0] * rings[r][1],
-        rings[r][0],
-        HULL_OUTLINE[i % n][1] * rings[r][1],
-      ];
-    for (let r = 0; r < rings.length - 1; r++)
-      for (let i = 0; i < n; i++)
-        outsideBay([vertex(r, i), vertex(r + 1, i), vertex(r + 1, i + 1), vertex(r, i + 1)]);
-    for (let i = 0; i < n; i++)
-      (outsideBay([[0, rings[0][0], 0], vertex(0, i), vertex(0, i + 1)]),
-        emit([
-          [0, rings.at(-1)[0], 0],
-          vertex(rings.length - 1, i + 1),
-          vertex(rings.length - 1, i),
-        ]));
-    let geometry = new BufferGeometry();
-    return (
-      geometry.setAttribute("position", new Float32BufferAttribute(points, 3)),
-      geometry.computeVertexNormals(),
-      geometry
-    );
-  }
   function sampleSite(heightAt, cx, cz, originX, originZ, dense = !1) {
     let dxHome = originX - cx,
       dzHome = originZ - cz,
@@ -68677,130 +67034,12 @@ body.ti-voyage #ti-transfer-trigger {
       candidates = strict.length ? strict : relaxed.length ? relaxed : refined;
     return (candidates.sort((a, b) => a.score - b.score), candidates[0]);
   }
-  // Q1 hull fittings (2026-12-11): passive docking ring on the aft face and the
-  // eight transfer / attitude outlets the space pages show on TR-Q1, in this
-  // lander's own coordinates (aft face z = 3.93, ramp at z = -3.78). Landed, the
-  // outlets carry no gas. (A) cant as in the space pages, 12.6 deg aft and 13.7
-  // deg forward, so the transfer thrust line passes the centre of mass.
-  function addLanderQ1Fittings(lander, tier) {
-    let ring = { low: 20, mid: 32, high: 48 }[tier] ?? 32,
-      around = { low: 10, mid: 16, high: 24 }[tier] ?? 16,
-      fittings = new Group(),
-      collarMetal = shaded([0.44, 0.46, 0.48], 0.44, 68, "titanium"),
-      bellMetal = shaded([0.36, 0.355, 0.35], 0.4, 60, "titanium"),
-      throat = shaded([0.045, 0.045, 0.047], 0.06, 24, "cmc"),
-      sweep = (profile, segments, toPoint, outward) => {
-        let positions = [],
-          indices = [];
-        for (let row of profile)
-          for (let i = 0; i < segments; i++)
-            positions.push(...toPoint(row, (i * 2 * Math.PI) / segments));
-        for (let row = 1; row < profile.length; row++)
-          for (let i = 0; i < segments; i++) {
-            let a = (row - 1) * segments + i,
-              b = (row - 1) * segments + ((i + 1) % segments);
-            outward
-              ? indices.push(a, b, a + segments, b, b + segments, a + segments)
-              : indices.push(a, a + segments, b, b, a + segments, b + segments);
-          }
-        let g = new BufferGeometry();
-        return (
-          g.setAttribute("position", new Float32BufferAttribute(positions, 3)),
-          g.setIndex(indices),
-          g.computeVertexNormals(),
-          g.toNonIndexed()
-        );
-      },
-      collar = new Mesh(
-        sweep(
-          [
-            [0, 3.45],
-            [0.98, 3.45],
-            [0.98, 3.45],
-            [0.98, 4.1],
-            [0.98, 4.1],
-            [0.92, 4.14],
-            [0.92, 4.25],
-            [0.92, 4.25],
-            [0.62, 4.25],
-            [0.62, 4.25],
-            [0.62, 4.06],
-            [0.62, 4.06],
-            [0, 4.06],
-          ],
-          ring,
-          ([r, z], a) => [r * Math.cos(a), r * Math.sin(a), z],
-          !0,
-        ),
-        collarMetal,
-      );
-    ((collar.name = "q1-passive-docking-ring"), (collar.position.y = 3.6), fittings.add(collar));
-    let bell = (radius, depth, seat) => {
-        let rows = [
-            [0.7, -seat],
-            [0.92, -depth * 1.05],
-            [0.72, -depth * 0.9],
-            [0.59, -depth * 0.69],
-            [0.74, -depth * 0.38],
-            [0.99, -depth * 0.08],
-            [1, -0.006],
-            [0.94, 0],
-            [0.86, -0.006],
-            [0.68, -depth * 0.36],
-            [0.44, -depth * 0.74],
-            [0.24, -depth],
-            [0.02, -depth * 1.01],
-          ],
-          point = ([r, y], a) => [radius * r * Math.cos(a), y, radius * r * Math.sin(a)];
-        return [
-          sweep(rows.slice(0, 8), around, point, !1),
-          sweep(rows.slice(7), around, point, !1),
-        ];
-      },
-      [attitudeShell, attitudeThroat] = bell(0.123, 0.19, 0.72),
-      [transferShell, transferThroat] = bell(0.23, 0.25, 0.88),
-      up = new Vector3(0, 1, 0),
-      aim = new Vector3(),
-      bells = [];
-    for (let side of [-1, 1])
-      for (let end of [-1, 1]) {
-        let attitude = new Group(),
-          transfer = new Group();
-        ((attitude.name = "survey-attitude-outlet"),
-          attitude.position.set(side * 4.09, 4.35, end * 1.62),
-          attitude.quaternion.setFromUnitVectors(up, aim.set(side, 0, 0)),
-          (transfer.name = "survey-transfer-outlet"),
-          transfer.position.set(side * 2.3, 3.68, end * (end === 1 ? 3.93 : 3.6)),
-          transfer.quaternion.setFromUnitVectors(
-            up,
-            end === 1
-              ? aim.set(0, Math.sin(0.2199), Math.cos(0.2199))
-              : aim.set(0, Math.sin(0.2391), -Math.cos(0.2391)),
-          ));
-        for (let [group, shell, inner] of [
-          [attitude, attitudeShell, attitudeThroat],
-          [transfer, transferShell, transferThroat],
-        ]) {
-          let a = new Mesh(shell, bellMetal),
-            b = new Mesh(inner, throat);
-          (group.add(a, b), fittings.add(group), bells.push(a, b));
-        }
-      }
-    ((fittings.name = "q1-hull-fittings"),
-      fittings.traverse((o) => {
-        o.isMesh && (o.castShadow = o.receiveShadow = !0);
-      }),
-      lander.core.add(fittings),
-      lander._track(3, collar),
-      lander._track(0, ...bells));
-  }
   var Lander = class {
     constructor(heightAt) {
       ((this.h = heightAt),
         (this.group = new Group()),
         (this.group.visible = !1),
         (this.core = new Group()),
-        (this.crown = new Group()),
         (this.beacon = uniform2(0)),
         (this.beaconOverride = null),
         (this.legs = []),
@@ -68838,15 +67077,7 @@ body.ti-voyage #ti-transfer-trigger {
         (this._wireInverse = new Matrix4()),
         (this._wireRelative = new Matrix4()),
         this.group.add(this.core),
-        this._build());
-      let markingConfig = cfg(),
-        markingTargets = [];
-      (this.core.traverse((o) => {
-        o.isMesh && markingTargets.push(o);
-      }),
-        this._track(3, markSurveyor(this.core, markingTargets, markingConfig.tier)),
-        this._track(0, markSurveyorEngine(this.core, markingTargets, markingConfig.tier)),
-        addLanderQ1Fittings(this, markingConfig.tier),
+        this._build(),
         this.setLegFold(0),
         this._prepareRestoration(),
         (this.exhaust = new LanderExhaust()),
@@ -68855,633 +67086,53 @@ body.ti-voyage #ti-transfer-trigger {
     _track(part, ...objects) {
       this.parts[part].objects.push(...objects.filter(Boolean));
     }
+    // The shape comes from the shared unit script; this page supplies the surfaces.
+    // White: the warm shell. Titanium: load ring, legs, ramp. Charcoal: what faces the exhaust.
     _build() {
       let C = cfg(),
-        // H1: charcoal SiC/SiC lower stage and heat shield, neutral white coat,
-        // bead-blasted titanium legs and structure, aerogel service blankets.
-        graphite = shaded([0.062, 0.062, 0.064], 0.055, 30, "cmc"),
-        flightPanel = shaded([0.042, 0.052, 0.062], 0.055, 30),
-        legTitanium = shaded([0.25, 0.245, 0.236], 0.3, 60, "titanium"),
-        heatShield = shaded([0.07, 0.07, 0.072], 0.025, 18, "cmc"),
-        ceramic = shaded([0.66, 0.66, 0.66], 0.12, 42, "white"),
-        dark = shaded([0.034, 0.034, 0.036], 0.025, 16, "cmc"),
-        bayVoid = new MeshBasicMaterial({ color: 66051, toneMapped: !1, side: DoubleSide }),
-        service = shaded([0.71, 0.725, 0.74], 0.06, 20, "aerogel"),
-        metal = shaded([0.42, 0.405, 0.385], 0.44, 68, "titanium"),
-        skirt = shaded([0.07, 0.07, 0.072], 0.16, 40, "cmc"),
-        glass = shaded([0.01, 0.035, 0.052], 0.42, 74),
-        beaconMat = new MeshBasicNodeMaterial();
-      beaconMat.colorNode = vec42(vec32(...C.color.beacon).mul(this.beacon.mul(4.2).add(0.018)), 1);
-      let underbody = new Mesh(new CylinderGeometry(2.25, 2.85, 0.82, 8), heatShield);
-      ((underbody.position.y = 1.12), this.group.add(underbody));
-      let stage = new Mesh(cylinderWithBayCut(3.05, 3.05, 1.38, 16), heatShield);
-      ((stage.position.y = 1.92), this.group.add(stage));
-      let lowerRail = new Mesh(new CylinderGeometry(2.98, 2.98, 0.12, 8), metal);
-      ((lowerRail.position.y = 1.26), this.group.add(lowerRail));
-      let upperRail = new Mesh(cylinderWithBayCut(2.98, 2.98, 0.12, 18), metal);
-      ((upperRail.position.y = 2.56),
-        this.group.add(upperRail),
-        this._track(0, underbody, stage, lowerRail, upperRail));
-      let serviceCells = [];
-      for (let i = 0; i < 4; i++) {
-        if (i === 2) continue;
-        let a = i * Math.PI * 0.5,
-          bay = new Mesh(new BoxGeometry(1.38, 0.88, 0.16), service);
-        (bay.position.set(Math.sin(a) * 3.02, 1.9, Math.cos(a) * 3.02),
-          (bay.rotation.y = a),
-          this.group.add(bay));
-        let slot = new Mesh(new BoxGeometry(0.96, 0.09, 0.035), dark);
-        (slot.position.set(Math.sin(a) * 3.115, 2.13, Math.cos(a) * 3.115),
-          (slot.rotation.y = a),
-          this.group.add(slot),
-          serviceCells.push(bay, slot));
-      }
-      this._track(2, ...serviceCells);
-      let padRadius = FOOT_RADIUS,
-        radial = C.clipmap.grid >= 600 ? 14 : C.clipmap.grid >= 450 ? 10 : 6;
-      for (let [i, mount] of LANDING_MOUNTS.entries()) {
-        let a = mount.angle,
-          mountRadius = mount.radius,
-          shoulder = [Math.cos(a) * mountRadius, 2.24, Math.sin(a) * mountRadius],
-          // Keep the actuator, brace and locking pin outboard on both mirrored pairs.
-          tangentSide = shoulder[0] * shoulder[2] < 0 ? 1 : -1,
-          elbow = [Math.cos(a) * 4.64, 1.35, Math.sin(a) * 4.64],
-          foot = [Math.cos(a) * padRadius, 0.16, Math.sin(a) * padRadius],
-          upper = cylinderBetween2(shoulder, elbow, 0.22, ceramic, 8),
-          lower = cylinderBetween2(elbow, foot, 0.12, metal, radial),
-          lowerCore = cylinderBetween2(elbow, foot, 0.085, metal, radial),
-          sleeve = makeLink(0.19, LEG.sleeveLength, legTitanium, radial),
-          middle = makeLink(0.145, LEG.sleeveLength, metal, radial),
-          brace = cylinderBetween2(
-            [shoulder[0] * 0.93, shoulder[1] - 0.3, shoulder[2] * 0.93],
-            [foot[0], foot[1] + 0.18, foot[2]],
-            0.065,
-            legTitanium,
-            10,
-          );
-        this.group.add(upper, lower, lowerCore, brace, sleeve, middle);
-        let shoulderJoint = new Mesh(new CylinderGeometry(0.32, 0.32, 0.52, 12), legTitanium);
-        (shoulderJoint.position.set(...shoulder),
-          shoulderJoint.quaternion.setFromUnitVectors(Y, new Vector3(-Math.sin(a), 0, Math.cos(a))),
-          this.group.add(shoulderJoint));
-        let elbowJoint = new Mesh(new CylinderGeometry(0.27, 0.27, 0.42, 12), metal);
-        (elbowJoint.position.set(...elbow),
-          elbowJoint.quaternion.copy(shoulderJoint.quaternion),
-          this.group.add(elbowJoint));
-        let pad = new Mesh(new CylinderGeometry(0.57, 0.9, 0.16, 12), metal);
-        (pad.position.set(foot[0], 0.08, foot[2]), this.group.add(pad));
-        let padCore = new Mesh(new CylinderGeometry(0.29, 0.36, 0.19, 8), dark);
-        (padCore.position.copy(pad.position), (padCore.position.y += 0.1), this.group.add(padCore));
-        let cradle = new Group();
-        cradle.rotation.y = Math.PI / 2 - a;
-        let armLength = Math.hypot(4.64 - mountRadius, 1.35 - 2.24),
-          stowKneeR = mountRadius + Math.cos(LEG.stowShoulderAngle) * armLength,
-          cradleY =
-            2.24 +
-            Math.sin(LEG.stowShoulderAngle) * armLength +
-            Math.sqrt(LEG.minimumLength ** 2 - (LEG.foldedRadius - stowKneeR) ** 2);
-        (cradle.position.set(
-          Math.cos(a) * (LEG.foldedRadius - 0.15),
-          cradleY,
-          Math.sin(a) * (LEG.foldedRadius - 0.15),
-        ),
-          this.group.add(cradle));
-        for (let side of [-1, 1]) {
-          let back = new Mesh(new BoxGeometry(0.37, 1.74, 0.035), graphite);
-          (back.position.set(side * 0.425, 0, -0.05), cradle.add(back));
-        }
-        for (let side of [-1, 1]) {
-          let rail = new Mesh(new BoxGeometry(0.055, 1.82, 0.1), metal);
-          (rail.position.set(side * 0.7, 0, -0.015), cradle.add(rail));
-        }
-        let latch = new Mesh(new BoxGeometry(0.3, 0.09, 0.16), metal);
-        (latch.position.set(0, 0.76, -0.04), cradle.add(latch));
-        let spar = cylinderBetween2(
-          [Math.cos(a) * 3.18, cradleY, Math.sin(a) * 3.18],
-          [Math.cos(a) * (LEG.foldedRadius - 0.2), cradleY, Math.sin(a) * (LEG.foldedRadius - 0.2)],
-          0.08,
-          graphite,
-          radial,
-        );
-        this.group.add(spar);
-        let actuatorBarrel = makeLink(0.1, LEG.actuatorLength, graphite, radial),
-          actuatorRod = makeLink(0.048, LEG.actuatorLength, metal, radial);
-        this.group.add(actuatorBarrel, actuatorRod);
-        let ankleJoint = new Mesh(new CylinderGeometry(0.13, 0.13, 0.42, radial), metal);
-        (ankleJoint.quaternion.copy(shoulderJoint.quaternion), this.group.add(ankleJoint));
-        let kneeDrive = new Mesh(new CylinderGeometry(0.32, 0.32, 0.18, radial), graphite);
-        (kneeDrive.quaternion.copy(shoulderJoint.quaternion), this.group.add(kneeDrive));
-        let downPin = new Mesh(new CylinderGeometry(0.085, 0.085, 0.5, radial), metal);
-        (downPin.quaternion.copy(shoulderJoint.quaternion), this.group.add(downPin));
-        for (let [joint, radius, depth3] of [
-          [shoulderJoint, 0.2, 0.52],
-          [kneeDrive, 0.21, 0.18],
-          [ankleJoint, 0.085, 0.42],
-        ]) {
-          let capGeometry = new CylinderGeometry(radius, radius, depth3 + 0.025, radial),
-            indices = capGeometry.index.array,
-            endFaces = capGeometry.groups
-              .slice(1)
-              .flatMap(({ start, count }) => Array.from(indices.slice(start, start + count)));
-          (capGeometry.setIndex(endFaces), capGeometry.clearGroups());
-          let cap = new Mesh(capGeometry, metal);
-          ((cap.name = "landing-gear-pivot-caps"), joint.add(cap));
-        }
-        (this.legs.push({
-          shoulder,
-          elbow,
-          foot,
-          upper,
-          lower,
-          lowerCore,
-          sleeve,
-          middle,
-          brace,
-          poseFoot: [0, 0, 0],
-          lowerRest: Math.hypot(foot[0] - elbow[0], foot[1] - elbow[1], foot[2] - elbow[2]),
-          upperLength: Math.hypot(
-            elbow[0] - shoulder[0],
-            elbow[1] - shoulder[1],
-            elbow[2] - shoulder[2],
-          ),
-          normal: new Vector3(0, 1, 0),
-          padRotation: new Quaternion(),
-          stowPadRotation: new Quaternion().setFromUnitVectors(
-            Y,
-            new Vector3(Math.cos(a), 0, Math.sin(a)),
-          ),
-          cradle,
-          latch,
-          actuatorBarrel,
-          actuatorRod,
-          ankleJoint,
-          kneeDrive,
-          downPin,
-          tangentSide,
-          actuatorAnchor: new Vector3(
-            Math.cos(a) * (mountRadius + 0.12) - Math.sin(a) * 0.28 * tangentSide,
-            2.72,
-            Math.sin(a) * (mountRadius + 0.12) + Math.cos(a) * 0.28 * tangentSide,
-          ),
-          actuatorTip: new Vector3(),
-          actuatorEnd: new Vector3(),
-          actuatorStart: new Vector3(),
-          stowLocked: !1,
-          downLocked: !0,
-          a: new Vector3(),
-          b: new Vector3(),
-          c: new Vector3(),
-          sleeveEnd: new Vector3(),
-          braceA: new Vector3(),
-          braceB: new Vector3(),
-          elbowJoint,
-          pad,
-          padCore,
-          deployedElbow: elbow.slice(),
-          deployedFoot: foot.slice(),
-          foldOffset: [0, 2, 1, 3].indexOf(i) / 3,
+        titanium = [0.42, 0.405, 0.385],
+        finishes = {
+          white: shaded([0.7, 0.7, 0.7], 0.12, 42, "white"),
+          ti: shaded(titanium, 0.44, 68, "titanium"),
+          dark: shaded([0.062, 0.062, 0.064], 0.055, 30, "cmc"),
+          black: shaded([0.026, 0.026, 0.028], 0.025, 16, "thermal"),
+          glass: shaded([0.01, 0.035, 0.052], 0.42, 74),
+          bright: shaded([0.52, 0.51, 0.5], 0.5, 72, "titanium"),
+          bell: shaded([0.2, 0.19, 0.185], 0.4, 60, "titanium"),
+          // The rover's headlights reach the ramp.
+          ramp: shaded(titanium, 0.44, 68, "titanium", !0),
+          "ramp-track": shaded([0.026, 0.026, 0.028], 0.025, 16, "thermal", !0),
+          beacon: new MeshBasicNodeMaterial(),
+        };
+      finishes.beacon.colorNode = vec42(
+        vec32(...C.color.beacon).mul(this.beacon.mul(4.2).add(0.018)),
+        1,
+      );
+      let units = createPlanetaryUnits(UNIT_CLASSES, {
+          tier: C.tier,
+          finish: (name) => finishes[name],
+          markingBatch,
         }),
-          this._track(
-            1,
-            upper,
-            lower,
-            lowerCore,
-            sleeve,
-            middle,
-            brace,
-            shoulderJoint,
-            elbowJoint,
-            pad,
-            padCore,
-            ...cradle.children,
-            spar,
-            actuatorBarrel,
-            actuatorRod,
-            ankleJoint,
-            kneeDrive,
-            downPin,
-          ));
-      }
-      let hull = new Mesh(facetedHullGeometry(), graphite);
-      ((hull.name = "sealed-pressure-shell"), this.core.add(hull), this._track(3, hull));
-      let sensorVisor = [];
-      for (let i of [1, HULL_OUTLINE.length - 2]) {
-        let a = HULL_OUTLINE[i],
-          b = HULL_OUTLINE[i + 1],
-          dx = b[0] - a[0],
-          dz = b[1] - a[1],
-          length3 = Math.hypot(dx, dz),
-          visor = new Mesh(new BoxGeometry(length3 * 0.76, 0.255, 0.085), glass),
-          mx = (a[0] + b[0]) * 0.5,
-          mz = (a[1] + b[1]) * 0.5,
-          ml = Math.hypot(mx, mz) || 1;
-        (visor.position.set(mx + (mx / ml) * 0.045, 3.99, mz + (mz / ml) * 0.045),
-          (visor.rotation.y = Math.atan2(-dz, dx)));
-        let frame = new Mesh(
-          windowFrameGeometry(length3 * 0.81, 0.33, 0.12, VEHICLE_DETAIL.sealWidth),
-          dark,
-        );
-        ((frame.name = "sealed-visor-frame"), visor.add(frame));
-        let retainingRim = new Mesh(windowFrameGeometry(length3 * 0.85, 0.37, 0.085, 0.016), metal);
-        ((retainingRim.position.z = 0.006),
-          (retainingRim.name = "visor-retaining-rim"),
-          visor.add(retainingRim),
-          this.core.add(visor),
-          sensorVisor.push(visor));
-      }
-      let ports = [
-        { x: -3.35, z: 0.25, rz: Math.PI / 2 },
-        { x: 3.35, z: 0.25, rz: -Math.PI / 2 },
-      ];
-      for (let p of ports) {
-        let collar = new Mesh(new CylinderGeometry(0.55, 0.68, 0.78, 10), graphite);
-        (collar.position.set(p.x, 3.9, p.z),
-          collar.rotation.set(p.rx ?? 0, 0, p.rz ?? 0),
-          this.core.add(collar));
-        let throat = new Mesh(new CylinderGeometry(0.38, 0.38, 0.82, 10), dark);
-        (throat.position.copy(collar.position),
-          throat.rotation.copy(collar.rotation),
-          this.core.add(throat),
-          sensorVisor.push(collar, throat));
-      }
-      this._track(4, ...sensorVisor);
-      let bayDepth = this.dock.backZ - this.dock.hatchZ,
-        bayFloor = new Mesh(new BoxGeometry(3.5, 0.1, bayDepth + 0.2), bayVoid);
-      (bayFloor.position.set(
-        0,
-        this.dock.floorY - 0.05,
-        (this.dock.hatchZ + this.dock.backZ) * 0.5,
-      ),
-        (bayFloor.name = "sealed-bay-floor"),
-        this.core.add(bayFloor),
-        (this.bayFloor = bayFloor));
-      let bayBack = new Mesh(new BoxGeometry(3.42, 2.94, 0.12), bayVoid);
-      (bayBack.position.set(0, this.dock.floorY + 1.47, this.dock.backZ + 0.1),
-        (bayBack.rotation.y = Math.PI),
-        this.core.add(bayBack),
-        (this.bayBack = bayBack));
-      let bayFrames = [],
-        sealedDepth = this.dock.backZ - this.dock.hatchZ + 0.2,
-        bayCentre = (this.dock.hatchZ + this.dock.backZ + 0.08) * 0.5;
-      for (let side of [-1, 1]) {
-        let wall = new Mesh(new BoxGeometry(0.1, 2.94, sealedDepth), graphite);
-        ((wall.name = "sealed-bay-side"),
-          wall.position.set(side * 1.7, this.dock.floorY + 1.47, bayCentre),
-          this.core.add(wall),
-          bayFrames.push(wall));
-      }
-      let ceiling = new Mesh(new BoxGeometry(3.5, 0.1, sealedDepth), graphite);
-      ((ceiling.name = "sealed-bay-ceiling"),
-        ceiling.position.set(0, 4.95, bayCentre),
-        this.core.add(ceiling),
-        bayFrames.push(ceiling),
-        (bayBack.name = "sealed-bay-bulkhead"));
-      const sightStrip = new BoxGeometry(0.075, 0.42, 0.012);
-      for (const side of [-1, 1]) {
-        const target = new Mesh(sightStrip, ceramic);
-        target.name = side < 0 ? "bay-port-sight-mark" : "bay-starboard-sight-mark";
-        target.scale.y = side < 0 ? 0.5 : 1;
-        target.position.set(
-          side * C.vehicle.chassis.track,
-          this.dock.floorY + 1.36,
-          this.dock.backZ + 0.03,
-        );
-        this.core.add(target);
-        bayFrames.push(target);
-      }
-      for (let x of [-1.78, 1.78]) {
-        let side = new Mesh(new BoxGeometry(0.26, 2.92, 1.32), graphite);
-        (side.position.set(x, this.dock.floorY + 1.44, this.dock.hatchZ + 0.4),
-          this.core.add(side),
-          bayFrames.push(side));
-      }
-      let lintel = new Mesh(new BoxGeometry(3.86, 0.22, 1.36), metal);
-      (lintel.position.set(0, 4.99, this.dock.hatchZ + 0.4),
-        this.core.add(lintel),
-        bayFrames.push(lintel));
-      const turnR = 1.6,
-        turnZ = this.dock.turntableZ,
-        turntable = new Group();
-      ((turntable.name = "bay-turntable"),
-        turntable.position.set(0, this.dock.floorY, turnZ),
-        this.core.add(turntable),
-        (this.turntable = turntable));
-      let deck = new Mesh(new CylinderGeometry(turnR, turnR, 0.03, 48), graphite);
-      ((deck.name = "bay-turntable-deck"),
-        (deck.position.y = -0.011),
-        turntable.add(deck),
-        bayFrames.push(deck));
-      let seam = new Mesh(new CylinderGeometry(turnR + 0.035, turnR + 0.035, 0.012, 48), bayVoid);
-      ((seam.name = "bay-turntable-seam"),
-        seam.position.set(0, this.dock.floorY - 0.005, turnZ),
-        this.core.add(seam),
-        bayFrames.push(seam));
-      // Fixed floor strips stop at the turntable seam; the disc carries its own pair.
-      const fixed = [
-        [this.dock.hatchZ + 0.06, turnZ - turnR - 0.05],
-        [turnZ + turnR + 0.05, this.dock.backZ - 0.06],
-      ];
-      for (let side of [-1, 1]) {
-        for (let [z0, z1] of fixed) {
-          let lane = new Mesh(
-            new BoxGeometry(C.vehicle.chassis.wheelW * 1.55, 0.006, z1 - z0),
-            metal,
-          );
-          (lane.position.set(
-            side * C.vehicle.chassis.track,
-            this.dock.floorY + 0.003,
-            (z0 + z1) * 0.5,
-          ),
-            this.core.add(lane),
-            bayFrames.push(lane));
-          let sill = new Mesh(new BoxGeometry(0.12, 0.12, z1 - z0), graphite);
-          (sill.position.set(side * 1.38, this.dock.floorY + 0.06, (z0 + z1) * 0.5),
-            this.core.add(sill),
-            bayFrames.push(sill));
-        }
-        let discLane = new Mesh(
-          new BoxGeometry(C.vehicle.chassis.wheelW * 1.55, 0.006, turnR * 2 - 0.16),
-          metal,
-        );
-        (discLane.position.set(side * C.vehicle.chassis.track, 0.007, 0),
-          turntable.add(discLane),
-          bayFrames.push(discLane));
-        for (let axle of [-C.vehicle.chassis.wheelBase, C.vehicle.chassis.wheelBase]) {
-          let clamp12 = new Mesh(new BoxGeometry(0.08, 0.18, 0.25), metal);
-          ((clamp12.position.y = C.vehicle.chassis.wheelR),
-            (clamp12.userData.side = side),
-            (clamp12.userData.axle = axle),
-            (clamp12.userData.designRole = "wheel-hold-down"),
-            turntable.add(clamp12),
-            this.holdDowns.push(clamp12),
-            bayFrames.push(clamp12));
-        }
-      }
-      (this.setHoldDown(0),
-        (this.portalFrames = bayFrames),
-        (this.rampPivot = new Group()),
-        this.rampPivot.position.set(0, this.dock.floorY, this.dock.hatchZ),
-        this.group.add(this.rampPivot));
-      let rampLength = 2.74,
-        rampGeometry = new BoxGeometry(3.14, 0.12, rampLength);
-      rampGeometry.translate(0, 0, -rampLength * 0.5);
-      surveyRampUV(rampGeometry);
-      let rampMaterial = shaded([0.042, 0.052, 0.062], 0.055, 30, null, !0);
-      ((this.ramp = new Mesh(rampGeometry, rampMaterial)),
-        (this.ramp.position.y = -0.06),
-        this.rampPivot.add(this.ramp));
-      let rampRibA = new Mesh(new BoxGeometry(0.1, 0.13, rampLength), metal);
-      (rampRibA.geometry.translate(0, 0, -rampLength * 0.5),
-        (rampRibA.position.x = -1.47),
-        (rampRibA.position.y = -0.065));
-      let rampRibB = rampRibA.clone();
-      ((rampRibB.position.x = 1.47), this.rampPivot.add(rampRibA, rampRibB));
-      let rampJoints = [];
-      for (let i = 0; i < 7; i++) {
-        let knuckle = new Mesh(
-          new CylinderGeometry(0.085, 0.085, 0.36, radial),
-          i % 2 ? graphite : metal,
-        );
-        (knuckle.position.set((i - 3) * 0.42, this.dock.floorY - 0.1, this.dock.hatchZ + 0.02),
-          (knuckle.rotation.z = Math.PI * 0.5),
-          (knuckle.name = "ramp-root-hinge"),
-          this.group.add(knuckle),
-          rampJoints.push(knuckle));
-      }
-      for (let side of [-1, 1]) {
-        let curb = new Mesh(new BoxGeometry(0.07, 0.07, rampLength - 0.28), metal);
-        (curb.position.set(side * 1.535, 0.035, -rampLength * 0.5),
-          (curb.name = "ramp-low-edge-curb"),
-          this.rampPivot.add(curb),
-          rampJoints.push(curb));
-      }
-      ((this.rampLeaves = []), (this.rampTemplates = [...this.rampPivot.children]));
-      let ventCollar = new Mesh(new CylinderGeometry(0.12, 0.17, 0.28, 8), metal);
-      (ventCollar.position.set(-3.6, 3.73, 0.15),
-        (ventCollar.rotation.z = Math.PI * 0.5),
-        this.core.add(ventCollar));
-      let ventMouth = new Mesh(new CylinderGeometry(0.092, 0.092, 0.025, 8), dark);
-      (ventMouth.position.set(-3.75, 3.73, 0.15),
-        (ventMouth.rotation.z = Math.PI * 0.5),
-        this.core.add(ventMouth),
-        this._track(
-          5,
-          bayFloor,
-          bayBack,
-          ...bayFrames,
-          this.ramp,
-          rampRibA,
-          rampRibB,
-          ...rampJoints,
-          ...this.dockLights,
-          ventCollar,
-          ventMouth,
-        ),
-        (this.purge = new (entryPlanet === "granite" ? VentPlume : VentCycle)([
-          { position: [-3.78, 3.73, 0.15], direction: [-1, 0.04, 0.12] },
-          { position: [0.58, 6.89, 0.41], direction: [0.18, 0.94, 0.3] },
-        ])),
-        this.purge.mesh && this.group.add(this.purge.mesh),
-        this.crown.position.set(0, 5.55, 0),
-        this.core.add(this.crown));
-      let crownParts = [],
-        crownBase = new Mesh(new CylinderGeometry(1.12, 1.48, 0.36, 12), graphite);
-      (this.crown.add(crownBase), crownParts.push(crownBase));
-      let blade = new Mesh(new BoxGeometry(1.94, 0.16, 0.54), metal);
-      ((blade.position.y = 0.52), this.crown.add(blade), crownParts.push(blade));
-      for (let i = 0; i < 3; i++) {
-        let a = (i * Math.PI * 2) / 3,
-          mast = new Mesh(new CylinderGeometry(0.095, 0.105, 0.56, 10), metal);
-        (mast.position.set(Math.cos(a) * 0.78, 0.72, Math.sin(a) * 0.78), this.crown.add(mast));
-        let sensor = new Mesh(new CylinderGeometry(0.15, 0.165, 0.25, 12), dark);
-        (sensor.position.set(Math.cos(a) * 0.78, 1.1, Math.sin(a) * 0.78),
-          (sensor.rotation.y = -a),
-          this.crown.add(sensor),
-          crownParts.push(mast, sensor));
-      }
-      let upperDirection = new Vector3(0.18, 0.94, 0.3).normalize(),
-        upperVent = new Mesh(new CylinderGeometry(0.11, 0.15, 0.28, 8), metal);
-      (upperVent.position.set(0.55, 1.2, 0.36),
-        upperVent.quaternion.setFromUnitVectors(Y, upperDirection),
-        this.crown.add(upperVent));
-      let upperMouth = new Mesh(new CylinderGeometry(0.085, 0.085, 0.026, 8), dark);
-      (upperMouth.position.copy(upperVent.position).addScaledVector(upperDirection, 0.15),
-        upperMouth.quaternion.copy(upperVent.quaternion),
-        this.crown.add(upperMouth),
-        crownParts.push(upperVent, upperMouth),
-        this._track(6, ...crownParts));
-      let coreHousing = new Mesh(new BoxGeometry(1.72, 0.46, 1.18), graphite);
-      (coreHousing.position.set(-0.16, 0.34, 0.08), this.crown.add(coreHousing));
-      let coreInset = new Mesh(new BoxGeometry(1.18, 0.13, 0.72), glass);
-      (coreInset.position.set(-0.16, 0.49, -0.18), this.crown.add(coreInset));
-      let beaconBase = new Mesh(new CylinderGeometry(0.085, 0.11, 0.1, 8), metal);
-      (beaconBase.position.set(0, 0.64, 0), this.crown.add(beaconBase));
-      let beacon = new Mesh(new CylinderGeometry(0.065, 0.065, 0.16, 8), beaconMat);
-      (beacon.position.set(0, 0.77, 0),
-        this.crown.add(beacon),
-        this._track(7, coreHousing, coreInset, beaconBase, beacon),
-        this._buildFinish({ ceramic, graphite, skirt, metal, dark }),
-        (this.flightHardware = createFlightHardware(C.tier, { graphite: flightPanel, metal })),
-        this.core.add(this.flightHardware.group),
-        this.flightHardware.group.traverse((o) => {
-          o.isMesh && this._track(2, o);
-        }));
-    }
-    _buildFinish({ ceramic, graphite, skirt, metal, dark }) {
-      let batches = new Map(),
-        add3 = (part, material, geometry, position = [0, 0, 0], rotation = 0) => {
-          (geometry.rotateY(rotation), geometry.translate(...position));
-          let key3 = `${part}:${material.uuid}`;
-          batches.has(key3) || batches.set(key3, { part, material, geometries: [] });
-          let flat = geometry.index ? geometry.toNonIndexed() : geometry;
-          (flat !== geometry && geometry.dispose(),
-            flat.deleteAttribute("uv"),
-            batches.get(key3).geometries.push(flat));
-        },
-        box = (part, mat, size, pos, yaw = 0) =>
-          add3(part, mat, formedBox(...size, 0.012), pos, yaw),
-        grid = cfg().clipmap.grid,
-        tier = grid >= 600 ? "high" : grid >= 450 ? "mid" : "low";
-      for (let row = 0; row < HULL_RINGS.length - 1; row++) {
-        let [y0, s0] = HULL_RINGS[row],
-          [y1, s1] = HULL_RINGS[row + 1],
-          dome = y0 >= 4.15,
-          finish = dome ? ceramic : y0 < 2.7 ? graphite : skirt;
-        for (let i = 0; i < HULL_OUTLINE.length; i++) {
-          if ((i === 0 || i === HULL_OUTLINE.length - 1) && y0 < 5.05) continue;
-          let a = HULL_OUTLINE[i],
-            b = HULL_OUTLINE[(i + 1) % HULL_OUTLINE.length],
-            points = [
-              new Vector3(a[0] * s0, y0, a[1] * s0),
-              new Vector3(a[0] * s1, y1, a[1] * s1),
-              new Vector3(b[0] * s1, y1, b[1] * s1),
-              new Vector3(b[0] * s0, y0, b[1] * s0),
-            ],
-            center = points.reduce((v, p) => v.add(p), new Vector3()).multiplyScalar(0.25),
-            normal2 = new Vector3()
-              .subVectors(points[1], points[0])
-              .cross(new Vector3().subVectors(points[3], points[0]))
-              .normalize();
-          for (let p of points)
-            p.sub(center).multiplyScalar(0.985).add(center).addScaledVector(normal2, 0.028);
-          let g = new BufferGeometry();
-          (g.setAttribute(
-            "position",
-            new Float32BufferAttribute(
-              [0, 1, 3, 3, 1, 2].flatMap((j) => points[j].toArray()),
-              3,
-            ),
-          ),
-            g.computeVertexNormals(),
-            add3(3, finish, g));
-          let tileRows = dome && tier === "high" ? 2 : 1;
-          for (let row2 = 0; row2 < tileRows; row2++)
-            for (let col = 0; col < (dome ? 2 : 1); col++) {
-              let columns = dome ? 2 : 1,
-                quad = [];
-              for (let [u, v] of [
-                [col / columns, row2 / tileRows],
-                [col / columns, (row2 + 1) / tileRows],
-                [(col + 1) / columns, (row2 + 1) / tileRows],
-                [(col + 1) / columns, row2 / tileRows],
-              ])
-                quad.push(
-                  points[0]
-                    .clone()
-                    .lerp(points[3], u)
-                    .lerp(points[1].clone().lerp(points[2], u), v),
-                );
-              let middle = quad.reduce((sum, p) => sum.add(p), new Vector3()).multiplyScalar(0.25);
-              for (let p of quad)
-                p.sub(middle).multiplyScalar(0.974).add(middle).addScaledVector(normal2, 0.012);
-              let tile = fabricatedPanel(quad, 0.012, 0.005);
-              if ((add3(3, finish, tile), tier !== "low"))
-                for (let q of middle.x < 0 ? [quad[3], quad[1]] : [quad[0], quad[2]]) {
-                  let bolt = q.clone().lerp(middle, 0.13).addScaledVector(normal2, 0.009);
-                  add3(3, dark, new SphereGeometry(0.015, 5, 3), bolt.toArray());
-                }
-            }
-        }
-      }
-      for (let side of [-1, 1]) {
-        (box(5, ceramic, [0.19, 2.82, 0.13], [side * 1.68, 3.46, -4.08]),
-          box(5, graphite, [0.1, 2.72, 0.12], [side * 1.555, 3.46, -4.06]));
-        for (let y of [2.38, 4.54]) box(5, metal, [0.2, 0.2, 0.16], [side * 1.76, y, -4.12]);
-      }
-      box(5, ceramic, [3.65, 0.16, 0.15], [0, 4.99, -4.09]);
-      for (let side of [-1, 1]) {
-        box(5, dark, [VEHICLE_DETAIL.sealWidth, 2.7, 0.035], [side * 1.555, 3.48, -3.86]);
-        for (let y of [2.45, 4.4])
-          (box(5, dark, [0.11, 0.15, 0.035], [side * 1.73, y, -3.96]),
-            box(5, metal, [0.055, 0.09, 0.045], [side * 1.73, y, -3.985]));
-      }
-      for (const [x, z, width] of LANDER_NOZZLES) {
-        const bell = new LatheGeometry(
-          [
-            new Vector2(0.19, 0.53),
-            new Vector2(0.22, 0.32),
-            new Vector2(0.32, 0.09),
-            new Vector2(0.47, -0.13),
-            new Vector2(0.44, -0.16),
-          ].reverse(),
-          tier === "high" ? 20 : tier === "mid" ? 14 : 10,
-        );
-        bell.scale(width, 1, width);
-        add3(0, metal, bell, [x, LANDER_EXIT_Y + 0.16, z]);
-        const liner = new LatheGeometry(
-          [
-            new Vector2(0.44, -0.16),
-            new Vector2(0.31, 0.02),
-            new Vector2(0.22, 0.16),
-            new Vector2(0.17, 0.3),
-          ].reverse(),
-          tier === "low" ? 10 : tier === "mid" ? 14 : 20,
-        );
-        liner.scale(width, 1, width);
-        add3(0, graphite, liner, [x, LANDER_EXIT_Y + 0.16, z]);
-        for (const [radius, y] of [
-          [0.225, 0.94],
-          [0.34, 0.69],
-        ]) {
-          const collar = new TorusGeometry(
-            radius * width,
-            0.018 * width,
-            5,
-            tier === "low" ? 12 : 20,
-          );
-          collar.rotateX(Math.PI / 2);
-          add3(0, metal, collar, [x, y, z]);
-        }
-        add3(
-          0,
-          dark,
-          new CylinderGeometry(0.263 * width, 0.263 * width, 0.018, tier === "low" ? 10 : 16),
-          [x, 0.688, z],
-        );
-      }
-      for (let { part, material, geometries } of batches.values()) {
-        let merged = new BufferGeometry();
-        for (let name of ["position", "normal"]) {
-          let length3 = geometries.reduce((sum, g) => sum + g.attributes[name].array.length, 0),
-            array3 = new Float32Array(length3),
-            offset = 0;
-          for (let g of geometries)
-            (array3.set(g.attributes[name].array, offset),
-              (offset += g.attributes[name].array.length));
-          merged.setAttribute(name, new BufferAttribute(array3, 3));
-        }
-        merged.computeBoundingSphere();
-        const coated = part === 3 && material === ceramic && coatSurveyPanels(merged);
-        const finish = coated ? material.clone() : material;
-        if (coated)
-          finish.colorNode = vec42(
-            material.colorNode.rgb.mul(attribute2("color", "vec3")),
-            material.colorNode.a,
-          );
-        let mesh = new Mesh(merged, finish);
-        (this.core.add(mesh), this._track(part, mesh));
-        for (let g of geometries) g.dispose();
-      }
+        unit = units.lander({ sections: !0 }),
+        // which restoration part each section of the shared model belongs to
+        order = ["base", "legs", "service", "hull", "visor", "bridge", "crown", "core"];
+      this.core.add(unit.group);
+      order.forEach((name, part) => this._track(part, ...(unit.sections[name] ?? [])));
+      ((this.legs = unit.legs),
+        (this.uplink = unit.uplink),
+        (this.turntable = unit.turntable),
+        (this.holdDowns = unit.holdDowns),
+        this.setHoldDown(0),
+        (this.rampPivot = unit.ramp.pivot),
+        // the plate alone, without its side rails, is what stops the headlight
+        (this.ramp = { mesh: unit.ramp.plate.children[0], min: [-1.57, -0.08, -2.74], max: [1.57, 0, 0] }),
+        (this.rampLeaves = []),
+        (this.rampTemplates = [...unit.ramp.plate.children]),
+        this._track(5, ...this.rampTemplates));
+      ((this.purge = new (entryPlanet === "granite" ? VentPlume : VentCycle)(
+        units.geometry.legs.vents,
+      )),
+        this.purge.mesh && this.group.add(this.purge.mesh));
     }
     _prepareRestoration() {
       for (let part of this.parts) {
@@ -69508,13 +67159,15 @@ body.ti-voyage #ti-transfer-trigger {
         let vertices = [];
         for (let object of part.objects) {
           if (object.userData.vehicleMarking) continue;
-          (object.updateWorldMatrix(!0, !1),
-            this._wireRelative.multiplyMatrices(this._wireInverse, object.matrixWorld));
+          object.updateWorldMatrix(!0, !1);
           let edges = new EdgesGeometry(object.geometry, 18),
             position = edges.getAttribute("position");
-          for (let i = 0; i < position.count; i++)
-            (point.fromBufferAttribute(position, i).applyMatrix4(this._wireRelative),
-              vertices.push(point.x, point.y, point.z));
+          for (let placed of placements(object)) {
+            this._wireRelative.multiplyMatrices(this._wireInverse, placed);
+            for (let i = 0; i < position.count; i++)
+              (point.fromBufferAttribute(position, i).applyMatrix4(this._wireRelative),
+                vertices.push(point.x, point.y, point.z));
+          }
           edges.dispose();
         }
         part.wire.geometry.dispose();
@@ -69814,7 +67467,7 @@ body.ti-voyage #ti-transfer-trigger {
       poseLandingLeg(leg, foot, compression, fold);
     }
     _renderLeg(leg, fold = 0) {
-      renderLandingLeg(leg, fold);
+      leg.render(fold);
     }
     setLegFold(progress = 0) {
       let p = Math.max(0, Math.min(1, progress));
@@ -69849,16 +67502,7 @@ body.ti-voyage #ti-transfer-trigger {
           (leg.lowerExtension = length3),
           this._renderLeg(leg, MathUtils.smoothstep(staged, 0.28, 0.86)),
           (leg.stowLocked = staged >= 0.98),
-          (leg.downLocked = staged <= 0.001),
-          (leg.latch.position.z = MathUtils.lerp(
-            -0.11,
-            0.11,
-            MathUtils.smoothstep(staged, 0.9, 0.98),
-          )),
-          leg.downPin.position.copy(leg.a));
-        let pinTravel = MathUtils.smoothstep(staged, 0.01, 0.08) * 0.34;
-        ((leg.downPin.position.x -= Math.sin(angle) * pinTravel * leg.tangentSide),
-          (leg.downPin.position.z += Math.cos(angle) * pinTravel * leg.tangentSide));
+          (leg.downLocked = staged <= 0.001));
       }
       this.legFold = p;
     }
@@ -69966,8 +67610,7 @@ body.ti-voyage #ti-transfer-trigger {
         return;
       this._updateRestoration(now2);
       let t = now2 * 0.001;
-      ((this.core.position.y = 0),
-        (this.crown.rotation.y = this.parts[7].state === "solid" ? Math.sin(t * 0.095) * 0.16 : 0));
+      this.core.position.y = 0;
       let normalSignal = this.restorationComplete ? signalEnvelope(t - 0.9, 3.2) : 0;
       this.beacon.value = this.beaconOverride == null ? normalSignal : this.beaconOverride;
     }
@@ -72245,16 +69888,24 @@ body.ti-voyage #ti-transfer-trigger {
           rings:
             entryPlanet === "terra"
               ? [
-                  {
+                  // light (LOW, phones): the same strands bend in fewer pieces while the
+                  // camera is farther than `beyond` metres from the nearest of them. The
+                  // difference then stays below one pixel.
+                  ...(tier === "low"
+                    ? [{ until: 12 }, { from: 12, light: { seg: 2, beyond: 3.5 } }]
+                    : [{}]
+                  ).map((part) => ({
                     r0: 0,
                     r1: 25.5,
                     seg: 4,
                     cell: pick({ high: 0.085, mid: 0.125, low: 0.21 }) / Math.sqrt(1.5),
-                  },
+                    ...part,
+                  })),
                   {
                     r0: 22,
                     r1: 67.5,
                     seg: 3,
+                    light: tier === "low" ? { seg: 1, beyond: 8 } : null,
                     cell: pick({ high: 0.29, mid: 0.42, low: 0.7 }) / Math.sqrt(1.5),
                   },
                   {
@@ -72729,7 +70380,9 @@ body.ti-voyage #ti-transfer-trigger {
       SAFE = location.search.includes("safe"),
       TEST = DEV || location.search.includes("test"),
       OFF = new Set(location.search.replace(/^\?/, "").split(/[&,]/).filter(Boolean)),
-      off = (name) => SAFE || OFF.has("no" + name);
+      off = (name) => SAFE || OFF.has("no" + name),
+      // Planet 3 has no track grid; ?nowake keeps the grid but leaves it empty.
+      tracksWheels = () => wake !== null && !off("wake");
     const GL_FALLBACK = globalThis.TI_GL_FALLBACK === true;
     let switchingRenderer = false, faultReported = false;
     function fallBackToWebGL(error) {
@@ -72906,7 +70559,7 @@ body.ti-voyage #ti-transfer-trigger {
         bindControl(greenControl, toggleGreenMonitor),
         syncGreenMonitor(),
         (kiosk = new Kiosk(window.TIVenue?.projector ? 1 / 0 : CFG.kiosk.idleMs)),
-        (wake = new Wake()),
+        (wake = TRACE_PROFILES[entryPlanet].gain > 0 ? new Wake() : null),
         (jetDebris = new (entryPlanet === "granite" ? JetSheet : DustAndVapour)(
           heightCPU,
           () => lander,
@@ -72971,7 +70624,6 @@ body.ti-voyage #ti-transfer-trigger {
           lander,
           effect: transferFx,
           camera,
-          direct: () => world === "terra",
           onCue: (phase, now2) => {
             openingShot = null;
             let line =
@@ -74592,7 +72244,7 @@ body.ti-voyage #ti-transfer-trigger {
       }
       seenGround?.step(docking.started ? 3 : 0.7) && docking.started && seenGround.save();
     }
-    // Planet 1: a few seconds after the rover sets off, the map of the drive covers the
+    // A few seconds after the rover sets off, the map of the drive covers the
     // picture. Behind it the same drive runs on faster, up to RETURN_TAIL_M before the ramp.
     function updateReturnMap(now2) {
       if (!returnMap) return;
@@ -74615,7 +72267,6 @@ body.ti-voyage #ti-transfer-trigger {
       }
       if (
         returnMapLine ||
-        world !== "terra" ||
         docking.phase !== "returning" ||
         now2 - docking.t0 < RETURN_LEAD_MS ||
         !seenGround?.ready
@@ -74839,12 +72490,12 @@ body.ti-voyage #ti-transfer-trigger {
       if (
         (!voyage.inSpace &&
           ground.syncTo(rover.pos.x, rover.pos.z) &&
-          (off("wake") ||
+          (!tracksWheels() ||
             (await wake.shift(renderer, ground.origin.x - prevX, ground.origin.y - prevZ)),
           await rebuild(),
           adaptive.skip(),
           hud.flash()),
-        !off("wake") && !voyage.inSpace)
+        tracksWheels() && !voyage.inSpace)
       ) {
         let contact = surfaceTraces.trackContacts(
           v,
@@ -74871,10 +72522,7 @@ body.ti-voyage #ti-transfer-trigger {
         );
         if (tableauProgress >= 0.7) animeRituals.beginCompletionSilence();
       }
-      if (
-        ((fleetUplink.rig.visible = world === "granite" && lander.restorationComplete),
-        fleetUplink.active)
-      ) {
+      if (fleetUplink.active) {
         let done = fleetUplink.update(now2, shotDirector.focus);
         (fleetUplink.received &&
           !finalTableau.receipt &&
@@ -74899,6 +72547,7 @@ body.ti-voyage #ti-transfer-trigger {
         setMissionExposure(vehicleHistory.exposure()),
         TEST && window.TI_PAD_VIEW?.(camera, lander, shotDirector, surfaceTraces),
         sky.position.copy(camera.position),
+        scatter.update(camera, heightCPU),
         lens && !mapCovers)
       ) {
         let focusTarget = shotDirector.focus;
@@ -75678,7 +73327,7 @@ body.ti-voyage #ti-transfer-trigger {
         const [dx, dz] = flightProfile(planet.key).lateral;
         ground.syncTo(berth.x + dx, berth.z + dz);
       }
-      if (!off("wake")) await wake.clear(renderer);
+      if (tracksWheels()) await wake.clear(renderer);
       await rebuild();
       lens?.focusAt(camera.position.distanceTo(lander.group.position));
     }
@@ -75752,7 +73401,7 @@ body.ti-voyage #ti-transfer-trigger {
         captions.rearm(),
         survey.reset(TERRA_SURVEY),
         ground.syncTo(rover.pos.x, rover.pos.z),
-        off("wake") || (await wake.clear(renderer)),
+        tracksWheels() && (await wake.clear(renderer)),
         await rebuild(),
         shotDirector.setIntro(!1),
         lens?.focusAt(camera.position.distanceTo(rover.group.position)),

@@ -330,6 +330,7 @@ body[data-return-base] .topbar {
       </nav>
     </footer>
 
+    <script defer src="assets/runtime/units-7d3208b1d97677f9.js"></script>
     <script type="application/json" id="transit-runtime" data-src="assets/transit-runtime/runtime-d5dceccfb8b8971e.js"></script>
     <script id="passage-entry">(() => {
   // exhibition-source/engine/core/planet-state.js
@@ -504,7 +505,7 @@ body[data-return-base] .topbar {
  *
  * 무엇   행성 간 항행 3 — 도킹, 순항, 감속 접근, 정지·분리, 페이드.
  * 순서   planet-03 → [space-03] → planet-04
- * 함께   assets/transit-runtime/*, assets/transit/*
+ * 함께   assets/transit-runtime/*, assets/runtime/units-*.js (기체 모델)
  *
  * 구성   전부 이 작품을 위해 쓴 코드다 (외부 라이브러리 없음).
  *
@@ -596,210 +597,6 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     return -0.24 + rate * turn;
   }
 
-  var SCENE_MODEL_ASSETS = Object.freeze({
-    opening: {
-      high: {
-        file: "high-13a47779ee034686.json",
-        bytes: 867192,
-      },
-      mid: {
-        file: "mid-a0849a6e7d144a51.json",
-        bytes: 867191,
-      },
-      low: {
-        file: "low-85666acd1af7d178.json",
-        bytes: 588840,
-      },
-    },
-    transit: {
-      high: {
-        file: "high-79495a2902a01a78.json",
-        bytes: 862769,
-      },
-      mid: {
-        file: "mid-7f3bc0b77dd2954f.json",
-        bytes: 652959,
-      },
-      low: {
-        file: "low-105d30978b4f6e61.json",
-        bytes: 404990,
-      },
-    },
-    arrival: {
-      high: {
-        file: "high-247f3348896582a6.json",
-        bytes: 908169,
-      },
-      mid: {
-        file: "mid-b86bfae0d7d69e2a.json",
-        bytes: 693160,
-      },
-      low: {
-        file: "low-f934429838612642.json",
-        bytes: 441730,
-      },
-    },
-  });
-  const registryKey = Symbol.for("terra-incognita.local-models");
-  const pendingModels = new Map();
-  function abortError() {
-    return new DOMException("Model request aborted", "AbortError");
-  }
-  function localModelRequest(url) {
-    let settled = false;
-    let finish;
-    const script = document.createElement("script");
-    const entry = {
-      consumers: 0,
-      promise: new Promise((resolve, reject) => {
-        finish = (error, payload) => {
-          if (settled) return;
-          settled = true;
-          script.onload = script.onerror = null;
-          script.remove();
-          pendingModels.delete(url.href);
-          if (error) reject(error);
-          else resolve(payload);
-        };
-      }),
-      cancel() {
-        finish(abortError());
-      },
-      start() {
-        const companion = new URL(url);
-        companion.pathname = companion.pathname.replace(/\.json$/, ".js");
-        script.async = true;
-        script.src = companion.href;
-        script.onload = () => {
-          const payload = globalThis[registryKey]?.get(url.href);
-          if (payload === undefined)
-            finish(new Error("Local model companion did not register its payload"));
-          else finish(null, payload);
-        };
-        script.onerror = () => finish(new Error("Local model companion could not be loaded"));
-        try {
-          document.head.append(script);
-        } catch (error) {
-          finish(error);
-        }
-      },
-    };
-    pendingModels.set(url.href, entry);
-    return entry;
-  }
-  async function readModelPayload(url, { signal, cache } = {}) {
-    url = new URL(url, document.baseURI);
-    if (signal?.aborted) throw abortError();
-    if (url.protocol !== "file:") {
-      const response = await fetch(url, { signal, cache });
-      if (!response.ok) throw new Error(`Model request failed: ${response.status}`);
-      return response.json();
-    }
-    const registry = (globalThis[registryKey] ??= new Map());
-    if (cache === "reload") registry.delete(url.href);
-    else if (registry.has(url.href)) return registry.get(url.href);
-    let entry = pendingModels.get(url.href);
-    const start = !entry;
-    if (!entry) entry = localModelRequest(url);
-    entry.consumers++;
-    return new Promise((resolve, reject) => {
-      let active = true;
-      const cleanup = () => {
-        if (!active) return false;
-        active = false;
-        entry.consumers--;
-        signal?.removeEventListener("abort", onAbort);
-        return true;
-      };
-      const onAbort = () => {
-        if (!cleanup()) return;
-        reject(abortError());
-        if (!entry.consumers) entry.cancel();
-      };
-      signal?.addEventListener("abort", onAbort, { once: true });
-      entry.promise.then(
-        (payload) => {
-          if (cleanup()) resolve(payload);
-        },
-        (error) => {
-          if (cleanup()) reject(error);
-        },
-      );
-      if (start) entry.start();
-    });
-  }
-  async function loadSceneModel(kind, tier2, { reload = !1 } = {}) {
-    let asset = SCENE_MODEL_ASSETS[kind]?.[tier2];
-    if (!asset) throw new Error(`Unknown model: ${kind}/${tier2}`);
-    let base = new URL("./assets/", document.baseURI),
-      controller = new AbortController(),
-      timeout = setTimeout(() => controller.abort(), 45e3);
-    try {
-      let payload = await readModelPayload(new URL(`${kind}/${asset.file}`, base), {
-        signal: controller.signal,
-        cache: reload ? "reload" : "force-cache",
-      });
-      if (payload.version !== 1 || payload.kind !== kind || payload.tier !== tier2 || !payload.data)
-        throw new Error("Model payload does not match requested tier");
-      if (
-        kind === "transit" &&
-        (!Array.isArray(payload.data) ||
-          !payload.data.length ||
-          !payload.data.every((part) => part.p && part.n))
-      )
-        throw new Error("Incomplete transit model");
-      if (kind === "arrival" && (!payload.data.site || !payload.data.lander?.length))
-        throw new Error("Incomplete arrival model");
-      if (
-        kind === "opening" &&
-        !["rover", "lander", "ship"].every(
-          (key) =>
-            payload.data[key]?.indices &&
-            payload.data[key]?.positions &&
-            payload.data[key]?.segmentParts,
-        )
-      )
-        throw new Error("Incomplete blueprint model");
-      return { data: payload.data, info: { kind, tier: tier2, ...asset } };
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-  async function prepareSceneModel(kind, tier2, { errorId = "error", loadingId = "loading" } = {}) {
-    let reload = !1;
-    for (;;)
-      try {
-        return await loadSceneModel(kind, tier2, { reload });
-      } catch {
-        let error2 = document.getElementById(errorId),
-          loading = document.getElementById(loadingId);
-        (loading && (loading.hidden = !0),
-          (error2.hidden = !1),
-          error2.setAttribute("role", "alert"));
-        let message = document.createElement("p"),
-          retry = document.createElement("button");
-        ((message.textContent =
-          "기체 자료를 불러오지 못했습니다. 연결을 확인한 뒤 다시 시도해 주세요."),
-          (retry.type = "button"),
-          (retry.textContent = "다시 시도"),
-          Object.assign(retry.style, {
-            font: "inherit",
-            color: "inherit",
-            background: "transparent",
-            border: "0",
-            padding: "12px 20px",
-            minHeight: "44px",
-            cursor: "pointer",
-            textDecoration: "underline",
-            textUnderlineOffset: "5px",
-          }),
-          error2.replaceChildren(message, retry),
-          await new Promise((resolve) => retry.addEventListener("click", resolve, { once: !0 })),
-          (error2.hidden = !0),
-          loading && (loading.hidden = !1),
-          (reload = !0));
-      }
-  }
   function createShadowBudget(renderer2, tier2) {
     let updates = 0;
     renderer2.shadowMap.autoUpdate = true;
@@ -912,6 +709,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
 
   var words = [
       "TR-Q1",
+      "TR-T1",
       "TR-X01",
       "TR-X02",
       "TR-X03",
@@ -1263,78 +1061,6 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       },
     };
   }
-  function markSurveyor(parent, targets, tier2 = "mid") {
-    const b = markingBatch(parent, tier2);
-    // Follow the forward ceramic facet, clear of the hatch jamb and visor.
-    function axes(normal) {
-      const right = new Vector3(0, 1, 0).cross(normal).normalize();
-      const up = normal.cross(right).normalize();
-      return [right.toArray(), up.toArray()];
-    }
-    const front = axes(new Vector3(-0.45, 0.54, -0.71));
-    b.project("TR-Q1", targets, [-3.117, 4.305, -2.509], ...front, 0.42, 0.116, true, 0.003);
-    for (const side of [-1, 1]) {
-      // Keep both dark lines on one tile. Use light ink on the steel skirt below.
-      const [right, up] = axes(new Vector3(side * 0.73, 0.57, 0.374));
-      b.project("TR-Q1", targets, [side * 3.787, 4.341, 1.518], right, up, 0.32, 0.088, true, 0.003);
-      b.project(
-        "TERRAFORMING_PROJECT", targets, [side * 3.824, 4.302, 1.537],
-        right, up, 0.294, 0.031, true, 0.003,
-      );
-      b.project(
-        "SUPPLY / SERVICE", targets, [side * 3.895, 3.96, 1.55],
-        right, [0, 1, 0], 0.25, 0.031, false, 0.003,
-      );
-    }
-    return b.finish();
-  }
-  function markSurveyorEngine(parent, targets, tier2 = "mid") {
-    const b = markingBatch(parent, tier2);
-    // Use one flat facet of the octagonal heat shield, above the bell.
-    for (const side of [-1, 1])
-      b.project(
-        "I77", targets, [0.48, 1.04, 0],
-        [side, 0, 0], [0, 1, 0], 0.156, 0.066, false, 0.003,
-      );
-    return b.finish();
-  }
-  function createFlightHardware(tier2, materials = {}) {
-    let group = new Group(),
-      radiators = [],
-      panelMaterial =
-        materials.graphite ??
-        new MeshStandardMaterial({ color: 2436402, roughness: 0.82, metalness: 0.25 }),
-      frameMaterial =
-        materials.metal ??
-        new MeshStandardMaterial({ color: 7830649, roughness: 0.48, metalness: 0.55 });
-    for (let side of [-1, 1]) {
-      let pivot = new Group();
-      (pivot.position.set(side * 3.5, 4.25, 1.5), group.add(pivot));
-      let panel = new Mesh(new BoxGeometry(1.8, 0.055, 2.1), panelMaterial);
-      ((panel.position.x = side * 0.9), pivot.add(panel));
-      let lines = tier2 === "high" ? 16 : tier2 === "mid" ? 10 : 6,
-        fins = new InstancedMesh(new BoxGeometry(1.7, 0.012, 0.012), frameMaterial, lines),
-        matrix = new Matrix4();
-      for (let i = 0; i < lines; i++)
-        (matrix.makeTranslation(side * 0.9, 0.033, -0.95 + (1.9 * i) / (lines - 1)),
-          fins.setMatrixAt(i, matrix));
-      pivot.add(fins);
-      for (let z of [-1.02, 1.02]) {
-        let rail = new Mesh(new BoxGeometry(1.88, 0.055, 0.035), frameMaterial);
-        (rail.position.set(side * 0.9, 0, z), pivot.add(rail));
-      }
-      let hinge = new Mesh(new CylinderGeometry(0.085, 0.085, 2.15, 12), frameMaterial);
-      ((hinge.rotation.x = Math.PI / 2), pivot.add(hinge), radiators.push({ pivot, side }));
-    }
-    group.traverse((o) => {
-      o.isMesh && ((o.userData.flightHardware = !0), (o.castShadow = !0), (o.receiveShadow = !0));
-    });
-    let setDeployment = (value) => {
-      for (let { pivot, side } of radiators)
-        pivot.rotation.z = side * (1 - MathUtils.clamp(value, 0, 1)) * 1.25;
-    };
-    return (setDeployment(0), { group, radiators, setDeployment });
-  }
   var cache = new Map(),
     AEROSPACE_FINISH = Object.freeze({
       white: { color: 14211541, roughness: 0.76, metalness: 0.025, bump: 15e-4 },
@@ -1350,7 +1076,6 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       mesh: { color: 10986654, roughness: 0.55, metalness: 0.72, bump: 0.0012 },
     }),
     fract = (x) => x - Math.floor(x),
-    hash = (x, y) => fract(Math.sin(x * 127.1 + y * 311.7) * 43758.5453),
     clamp2 = (x) => Math.max(0, Math.min(1, x));
   let finishLattice;
   function getFinishLattice() {
@@ -1698,14 +1423,6 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       material
     );
   }
-  // H1 material system (2026-12-08). Earth-made hardware: neutral matte white
-  // ceramic coat (ZnO-silicate class, luminance kept), bead-blasted titanium,
-  // charcoal SiC/SiC around the engines and lower stage, aerogel blankets instead
-  // of exposed foil. The ramp plate (part 100) keeps its anti-slip finish.
-  function h1Neutral(rgb) {
-    const y = rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
-    return [y, y, y];
-  }
   const H1_TUNE = {
     titanium: { roughness: 0.62, metalness: 0.62 },
     mesh: { roughness: 0.5, metalness: 0.72 },
@@ -1716,67 +1433,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     if (H1_TUNE[profile]) Object.assign(material, H1_TUNE[profile]);
     return material;
   }
-  function h1SurveyBatch(b, vehicle) {
-    if (b.part === 100) return b;
-    const r = b.rgb[0];
-    let profile = b.profile,
-      rgb = b.rgb;
-    if (profile === "white") rgb = h1Neutral(rgb);
-    else if (profile === "foil") {
-      profile = "aerogel";
-      rgb = [0.71, 0.725, 0.74];
-    } else if (vehicle === "lander") {
-      const leg = b.part >= 1000;
-      if (profile === "steel" && r > 0.2) {
-        profile = "titanium";
-        rgb = [0.42, 0.405, 0.385];
-      } else if (profile === "steel" || profile === "thermal") {
-        profile = "cmc";
-        rgb = [0.07, 0.07, 0.072];
-      } else if (!profile && r > 0.008 && r < 0.05 && !(b.rgb[1] > 0.025 && r < 0.02)) {
-        if (leg && r > 0.03) {
-          profile = "titanium";
-          rgb = [0.25, 0.245, 0.236];
-        } else {
-          profile = "cmc";
-          rgb = r > 0.03 ? [0.062, 0.062, 0.064] : [0.034, 0.034, 0.036];
-        }
-      }
-    } else if (vehicle === "rover") {
-      // No elastomer survives the cold or the vacuum: black parts are hard-coated metal.
-      if (profile === "rubber") profile = "thermal";
-      else if (profile === "titanium") rgb = [0.42, 0.4, 0.38];
-    }
-    return profile === b.profile && rgb === b.rgb ? b : { ...b, profile, rgb };
-  }
 
-  function sourceMaterial(batch, tier2 = "mid") {
-    let [r, g, b] = batch.rgb,
-      kind =
-        {
-          white: "ceramic",
-          aluminum: "metal",
-          steel: "metal",
-          titanium: "metal",
-          foil: "foil",
-          thermal: "graphite",
-          cmc: "graphite",
-          aerogel: "ceramic",
-          mesh: "metal",
-        }[batch.profile] ??
-        (r > 0.26 && g < 0.2
-          ? "foil"
-          : g > 0.025 && r < 0.02
-            ? "glass"
-            : r > 0.25
-              ? "ceramic"
-              : batch.metalness > 0.4
-                ? "metal"
-                : r > 0.035
-                  ? "graphite"
-                  : "dark");
-    return h1Tune(flightMaterial(batch.rgb, kind, tier2, batch.profile), batch.profile);
-  }
   function createFlightEnvironment(renderer2, tier2, passage2, directions2 = {}) {
     let width = tier2 === "high" ? 512 : 256,
       height = width / 2,
@@ -1805,374 +1462,12 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       environment = generator.fromEquirectangular(texture);
     return (generator.dispose(), texture.dispose(), environment);
   }
-  function mergeGeometries(geometries, useGroups = !1) {
-    let isIndexed = geometries[0].index !== null,
-      attributesUsed = new Set(Object.keys(geometries[0].attributes)),
-      morphAttributesUsed = new Set(Object.keys(geometries[0].morphAttributes)),
-      attributes = {},
-      morphAttributes = {},
-      morphTargetsRelative = geometries[0].morphTargetsRelative,
-      mergedGeometry = new BufferGeometry(),
-      offset2 = 0;
-    for (let i = 0; i < geometries.length; ++i) {
-      let geometry = geometries[i],
-        attributesCount = 0;
-      if (isIndexed !== (geometry.index !== null))
-        return (
-          console.error(
-            "THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " +
-              i +
-              ". All geometries must have compatible attributes; make sure index attribute exists among all geometries, or in none of them.",
-          ),
-          null
-        );
-      for (let name in geometry.attributes) {
-        if (!attributesUsed.has(name))
-          return (
-            console.error(
-              "THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " +
-                i +
-                '. All geometries must have compatible attributes; make sure "' +
-                name +
-                '" attribute exists among all geometries, or in none of them.',
-            ),
-            null
-          );
-        (attributes[name] === void 0 && (attributes[name] = []),
-          attributes[name].push(geometry.attributes[name]),
-          attributesCount++);
-      }
-      if (attributesCount !== attributesUsed.size)
-        return (
-          console.error(
-            "THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " +
-              i +
-              ". Make sure all geometries have the same number of attributes.",
-          ),
-          null
-        );
-      if (morphTargetsRelative !== geometry.morphTargetsRelative)
-        return (
-          console.error(
-            "THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " +
-              i +
-              ". .morphTargetsRelative must be consistent throughout all geometries.",
-          ),
-          null
-        );
-      for (let name in geometry.morphAttributes) {
-        if (!morphAttributesUsed.has(name))
-          return (
-            console.error(
-              "THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " +
-                i +
-                ".  .morphAttributes must be consistent throughout all geometries.",
-            ),
-            null
-          );
-        (morphAttributes[name] === void 0 && (morphAttributes[name] = []),
-          morphAttributes[name].push(geometry.morphAttributes[name]));
-      }
-      if (useGroups) {
-        let count;
-        if (isIndexed) count = geometry.index.count;
-        else if (geometry.attributes.position !== void 0)
-          count = geometry.attributes.position.count;
-        else
-          return (
-            console.error(
-              "THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " +
-                i +
-                ". The geometry must have either an index or a position attribute",
-            ),
-            null
-          );
-        (mergedGeometry.addGroup(offset2, count, i), (offset2 += count));
-      }
-    }
-    if (isIndexed) {
-      let indexOffset = 0,
-        mergedIndex = [];
-      for (let i = 0; i < geometries.length; ++i) {
-        let index = geometries[i].index;
-        for (let j = 0; j < index.count; ++j) mergedIndex.push(index.getX(j) + indexOffset);
-        indexOffset += geometries[i].attributes.position.count;
-      }
-      mergedGeometry.setIndex(mergedIndex);
-    }
-    for (let name in attributes) {
-      let mergedAttribute = mergeAttributes(attributes[name]);
-      if (!mergedAttribute)
-        return (
-          console.error(
-            "THREE.BufferGeometryUtils: .mergeGeometries() failed while trying to merge the " +
-              name +
-              " attribute.",
-          ),
-          null
-        );
-      mergedGeometry.setAttribute(name, mergedAttribute);
-    }
-    for (let name in morphAttributes) {
-      let numMorphTargets = morphAttributes[name][0].length;
-      if (numMorphTargets !== 0) {
-        ((mergedGeometry.morphAttributes = mergedGeometry.morphAttributes || {}),
-          (mergedGeometry.morphAttributes[name] = []));
-        for (let i = 0; i < numMorphTargets; ++i) {
-          let morphAttributesToMerge = [];
-          for (let j = 0; j < morphAttributes[name].length; ++j)
-            morphAttributesToMerge.push(morphAttributes[name][j][i]);
-          let mergedMorphAttribute = mergeAttributes(morphAttributesToMerge);
-          if (!mergedMorphAttribute)
-            return (
-              console.error(
-                "THREE.BufferGeometryUtils: .mergeGeometries() failed while trying to merge the " +
-                  name +
-                  " morphAttribute.",
-              ),
-              null
-            );
-          mergedGeometry.morphAttributes[name].push(mergedMorphAttribute);
-        }
-      }
-    }
-    return mergedGeometry;
-  }
-  function mergeAttributes(attributes) {
-    let TypedArray,
-      itemSize,
-      normalized,
-      gpuType = -1,
-      arrayLength = 0;
-    for (let i = 0; i < attributes.length; ++i) {
-      let attribute = attributes[i];
-      if (
-        (TypedArray === void 0 && (TypedArray = attribute.array.constructor),
-        TypedArray !== attribute.array.constructor)
-      )
-        return (
-          console.error(
-            "THREE.BufferGeometryUtils: .mergeAttributes() failed. BufferAttribute.array must be of consistent array types across matching attributes.",
-          ),
-          null
-        );
-      if ((itemSize === void 0 && (itemSize = attribute.itemSize), itemSize !== attribute.itemSize))
-        return (
-          console.error(
-            "THREE.BufferGeometryUtils: .mergeAttributes() failed. BufferAttribute.itemSize must be consistent across matching attributes.",
-          ),
-          null
-        );
-      if (
-        (normalized === void 0 && (normalized = attribute.normalized),
-        normalized !== attribute.normalized)
-      )
-        return (
-          console.error(
-            "THREE.BufferGeometryUtils: .mergeAttributes() failed. BufferAttribute.normalized must be consistent across matching attributes.",
-          ),
-          null
-        );
-      if ((gpuType === -1 && (gpuType = attribute.gpuType), gpuType !== attribute.gpuType))
-        return (
-          console.error(
-            "THREE.BufferGeometryUtils: .mergeAttributes() failed. BufferAttribute.gpuType must be consistent across matching attributes.",
-          ),
-          null
-        );
-      arrayLength += attribute.count * itemSize;
-    }
-    let array = new TypedArray(arrayLength),
-      result = new BufferAttribute(array, itemSize, normalized),
-      offset2 = 0;
-    for (let i = 0; i < attributes.length; ++i) {
-      let attribute = attributes[i];
-      if (attribute.isInterleavedBufferAttribute) {
-        let tupleOffset = offset2 / itemSize;
-        for (let j = 0, l = attribute.count; j < l; j++)
-          for (let c = 0; c < itemSize; c++) {
-            let value = attribute.getComponent(j, c);
-            result.setComponent(j + tupleOffset, c, value);
-          }
-      } else array.set(attribute.array, offset2);
-      offset2 += attribute.count * itemSize;
-    }
-    return (gpuType !== void 0 && (result.gpuType = gpuType), result);
-  }
-  var LANDING_MOUNTS = [45, 135, 225, 315].map((degrees) => ({
-    angle: (degrees * Math.PI) / 180,
-    radius: 3.78,
-  }));
-  function addFlightDetails(group, tier2) {
-    let silver = flightMaterial([0.31, 0.33, 0.34], "metal"),
-      foil = flightMaterial([0.34, 0.23, 0.09], "foil"),
-      batches = new Map();
-    function add(material, geometry, position, yaw = 0) {
-      (geometry.rotateY(yaw), geometry.translate(...position));
-      let flat = geometry.index ? geometry.toNonIndexed() : geometry;
-      (flat.deleteAttribute("uv"),
-        flat !== geometry && geometry.dispose(),
-        batches.has(material) || batches.set(material, []),
-        batches.get(material).push(flat));
-    }
-    for (let i of [0, 1, 3]) {
-      let a = (i * Math.PI) / 2,
-        segments = tier2 === "high" ? 32 : tier2 === "mid" ? 20 : 12,
-        blanket = new PlaneGeometry(1.3, 0.78, segments, Math.max(6, segments / 2)),
-        p = blanket.attributes.position;
-      for (let j = 0; j < p.count; j++) {
-        let x = p.getX(j),
-          y = p.getY(j),
-          edge =
-            Math.max(0, 1 - Math.pow(Math.abs(x) / 0.65, 8)) *
-            Math.max(0, 1 - Math.pow(Math.abs(y) / 0.39, 8));
-        p.setZ(
-          j,
-          edge *
-            (9e-3 * Math.sin(x * 31 + Math.sin(y * 19) * 2) +
-              7e-3 * Math.sin(y * 61 + Math.sin(x * 17) * 1.6)),
-        );
-      }
-      (blanket.computeVertexNormals(),
-        add(foil, blanket, [Math.sin(a) * 3.116, 1.9, Math.cos(a) * 3.116], a));
-      for (let x of [-0.65, 0.65])
-        add(
-          silver,
-          new BoxGeometry(0.025, 0.8, 0.016),
-          [Math.sin(a) * 3.126 + Math.cos(a) * x, 1.9, Math.cos(a) * 3.126 - Math.sin(a) * x],
-          a,
-        );
-      for (let y of [1.51, 2.29])
-        add(
-          silver,
-          new BoxGeometry(1.32, 0.025, 0.016),
-          [Math.sin(a) * 3.126, y, Math.cos(a) * 3.126],
-          a,
-        );
-    }
-    // All five descent bells and their concentric ribs are in the packed model.
-    for (const { angle: a, radius } of LANDING_MOUNTS) {
-      // The 0.52-wide shoulder pivots about the tangent.
-      const c = Math.cos(a), s = Math.sin(a);
-      for (const end of [-0.26, 0.26]) {
-        const ring = new TorusGeometry(0.265, 0.022, 4, tier2 === "low" ? 12 : 24);
-        add(silver, ring, [c * radius - s * end, 2.24, s * radius + c * end], -a);
-      }
-    }
-    for (let [material, geometries] of batches) {
-      let geometry = mergeGeometries(geometries);
-      for (let g of geometries) g.dispose();
-      let mesh = new Mesh(geometry, material);
-      ((mesh.castShadow = mesh.receiveShadow = !0),
-        (mesh.name = "flight-close-detail"),
-        group.add(mesh));
-    }
-  }
-  function bevelHullTiles(geometry) {
-    let p = geometry.attributes.position,
-      n = geometry.attributes.normal,
-      positions = [],
-      normals = [],
-      points = Array.from({ length: 6 }, () => new Vector3()),
-      normal = new Vector3(),
-      center = new Vector3(),
-      equal = (a, b) => a.distanceToSquared(b) < 1e-8;
-    function triangle(a, b, c) {
-      let face = new Vector3().subVectors(b, a).cross(new Vector3().subVectors(c, a)).normalize();
-      for (let v of [a, b, c])
-        (positions.push(v.x, v.y, v.z), normals.push(face.x, face.y, face.z));
-    }
-    for (let i = 0; i + 5 < p.count; i += 6) {
-      for (let j = 0; j < 6; j++) points[j].fromBufferAttribute(p, i + j);
-      if (!equal(points[2], points[3]) || !equal(points[1], points[4])) continue;
-      let quad = [points[0], points[1], points[5], points[2]];
-      if (quad.some((v) => v.y < 3.06 || v.y > 5.5)) continue;
-      let lengths = quad.map((v, j) => v.distanceTo(quad[(j + 1) % 4]));
-      if (Math.min(...lengths) < 0.14 || Math.max(...lengths) > 1.85) continue;
-      (normal.fromBufferAttribute(n, i).normalize(), center.set(0, 0, 0));
-      for (let v of quad) center.add(v);
-      center.multiplyScalar(0.25);
-      let outer = quad.map((v) => v.clone().addScaledVector(normal, 1e-3)),
-        inner = quad.map((v) =>
-          v.clone().sub(center).multiplyScalar(0.96).add(center).addScaledVector(normal, 0.016),
-        );
-      (triangle(inner[0], inner[1], inner[3]), triangle(inner[3], inner[1], inner[2]));
-      for (let j = 0; j < 4; j++) {
-        let k = (j + 1) % 4;
-        (triangle(outer[j], inner[j], outer[k]), triangle(inner[j], inner[k], outer[k]));
-      }
-    }
-    if (!positions.length) return geometry;
-    let bevel = new BufferGeometry();
-    (bevel.setAttribute("position", new Float32BufferAttribute(positions, 3)),
-      bevel.setAttribute("normal", new Float32BufferAttribute(normals, 3)));
-    let merged = mergeGeometries([geometry, bevel]);
-    return (geometry.dispose(), bevel.dispose(), merged.computeBoundingSphere(), merged);
-  }
-  // Decode the packed, little-endian arrays without allocating one JS array entry per byte.
-  function decodeModelBytes(encoded) {
-    if (typeof Uint8Array.fromBase64 === "function") return Uint8Array.fromBase64(encoded);
-    const binary = atob(encoded);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    return bytes;
-  }
-
-  function unpackModelValues(packed, divisor) {
-    const values = new Float32Array(packed.length);
-    for (let i = 0; i < packed.length; i++) values[i] = packed[i] / divisor;
-    return values;
-  }
 
   var exposureAt = (t2, passage2 = 1) => Math.min(1, Math.max(0, ((passage2 - 1) * 64 + t2) / 128));
-  function transitValveAge(t, index) {
-    return t - (index === 0 ? 40 : 47.6);
-  }
   // Normalized second derivative of the integrated smootherstep in the motion curves.
   function transitFlow(age, duration) {
     const u = age / duration;
     return u > 1e-12 && u < 1 - 1e-12 ? 16 * u * u * (1 - u) * (1 - u) : 0;
-  }
-  // A revolved pressure sleeve, bell, rolled lip and recessed throat in one draw.
-  function transitBell(radius, depth, seat, segments) {
-    const profile = [
-      [0.7, -seat, 0.22],
-      [0.92, -depth * 1.05, 0.31],
-      [0.72, -depth * 0.9, 0.19],
-      [0.59, -depth * 0.69, 0.25],
-      [0.74, -depth * 0.38, 0.39],
-      [0.99, -depth * 0.08, 0.48],
-      [1, -0.006, 0.6],
-      [0.94, 0, 0.69],
-      [0.86, -0.006, 0.45],
-      [0.68, -depth * 0.36, 0.22],
-      [0.44, -depth * 0.74, 0.12],
-      [0.24, -depth, 0.042],
-      [0.02, -depth * 1.01, 0.012],
-    ];
-    const positions = [],
-      colors = [],
-      indices = [];
-    for (const [r, y, shade] of profile) {
-      for (let i = 0; i < segments; i++) {
-        const angle = (i * 2 * Math.PI) / segments;
-        positions.push(radius * r * Math.cos(angle), y, radius * r * Math.sin(angle));
-        colors.push(shade * 1.03, shade, shade * 0.95);
-      }
-    }
-    for (let row = 1; row < profile.length; row++) {
-      for (let i = 0; i < segments; i++) {
-        const a = (row - 1) * segments + i,
-          b = (row - 1) * segments + ((i + 1) % segments);
-        indices.push(a, a + segments, b, b, a + segments, b + segments);
-      }
-    }
-    const geometry = new BufferGeometry();
-    geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
-    geometry.setAttribute("color", new Float32BufferAttribute(colors, 3));
-    geometry.setIndex(indices);
-    geometry.computeVertexNormals();
-    return geometry;
   }
 
   function transitGas(steps, radius, length) {
@@ -2227,35 +1522,19 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
   }
 
   function createTransitExhaust(group, tier) {
-    const segments = { low: 10, mid: 16, high: 24 }[tier];
     const steps = { low: 4, mid: 6, high: 8 }[tier];
-    const metal = new MeshStandardMaterial({
-      vertexColors: true,
-      metalness: 0.68,
-      roughness: 0.47,
-      side: DoubleSide,
-    });
     const volume = new BoxGeometry(0.9, 1, 0.9);
     volume.translate(0, 0.5, 0);
-    const attitudeBell = transitBell(0.123, 0.19, 0.72, segments);
-    const axialBell = transitBell(0.23, 0.25, 0.88, segments);
     const up = new Vector3(0, 1, 0),
       aim = new Vector3();
-    const inverse = group.quaternion.clone();
     const outlets = [];
-    function outlet(x, y, z, side, axial, command) {
-      const shell = new Mesh(axial ? axialBell : attitudeBell, metal);
-      shell.receiveShadow = true;
-      shell.name = axial ? "survey-transfer-outlet" : "survey-attitude-outlet";
-      shell.position.set(x, y, z);
+    function outlet(x, y, z, side, axial) {
       // 12.6 deg aft / 13.7 deg forward: the thrust line passes the CoM (B).
       const axis = axial
         ? side === 1
           ? [0, Math.sin(0.2199), Math.cos(0.2199)]
           : [0, Math.sin(0.2391), -Math.cos(0.2391)]
         : [side, 0, 0];
-      shell.quaternion.setFromUnitVectors(up, aim.fromArray(axis));
-      group.add(shell);
       const duration = axial ? (side === 1 ? 2.5 : 12) : 0.4;
       const peak = axial && side === -1 ? 8 / 12 : 1;
       const length = axial ? 2.55 : 1.12;
@@ -2266,19 +1545,20 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       gas.name = axial ? "survey-transfer-exhaust" : "survey-attitude-exhaust";
       gas.scale.setScalar(length);
       gas.visible = false;
-      shell.add(gas);
-      outlets.push({ shell, gas, side, axial, command, duration });
+      gas.position.set(x, y, z);
+      gas.quaternion.setFromUnitVectors(up, aim.fromArray(axis));
+      group.add(gas);
+      outlets.push({ gas, side, axial, duration });
     }
     for (const side of [-1, 1]) {
       for (const end of [-1, 1]) {
-        // The diagonally opposed nozzles form a yaw couple with zero net force.
-        outlet(side * 4.09, 4.35, end * 1.62, side, false, side === end ? 1 : 0);
+        outlet(side * 4.09, 4.35, end * 1.62, side, false);
         // Fore/aft pairs clear the closed ramp and the radiator sweep.
-        outlet(side * 2.3, 3.68, end * (end === 1 ? 3.93 : 3.6), end, true, 0);
+        outlet(side * 2.3, 3.68, end * (end === 1 ? 3.93 : 3.6), end, true);
       }
     }
     return (t, separation = -1) => {
-      for (const { shell, gas, side, axial, command, duration } of outlets) {
+      for (const { gas, side, axial, duration } of outlets) {
         // Docked, TR-T1 does the transfer burns; Q1's aft pair fires only to
         // open the gap after separation (epilogue 5.5-8.0 s).
         const age = axial ? (side === 1 && separation >= 0 ? separation - 5.5 : -1) : -1; // no yaw couple: the stack never turns
@@ -2286,60 +1566,6 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
         if (gas.visible) gas.material.uniforms.age.value = age;
       }
     };
-  }
-
-  // Packed survey geometry keeps the two end faces of each folded cassette
-  // together. Identify them by their opposite winding and the formed edge,
-  // so the coating stops at the actual joint, including on older model files.
-  function coatSurveyPanels(geometry) {
-    const p = geometry.attributes.position,
-      n = geometry.attributes.normal;
-    if (geometry.index || !p || !n) return false;
-    const xyz = p.array,
-      nx = n.array;
-    const same = (a, b) =>
-      xyz[a] === xyz[b] && xyz[a + 1] === xyz[b + 1] && xyz[a + 2] === xyz[b + 2];
-    let values,
-      tiles = 0;
-    for (let i = 0; i + 179 < xyz.length; i += 9) {
-      if (
-        xyz[i + 1] < 4.1 ||
-        !same(i, i + 9) ||
-        !same(i + 3, i + 15) ||
-        !same(i + 18, i + 27) ||
-        !same(i + 24, i + 30)
-      )
-        continue;
-      const depth = Math.hypot(
-        xyz[i] - xyz[i + 18],
-        xyz[i + 1] - xyz[i + 19],
-        xyz[i + 2] - xyz[i + 20],
-      );
-      const opposed = nx[i] * nx[i + 18] + nx[i + 1] * nx[i + 19] + nx[i + 2] * nx[i + 20];
-      if (depth < 0.003 || depth > 0.11 || opposed > -0.93) continue;
-      if (!values) values = new Uint8Array(xyz.length).fill(255);
-      const x = (xyz[i + 18] + xyz[i + 24]) * 0.5,
-        y = (xyz[i + 19] + xyz[i + 25]) * 0.5;
-      const z = (xyz[i + 20] + xyz[i + 26]) * 0.5;
-      const lot =
-        Math.abs(Math.round(x * 7) * 17 + Math.round(y * 6) * 11 + Math.round(z * 9) * 13) % 17;
-      // H1: neutral matte white coat. A few replacement covers come from a greyer
-      // coating lot. The recessed return collects more fines than the face.
-      const face =
-        lot < 3
-          ? [0.88, 0.885, 0.89]
-          : [0.975 - lot * 0.006, 0.975 - lot * 0.006, 0.975 - lot * 0.006];
-      for (let j = 0; j < 60; j++) {
-        const edge = j < 6 || (j >= 12 && j < 36) ? 0.73 : j >= 36 ? 0.92 : 1;
-        for (let c = 0; c < 3; c++) values[i + j * 3 + c] = Math.round(255 * face[c] * edge);
-      }
-      tiles++;
-      i += 171;
-    }
-    if (!tiles) return false;
-    geometry.setAttribute("color", new BufferAttribute(values, 3, true));
-    geometry.userData.coatedCassettes = tiles;
-    return true;
   }
 
   // TR-T1 reactor transfer stage (2026-12-10).
@@ -2373,7 +1599,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
   // T denotes uncut scene time. The page and the saved route use elapsed time t.
   const DOCK_IN = 22.4;
   const STACK = Object.freeze({
-    cut: 32.4, flight: 64, hold: 1.2, post: 14, axisY: 3.6, face: 4.25,
+    cut: 32.4, flight: 64, hold: 1.2, post: 14, axisY: 3.6, face: 4.4,
   });
   const STOP_AT = STACK.cut + STACK.flight;
   const RELEASE_AT = STOP_AT + STACK.hold;
@@ -2600,20 +1826,13 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     mist.frustumCulled = false;
     return mist;
   }
-  function createTransferStage(tier, q1, passage) {
+  function createTransferStage(units, tier, q1) {
     const segments = { low: 20, mid: 32, high: 48 }[tier];
     const steps = { low: 4, mid: 6, high: 8 }[tier];
     const white = flightMaterial([0.86, 0.865, 0.87], "ceramic", tier);
-    const blanket = flightMaterial([0.78, 0.785, 0.78], "ceramic", tier, "aerogel");
     const titanium = flightMaterial([0.44, 0.46, 0.48], "metal", tier);
     const cmc = flightMaterial([0.17, 0.17, 0.18], "graphite", tier, "cmc");
     const shieldSteel = flightMaterial([0.25, 0.26, 0.27], "metal", tier, "steel");
-    const bellMetal = new MeshStandardMaterial({
-      vertexColors: true,
-      metalness: 0.66,
-      roughness: 0.44,
-      side: DoubleSide,
-    });
     const v = (x, y, z) => new Vector3(x, y, z);
     function part(geometry, material, name, scale = 0.85) {
       const mesh = new Mesh(aerospaceUV(geometry, scale), material);
@@ -2622,29 +1841,8 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       return mesh;
     }
 
-    // Passive ring on Q1's aft face: collar, latch face and closed hatch.
-    const collar = part(
-      stackRevolve(
-        [
-          [0, 3.45],
-          [0.98, 3.45],
-          [0.98, 3.45],
-          [0.98, 4.1],
-          [0.98, 4.1],
-          [0.92, 4.14],
-          [0.92, 4.25],
-          [0.92, 4.25],
-          [0.62, 4.25],
-          [0.62, 4.25],
-          [0.62, 4.06],
-          [0.62, 4.06],
-          [0, 4.06],
-        ],
-        segments,
-      ),
-      titanium,
-      "q1-passive-docking-ring",
-    );
+    // Axis of the passive docking ring on Q1's aft face.
+    const collar = new Group();
     collar.position.y = STACK.axisY;
     q1.add(collar);
 
@@ -2757,244 +1955,19 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     );
     const vent = stackVent(steps);
     receiver.add(vent);
-    group.add(
-      part(
-        stackRevolve(
-          [
-            [0, 0.36],
-            [0.74, 0.36],
-            [0.74, 0.36],
-            [0.74, 0.96],
-            [0.74, 0.96],
-            [1.15, 1.2],
-          ],
-          segments,
-        ),
-        titanium,
-        "t1-docking-adapter",
-      ),
-    );
-    group.add(
-      part(
-        stackRevolve(
-          [
-            [1.15, 1.2],
-            [2.7, 2.62],
-          ],
-          segments,
-        ),
-        white,
-        "t1-forward-skirt",
-      ),
-    );
-    group.add(
-      part(
-        stackMerge([
-          stackRevolve(
-            [
-              [2.7, 2.62],
-              [2.745, 2.62],
-              [2.745, 2.62],
-              [2.745, 3.4],
-              [2.745, 3.4],
-              [2.7, 3.42],
-            ],
-            segments,
-          ),
-          stackRevolve(
-            [
-              [2.3, 21.25],
-              [2.5, 21.25],
-              [2.5, 21.25],
-              [2.5, 21.45],
-              [2.5, 21.45],
-              [2.3, 21.45],
-              [2.3, 21.45],
-              [2.3, 21.25],
-            ],
-            segments,
-          ),
-          stackRevolve(
-            [
-              [0.6, 22.92],
-              [1.02, 22.92],
-              [1.02, 22.92],
-              [1.02, 23.04],
-              [1.02, 23.04],
-              [0.6, 23.04],
-            ],
-            segments,
-          ),
-          // The aft ring sits clear of the rounded tank. Each pair of struts
-          // runs through the ring to a common foot on the shield flange.
-          ...Array.from({ length: 8 }, (_, k) => {
-            const a = Math.round(k / 2) * Math.PI / 2;
-            const b = (k + 0.5) * Math.PI / 4;
-            const x = 2.4 * Math.cos(b), y = 2.4 * Math.sin(b);
-            return [
-              stackStrut(v(x, y, 20.49), v(x, y, 21.3), 0.055),
-              stackStrut(v(x, y, 21.41), v(0.94 * Math.cos(a), 0.94 * Math.sin(a), 22.95), 0.055),
-            ];
-          }).flat(),
-          // Hydrogen path (A, order as on a solid-core engine; B, pipe sizes): sump on the
-          // tank axis, feed line, two pumps seated in the shield flange, then past the
-          // shield to the nozzle jacket, which it cools before it enters the core.
-          stackRevolve(
-            [
-              [0.72, 21.24],
-              [0.72, 21.36],
-              [0.72, 21.36],
-              [0.34, 21.8],
-              [0.26, 21.92],
-              [0.26, 22.36],
-              [0.26, 22.36],
-              [0.34, 22.4],
-              [0.34, 22.4],
-              [0.34, 22.62],
-              [0.2, 22.66],
-              [0.2, 22.66],
-              [0.2, 23.06],
-            ],
-            tier === "low" ? 12 : 20,
-          ),
-          stackRevolve(
-            [
-              [0.36, 25.48],
-              [0.5, 25.5],
-              [0.55, 25.57],
-              [0.5, 25.64],
-              [0.38, 25.68],
-            ],
-            tier === "low" ? 14 : 24,
-          ),
-          ...[-1, 1].flatMap((side) => {
-            const line = [
-              [0.52, -0.25, 22.7],
-              [0.67, -0.67, 22.78],
-              [0.67, -0.67, 25.12],
-              [0.34, -0.34, 25.57],
-            ].map(([x, y, z]) => v(side * x, y, z));
-            return [
-              stackStrut(v(0, 0, 22.51), v(side * 0.52, -0.25, 22.51), 0.12, 8),
-              ...line.slice(1).map((p, i) => stackStrut(line[i], p, 0.06)),
-            ];
-          }),
-          // Warm hydrogen returns along the belly and keeps the tank pressurised.
-          stackStrut(v(0, -2.8, 3.33), v(0, -2.8, 20.3), 0.085),
-          stackStrut(v(0, -2.8, 20.3), v(0, -0.62, 22.5), 0.085),
-          ...[-1, 1].flatMap((side) => [
-            stackStrut(v(0, -0.62, 22.5), v(side * 0.52, -0.25, 22.5), 0.06),
-            stackStrut(v(side * 0.52, -0.25, 22.2), v(side * 0.52, -0.25, 22.98), 0.17, 10),
-          ]),
-          // Equipment and aft attitude-control quads.
-          ...[1, 3, 5, 7].map((k) => {
-            const a = (k * Math.PI) / 4;
-            return stackBox(0.36, 0.36, 0.52, 2.86 * Math.cos(a), 2.86 * Math.sin(a), 3.0);
-          }),
-          stackBox(0.40, 0.36, 0.60, 2.62, 0, 21.7),
-          stackBox(0.40, 0.36, 0.60, -2.62, 0, 21.7),
-          stackBox(0.36, 0.40, 0.60, 0, 2.62, 21.7),
-          stackBox(0.36, 0.40, 0.60, 0, -2.62, 21.7),
-        ]),
-        titanium,
-        "t1-structure",
-      ),
-    );
-    const tank = [];
-    for (let i = 0; i <= 8; i++) {
-      const a = ((i / 8) * Math.PI) / 2;
-      tank.push([2.7 * Math.sin(a), 3.4 - 1.35 * Math.cos(a)]);
-    }
-    for (let i = 0; i <= 8; i++) {
-      const a = ((i / 8) * Math.PI) / 2;
-      tank.push([2.7 * Math.cos(a), 20.05 + 1.35 * Math.sin(a)]);
-    }
-    group.add(part(stackRevolve(tank, segments), blanket, "t1-lh2-tank", 0.6));
-    // Blanket seams over the tank's weld lands, in the coat's own colour.
-    group.add(
-      part(
-        stackMerge(
-          [8.2, 15.2].map((z) =>
-            stackRevolve(
-              [
-                [2.7, z - 0.06],
-                [2.722, z - 0.04],
-                [2.722, z + 0.04],
-                [2.7, z + 0.06],
-              ],
-              segments,
-            ),
-          ),
-        ),
-        white,
-        "t1-blanket-seams",
-      ),
-    );
-    group.add(
-      part(
-        stackRevolve(
-          [
-            [0, 23.04],
-            [0.86, 23.04],
-            [0.86, 23.04],
-            [0.79, 23.5],
-            [0.79, 23.5],
-            [0, 23.5],
-          ],
-          segments,
-        ),
-        shieldSteel,
-        "t1-shadow-shield",
-      ),
-    );
-    group.add(
-      part(
-        stackRevolve(
-          [
-            [0, 23.5],
-            [0.62, 23.5],
-            [0.74, 23.62],
-            [0.74, 23.62],
-            [0.74, 25.16],
-            [0.74, 25.16],
-            [0.62, 25.3],
-            [0.42, 25.34],
-          ],
-          segments,
-        ),
-        cmc,
-        "t1-reactor-vessel",
-      ),
-    );
 
-    // Gimballed nozzle about its throat at z 25.4.
-    const engine = new Group();
-    engine.position.z = 25.4;
-    engine.rotation.x = -Math.atan2(0.3, 20.3);
-    group.add(engine);
-    const bellProfile = [
-      [0.42, -0.12, 0.34],
-      [0.36, 0.1, 0.4],
-      [0.5, 0.6, 0.44],
-      [0.7, 1.4, 0.48],
-      [0.86, 2.2, 0.52],
-      [0.97, 2.9, 0.57],
-      [1.02, 3.1, 0.62],
-      [0.99, 3.12, 0.7],
-      [0.97, 3.08, 0.4],
-      [0.86, 2.4, 0.3],
-      [0.68, 1.6, 0.24],
-      [0.48, 0.8, 0.18],
-      [0.32, 0.2, 0.12],
-      [0.3, 0.1, 0.1],
-      [0.02, 0.05, 0.05],
-    ];
-    const bell = new Mesh(stackRevolve(bellProfile, segments, true), bellMetal);
-    bell.name = "t1-nozzle";
-    bell.castShadow = bell.receiveShadow = true;
-    engine.add(bell);
+    // Everything behind the docking mechanism, with the nozzle gimballed about its throat.
+    const { group: hull, engine, jets: outlets } = units.transfer();
+    group.add(hull);
+    // Inner wall of the nozzle from lip to throat: the light of the hot metal.
     const inner = stackRevolve(
-      bellProfile.slice(8, 13).map(([r, z]) => [r * 0.975, z]),
+      [
+        [0.97, 3.08],
+        [0.86, 2.4],
+        [0.68, 1.6],
+        [0.48, 0.8],
+        [0.32, 0.2],
+      ].map(([r, z]) => [r * 0.975, z]),
       segments,
     );
     const uvs = new Float32Array(inner.attributes.position.count * 2);
@@ -3025,74 +1998,35 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     plume.renderOrder = 2;
     engine.add(plume);
 
-    // Cold-gas jets: [x, y, z, exhaust direction, pulses on clock T / f / e].
-    // The ring stride must be integral and its four quadrants identical.
-    const jetSides = { low: 8, mid: 12, high: 16 }[tier];
-    const jetBell = transitBell(0.075, 0.12, 0.72, jetSides);
+    // Cold-gas jets of the forward quads, with their pulses on clock T / f / e.
     const jetVolume = new BoxGeometry(0.9, 1, 0.9);
     jetVolume.translate(0, 0.5, 0);
-    const jetMetal = new MeshStandardMaterial({
-      vertexColors: true,
-      metalness: 0.68,
-      roughness: 0.47,
-      side: DoubleSide,
-    });
     const up = new Vector3(0, 1, 0);
-    const jets = [];
-    function jet(x, y, z, dir, pulses) {
-      const shell = new Mesh(jetBell, jetMetal);
-      shell.receiveShadow = true;
-      shell.position.set(x, y, z);
-      shell.quaternion.setFromUnitVectors(up, v(...dir).normalize());
-      const material = transitGas(steps, 0.06, 0.8);
-      const gas = new Mesh(jetVolume, material);
+    const jets = outlets.map(({ position, direction, side: [cx, cy] }) => {
+      const gas = new Mesh(jetVolume, transitGas(steps, 0.06, 0.8));
       gas.scale.setScalar(0.8);
       gas.visible = false;
-      shell.add(gas);
-      group.add(shell);
-      jets.push({ gas, pulses });
-    }
-    const r1 = 2.86,
-      d1 = Math.SQRT1_2;
-    for (const [cx, cy] of [
-      [1, 1],
-      [-1, 1],
-      [-1, -1],
-      [1, -1],
-    ]) {
-      const x = r1 * d1 * cx,
-        y = r1 * d1 * cy;
-      // Braking pulses on approach fire toward Q1.
-      jet(
-        x,
-        y,
-        2.72,
-        [0, 0, -1],
-        [
-          ["T", STACK_DOCK.pulses[0], 0.6],
-          ["T", STACK_DOCK.pulses[1], 0.6],
-          ["T", STACK_DOCK.contact + 2.2, 0.6],
-        ],
-      );
-      jet(x + 0.2 * cx, y, 3.0, [cx, 0, 0], [["T", cx > 0 ? 2.0 : 8.6, 0.5]]);
-      jet(
-        x,
-        y + 0.2 * cy,
-        3.0,
-        [0, cy, 0],
-        cy > 0
-          ? [
-              ["T", 8.6, 0.5],
-              ["e", 2.4, 0.8],
-            ]
-          : [["T", 2.0, 0.5]],
-      );
-    }
-    // Aft quads on the yaw axis start and stop the turnover with Q1's couple.
-    jet(2.84, 0, 21.7, [1, 0, 0], []);
-    jet(-2.84, 0, 21.7, [-1, 0, 0], []);
-    jet(0, 2.84, 21.7, [0, 1, 0], []);
-    jet(0, -2.84, 21.7, [0, -1, 0], []);
+      gas.position.copy(position);
+      gas.quaternion.setFromUnitVectors(up, v(...direction));
+      group.add(gas);
+      const [x, y] = direction;
+      const pulses = x
+        ? [["T", cx > 0 ? 2.0 : 8.6, 0.5]]
+        : y
+          ? cy > 0
+            ? [
+                ["T", 8.6, 0.5],
+                ["e", 2.4, 0.8],
+              ]
+            : [["T", 2.0, 0.5]]
+          : // Braking pulses on approach fire toward Q1.
+            [
+              ["T", STACK_DOCK.pulses[0], 0.6],
+              ["T", STACK_DOCK.pulses[1], 0.6],
+              ["T", STACK_DOCK.contact + 2.2, 0.6],
+            ];
+      return { gas, pulses };
+    });
 
     // Final approach (A): coast at 0.20 m/s, brake to 0.13 and then to 0.08 m/s
     // with two 0.6 s pulses; the gap is integrated so contact falls on T = 16.
@@ -3362,75 +2296,102 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     const drift = Q1_SHARE * springTravel(e);
     return -(drift + stackRamp(e, 5.5, 2.5, 1.2));
   }
-  // ABYSS · a short osculating arc, beginning after the guide springs clear.
-  // The original release law supplies arc length. Curvature is art-directed,
-  // not an estimate of a planet's mass. The camera and T1 remain inertial.
-  function createLimbPass(q1, stage) {
-    const radius = 16.5;
-    const tangent = new Vector3(-.42, -.907524, 0).normalize();
-    const shift = new Vector3(), earlier = new Vector3();
-    // Rotate the nose (-Z) about the vehicle centre, leaving its path intact.
-    const axis = new Vector3(0, 0, -1).cross(tangent).normalize();
-    const pivot = new Vector3(0, STACK.axisY, 0);
-    const turn = new StackQuaternion(), inverse = new StackQuaternion();
-    const marker = new Vector3(1.4, 3.71, 3.805).sub(pivot);
-    const lamp = new Vector3();
-    const trail = new BufferGeometry();
-    const samples = new Float32BufferAttribute(new Float32Array(12), 3);
-    trail.setAttribute("position", samples);
-    trail.setAttribute("color", new Float32BufferAttribute([
-      .96,.99,1,  .72,.87,1,  .50,.68,.94,  .32,.50,.76,
-    ], 3));
-    // Four timed exposures of the *same* aft lamp. Rebuild from e on seek.
-    const light = new PointsMaterial({
-      size: 2.45, sizeAttenuation: false, vertexColors: true,
-      toneMapped: false, transparent: true, depthWrite: false,
-    });
-    const witness = new Points(trail, light);
-    witness.name = "aft-lamp-exposures";
-    witness.frustumCulled = false;
-    q1.add(witness);
-    const arcLength = (e) => Math.max(0, q1Separation(3.2) - q1Separation(e));
-    // A soft start over 0.9 s yields a 0.45 s steering lag without frame history.
-    const heading = (age) => arcLength(3.2 + stackRamp(age, 3.2, .9, 1)) / radius;
-    const bend = (out, age) => {
-      const d = arcLength(age), a = d / radius;
-      out.copy(tangent).multiplyScalar(2 * radius * Math.sin(.5 * a) ** 2);
-      out.z = d - radius * Math.sin(a);
-      return out;
-    };
-    let angle = 0;
-    return {
-      update(e) {
-        angle = arcLength(e) / radius;
-        witness.visible = e > 5.45 && e < 12.6;
-        if (e <= 3.2) return;
-        bend(shift, e);
-        turn.setFromAxisAngle(axis, heading(e));
-        inverse.copy(turn).invert();
-        q1.position.add(earlier.copy(pivot).applyQuaternion(turn).negate().add(pivot)
-          .add(shift).applyQuaternion(q1.quaternion));
-        q1.quaternion.multiply(turn);
-        // T1 is a child of Q1. Cancel the displacement and turn in its local frame.
-        stage.position.sub(shift).sub(pivot).applyQuaternion(inverse).add(pivot);
-        stage.quaternion.premultiply(inverse);
-        if (witness.visible) {
-          light.opacity = MathUtils.smootherstep(e, 5.45, 6.35) *
-            (1 - MathUtils.smootherstep(e, 10.15, 12.6));
-          for (let i=0; i<4; i++) {
-            const age = Math.max(0, e - 1.16 * i);
-            // Reproject each exposure using the lamp's heading at that instant.
-            bend(earlier, age).sub(shift);
-            earlier.z += q1Separation(age) - q1Separation(e);
-            earlier.add(lamp.copy(marker).applyAxisAngle(axis, heading(age)))
-              .applyQuaternion(inverse).add(pivot);
-            samples.setXYZ(i,earlier.x,earlier.y,earlier.z);
-          }
-          samples.needsUpdate = true;
+  // Water vapour at separation (2026-12-24, this page only). The humid air left between
+  // the two docking faces escapes through the opening gap and freezes into fine ice.
+  // The small vent mist of the shared stage is under a pixel wide from 0.4 km away.
+  // (A) No air slows it: every parcel flies straight at constant speed, spreads and
+  // thins, so there are no rolling billows. (B) A fan square to the docking axis, uneven
+  // around the ring. (C) 1-4 m/s, far below the real speed, and the amount and opacity.
+  const VAPOUR = Object.freeze({ lead: 0.25, burst: 1.9, life: 6 });
+  function createSeparationVapour() {
+    // Same count on every tier: with fewer parcels the cloud breaks up into dots.
+    const rays = 40, depth = 16;
+    const positions = [], corners = [], streams = [], births = [], indices = [];
+    let seed = 7321;
+    const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0), seed / 4294967296);
+    for (let i = 0; i < rays; i++) {
+      const a = ((i + 0.8 * random()) / rays) * 2 * Math.PI;
+      // Two broad lobes where the seal lets go first.
+      const lobe = 0.55 + 0.45 * Math.cos(a - 0.9) ** 2;
+      const lift = 0.5 * (random() - 0.4);
+      for (let j = 0; j < depth; j++) {
+        const u = (j + random()) / depth;
+        const theta = a + 0.22 * (random() - 0.5);
+        const speed = lobe * (4.2 - 3 * u) * (0.85 + 0.3 * random());
+        const base = positions.length / 3;
+        for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+          positions.push(1.15 * Math.cos(a), 1.15 * Math.sin(a), 0);
+          corners.push(x, y);
+          streams.push(speed * Math.cos(theta), speed * Math.sin(theta), speed * lift);
+          births.push(VAPOUR.burst * u * u, 0.6 + 0.8 * random());
         }
-        q1.updateMatrixWorld(true);
+        indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      }
+    }
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+    geometry.setAttribute("uv", new Float32BufferAttribute(corners, 2));
+    geometry.setAttribute("stream", new Float32BufferAttribute(streams, 3));
+    geometry.setAttribute("birth", new Float32BufferAttribute(births, 2));
+    geometry.setIndex(indices);
+    const uniforms = {
+      age: { value: 0 },
+      strength: { value: 190 / (rays * depth) },
+      light: { value: 1 },
+    };
+    const vapour = new Mesh(geometry, new ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms,
+      vertexShader: `
+        attribute vec3 stream;
+        attribute vec2 birth;
+        uniform float age, strength;
+        varying vec2 offset;
+        varying float density;
+        void main() {
+          float t = max(0., age - birth.x);
+          vec3 travel = t * stream;
+          float width = .34 + .33 * length(travel);
+          vec4 eye = modelViewMatrix * vec4(position + travel, 1.);
+          eye.xy += uv * width;
+          offset = uv;
+          // Column density falls with the area the parcel has spread over.
+          density = strength * birth.y * smoothstep(0., .18, t)
+            * (1. - smoothstep(1.2, ${(VAPOUR.life - VAPOUR.burst).toFixed(1)}, t)) * pow(.34 / width, 1.15);
+          gl_Position = projectionMatrix * eye;
+        }`,
+      fragmentShader: `
+        uniform float light;
+        varying vec2 offset;
+        varying float density;
+        void main() {
+          float f = max(0., 1. - dot(offset, offset));
+          float alpha = 1. - exp(-density * f * f);
+          if (alpha < .002) discard;
+          gl_FragColor = vec4(vec3(.80, .87, .93) * light, alpha);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    }));
+    vapour.name = "separation-vapour";
+    vapour.visible = false;
+    vapour.frustumCulled = false;
+    const ring = new Vector3();
+    return {
+      vapour,
+      // The cloud keeps the frame of the joint at release while the ships drift out of it.
+      update(T, anchor, sunlight) {
+        const age = T - (RELEASE_AT - VAPOUR.lead);
+        vapour.visible = age > 0 && age < VAPOUR.life;
+        if (!vapour.visible) return;
+        uniforms.age.value = age;
+        // Fine ice scatters sunlight forward: it brightens as the sun behind it clears the limb.
+        uniforms.light.value = 1.9 + 1.1 * sunlight;
+        vapour.quaternion.copy(stackAttitude);
+        vapour.position.copy(ring.set(0, STACK.axisY, STACK.face - 0.1)).applyQuaternion(stackAttitude)
+          .add(anchor.position);
       },
-      snapshot: () => ({ angle, samples: witness.visible ? 4 : 0 }),
     };
   }
   function poseStack(anchor, q1, f, e) {
@@ -3685,63 +2646,35 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     return stackCentre.set(0, 3.3, (-4 + STACK.face + 28.6 + gap) / 2).applyMatrix4(q1.matrixWorld);
   }
 
-  function createSurveyor(tier2, passage2 = 1, batches) {
-    let group = new Group();
-    group.name = "survey-lander-flight";
-    for (let batch of batches) {
-      let positions = new Int16Array(decodeModelBytes(batch.p).buffer),
-        normals = new Int8Array(decodeModelBytes(batch.n).buffer),
-        geometry = new BufferGeometry();
-      (geometry.setAttribute("position", new BufferAttribute(unpackModelValues(positions, 2e3), 3)),
-        geometry.setAttribute("normal", new BufferAttribute(unpackModelValues(normals, 127), 3)),
-        geometry.computeBoundingSphere());
-      let material = sourceMaterial(h1SurveyBatch(batch, "lander"), tier2),
-        mesh = new Mesh(
-          aerospaceUV(
-            tier2 === "low" ? geometry : bevelHullTiles(geometry),
-            batch.profile === "foil" ? 1.6 : 0.85,
-          ),
-          material,
-        );
-      if (batch.profile === "white") mesh.material.vertexColors = coatSurveyPanels(mesh.geometry);
-      ((mesh.castShadow = !0), (mesh.receiveShadow = !0), group.add(mesh));
-    }
-    let markingTargets = group.children.slice();
-    (markSurveyor(group, markingTargets, tier2),
-      markSurveyorEngine(group, markingTargets, tier2),
-      addFlightDetails(group, tier2));
-    let hardware = createFlightHardware(tier2, {
-        graphite: flightMaterial([0.033, 0.042, 0.049], "graphite"),
-        metal: flightMaterial([0.23, 0.26, 0.28], "metal"),
+  // Shapes of TR-Q1 and TR-T1 come from the shared unit script (assets/runtime/units-*.js); this
+  // page supplies the surfaces, the docking mechanism and the light of the engines.
+  function transitUnits(tier2) {
+    return createPlanetaryUnits(window.BTKTransitLibraries, {
+      tier: tier2,
+      flightMaterial,
+      h1Tune,
+      markingBatch,
+    });
+  }
+  function createSurveyor(units, tier2, passage2 = 1) {
+    const { group } = units.lander({ fold: 1 }),
+      updateJets = createTransitExhaust(group, tier2),
+      exposureUniforms = new Set();
+    group.traverse((o) => {
+      if (o.material?.userData.exposure) exposureUniforms.add(o.material.userData.exposure);
+    });
+    return {
+      group,
+      exposure: () => ({
+        amount: exposureUniforms.values().next().value?.value ?? 0,
+        materials: exposureUniforms.size,
       }),
-      radiators = hardware.radiators;
-    group.add(hardware.group);
-    const updateJets = createTransitExhaust(group, tier2);
-    const exposureUniforms = new Set();
-    return (
-      group.traverse((o) => {
-        for (let m of Array.isArray(o.material) ? o.material : [o.material])
-          m?.userData.exposure && exposureUniforms.add(m.userData.exposure);
-      }),
-      {
-        group,
-        exposure: () => ({
-          amount: exposureUniforms.values().next().value?.value ?? 0,
-          materials: exposureUniforms.size,
-        }),
-        update(t2, response2, separation = -1) {
-          const exposure = exposureAt(t2, passage2);
-          for (const uniform of exposureUniforms) uniform.value = exposure;
-          let deployment =
-            MathUtils.smoothstep(t2, 20, 34) *
-            (1 - MathUtils.smoothstep(t2, 52, 62)) *
-            response2.radiator;
-          hardware.setDeployment(deployment);
-          updateJets(t2, separation);
-        },
-        radiators,
-      }
-    );
+      update(t2, separation = -1) {
+        const exposure = exposureAt(t2, passage2);
+        for (const uniform of exposureUniforms) uniform.value = exposure;
+        updateJets(t2, separation);
+      },
+    };
   }
   var DURATION = 64,
     smooth = (a, b, t2) => {
@@ -3777,12 +2710,25 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       exposure: 1.05 - 0.12 * brightHull,
     };
   }
-  // The observer is fixed. A short, authored change of stellar bearing
-  // (not a simulated orbit) takes the disc across the planet's tangent cone.
+  // Sunrise rate, calculated and not eased (2026-12-24). An observer resting beside
+  // the stopped ship shares its circular orbit. The planet's direction then turns at
+  //   w = sqrt(GM / r^3) = sqrt(g / R) * (R / r)^1.5
+  // and the sun climbs from the limb at w. R / r is read from the scene (sine of the
+  // planet's angular radius). (A) the formula and the 0.53 deg disc of a sun at 1 AU.
+  // (B) g is planet 4's 0.8 g. R = 0.877 Earth radii follows from the rocky mass-radius
+  // law R ~ M^(1/3.7). The sun lies in the orbital plane, so it rises square to the limb.
+  // (C) the moment of first contact and the stars, which stay still on screen.
+  const SUNRISE = Object.freeze({
+    gravity: 0.8 * 9.80665, // m/s2
+    radius: 0.877 * 6.371e6, // m
+    // Cruise seconds. The camera has almost finished turning, so its pan no longer
+    // carries the disc along. The disc clears the limb 18.1 s later, before the fade.
+    contact: 56,
+  });
   function createFirstLight(scene, planet) {
     const angularRadius = 0.0046, range = 16000;
     const axis = new Vector3(), radial = new Vector3(), up = new Vector3(0, 1, 0);
-    const ray = new Vector3(), fromStack = new Vector3();
+    const ray = new Vector3();
     // Depth testing against the actual sphere exposes only the part of the
     // photosphere above the horizon. One small quad, no atmospheric shell.
     const disc = new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({
@@ -3814,13 +2760,12 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     scene.add(disc, rim, rim.target);
     const surface = planet.material.uniforms;
     const state = { visible: false, altitude: null, directFraction: 0 };
-    function update(camera, centre, f, key) {
-      const active = planet.visible && f > 49;
+    // cruise: seconds since the cut to the cruise. It runs on after the ship has stopped.
+    function update(camera, centre, cruise) {
+      const active = planet.visible && cruise > 49;
       disc.visible = active;
       if (!active) {
         rim.intensity = 0;
-        key.intensity = 2.65;
-        scene.environmentIntensity = .36;
         surface.firstLight.value = 0;
         state.visible = false;
         state.altitude = null;
@@ -3832,28 +2777,26 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       const horizon = Math.asin(radius / axis.length());
       axis.normalize();
       radial.crossVectors(axis, up).normalize().applyAxisAngle(axis, .395);
-      const altitude = angularRadius * (-2.75 + 4.5 * MathUtils.smoothstep(f, 49, 58));
+      const rate = Math.sqrt(SUNRISE.gravity / SUNRISE.radius) * Math.sin(horizon) ** 1.5;
+      const altitude = rate * (cruise - SUNRISE.contact) - angularRadius;
       ray.copy(axis).multiplyScalar(Math.cos(horizon + altitude))
         .addScaledVector(radial, Math.sin(horizon + altitude));
       disc.position.copy(camera.position).addScaledVector(ray, range);
       disc.lookAt(camera.position);
 
-      // The stack and the observer have distinct sight lines. Approximate
-      // the local limb by a straight chord across the small stellar disc.
-      fromStack.subVectors(planet.position, centre);
-      const clearance = fromStack.angleTo(ray) - Math.asin(radius / fromStack.length());
-      const x = MathUtils.clamp(clearance / angularRadius, -1, 1);
+      // The ship sees the same sunrise: 0.4 km from the observer, it differs by about
+      // 0.1 s at the planet's real size. The scene planet is far smaller, so its own
+      // sight line would be off by whole disc widths. The limb crosses the small disc
+      // as a straight chord.
+      const x = MathUtils.clamp(altitude / angularRadius, -1, 1);
       const visible = .5 + (Math.asin(x) + x * Math.sqrt(1 - x * x)) / Math.PI;
       rim.target.position.copy(centre);
       rim.position.copy(centre).addScaledVector(ray, 45);
-      // Compress the existing front lighting as the backlight arrives,
-      // then recover detail before the locking ring opens.
-      const silhouette = MathUtils.smootherstep(f, 49, 54) * (1 - MathUtils.smootherstep(f, 58, 64));
+      // The backlight grows with the uncovered part of the disc. The front
+      // light holds still, so the locking ring stays readable as it opens.
       surface.risingSun.value.copy(ray);
       surface.firstLight.value = visible;
-      rim.intensity = visible * (2.65 + 5 * silhouette);
-      key.intensity = 2.65 * (1 - .95 * silhouette);
-      scene.environmentIntensity = .36 * (1 - .86 * silhouette);
+      rim.intensity = 2.65 * visible;
       state.visible = altitude > -angularRadius;
       state.altitude = altitude;
       state.directFraction = visible;
@@ -3997,432 +2940,18 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     return { stars, planet, firstLight: createFirstLight(scene2, planet) };
   }
 
-  function propulsionLoad(t2) {
-    let load = 0.24;
-    for (let at of events) {
-      let u = (t2 - at) / 1.8;
-      u > 0 && u < 1 && (load += 0.62 * Math.sin(Math.PI * u) ** 4);
-    }
-    return load;
-  }
   var ARRIVAL_HANDOFF = Object.freeze({
       settleAt: 100,
       stillAt: 104,
       traceAt: 108,
       recoverAt: 114,
-    }),
-    smooth2 = (t2, a, b) => {
-      let u = Math.max(0, Math.min(1, (t2 - a) / (b - a)));
-      return u * u * u * (u * (u * 6 - 15) + 10);
-    };
-  function arrivalHandoffGain(elapsed) {
-    let t2 = elapsed + 68,
-      h = ARRIVAL_HANDOFF;
-    return 1 - smooth2(t2, h.settleAt, h.stillAt) + smooth2(t2, h.traceAt, h.recoverAt);
-  }
-  var clamp4 = (x) => Math.max(0, Math.min(1, x)),
-    swell = (t2, start2, end) => {
-      let x = clamp4((t2 - start2) / (end - start2));
-      return x * x * (3 - 2 * x);
-    },
-    window3 = (t2, a, b, c, d) => swell(t2, a, b) * (1 - swell(t2, c, d));
-  function journeyScore(phase, seconds, duration, distance = 12e3) {
-    let t2 = Math.max(0, Math.min(duration, seconds)),
-      proximity = 1 / (1 + Math.max(0, distance) / 1600),
-      base = {
-        body: 0,
-        sub: 0,
-        resonance: 0,
-        tension: 0,
-        horizon: 0,
-        third: 0,
-        crown: 0,
-        air: 0,
-        wet: 0.5,
-        cutoff: 1200,
-        proximity,
-        envelope: swell(t2, 0, 3) * (1 - swell(t2, duration - 4, duration)),
-      };
-    if (phase.startsWith("space-")) {
-      let second = phase === "space-02",
-        coast = window3(t2, 27, 34, 42, 49);
-      return {
-        ...base,
-        body: (0.65 - 0.46 * coast) * (second ? 0.8 : 1),
-        sub: 0.22 - 0.12 * coast,
-        resonance: (second ? 0.36 : 0.16) * swell(t2, 7, 22),
-        tension: second ? 0.12 * window3(t2, 13, 28, 43, 56) : 0,
-        air: 0.24 - 0.17 * coast,
-        wet: second ? 0.48 : 0.25,
-        cutoff: second ? 1150 : 780,
-        chapter: coast > 0.8 ? "quiet-coast" : second ? "leaving-the-familiar" : "human-cabin",
-      };
-    }
-    return phase === "migration"
-      ? {
-          ...base,
-          body:
-            (0.18 + 0.24 * proximity) *
-            (1 - 0.65 * swell(t2, 30, 80)) *
-            (0.75 + 0.25 * propulsionLoad(t2)),
-          sub: 0.42 + 0.15 * window3(t2, 32, 48, 60, 78),
-          resonance: 0.32 + 0.58 * swell(t2, 4, 40),
-          tension: 0.5 * window3(t2, 16, 44, 67, 96),
-          horizon: 0.22 * swell(t2, 72, 96),
-          air: 0.045,
-          wet: 0.72 + 0.18 * swell(t2, 8, 56),
-          cutoff: 920 + 520 * swell(t2, 28, 76),
-          chapter: t2 < 28 ? "threshold" : t2 < 76 ? "space-resonance" : "distant-horizon",
-        }
-      : phase === "arrival"
-        ? {
-            ...base,
-            envelope: base.envelope * arrivalHandoffGain(t2),
-            body: 0.1 * (1 - swell(t2, 8, 32)),
-            sub: 0.46 - 0.18 * swell(t2, 24, 58),
-            resonance: 0.85 - 0.32 * swell(t2, 24, 60),
-            tension: 0.3 * (1 - swell(t2, 8, 36)),
-            horizon: 0.18 + 0.54 * swell(t2, 12, 50),
-            third: 0.27 * swell(t2, 38, 60),
-            crown: 0.12 * swell(t2, 45, 61),
-            air: 0.025,
-            wet: 0.86 - 0.12 * swell(t2, 32, 60),
-            cutoff: 1400 + 800 * swell(t2, 12, 56),
-            chapter:
-              t2 >= 36 && t2 <= 40
-                ? "stillness"
-                : t2 < 24
-                  ? "resonant-arrival"
-                  : t2 < 48
-                    ? "opening-horizon"
-                    : "first-light",
-          }
-        : {
-            ...base,
-            envelope: swell(t2, 0, 2.5) * (1 - swell(t2, 13, duration)),
-            sub: 0.6,
-            body: 0.08,
-            resonance: 0.48 + 0.2 * swell(t2, 1, 6),
-            horizon: 0.32 + 0.68 * swell(t2, 1.5, 7),
-            third: 0.88 * swell(t2, 3.5, 8.5),
-            crown: 0.7 * swell(t2, 6, 10.5),
-            wet: 0.78,
-            cutoff: 1300 + 1900 * swell(t2, 2, 10),
-            chapter:
-              t2 < 4
-                ? "new-ground"
-                : t2 < 13
-                  ? "humanity-begins"
-                  : t2 < duration
-                    ? "afterglow"
-                    : "silence",
-          };
-  }
+    });
   var TIERS = {
       high: { decay: 12, echo: !0 },
       mid: { decay: 9, echo: !0 },
       low: { decay: 6, echo: !1 },
     },
     BANDS = ["body", "sub", "resonance", "tension", "horizon", "third", "crown", "air"];
-  function createJourneyAudio({
-    phase,
-    duration,
-    tier: tier2 = "low",
-    inspect = !1,
-    onState = () => {},
-    response: response2 = null,
-  }) {
-    let quality2 = TIERS[tier2] || TIERS.low,
-      environment = null,
-      graph = null,
-      pending = null,
-      enabled = !1,
-      paused2 = !1,
-      disposed = !1,
-      generation = 0,
-      seconds = 0,
-      distance = 12e3,
-      level = 1,
-      lastUpdate = -1 / 0,
-      suspendTimer,
-      context2 = getContext(),
-      preference = (muted) => {
-        try {
-          (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).setItem("ti_audio_muted", muted ? "1" : "0");
-        } catch {}
-      },
-      snapshot = () => ({
-        enabled,
-        ready: !!graph,
-        state: graph ? context2.state : "locked",
-        context: graph ? context2.state : "locked",
-        phase,
-        time: seconds,
-        duration,
-        decay: quality2.decay,
-        gain: graph?.master.gain.value ?? 0,
-        environment,
-        environmentMix: environment
-          ? {
-              wind: graph?.environmentGates.wind?.gain.value ?? 0,
-              water: graph?.environmentGates.water?.gain.value ?? 0,
-              pump: graph?.environmentGates.pump?.gain.value ?? 0,
-              music:
-                environment.eventAt != null
-                  ? Math.max(0, 1 - (environment.time - environment.eventAt) / 8)
-                  : phase === "ending"
-                    ? 0
-                    : 1,
-            }
-          : null,
-        toneHz: response2?.toneHz ?? 73.416,
-        score: journeyScore(phase, seconds, duration, distance),
-        ...(graph?.meter ? { waveform: Array.from(graph.meter.getValue()) } : {}),
-      }),
-      notify = () => {
-        disposed || onState(snapshot());
-      };
-    context2.on("statechange", notify);
-    async function build(token) {
-      let nodes = [],
-        own = (node) => (nodes.push(node), node);
-      try {
-        let master = own(new Gain(0)),
-          highpass = own(new Filter({ type: "highpass", frequency: 28, rolloff: -24 })),
-          compressor = own(
-            new Compressor({
-              threshold: -18,
-              ratio: 4,
-              attack: 0.06,
-              release: 0.8,
-            }),
-          );
-        master.chain(highpass, compressor, getDestination());
-        let meter = inspect ? own(new Analyser("waveform", 2048)) : null;
-        meter && compressor.connect(meter);
-        let dry = own(new Gain(0.68)).connect(master),
-          wet = own(new Gain(0)).connect(master),
-          reverb = own(new Reverb({ decay: quality2.decay, preDelay: 0.16, wet: 1 })).connect(wet),
-          colour = own(
-            new Filter({
-              type: "lowpass",
-              frequency: 1200,
-              rolloff: -24,
-              Q: 0.4,
-            }),
-          );
-        if ((colour.connect(dry), colour.connect(reverb), quality2.echo)) {
-          let echo = own(
-              new FeedbackDelay({
-                delayTime: 2.8,
-                maxDelay: 3,
-                feedback: 0.16,
-                wet: 1,
-              }),
-            ),
-            echoGain = own(new Gain(0.14));
-          colour.chain(echo, echoGain, reverb);
-        }
-        let gates = Object.fromEntries(
-            BANDS.map((name) => [name, own(new Gain(0)).connect(colour)]),
-          ),
-          voice = (hz, type, gain, band, pan = 0) => {
-            let oscillator = own(new Oscillator({ frequency: hz, type })),
-              amplitude = own(new Gain(gain)),
-              position = own(new Panner(pan));
-            (oscillator.chain(amplitude, position, gates[band]), oscillator.start());
-          };
-        (voice(36.708, "sine", 0.14, "sub"),
-          voice(73.416, "sine", 0.1, "sub"),
-          voice(response2?.toneHz ?? 73.416, "triangle", 0.05, "body"),
-          voice(110, "sine", 0.08, "resonance", -0.28),
-          voice(146.832, "triangle", 0.045, "resonance", 0.28),
-          voice(147.13, "sine", 0.023, "resonance", -0.38),
-          voice(155.563, "sine", 0.027, "tension", -0.32),
-          voice(156.01, "sine", 0.018, "tension", 0.32),
-          voice(220, "triangle", 0.05, "horizon", -0.25),
-          voice(293.665, "sine", 0.06, "horizon", 0.25),
-          voice(185, "triangle", 0.065, "third", -0.12),
-          voice(369.994, "sine", 0.035, "third", 0.12),
-          voice(440, "sine", 0.045, "crown", -0.3),
-          voice(587.33, "sine", 0.032, "crown", 0.3));
-        let noise2 = own(new Noise("brown")),
-          noiseFilter = own(new Filter({ type: "bandpass", frequency: 180, Q: 0.6 })),
-          noiseGain = own(new Gain(0.09));
-        if (
-          (noise2.chain(noiseFilter, noiseGain, gates.air),
-          noise2.start(),
-          await reverb.ready,
-          disposed || token !== generation)
-        ) {
-          nodes.forEach((node) => node.dispose());
-          return;
-        }
-        let environmentGates = {};
-        if (phase === "arrival" || phase === "ending") {
-          for (let [name, frequency, kind] of [
-            ["wind", 450, "brown"],
-            ["water", 1600, "pink"],
-          ]) {
-            let source3 = own(new Noise(kind)),
-              filter = own(new Filter({ type: "bandpass", frequency, Q: 0.6 })),
-              gate2 = own(new Gain(0));
-            (source3.chain(filter, gate2, master),
-              source3.start(),
-              (environmentGates[name] = gate2));
-          }
-          let source2 = own(new Oscillator(92, "triangle")),
-            gate = own(new Gain(0));
-          (source2.chain(gate, master), source2.start(), (environmentGates.pump = gate));
-        }
-        graph = { nodes, master, gates, wet, colour, meter, environmentGates };
-      } catch (error2) {
-        throw (nodes.forEach((node) => node.dispose()), error2);
-      }
-    }
-    let ramp = (param, target2, now2) => {
-      (param.cancelAndHoldAtTime(now2), param.linearRampToValueAtTime(target2, now2 + 0.12));
-    };
-    function update(t2, d = 12e3, envelope = 1) {
-      if (
-        ((seconds = Math.max(0, environment ? t2 : Math.min(duration, t2))),
-        (distance = d),
-        (level = Math.max(0, Math.min(1, envelope))),
-        !graph || (Math.abs(seconds - lastUpdate) < 0.075 && seconds !== duration))
-      )
-        return;
-      lastUpdate = seconds;
-      let score = journeyScore(
-          phase,
-          environment ? Math.min(seconds, 53) : seconds,
-          environment ? (phase === "arrival" ? 64 : 18) : duration,
-          distance,
-        ),
-        now2 = now(),
-        eventFade =
-          environment?.eventAt != null
-            ? Math.max(0, 1 - (environment.time - environment.eventAt) / 8)
-            : 1,
-        music = environment ? (phase === "ending" ? 0 : eventFade) : 1;
-      for (let band of BANDS) ramp(graph.gates[band].gain, score[band] * music, now2);
-      if (environment) {
-        let fade = Math.min(1, Math.max(0, (environment.time - 20) / 16));
-        (ramp(
-          graph.environmentGates.wind.gain,
-          Math.max(0, environment.wind - 1.6) * 0.018 * fade,
-          now2,
-        ),
-          ramp(
-            graph.environmentGates.water.gain,
-            Math.min(0.028, environment.flow * 0.025) * fade,
-            now2,
-          ),
-          ramp(graph.environmentGates.pump.gain, environment.pumpPower * 0.024 * fade, now2));
-      }
-      (ramp(graph.wet.gain, score.wet, now2),
-        ramp(graph.colour.frequency, score.cutoff, now2),
-        ramp(
-          graph.master.gain,
-          enabled && !paused2 ? 0.85 * (environment ? 1 : score.envelope) * level : 0,
-          now2,
-        ),
-        !enabled || (seconds >= duration && !environment)
-          ? suspendTimer ||
-            (suspendTimer = setTimeout(() => {
-              ((suspendTimer = null),
-                (!enabled || (seconds >= duration && !environment)) &&
-                  context2.rawContext.suspend().catch(() => {}));
-            }, 240))
-          : (clearTimeout(suspendTimer), (suspendTimer = null)));
-    }
-    function refresh() {
-      ((lastUpdate = -1 / 0), update(seconds, distance, level));
-    }
-    function enable() {
-      if (disposed) return Promise.resolve(!1);
-      ((enabled = !0), preference(!1), clearTimeout(suspendTimer));
-      let unlocked = start();
-      if (pending) return pending;
-      let token = generation;
-      return (
-        (pending = (async () => {
-          try {
-            return (
-              await unlocked,
-              disposed ||
-              token !== generation ||
-              (graph || (await build(token)), disposed || token !== generation)
-                ? !1
-                : (paused2 && (await context2.rawContext.suspend()),
-                  refresh(),
-                  notify(),
-                  context2.state === "running")
-            );
-          } catch (error2) {
-            return (
-              (enabled = !1),
-              notify(),
-              console.warn("Journey audio unavailable", error2),
-              !1
-            );
-          } finally {
-            token === generation && (pending = null);
-          }
-        })()),
-        pending
-      );
-    }
-    function mute() {
-      ((enabled = !1), preference(!0), refresh(), notify());
-    }
-    function pause2() {
-      ((paused2 = !0), refresh(), graph && context2.rawContext.suspend().catch(() => {}), notify());
-    }
-    function resume2() {
-      ((paused2 = !1),
-        graph && enabled && (seconds < duration || environment)
-          ? context2.rawContext
-              .resume()
-              .then(() => {
-                (refresh(), notify());
-              })
-              .catch(notify)
-          : notify());
-    }
-    function destroy() {
-      (clearTimeout(suspendTimer), graph?.nodes.forEach((node) => node.dispose()), (graph = null));
-    }
-    function replay() {
-      (generation++,
-        destroy(),
-        (pending = null),
-        (seconds = 0),
-        (lastUpdate = -1 / 0),
-        enabled && enable());
-    }
-    return {
-      setEnvironment(value) {
-        environment = value;
-      },
-      enable,
-      mute,
-      pause: pause2,
-      resume: resume2,
-      update,
-      replay,
-      snapshot,
-      get enabled() {
-        return enabled;
-      },
-      dispose() {
-        ((disposed = !0),
-          generation++,
-          (enabled = !1),
-          context2.off("statechange", notify),
-          destroy());
-      },
-    };
-  }
   // Authored onboard sound: engine and machinery vibration.
   function createVesselAudio({ phase, duration, onState = () => {}, inspect = false }) {
     let context = null,
@@ -4797,6 +3326,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     renderer,
     scene,
     camera,
+    units,
     surveyor,
     voidScene,
     keyLight,
@@ -4805,7 +3335,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     TOTAL = RELEASE_AT + STACK.post - DOCK_IN,
     anchor = new Group(),
     flightEnd = new Vector3(0, 0, -displacement(DURATION)),
-    stage, limbPass,
+    stage, separationVapour,
     shadowSpread = -1,
     t = test
       ? 0
@@ -4861,6 +3391,9 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     if (T < STOP_AT) return shotAt(stackFlight(T), passage);
     return T < RELEASE_AT ? "stopped" : "separation";
   }
+  // The first pass over render only sets the scene up. Drawing it would link every
+  // shader one after another; warmRenderer() links them together, then frames draw.
+  let prepared = false;
   function render(seconds) {
     t = MathUtils.clamp(seconds, 0, TOTAL);
     const T = t + DOCK_IN;
@@ -4875,9 +3408,8 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     const docking = stage.update(T, f, e);
     frameStack(camera, surveyor.group, T, e, passage, progress);
     rockStack(surveyor.group, docking);
-    limbPass.update(e);
     stackArrivalPlanet(voidScene, T, remaining, anchor.position, flightEnd);
-    surveyor.update(f, response, e > 0 ? e : -1);
+    surveyor.update(f, e > 0 ? e : -1);
     const centre = stackShadowCentre(surveyor.group, docking.gap);
     fitStackShadow(docking.gap);
     (voidScene.stars.position.copy(camera.position),
@@ -4886,7 +3418,8 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       fillLight.position.copy(voidScene.planet.position),
       fillLight.target.position.copy(centre));
     const planet = voidScene.planet;
-    voidScene.firstLight.update(camera, centre, f, keyLight);
+    voidScene.firstLight.update(camera, centre, T - STACK.cut);
+    separationVapour.update(T, anchor, voidScene.firstLight.snapshot().directFraction);
     window.TRHullLight.planetshine(fillLight, keyLight, lightOffset,
       planet.visible ? planet.geometry.parameters.radius * planet.scale.x : 0);
     const lensResponse = spaceLensResponse(camera, surveyor.group, f);
@@ -4897,7 +3430,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       ((veilOpacity = blackout), (veil.style.opacity = String(blackout))),
       audio.update(f, void 0, (1 - stackEllipsis(T)) * (1 - stackEndFade(t, TOTAL))),
       shadowBudget.update(f, passageShot(t)),
-      renderer.render(scene, camera));
+      prepared && renderer.render(scene, camera));
   }
   // Compile every program and upload every texture and buffer behind the
   // loading veil. Objects that first appear later (other vehicles, the rover at
@@ -4910,14 +3443,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
   // art-directed mean colour and roughness are kept: the map means are divided out.
   // Glass (roughness < .3), emissive, transparent and shader-patched materials stay.
   // (B) Micro-surface statistics, not modelled panel-by-panel geometry.
-  const FINISH_PASS_ROOTS = new Set([
-    "uncrewed-installation-mission",
-    "sealed-first-settlement",
-    "roof-mounted-uplink",
-    "preservation-survey-stakes",
-    "tr-t1-transfer-stage",
-    "survey-lander-flight",
-  ]);
+  const FINISH_PASS_ROOTS = new Set(["tr-t1-transfer-stage"]);
   const finishPassMeans = new Map();
   function finishPassMean(kind, tier) {
     const key = kind + ":" + tier;
@@ -5110,7 +3636,6 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       t >= TOTAL && (route.markViewed(), arrive()));
   }
   try {
-    let modelAsset = await prepareSceneModel("transit", tier);
     if (!route.leaving) {
       ((renderer = new WebGLRenderer({
         antialias: !0,
@@ -5142,17 +3667,19 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       fillLight = new DirectionalLight(0xffffff, 0);
       window.TRHullLight.setSun(keyLight, fillLight, passage);
       (scene.add(fillLight, fillLight.target),
-        (surveyor = createSurveyor(tier, passage, modelAsset.data)),
-        (modelAsset.data = null),
+        (units = transitUnits(tier)),
+        (surveyor = createSurveyor(units, tier, passage)),
         scene.add(surveyor.group),
-        (stage = createTransferStage(tier, surveyor.group, passage)),
+        (stage = createTransferStage(units, tier, surveyor.group)),
         surveyor.group.add(stage.group),
-        (limbPass = createLimbPass(surveyor.group, stage.group)),
+        (separationVapour = createSeparationVapour()),
+        scene.add(separationVapour.vapour),
         (voidScene = createVoid(scene, tier, passage)),
         finishPlainParts(scene),
         window.TRHullLight.recoverHull(surveyor.group, renderer),
         render(t),
         await warmRenderer(),
+        (prepared = !0),
         (renderer.shadowMap.needsUpdate = !0),
         render(t),
         (document.getElementById("loading").hidden = !0),
@@ -5168,11 +3695,9 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
             cruiseSpeedFraction: t + DOCK_IN < STACK.cut ? 0 : cruiseSpeed(stackFlight(t + DOCK_IN)),
             phase: stage.snapshot().phase,
             stack: stage.snapshot(),
-            limbPass: limbPass.snapshot(),
             turnover: stackTurnover(stackFlight(t + DOCK_IN)),
             shot: passageShot(t),
             tier,
-            modelLoad: modelAsset.info,
             performance: pacer.snapshot(),
             shadows: shadowBudget.snapshot(),
             triangles: renderer.info.render.triangles,
@@ -5182,7 +3707,6 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
             independent: !window.TI_WORLD,
             response,
             environment: transfer?.environment ?? baseline(source),
-            radiators: surveyor.radiators.map((r) => r.pivot.rotation.z),
             audio: audio.snapshot(),
             position: surveyor.group.position.toArray(),
             cameraPosition: camera.position.toArray(),

@@ -31264,210 +31264,6 @@ var FramePacer = class {
     };
   }
 };
-var SCENE_MODEL_ASSETS = Object.freeze({
-  opening: {
-    high: {
-      file: "high-13a47779ee034686.json",
-      bytes: 867192,
-    },
-    mid: {
-      file: "mid-a0849a6e7d144a51.json",
-      bytes: 867191,
-    },
-    low: {
-      file: "low-85666acd1af7d178.json",
-      bytes: 588840,
-    },
-  },
-  transit: {
-    high: {
-      file: "high-79495a2902a01a78.json",
-      bytes: 862769,
-    },
-    mid: {
-      file: "mid-7f3bc0b77dd2954f.json",
-      bytes: 652959,
-    },
-    low: {
-      file: "low-105d30978b4f6e61.json",
-      bytes: 404990,
-    },
-  },
-  arrival: {
-    high: {
-      file: "high-247f3348896582a6.json",
-      bytes: 908169,
-    },
-    mid: {
-      file: "mid-b86bfae0d7d69e2a.json",
-      bytes: 693160,
-    },
-    low: {
-      file: "low-f934429838612642.json",
-      bytes: 441730,
-    },
-  },
-});
-const registryKey = Symbol.for("terra-incognita.local-models");
-const pendingModels = new Map();
-function abortError() {
-  return new DOMException("Model request aborted", "AbortError");
-}
-function localModelRequest(url) {
-  let settled = false;
-  let finish;
-  const script = document.createElement("script");
-  const entry = {
-    consumers: 0,
-    promise: new Promise((resolve, reject) => {
-      finish = (error, payload) => {
-        if (settled) return;
-        settled = true;
-        script.onload = script.onerror = null;
-        script.remove();
-        pendingModels.delete(url.href);
-        if (error) reject(error);
-        else resolve(payload);
-      };
-    }),
-    cancel() {
-      finish(abortError());
-    },
-    start() {
-      const companion = new URL(url);
-      companion.pathname = companion.pathname.replace(/\.json$/, ".js");
-      script.async = true;
-      script.src = companion.href;
-      script.onload = () => {
-        const payload = globalThis[registryKey]?.get(url.href);
-        if (payload === undefined)
-          finish(new Error("Local model companion did not register its payload"));
-        else finish(null, payload);
-      };
-      script.onerror = () => finish(new Error("Local model companion could not be loaded"));
-      try {
-        document.head.append(script);
-      } catch (error) {
-        finish(error);
-      }
-    },
-  };
-  pendingModels.set(url.href, entry);
-  return entry;
-}
-async function readModelPayload(url, { signal, cache } = {}) {
-  url = new URL(url, document.baseURI);
-  if (signal?.aborted) throw abortError();
-  if (url.protocol !== "file:") {
-    const response = await fetch(url, { signal, cache });
-    if (!response.ok) throw new Error(`Model request failed: ${response.status}`);
-    return response.json();
-  }
-  const registry = (globalThis[registryKey] ??= new Map());
-  if (cache === "reload") registry.delete(url.href);
-  else if (registry.has(url.href)) return registry.get(url.href);
-  let entry = pendingModels.get(url.href);
-  const start = !entry;
-  if (!entry) entry = localModelRequest(url);
-  entry.consumers++;
-  return new Promise((resolve, reject) => {
-    let active = true;
-    const cleanup = () => {
-      if (!active) return false;
-      active = false;
-      entry.consumers--;
-      signal?.removeEventListener("abort", onAbort);
-      return true;
-    };
-    const onAbort = () => {
-      if (!cleanup()) return;
-      reject(abortError());
-      if (!entry.consumers) entry.cancel();
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    entry.promise.then(
-      (payload) => {
-        if (cleanup()) resolve(payload);
-      },
-      (error) => {
-        if (cleanup()) reject(error);
-      },
-    );
-    if (start) entry.start();
-  });
-}
-async function loadSceneModel(kind, tier2, { reload = !1 } = {}) {
-  let asset = SCENE_MODEL_ASSETS[kind]?.[tier2];
-  if (!asset) throw new Error(`Unknown model: ${kind}/${tier2}`);
-  let base = new URL("./assets/", document.baseURI),
-    controller = new AbortController(),
-    timeout = setTimeout(() => controller.abort(), 45e3);
-  try {
-    let payload = await readModelPayload(new URL(`${kind}/${asset.file}`, base), {
-      signal: controller.signal,
-      cache: reload ? "reload" : "force-cache",
-    });
-    if (payload.version !== 1 || payload.kind !== kind || payload.tier !== tier2 || !payload.data)
-      throw new Error("Model payload does not match requested tier");
-    if (
-      kind === "transit" &&
-      (!Array.isArray(payload.data) ||
-        !payload.data.length ||
-        !payload.data.every((part) => part.p && part.n))
-    )
-      throw new Error("Incomplete transit model");
-    if (kind === "arrival" && (!payload.data.site || !payload.data.lander?.length))
-      throw new Error("Incomplete arrival model");
-    if (
-      kind === "opening" &&
-      !["rover", "lander", "ship"].every(
-        (key2) =>
-          payload.data[key2]?.indices &&
-          payload.data[key2]?.positions &&
-          payload.data[key2]?.segmentParts,
-      )
-    )
-      throw new Error("Incomplete blueprint model");
-    return { data: payload.data, info: { kind, tier: tier2, ...asset } };
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-async function prepareSceneModel(kind, tier2, { errorId = "error", loadingId = "loading" } = {}) {
-  let reload = !1;
-  for (;;)
-    try {
-      return await loadSceneModel(kind, tier2, { reload });
-    } catch {
-      let error2 = document.getElementById(errorId),
-        loading2 = document.getElementById(loadingId);
-      (loading2 && (loading2.hidden = !0),
-        (error2.hidden = !1),
-        error2.setAttribute("role", "alert"));
-      let message = document.createElement("p"),
-        retry = document.createElement("button");
-      ((message.textContent =
-        "기체 자료를 불러오지 못했습니다. 연결을 확인한 뒤 다시 시도해 주세요."),
-        (retry.type = "button"),
-        (retry.textContent = "다시 시도"),
-        Object.assign(retry.style, {
-          font: "inherit",
-          color: "inherit",
-          background: "transparent",
-          border: "0",
-          padding: "12px 20px",
-          minHeight: "44px",
-          cursor: "pointer",
-          textDecoration: "underline",
-          textUnderlineOffset: "5px",
-        }),
-        error2.replaceChildren(message, retry),
-        await new Promise((resolve) => retry.addEventListener("click", resolve, { once: !0 })),
-        (error2.hidden = !0),
-        loading2 && (loading2.hidden = !1),
-        (reload = !0));
-    }
-}
 var cache = new Map(),
   AEROSPACE_FINISH = Object.freeze({
     white: { color: 14211541, roughness: 0.76, metalness: 0.025, bump: 15e-4 },
@@ -31483,7 +31279,6 @@ var cache = new Map(),
     mesh: { color: 10986654, roughness: 0.55, metalness: 0.72, bump: 0.0012 },
   }),
   fract = (x) => x - Math.floor(x),
-  hash = (x, y) => fract(Math.sin(x * 127.1 + y * 311.7) * 43758.5453),
   clamp2 = (x) => Math.max(0, Math.min(1, x));
 let finishLattice;
 function getFinishLattice() {
@@ -34464,7 +34259,7 @@ function pairedRadiator({
     let moving = [];
     for (let z of [-length * 0.32, length * 0.32])
       (knuckle(moving, tier2, 0, 0, z - leaf * 4, 5.3, 7),
-        block(moving, side * 9, leaf * 1.5, z - leaf * 4, 18, 3, 7));
+        block(moving, side * 9, leaf * 1.5, z - leaf * 4, 18, 4.4, 7));
     let stations = [-length * 0.22, length * 0.22],
       anchors = stations.map((z) => new Vector3(-side * 20, leaf * 12, z)),
       tips = stations.map((z) => new Vector3(side * reach, leaf * 6, z)),
@@ -35320,109 +35115,6 @@ function createRingEncounter() {
     snapshot: () => ({ lighting }),
   };
 }
-function outletShape(width, height, sides = 4) {
-  let shape = new Shape();
-  if (sides !== 4) return (shape.absellipse(0, 0, width, height, 0, Math.PI * 2, !1, 0), shape);
-  let r = Math.min(width, height) * 0.24;
-  return (
-    shape.moveTo(-width + r, -height),
-    shape.lineTo(width - r, -height),
-    shape.quadraticCurveTo(width, -height, width, -height + r),
-    shape.lineTo(width, height - r),
-    shape.quadraticCurveTo(width, height, width - r, height),
-    shape.lineTo(-width + r, height),
-    shape.quadraticCurveTo(-width, height, -width, height - r),
-    shape.lineTo(-width, -height + r),
-    shape.quadraticCurveTo(-width, -height, -width + r, -height),
-    shape
-  );
-}
-function flushOutlet(parent, x, y, z, width, height, material, sides = 4) {
-  let divisions = sides === 4 ? 6 : Math.max(8, sides / 2),
-    outline = outletShape(width, height, sides).getPoints(divisions);
-  outline.pop();
-  let depth = Math.min(width, height) * 0.32;
-  function section(rings, closed = !1) {
-    let positions = [],
-      uv = [],
-      indices = [],
-      n = outline.length;
-    for (let [scale, axial] of rings) {
-      let inset = (1 - scale) * Math.min(width, height),
-        contour = outletShape(width - inset, height - inset, sides).getPoints(divisions);
-      contour.pop();
-      for (let p of contour)
-        (positions.push(p.x, p.y, axial),
-          uv.push(0.5 + p.x / (2 * width), 0.5 + p.y / (2 * height)));
-    }
-    for (let j = 0; j < rings.length - 1; j++)
-      for (let i = 0; i < n; i++) {
-        let a = j * n + i,
-          b = j * n + ((i + 1) % n);
-        indices.push(a, a + n, b, b, a + n, b + n);
-      }
-    if (closed) {
-      let centre = positions.length / 3,
-        start2 = (rings.length - 1) * n;
-      (positions.push(0, 0, rings.at(-1)[1]), uv.push(0.5, 0.5));
-      for (let i = 0; i < n; i++) indices.push(centre, start2 + ((i + 1) % n), start2 + i);
-    }
-    let geometry = new BufferGeometry();
-    return (
-      geometry.setAttribute("position", new Float32BufferAttribute(positions, 3)),
-      geometry.setAttribute("uv", new Float32BufferAttribute(uv, 2)),
-      geometry.setIndex(indices),
-      geometry.computeVertexNormals(),
-      geometry
-    );
-  }
-  let rim = new Mesh(
-    section([
-      [1, 0.3],
-      [0.97, -0.25],
-      [0.87, -0.4],
-      [0.82, 0.6],
-    ]),
-    material,
-  );
-  rim.name = "integral-thrust-outlet";
-  let liner = new Mesh(
-    section(
-      [
-        [0.82, 0.6],
-        [0.74, depth * 0.45],
-        [0.62, depth],
-      ],
-      !0,
-    ),
-    new MeshStandardMaterial({
-      color: 1581095,
-      roughness: 0.66,
-      metalness: 0.48,
-    }),
-  );
-  liner.name = "recessed-thrust-liner";
-  for (let part of [rim, liner])
-    (part.position.set(x, y, z),
-      (part.castShadow = part.receiveShadow = !0),
-      (part.userData.blueprintPart = 3),
-      parent.add(part));
-  return {
-    x,
-    y,
-    exit: z - 0.5,
-    coreZ: z + depth - 0.35,
-    coreWidth: width - Math.min(width, height) * 0.39,
-    coreHeight: height - Math.min(width, height) * 0.39,
-    radius: height,
-    width,
-    height,
-    sides,
-    depth,
-    coreScale: 0.61,
-    flush: !0,
-  };
-}
 // works/first_dawn/spine-ships.js
 // TR-X03..X05 formation scale x1.2247 (spine formation area x1.5)
 // TR-X03..X05 shadow-shield spine ships.
@@ -35592,6 +35284,8 @@ function spineYard(index, tier, kit) {
           [0.75, rim - 2.2, 0xb1aaa0],
           [0.84, rim - 1.4, 0xa6a095],
           [0.85, rim + 0.35, 0x776f68],
+          // Forward face, down to the neck.
+          [0.26, rim + 0.35, 0x6f6c66],
         ]),
         sectors,
         { crease: 0.9 },
@@ -35667,7 +35361,7 @@ function spineYard(index, tier, kit) {
             [s, z - 0.6],
             [s + 0.7, z - 0.6],
             [s + 0.7, z + 0.6],
-            [s, z + 0.6],
+            [s - 1.5, z + 0.6],
           ],
           sectors,
           { colour: T.frameDark },
@@ -37027,6 +36721,7 @@ function createPlantShip(tier, kit) {
           [0, 1, 0],
         );
     put(0, 6.33, 0, 20, 0.32, 44, T.frameDim);
+    put(0.05, 6.5, 0.04, 30.7, 0.4, 44.2, T.skinLow, "skin");
     for (const x of sides)
       for (const z of sides) {
         // Leg and foot pad, turned up beside the deck.
@@ -37058,6 +36753,7 @@ function createPlantShip(tier, kit) {
             turn(
               "jacket",
               [
+                [1.33, 0.78, 0x6d6a66],
                 [1.45, 0.78, 0x6d6a66],
                 [1.41, 1.06, 0x7d7874],
                 [1.09, 2.66, 0x898381],
@@ -37728,8 +37424,8 @@ function formKit(tier) {
     x = unit(x);
     return [x, cross(z, x), z];
   };
-  // Round member, open at both ends because the ends sit inside a node.
-  function tube(name, a, b, radius, sides, colour, { radiusB = radius, caps = false } = {}) {
+  // Round member. Thin ones stay open because their ends sit inside a node.
+  function tube(name, a, b, radius, sides, colour, { radiusB = radius, caps = radius >= 1.2 } = {}) {
     const [x, y, z] = basis(a, b);
     const ring = (o, r, t) => o.map((v, i) => v + r * (x[i] * Math.cos(t) + y[i] * Math.sin(t)));
     const nrm = (t) => x.map((v, i) => v * Math.cos(t) + y[i] * Math.sin(t));
@@ -37942,6 +37638,17 @@ function formKit(tier) {
           [...a, z1],
         ],
         [na, nb, nb, na],
+        colour,
+      );
+      quad(
+        name,
+        [
+          [...p, z0],
+          [...q, z0],
+          [...q, z1],
+          [...p, z1],
+        ],
+        [na, nb, nb, na].map((n) => n.map((v) => -v)),
         colour,
       );
       quad(
@@ -38301,17 +38008,17 @@ function createCarrierShip(tier, kit) {
       },
     );
     // The frame each plate hangs from shows in the joint.
-    const across = pick(10, 8, 6),
-      z = bays[k + 1];
-    if (k < bays.length - 2)
+    const across = pick(10, 8, 6);
+    for (const z of k === bays.length - 2 ? [] : k ? [bays[k + 1]] : [bays[0] + 4.9, bays[1]])
       sheet(
         "frame",
         (u, v) => {
-          const p = roof(z + (v - 0.5) * 5, u * 2 - 1);
-          return [p[0], p[1] - 1.7, p[2]];
+          // Cap, then the web that closes the lap up to the underside of the next plate.
+          const p = roof(z - 2.5 + 4.5 * Math.min(1, v * 2), u * 2 - 1);
+          return [p[0], p[1] - 1.7 + 2.8 * Math.max(0, v * 2 - 1), p[2]];
         },
         across,
-        1,
+        2,
         { colour: T.frameDark, out: () => [0, 1, 0] },
       );
   }
@@ -38851,8 +38558,10 @@ function createCrewShip(tier, kit) {
           turn(
             "frame",
             [
-              [R + 0.7, z - 1.5],
+              [R - 1.4, z - 1.5],
+                [R + 0.7, z - 1.5],
               [R + 0.7, z + 1.5],
+                [R - 1.4, z + 1.5],
             ],
             segs,
             { colour: T.frame },
@@ -38930,6 +38639,8 @@ function createCrewShip(tier, kit) {
       );
     }
   };
+  // Three crew tubes, three watches: evening, day and night, by share of rooms awake.
+  const cabins = [], awake = [0.5, 0.78, 0.16];
   for (const [n, angle] of crew.entries()) {
     const [x, y] = axisOf(angle);
     at(move(x, y), () => {
@@ -38942,8 +38653,12 @@ function createCrewShip(tier, kit) {
         if (k > 0 && k !== 2)
           for (const da of [-24, 24])
             for (let d = 1; d * DECK < z1 - z0 - 4; d++) {
-              const t = (angle + da) * deg,
-                lit = (d * 7 + k * 3 + n * 5 + (da > 0 ? 2 : 0)) % 11 === 0;
+              // The two decks at the end of the foremost bay are the common room of the tube.
+              const t = (angle + da) * deg, room = [n * 97 + k * 31 + d, da > 0 ? 3 : 4],
+                common = k === 4 && d < 3,
+                lit = common ? n < 2 : roomDraw(...room) < awake[n];
+              if (lit) cabins.push(common ? CABIN.common : roomDraw(...room, 2) < 0.55 && n < 2 ? CABIN.home
+                : [CABIN.blind, CABIN.reading, CABIN.nightlamp][Math.floor(roomDraw(...room, 3) * 3)]);
               pane(
                 lit ? "lit" : "glassFine",
                 [(R + 1) * Math.cos(t), (R + 1) * Math.sin(t), z0 + d * DECK],
@@ -38978,7 +38693,7 @@ function createCrewShip(tier, kit) {
           colour: 0xf4f0e6,
           out: (p) => [p[0], p[1], 0],
           tiles: [around, rows],
-          thickness: 1.2,
+          thickness: 1.8,
           finish: 0.75,
           contact: 0.94,
         },
@@ -39119,8 +38834,10 @@ function createCrewShip(tier, kit) {
     for (let d = 0; d < 9; d++)
       for (let a = 0; a < 8; a++) {
         if (d % 3 === 2) continue;
-        const t = (a * 45 + 22.5) * deg,
-          lit = (d * 5 + a * 7) % 23 === 0;
+        // Decks in pairs: mess and galley, then clinic and workshops, then the corridor to the bridge.
+        const t = (a * 45 + 22.5) * deg, use = Math.floor(d / 3),
+          lit = use === 2 ? a % 2 === d % 2 : roomDraw(Math.floor(a / 2), use, 6) < [0.8, 0.5][use];
+        if (lit) cabins.push([CABIN.common, roomDraw(a, d) < 0.6 ? CABIN.common : CABIN.blind, CABIN.corridor][use]);
         pane(
           lit ? "lit" : "glassFine",
           [(R + 1) * Math.cos(t), (R + 1) * Math.sin(t), d0 + d * DECK],
@@ -39159,7 +38876,7 @@ function createCrewShip(tier, kit) {
     { colour: T.skin, crease: 0.5 },
   );
   turn(
-    "glass",
+    "beltGlass",
     [
       [41.6, beltZ - 1],
       [41.6, beltZ + belt + 1],
@@ -39372,6 +39089,14 @@ function createCrewShip(tier, kit) {
 
   // Plugs in both ends of the joint between the two halves of the aft wall.
   for (const s of [-1, 1]) box("black", [0, s * 79.2, -519], [1.5, 1.6, 2.1], T.frame);
+  const noseBelt = K.mesh("beltGlass", windowGlass(commandDeckLight(60, 0.25), { color: 0x15313e, metalness: 0.2, roughness: 0.14 }), "nose-window-belt", { shadow: false });
+  {
+    const at = noseBelt.geometry.attributes.position, uv = noseBelt.geometry.attributes.uv;
+    for (let i = 0; i < at.count; i += 3) {
+      const turns = [0, 1, 2].map((k) => Math.atan2(at.getY(i + k), at.getX(i + k)) / (2 * Math.PI));
+      turns.forEach((u, k) => uv.setXY(i + k, u < turns[0] - 0.5 ? u + 1 : u > turns[0] + 0.5 ? u - 1 : u, 0.5 + 0.33 * Math.sign(at.getZ(i + k) - beltZ - belt / 2)));
+    }
+  }
   const outlets = buildStern(root, 1, hex(90), -520);
   root.add(
     ...[
@@ -39382,9 +39107,10 @@ function createCrewShip(tier, kit) {
       K.mesh("tankFine", tankAlloy, "blanket-closures", { fine: true, shadow: false, part: 2 }),
       K.mesh("void", dark, "port-recess", { shadow: false }),
       K.mesh("black", dark, "reactor-shield-bulkhead", { part: 3 }),
-      K.mesh("glass", glazing, "nose-window-belt", { shadow: false }),
+      noseBelt,
+      K.mesh("glass", glazing, "bow-port-glass", { shadow: false }),
       K.mesh("glassFine", glazing, "crew-windows", { fine: true, shadow: false, omit: true }),
-      K.mesh("lit", kit.cabinGlow, "crew-windows-lit", { fine: true, shadow: false, omit: true }),
+      placeCabins(K.mesh("lit", windowGlass(cabinLight6()), "crew-windows-lit", { shadow: false, omit: true }), cabins),
     ].filter(Boolean),
   );
   root.userData = {
@@ -39644,7 +39370,6 @@ function createFleet(tier, count = 5, readableAccess = false) {
     glazing: new MeshPhysicalMaterial({
       color: 0x15313e, metalness: 0.2, roughness: 0.14, clearcoat: tier === "low" ? 0 : 1, clearcoatRoughness: 0.08,
     }),
-    cabinGlow: new MeshStandardMaterial({ color: 0x1f2429, emissive: 0xffb35c, emissiveIntensity: 1.5, roughness: 0.48 }),
     quilt: (() => {
       // Stuffed Whipple bumper: fabric layers stitched into quilted blankets.
       const q = aerospaceTextures("aerogel", tier), m = shipMaterial("white", tier, { color: 0xefece5 });
@@ -39813,6 +39538,113 @@ function markRingModules(ship, tier2) {
   }
   return meshes;
 }
+// ── Inhabited windows of TR-X02 and TR-X06 ──────────────────────────────────
+// Light belongs to rooms, not to panes: every pane of one room shares its lamp, and what a
+// room is used for decides whether it is lit. Both ships live in watches, so while one part
+// is awake another sleeps. The pattern is a fixed plan baked into small emissive maps. No
+// lamp in the scene is lit for it, nothing glows past its frame and nothing changes in time.
+var ROOM_LIGHT = { warm: [1, 0.41, 0.1], white: [1, 0.64, 0.34], plant: [1, 0.8, 0.58] };
+var roomDraw = (a, b = 0, c = 0) => {
+  const v = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453;
+  return v - Math.floor(v);
+};
+function windowLight(width, height, paint, { mip = true } = {}) {
+  const pixels = new Uint8Array(width * height * 4).fill(255);
+  for (let i = 0; i < width * height; i++) pixels.fill(0, i * 4, i * 4 + 3);
+  paint((x, y, tint, level) =>
+    tint.forEach((v, k) => (pixels[(y * width + x) * 4 + k] = 255 * (v * level) ** (1 / 2.2))));
+  const map = new DataTexture(pixels, width, height);
+  map.colorSpace = SRGBColorSpace;
+  map.wrapS = RepeatWrapping;
+  map.magFilter = LinearFilter;
+  // Averaging along a row keeps distant panes steady instead of letting them sparkle.
+  map.minFilter = mip ? LinearMipmapLinearFilter : LinearFilter;
+  map.generateMipmaps = mip;
+  map.anisotropy = 4;
+  map.needsUpdate = true;
+  return map;
+}
+var windowGlass = (map, look) =>
+  new MeshStandardMaterial({ color: 0x1f2429, roughness: 0.48, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.85, ...look });
+// One room behind a run of texels: brightest under its lamp, one edge behind a drawn blind.
+function paintRoom(set, x0, x1, rows, tint, level, seed, blind = 0) {
+  const lamp = 0.25 + 0.5 * roomDraw(seed, 5);
+  for (let x = x0; x < x1; x++) {
+    const s = (x + 0.5 - x0) / (x1 - x0);
+    const drawn = blind && (roomDraw(seed, 9) < 0.5 ? s < blind : s > 1 - blind);
+    for (const y of rows) set(x, y, tint, level * (drawn ? 0.08 : 0.58 + 0.42 * Math.exp(-(((s - lamp) / 0.3) ** 2))));
+  }
+}
+// Window belt of the command deck. The bridge fills the upper third and stays dim, as on any
+// ship at night, with brighter work stations; offices, a mess and closed plant rooms follow.
+function commandDeckLight(panes, top) {
+  // [share of the belt, tint, level, blind], clockwise from the port end of the bridge.
+  const B = 0.075, plan = [
+    [3, "white", B], [2, "white", 0.34], [3, "white", B], [1, "white", 0], [3, "white", 0.24], [2, "white", B], [2, "warm", 0.3], [4, "white", B],
+    [1, "white", 0], [4, "warm", 0.62], [3, "warm", 0], [5, "white", 0.72, 0.2], [2, "white", 0.1], [3, "warm", 0.5, 0.35],
+    [6, "white", 0], [2, "white", 0.12], [5, "white", 0], [3, "warm", 0.45], [4, "white", 0.12],
+    [4, "white", 0.7], [2, "white", 0], [3, "warm", 0.55, 0.35], [2, "warm", 0], [3, "warm", 0.6],
+  ];
+  const total = plan.reduce((sum, room) => sum + room[0], 0), bridge = 20;
+  return windowLight(panes * 4, 3, (set) => {
+    let from = 0;
+    plan.forEach(([share, tint, level, blind], i) => {
+      const edge = (v) => Math.round(((v - bridge / 2) / total + top) * panes) * 4, a = edge(from), b = edge((from += share));
+      if (!level) return;
+      paintRoom((x, y, t, l) => set((x + 8 * panes) % (4 * panes), y, t, l * [0.72, 1, 0.9][y]), a, b, [0, 1, 2], ROOM_LIGHT[tint], level, i + 40, blind);
+    });
+  });
+}
+// Roof glazing of one habitat ring: 24 modules, three rows. Homes lie on both sides of a
+// corridor. L lift lobby, C common rooms, G garden, H homes, S stores and plant.
+// Ring A is in its day, ring B in its night.
+function ringRoofLight(night, panes) {
+  const plan = night ? "LHHCHHGSLHHHCHSHLHGHHCHH" : "LHCHHGGHLHSHHCHHLCHHGHHC";
+  const awake = night ? 0.17 : 0.66, dim = night ? 0.3 : 1, n = panes * 4;
+  return windowLight(24 * n, 9, (set) => {
+    [...plan].forEach((use, j) => {
+      const x = j * n, seed = j * 7 + (night ? 400 : 0);
+      const row = (r) => [r * 3, r * 3 + 1, r * 3 + 2], all = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+      if (use === "L") return paintRoom(set, x, x + n, all, ROOM_LIGHT.white, 0.8 * (night ? 0.55 : 1), seed);
+      if (use === "G") return night || paintRoom(set, x, x + n, all, ROOM_LIGHT.plant, 0.72, seed);
+      // Corridor: always a little light, broken where a pressure door stands.
+      paintRoom(set, x + 4, x + n - 4, row(1), ROOM_LIGHT.white, use === "S" ? 0.05 : 0.2 * (night ? 0.5 : 1), seed);
+      if (use === "S") return;
+      for (const r of [0, 2])
+        for (let k = 0; k < 6; k++) {
+          const a = Math.round((k * panes) / 6) * 4, b = Math.round(((k + 1) * panes) / 6) * 4, own = seed * 13 + r * 31 + k;
+          const lit = use === "C" ? roomDraw(own, 1) < (night ? 0.2 : 0.8) : roomDraw(own, 1) < awake;
+          if (lit)
+            paintRoom(set, x + a, x + b, row(r), use === "C" ? ROOM_LIGHT.white : ROOM_LIGHT.warm,
+              (0.5 + 0.4 * roomDraw(own, 2)) * (use === "C" ? 1 : 0.6 + 0.4 * dim), own, roomDraw(own, 3) < 0.3 ? 0.4 : 0);
+        }
+    });
+  });
+}
+// Single windows of TR-X02 pick one of six rooms from a strip of cells.
+var CABIN = { home: 0, blind: 1, reading: 2, common: 3, corridor: 4, nightlamp: 5 };
+function cabinLight6() {
+  return windowLight(36, 4, (set) => {
+    for (let y = 0; y < 4; y++)
+      for (let x = 0; x < 6; x++) {
+        const lamp = (cx, cy, w) => Math.exp(-((x - cx) ** 2 + (1.6 * (y - cy)) ** 2) / w);
+        set(x, y, ROOM_LIGHT.warm, 0.5 + 0.4 * lamp(1.5, 3, 5));
+        set(6 + x, y, ROOM_LIGHT.warm, x < 3 ? 0.6 + 0.25 * lamp(0.5, 3, 5) : 0.05);
+        set(12 + x, y, ROOM_LIGHT.warm, 0.06 + 0.8 * lamp(4, 1, 3));
+        set(18 + x, y, ROOM_LIGHT.white, 0.72 + 0.2 * (y / 3));
+        set(24 + x, y, ROOM_LIGHT.white, 0.17);
+        set(30 + x, y, ROOM_LIGHT.warm, 0.1 + 0.12 * lamp(2, 0, 4));
+      }
+  }, { mip: false });
+}
+function placeCabins(mesh, cells) {
+  const uv = mesh.geometry.attributes.uv, corner = [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]];
+  for (let i = 0; i < uv.count; i++) {
+    const [u, v] = corner[i % 6], cell = cells[(i / 6) | 0];
+    uv.setXY(i, (cell * 6 + 0.5 + 5 * u) / 36, (0.5 + 3 * v) / 4);
+  }
+  return mesh;
+}
 function createReferenceArk(tier, readableAccess = false) {
   const detail = { high: 64, mid: 40, low: 24 }[tier];
   // Narrow edge highlights reveal structure during the close ring passage.
@@ -39941,7 +39773,9 @@ function createReferenceArk(tier, readableAccess = false) {
     nose.rotateX(Math.PI / 2);
     mesh(nose, 0, 0, 0, 0).name = "faceted-forward-pressure-section";
     const bridge = new CylinderGeometry(65.12, 65.12, 2.2, sectors * 2, 1, true);
-    mesh(bridge.rotateX(Math.PI / 2), 1, 0, 0, 330).name = "bridge-glazing";
+    const belt = mesh(bridge.rotateX(Math.PI / 2), 1, 0, 0, 330);
+    belt.name = "bridge-glazing";
+    belt.material = windowGlass(commandDeckLight(128, 0.5));
     if (tier !== "low")
       for (let i = 0; i < 128; i++) {
         const b = (i / 128) * Math.PI * 2;
@@ -40300,7 +40134,16 @@ function createReferenceArk(tier, readableAccess = false) {
       hoopMesh.castShadow = false; // A 3 m bar beside a curved skin aliases into teeth.
       ring.add(hoopMesh);
       ring.add(mergedShipDetail(whites, mats[0], "lift-shafts-and-hub-gallery", 0));
-      ring.add(mergedShipDetail(whites.glass, mats[1], "roof-glazing", 0));
+      const panes = tier === "high" ? 17 : 9;
+      const roof = mergedShipDetail(whites.glass, windowGlass(ringRoofLight(ringIndex === 1, panes)), "roof-glazing", 0);
+      const at = roof.geometry.attributes.position, uv = roof.geometry.attributes.uv;
+      for (let i = 0; i < at.count; i++) {
+        const turn = Math.atan2(at.getY(i), at.getX(i)) / pitch, j = Math.round(turn);
+        const phi = Math.atan2(at.getZ(i) - z, RIM_CENTRE - Math.hypot(at.getX(i), at.getY(i))) * 180 / Math.PI;
+        const row = phi > 8 ? 0 : phi < -8 ? 2 : 1;
+        uv.setXY(i, (((j + 24) % 24) + 0.5 + (turn - j) / 0.88) / 24, (row + 0.5 + ((phi - (1 - row) * 17) / 3.1) * -0.3) / 3);
+      }
+      ring.add(roof);
       const stayFinish = shipMaterial("white", tier, { color: 0xd6d8d4, roughness: 0.62 });
       const stayMesh = mergedShipDetail(stays, stayFinish, "tension-stays", 0);
       stayMesh.castShadow = false; // Narrower than one shadow texel.
@@ -43808,6 +43651,7 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
         [61, 91,   205, 1400, -23100], null,
       ];
       const ENTRY_START = 91.5, ENTRY_RAMP = 12, ENTRY_SINK = 21.5;
+      const HOLD_DIP = (2.5 * Math.PI) / 180;
       function entryDrop(clock) {
         const elapsed = Math.max(0, clock - ENTRY_START);
         const u = Math.min(1, elapsed / ENTRY_RAMP);
@@ -43822,9 +43666,11 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
           const dz = ship.position.z - APPROACH_CENTRE.z;
           const y = Math.sqrt(HOLD_RADIUS * HOLD_RADIUS - dx * dx - dz * dz);
           ship.position.y = APPROACH_CENTRE.y + y;
-          // Hold the two-ring reveal until its close pass has cleared.
-          const pitch = Math.atan2(dx * MIGRATION_FORWARD_X + dz * MIGRATION_FORWARD_Z, y);
-          ship.rotation.x = pitch * MathUtils.smootherstep(clock, 72, 94);
+          // They coast here, so the attitude does not depend on the path. They keep
+          // the level heading of the cruise. Turning with the planet's surface raised
+          // both bows by 9 to 15 degrees on the screen. The last observer looks up at
+          // them, which still lifts the bows a little: a slight dip takes that out.
+          ship.rotation.x = HOLD_DIP * MathUtils.smootherstep(clock, 96, 102);
           return;
         }
         const [start, end, x, y, z] = slot;
@@ -62009,6 +61855,455 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
       gl_FragColor = vec4(shown + (grain - .5) / 255., 1.);
     }`;
 
+      // ── Ice on the hydrogen tank ────────────────────────────────────────────────
+      // The girth straps of TR-X04 press on the blanket of its tank and let the cold through.
+      // Water vapour vented by the ships freezes there and stays where the sun does not reach.
+      // When the main engine lights, the crust cracks and thin plates come away.
+      // (A) Below about 160 K ice lasts for years in vacuum, at 200 K it loses close to a
+      //     millimetre an hour. A plate that has left the hull meets no air: it keeps its
+      //     velocity and its spin, and the thrusting ship moves out from under it.
+      // (B) One rigid plate per fragment, no collisions. The crack runs at one speed.
+      // (C) Amount, thickness and size of the ice, and the speed of separation, are authored.
+      // Every place follows from the clock alone, so any instant can be asked for directly.
+      const ICE = {
+        ship: 3,
+        metre: 1 / 0.2625, // hull units
+        // [z, strength, width along the tank]: most ice at the strap nearest to the observer
+        straps: [
+          [-30.6, 0.86, 8],
+          [32, 0.97, 9.5],
+          [93, 0.7, 7],
+        ],
+        posts: [-90, -30, 30], // stringers in degrees, 0 = the side of the observer
+        radius: (z) => Math.min(46, SPINE_K * z + 52.4),
+        // [z, degrees, seconds after the cut, reach in metres]
+        cracks: [
+          [27, -9, 0.62, 5],
+          [38, -20, 0.9, 5],
+          [-26, -16, 1.15, 5],
+        ],
+      };
+      function createTankIce(ship, tier) {
+        const { metre, posts, radius } = ICE,
+          straps = ICE.straps.map((s) => s[0]),
+          rad = Math.PI / 180,
+          detail = { low: 0, mid: 1, high: 2 }[tier],
+          pitch = { low: 3, mid: 2.3, high: 2 }[tier];
+        let seed = 20;
+        const random = () => {
+          seed = (seed + 0x6d2b79f5) | 0;
+          let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+        const grain = (x, y) => {
+          const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+          return v - Math.floor(v);
+        };
+        const noise = (x, y) => {
+          const i = Math.floor(x),
+            j = Math.floor(y),
+            s = smooth5(x - i),
+            t = smooth5(y - j);
+          return MathUtils.lerp(
+            MathUtils.lerp(grain(i, j), grain(i + 1, j), s),
+            MathUtils.lerp(grain(i, j + 1), grain(i + 1, j + 1), s),
+            t,
+          );
+        };
+        // The part of the tank that can carry ice, in hull units and degrees, and its texture.
+        const [Z0, Z1, D0, D1] = [-58, 115, -98, 28],
+          NU = 768,
+          NV = 256;
+        // How much ice lies at a place of the tank: near a strap, below the edge of the sunlight.
+        const growth = (z, deg) => {
+          const w = deg * rad * 46;
+          const cold = Math.max(
+            ...ICE.straps.map(([s, power, width]) => power * Math.exp(-(((z - s) / width) ** 2))),
+          );
+          if (cold < 0.06) return 0;
+          const shade =
+            MathUtils.smoothstep(13 - deg + 26 * (noise(z / 6.5, 4.1) - 0.5), 0, 26) *
+            MathUtils.smoothstep(deg, -98, -66);
+          if (cold * shade < 0.06) return 0;
+          const patch =
+            0.55 * noise(z / 9 + 3, w / 7) +
+            0.3 * noise(z / 3.4, w / 2.7 + 9) +
+            0.15 * noise(z / 1.2, w / 1.1);
+          return cold * shade * (0.35 + 1.25 * patch);
+        };
+        const place = (z, w, lift) => {
+          const a = w / 46,
+            r = radius(z) + lift;
+          return [r * Math.cos(a), r * Math.sin(a), z];
+        };
+
+        // The crust thins out to nothing at its edge. Height above the tank, in hull units.
+        const crust = (z, w) =>
+          0.3 + 0.26 * MathUtils.smoothstep(growth(z, w / 46 / rad), 0.44, 0.85);
+
+        // 1. Plates: where the crust will crack it is made of separate pieces, broken along the
+        // borders of irregular cells. Neighbours share a border, so a plate fits the gap it leaves.
+        const data = {
+          position: [],
+          normal: [],
+          color: [],
+          plate: [],
+          leave: [],
+          turnAxis: [],
+          coast: [],
+        };
+        const travel = (clock) => {
+          const burn = entryBurns[ICE.ship],
+            age = clock - MIGRATION_CUTS[3] - burn[0];
+          return (
+            burn[1] * integratedSmootherstep(MathUtils.clamp(age / burn[1], 0, 1)) +
+            Math.max(0, age - burn[1])
+          );
+        };
+        const bump = (a, b) => {
+          const s = a[0] + a[1] < b[0] + b[1] ? [a, b] : [b, a];
+          return grain(s[0][0] * 1.7 + s[1][1], s[0][1] * 2.3 + s[1][0]) - 0.5;
+        };
+        const rough = (a, b, depth) => {
+          if (!depth) return [a];
+          const dx = b[0] - a[0],
+            dy = b[1] - a[1],
+            first = a[0] + a[1] < b[0] + b[1] ? 1 : -1,
+            k = 0.34 * bump(a, b) * first;
+          const m = [(a[0] + b[0]) / 2 - dy * k, (a[1] + b[1]) / 2 + dx * k];
+          return [...rough(a, m, depth - 1), ...rough(m, b, depth - 1)];
+        };
+        const gaps = [];
+        for (let s = 0; s < straps.length + 1; s++)
+          for (let p = 0; p < posts.length - 1; p++) {
+            const box = [
+              (s ? straps[s - 1] : Z0) + 1.8,
+              (s < straps.length ? straps[s] : 95) - 1.8,
+              posts[p] * rad * 46 + 2.4,
+              posts[p + 1] * rad * 46 - 2.4,
+            ];
+            if (box[1] - box[0] < 3) continue;
+            const seeds = [];
+            for (let z = box[0] - pitch; z < box[1] + pitch; z += pitch)
+              for (let w = box[2] - pitch; w < box[3] + pitch; w += pitch)
+                // A third of the points is left out: few large plates among many small ones.
+                if (random() > 0.34)
+                  seeds.push([
+                    z + pitch * 1.3 * (random() - 0.5),
+                    w + pitch * 1.3 * (random() - 0.5),
+                  ]);
+            for (const c of seeds) {
+              const deg = c[1] / 46 / rad;
+              if (c[0] < box[0] || c[0] > box[1] || c[1] < box[2] || c[1] > box[3]) continue;
+              const g = growth(c[0], deg);
+              if (g < 0.55) continue;
+              let cell = [
+                [box[0], box[2]],
+                [box[1], box[2]],
+                [box[1], box[3]],
+                [box[0], box[3]],
+              ];
+              for (const o of seeds) {
+                const nx = o[0] - c[0],
+                  ny = o[1] - c[1],
+                  l = nx * nx + ny * ny;
+                if (o === c || l > (pitch * 5) ** 2) continue;
+                const h = (nx * (o[0] + c[0]) + ny * (o[1] + c[1])) / 2,
+                  cut = [];
+                for (let i = 0; i < cell.length; i++) {
+                  const a = cell[i],
+                    b = cell[(i + 1) % cell.length];
+                  const da = a[0] * nx + a[1] * ny - h,
+                    db = b[0] * nx + b[1] * ny - h;
+                  if (da <= 0) cut.push(a);
+                  if (da < 0 !== db < 0)
+                    cut.push([
+                      a[0] + ((b[0] - a[0]) * da) / (da - db),
+                      a[1] + ((b[1] - a[1]) * da) / (da - db),
+                    ]);
+                }
+                cell = cut;
+              }
+              const key = (q) => q.map((v) => Math.round(v * 64) / 64);
+              cell = cell.map(key).filter((q, i, l) => {
+                const r = l[(i + 1) % l.length];
+                return Math.hypot(q[0] - r[0], q[1] - r[1]) > 0.05;
+              });
+              if (cell.length < 3) continue;
+              const rim = cell.flatMap((a, i) => rough(a, cell[(i + 1) % cell.length], detail));
+              const mid = [0, 1].map((k) => rim.reduce((t, q) => t + q[k], 0) / rim.length);
+              const size = Math.sqrt(
+                rim.reduce((t, q) => t + (q[0] - mid[0]) ** 2 + (q[1] - mid[1]) ** 2, 0) /
+                  rim.length,
+              );
+              // The crack reaches this plate. Those it does not reach stay frozen on.
+              let release = 1e9;
+              for (const [z, d, at, reach] of ICE.cracks) {
+                const way = Math.hypot(c[0] - z, c[1] - d * rad * 46) / metre;
+                if (way < reach * (0.55 + 0.45 * random()))
+                  release = Math.min(
+                    release,
+                    MIGRATION_CUTS[3] + at + way / 3.2 + 0.7 * random() ** 2,
+                  );
+              }
+              if (release > 1e8) continue;
+              gaps.push(rim);
+              const out = [Math.cos(mid[1] / 46), Math.sin(mid[1] / 46)],
+                heavy = Math.sqrt(1.1 / Math.max(0.5, size));
+              const speed = metre * (0.6 + 1.7 * random() ** 2) * heavy,
+                side = metre * 0.7 * (random() - 0.5);
+              const leave = [
+                out[0] * speed - out[1] * side,
+                out[1] * speed + out[0] * side,
+                metre * 0.9 * (random() - 0.5),
+              ];
+              const lean = random() * Math.PI * 2,
+                spin = (0.25 + 1.1 * random()) * heavy;
+              const axis = new Vector3(
+                -out[1] * Math.cos(lean) + 0.3 * out[0],
+                out[0] * Math.cos(lean) + 0.3 * out[1],
+                Math.sin(lean),
+              ).normalize();
+              const centre = place(mid[0], mid[1], 0.4);
+              const v = (travel(release + 0.01) - travel(release - 0.01)) / 0.02;
+              const coast = [travel(release) - v * release, v];
+              const tone = 0.97 + 0.03 * random();
+              const put = (q, n, t) => {
+                data.position.push(...q);
+                data.normal.push(...n);
+                data.color.push(0.93 * t, 0.97 * t, t);
+                data.plate.push(...centre, release);
+                data.leave.push(...leave, spin);
+                data.turnAxis.push(...axis, size);
+                data.coast.push(...coast);
+              };
+              const top = rim.map((q) => place(q[0], q[1], crust(...q))),
+                low = rim.map((q) => place(q[0], q[1], 0.27));
+              const face = (q) => [Math.cos(q[1] / 46), Math.sin(q[1] / 46), 0];
+              const up = rim.map(face),
+                down = up.map((n) => n.map((x) => -x));
+              const hub = place(mid[0], mid[1], crust(...mid)),
+                sole = place(mid[0], mid[1], 0.27),
+                n0 = face(mid),
+                n1 = n0.map((x) => -x);
+              for (let i = 0; i < rim.length; i++) {
+                const j = (i + 1) % rim.length;
+                put(hub, n0, tone);
+                put(top[j], up[j], tone);
+                put(top[i], up[i], tone);
+                const dz = rim[j][0] - rim[i][0],
+                  dw = rim[j][1] - rim[i][1],
+                  l = Math.hypot(dz, dw) || 1;
+                const wall = [(n0[1] * dz) / l, (-n0[0] * dz) / l, dw / l];
+                put(top[i], wall, 0.8);
+                put(top[j], wall, 0.8);
+                put(low[j], wall, 0.8);
+                put(top[i], wall, 0.8);
+                put(low[j], wall, 0.8);
+                put(low[i], wall, 0.8);
+                put(sole, n1, tone);
+                put(low[i], down[i], tone);
+                put(low[j], down[j], tone);
+              }
+            }
+          }
+        // 2. Hoar and the crust that stays: a strip over every strap, its amount kept in a small
+        // texture. Where a plate has left, only a thin film remains.
+        const bytes = new Uint8Array(NU * NV * 4);
+        for (let j = 0; j < NV; j++)
+          for (let i = 0; i < NU; i++) {
+            const z = MathUtils.lerp(Z0, Z1, (i + 0.5) / NU),
+              d = MathUtils.lerp(D0, D1, (j + 0.5) / NV),
+              k = (j * NU + i) * 4;
+            if (Math.min(...straps.map((s) => Math.abs(z - s))) > 25) continue;
+            const g = growth(z, d) + 0.1 * (noise(z * 1.7, d * 1.4) - 0.5);
+            if (g < 0.06) {
+              bytes[k] = bytes[k + 1] = bytes[k + 2] = 240;
+              continue;
+            }
+            bytes[k] =
+              bytes[k + 1] =
+              bytes[k + 2] =
+                255 * (0.9 + 0.1 * noise(z * 0.9 + 5, d * 0.8));
+            bytes[k + 3] =
+              255 *
+              (0.42 * MathUtils.smoothstep(g, 0.1, 0.42) +
+                0.56 * MathUtils.smoothstep(g, 0.38, 0.52));
+          }
+        for (const rim of gaps) {
+          const zs = rim.map((q) => ((q[0] - Z0) / (Z1 - Z0)) * NU - 0.5),
+            ws = rim.map((q) => ((q[1] / 46 / rad - D0) / (D1 - D0)) * NV - 0.5);
+          for (let j = Math.ceil(Math.min(...ws)); j <= Math.max(...ws); j++)
+            for (let i = Math.ceil(Math.min(...zs)); i <= Math.max(...zs); i++) {
+              let inside = false;
+              for (let a = 0, b = rim.length - 1; a < rim.length; b = a++)
+                if (
+                  ws[a] > j !== ws[b] > j &&
+                  i < ((zs[b] - zs[a]) * (j - ws[a])) / (ws[b] - ws[a]) + zs[a]
+                )
+                  inside = !inside;
+              if (inside)
+                bytes[(j * NU + i) * 4 + 3] = 255 * (0.1 + 0.16 * noise(i * 0.35, j * 0.5));
+            }
+        }
+        const cover = new DataTexture(bytes, NU, NV);
+        cover.colorSpace = SRGBColorSpace;
+        cover.generateMipmaps = true;
+        cover.minFilter = LinearMipmapLinearFilter;
+        cover.magFilter = LinearFilter;
+        cover.anisotropy = 4;
+        cover.needsUpdate = true;
+        const across = [-25, -17, -11, -6, -3, -1.95, -1.62, 1.62, 1.95, 3, 6, 11, 17, 25],
+          nv = { low: 20, mid: 20, high: 26 }[tier];
+        const strip = { position: [], normal: [], uv: [], index: [] };
+        // True where the texture holds no ice. Those parts of the strip are left out, since a
+        // transparent face costs as much to shade as a white one. The margin covers the mipmaps.
+        const bare = (from, to, j) => {
+          const x0 = Math.floor(((from - Z0) / (Z1 - Z0)) * NU) - 4,
+            x1 = Math.ceil(((to - Z0) / (Z1 - Z0)) * NU) + 4;
+          const y0 = Math.floor(((j - 1) / nv) * NV) - 4,
+            y1 = Math.ceil((j / nv) * NV) + 4;
+          for (let y = Math.max(0, y0); y <= Math.min(NV - 1, y1); y++)
+            for (let x = Math.max(0, x0); x <= Math.min(NU - 1, x1); x++)
+              if (bytes[(y * NU + x) * 4 + 3]) return false;
+          return true;
+        };
+        // The dome of the tank is built from flat steps. The strip follows the same steps.
+        const steps = { low: 3, mid: 4, high: 5 }[tier],
+          dome = Array.from({ length: steps }, (_, i) => ((i + 1) / steps) * (Math.PI / 2))
+            .slice(0, -1)
+            .map((a) => [93.8 + 20.2 * Math.sin(a), 46 * Math.cos(a)]);
+        straps.forEach((strap, n) => {
+          const last = strap === 93;
+          across.forEach((step, i) => {
+            const over =
+              last && step > 1.95
+                ? dome[
+                    Math.min(dome.length - 1, across.length - 5 > i ? 0 : i - (across.length - 5))
+                  ]
+                : null;
+            const z = over ? over[0] : strap + step;
+            for (let j = 0; j <= nv; j++) {
+              const d = MathUtils.lerp(D0, D1, j / nv),
+                a = d * rad;
+              strip.position.push(
+                ...place(
+                  z,
+                  a * 46,
+                  (Math.abs(step) < 1.8 ? 1.02 : 0.24) + (over ? over[1] - 46 : 0),
+                ),
+              );
+              strip.normal.push(Math.cos(a), Math.sin(a), z < -30.6 ? -SPINE_K : 0);
+              strip.uv.push((z - Z0) / (Z1 - Z0), j / nv);
+              if (i && j) {
+                const k = (n * across.length + i) * (nv + 1) + j,
+                  q = k - nv - 1;
+                if (!bare(strip.position[q * 3 + 2], z, j))
+                  strip.index.push(q - 1, k, k - 1, q - 1, q, k);
+              }
+            }
+          });
+        });
+        const hoarShape = new BufferGeometry();
+        hoarShape.setAttribute("position", new Float32BufferAttribute(strip.position, 3));
+        hoarShape.setAttribute("normal", new Float32BufferAttribute(strip.normal, 3));
+        hoarShape.setAttribute("uv", new Float32BufferAttribute(strip.uv, 2));
+        hoarShape.setIndex(strip.index);
+        const hoar = new Mesh(
+          hoarShape,
+          new MeshStandardMaterial({
+            name: "tank-hoar",
+            color: 0xeaf1f5,
+            map: cover,
+            transparent: true,
+            depthWrite: false,
+            roughness: 0.6,
+            metalness: 0,
+          }),
+        );
+        hoar.name = "tank-hoar";
+        hoar.receiveShadow = true;
+        // Same lift of the shadows as the hull under it.
+        window.TRHullLight.recoverHull(hoar, renderer, true);
+
+        const shape = new BufferGeometry();
+        for (const [name, size] of [
+          ["position", 3],
+          ["normal", 3],
+          ["color", 3],
+          ["plate", 4],
+          ["leave", 4],
+          ["turnAxis", 4],
+          ["coast", 2],
+        ])
+          shape.setAttribute(name, new Float32BufferAttribute(data[name], size));
+        shape.computeBoundingSphere();
+        shape.boundingSphere.radius += 40;
+        const now = { value: 0 },
+          gone = { value: 0 };
+        const material = new MeshStandardMaterial({
+          name: "tank-ice",
+          color: 0xf1f5f7,
+          vertexColors: true,
+          roughness: 0.6,
+          metalness: 0,
+        });
+        material.customProgramCacheKey = () => "tank-ice";
+        material.onBeforeCompile = (shader) => {
+          shader.uniforms.iceClock = now;
+          shader.uniforms.iceShipTravel = gone;
+          shader.vertexShader = shader.vertexShader
+            .replace(
+              "#include <common>",
+              `#include <common>
+              uniform float iceClock;
+              uniform float iceShipTravel;
+              attribute vec4 plate;    // centre, time of release
+              attribute vec4 leave;    // velocity, spin rate
+              attribute vec4 turnAxis; // axis, size
+              attribute vec2 coast;    // the ship's travel had it stopped thrusting at the release
+              vec3 iceTurn(vec3 v, float a) {
+                return v * cos(a) + cross(turnAxis.xyz, v) * sin(a) + turnAxis.xyz * dot(turnAxis.xyz, v) * (1. - cos(a));
+              }`,
+            )
+            .replace(
+              "#include <beginnormal_vertex>",
+              `#include <beginnormal_vertex>
+              float iceAge = max(0., iceClock - plate.w);
+              float iceFree = iceAge * iceAge / (iceAge + .3);
+              objectNormal = iceTurn(objectNormal, leave.w * iceFree);`,
+            )
+            .replace(
+              "#include <begin_vertex>",
+              `#include <begin_vertex>
+              if (iceAge > 0.) {
+                vec3 at = plate.xyz + leave.xyz * iceFree
+                  - vec3(0., -1.28, 6.16) * (iceShipTravel - coast.x - coast.y * iceClock);
+                // A plate that would shrink to a dot is taken out of the picture.
+                float seen = turnAxis.w * projectionMatrix[1][1] * length(modelViewMatrix[0].xyz)
+                  / max(1., -(modelViewMatrix * vec4(at, 1.)).z);
+                transformed = at + iceTurn(position - plate.xyz, leave.w * iceFree) * smoothstep(.0035, .0075, seen);
+              }`,
+            );
+        };
+        const plates = new Mesh(shape, material);
+        plates.name = "tank-ice";
+        plates.receiveShadow = true;
+        ship.add(hoar, plates);
+        return {
+          loose: gaps.length,
+          triangles: data.position.length / 9 + strip.index.length / 3,
+          update(clock) {
+            hoar.visible = clock >= MIGRATION_CUTS[3];
+            // Ten seconds into the shot the last plate is too small to be drawn.
+            plates.visible = hoar.visible && clock < MIGRATION_CUTS[3] + 10;
+            now.value = clock;
+            gone.value = travel(clock);
+          },
+        };
+      }
+
       function installVoyageEngineGlow(fleet, tier) {
         const segments = { low: 20, mid: 28, high: 40 }[tier];
         const light = { transparent: true, depthWrite: false, blending: AdditiveBlending, toneMapped: false };
@@ -62862,10 +63157,14 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
         let u = MathUtils.clamp((Math.abs(t - cut2) - 0.1) / 0.42, 0, 1);
         return 1 - u * u * u * (u * (u * 6 - 15) + 10);
       }
+      // The first pass over render only sets the scene up. Drawing it would link every
+      // shader one after another; warmRenderer() links them together, then frames draw.
+      let prepared = false;
       function render2(t) {
         seconds = MathUtils.clamp(t, segment.start, endTime);
         window.VOYAGE_AGEING?.update(phase, seconds);
         window.VOYAGE_ENGINES?.update(seconds);
+        window.TANK_ICE?.update(seconds);
 
         const migration = phase === "migration";
         const arrival = phase === "arrival";
@@ -63065,6 +63364,7 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
           moving: !(arrival && settledLighting),
           close: migration && subjectDistance < 5e3,
         });
+        if (!prepared) return;
         renderer.render(scene, camera);
         vehicleRecorder.sample({
           kind: "fleet",
@@ -63160,7 +63460,6 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
         recovery?.lost || ((paused = !1), pacer.reset(), audio.resume());
       }
       try {
-        let modelAsset = phase === "arrival" ? await prepareSceneModel("arrival", tier) : null;
         ((renderer = new WebGLRenderer({
           antialias: !0,
           powerPreference: tier === "low" ? "low-power" : "high-performance",
@@ -63217,6 +63516,7 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
             (ringVibration = createApproachVibration(fleet[5]))),
           (window.VOYAGE_AGEING = installVoyageAgeing(fleet, tier)),
           restoreRingWearCoordinates(fleet[5]),
+          phase === "migration" && (window.TANK_ICE = createTankIce(fleet[3], tier)),
           phase === "migration" && fleet.forEach(ship => window.TRHullLight.recoverHull(ship, renderer)),
           (fitVoyageShadow = phase === "migration" ? createVoyageShadowFit(keyLight, fleet) : null),
           (window.VOYAGE_ENGINES = installVoyageEngineGlow(fleet, tier)),
@@ -63230,6 +63530,7 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
             )),
           render2(seconds),
           await warmRenderer(),
+          (prepared = !0),
           (renderer.shadowMap.needsUpdate = !0),
           render2(seconds),
           document.getElementById("loading").classList.add("done"),
@@ -63319,7 +63620,6 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
                 bays: s.userData.serviceBays,
                 hatches: s.userData.accessHatches,
               })),
-              modelLoad: modelAsset?.info ?? null,
               shadowSpan: keyLight.shadow.camera.right,
               referenceArks: fleet.filter((s) => s.name === "sf-migration-ark").length,
               originalArks: fleet.filter((s) => s.name.startsWith("ark-")).length,
