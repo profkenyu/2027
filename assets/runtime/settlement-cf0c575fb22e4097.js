@@ -1254,6 +1254,16 @@ function fitCargoStencil(parent, id, faces) {
 
 // works/first_dawn/installation.js
 var LEGACY_INSTALL_READY = 284;
+// Wheel marks of the settlement vehicles, or null when the shared script did not load.
+function createTrackSite(tier, heightAt) {
+  const [x, y, z] = TERRAIN_SUN;
+  return (
+    globalThis.BTKWheelTracks?.createSite(
+      { BufferGeometry, BufferAttribute, Mesh, ShaderMaterial },
+      { sun: new Vector3(x, y, z).normalize(), tier, heightAt },
+    ) ?? null
+  );
+}
 function validInstallation(s) {
   return (
     [1, 2].includes(s?.version) &&
@@ -1566,7 +1576,7 @@ function createInstallation(
   function poseMaintenance(time) {
     serviceTime = crewService ? time : null;
     if (serviceTime !== null && serviceTime >= MAINTENANCE_SHOT.begin && !maintenance) {
-      maintenance = createHabitatMaintenance(units, habitat, heightAt);
+      maintenance = createHabitatMaintenance(units, habitat, heightAt, tier);
       finishPlainParts(habitat.group, true);
     }
     maintenance?.update(serviceTime);
@@ -2338,7 +2348,9 @@ function createInstallation(
     for (let i = 1; i < legs.length; i++) {
       const prev = legs[i - 1],
         next = legs[i];
-      prev.exit = next.enter = Math.min(3, prev.length * 0.2, next.length * 0.2);
+      // PORTER takes wide turns. The small carts keep to their narrow lanes.
+      const [turn, share] = dispatchDistance === null ? [3, 0.2] : [8, 0.4];
+      prev.exit = next.enter = Math.min(turn, prev.length * share, next.length * share);
       prev.outSpeed = next.inSpeed =
         0.65 *
         Math.min(prev.length / (prev.end - prev.start), next.length / (next.end - next.start));
@@ -2651,7 +2663,7 @@ function createInstallation(
     }
   }
   const recovery = placements[2];
-  const q3Run = createQ3ServiceRun(c, recovery, heightAt, recovery.releaseAt + 14);
+  const q3Run = createQ3ServiceRun(c, recovery, heightAt, recovery.releaseAt + 14, tier);
   function poseQ3(time, inspect = false) {
     if (q3Run.update(time)) {
       if (c.flowActive) poseProbeExhaust(c, time, -1);
@@ -2879,6 +2891,55 @@ function createInstallation(
       samplePath(cartPark, t);
       placeTool(route.x, route.z, routeYaw);
     }
+  }
+  // Wheel marks in the snow (assets/runtime/wheel-tracks-*.js). All routes are known here, so the
+  // lanes are laid once and the site clock uncovers them. Vehicle masses are assumed.
+  const trackClock = { value: 0 };
+  const trackSite = existing ? null : createTrackSite(tier, heightAt);
+  if (trackSite) {
+    const heavy = trackSite.strips("porter-tracks", 2, trackClock, 0, trackGround.height);
+    // PORTER with a module, 100 t on eight wheels.
+    const lanes = wheels.map(() => heavy.openLane(trackSite.spec(100e3, 8, 1.72, 2.82, 18)));
+    const point = [0, 0];
+    for (const path of [deploy, ...placements.flatMap((p) => [p.delivery, p.returnPath])]) {
+      const from = path.legs[0].start;
+      const count = Math.ceil((path.end - from) / 0.12);
+      for (let i = 0; i <= count; i++) {
+        const time = from + ((path.end - from) * i) / count;
+        const leg = legAt(path, time);
+        lanePoint(path.legs, leg, distanceOnLeg(path.legs[leg], time), point);
+        wheels.forEach((wheel, k) =>
+          lanes[k].press(point[0] + wheel.position.x, point[1] + wheel.position.z, time),
+        );
+      }
+    }
+    root.add(heavy.bake());
+    // The two small carts, from the foot of the ramp on.
+    const light = trackSite.strips("cart-tracks", 0.6, trackClock, 1);
+    const cartLanes = (mass, width, radius) =>
+      [-0.65, 0.65].flatMap((x) =>
+        [-0.7, 0.7].map((z) => ({ x, z, lane: light.openLane(trackSite.spec(mass, 4, width, radius)) })),
+      );
+    const rampFoot = surveyor.site.dock.entryZ - 2.1;
+    const roll = (cart, probe, x, z, yaw, time) => {
+      const cos = Math.cos(yaw),
+        sin = Math.sin(yaw);
+      for (const wheel of cart) {
+        const wx = x + wheel.x * cos + wheel.z * sin,
+          wz = z - wheel.x * sin + wheel.z * cos;
+        if (Math.abs(wx - probe.x) < 1.6 && wz - probe.z > rampFoot && wz - probe.z < 6) wheel.lane.lift();
+        else wheel.lane.press(wx, wz, time, yaw);
+      }
+    };
+    const powerLanes = cartLanes(300, 0.16, 0.24);
+    for (let time = 162; time <= 169; time += 0.1)
+      roll(powerLanes, b, b.x, b.z - rollOut * phase(time, 162, 169), 0, time);
+    const toolLanes = cartLanes(400, 0.2, 0.28);
+    for (let time = 167; time <= cartPark.end; time += 0.15) {
+      positionTool(time, cablePayout(time));
+      roll(toolLanes, c, tool.position.x, tool.position.z, tool.rotation.y, time);
+    }
+    root.add(light.bake());
   }
   // Upgrade old checkpoints without replaying finished work or rolling the resource model back.
   if (validInstallation(saved) && saved.version === 1 && !existing) {
@@ -3210,6 +3271,7 @@ function createInstallation(
     poseQ3(t);
     const active = assembly(t);
     updateWheelDust(t);
+    trackClock.value = t;
     const pz = b.z - rollOut * phase(t, 162, 169);
     if (t >= 162 && pz !== lastPowerZ) {
       power.position.set(b.x, heightAt(b.x, pz), pz);
@@ -3673,9 +3735,9 @@ function installPenumbraShadows(tier2) {
     vert = ShaderChunk.shadowmap_pars_vertex,
     lit = ShaderChunk.lights_fragment_begin;
   if (!struct.test(frag) || !struct.test(vert) || !lit.includes(call)) return false;
-  const field = "$1\n\t\t\tvec4 shadowPenumbra;";
+  const field = "$1\n\t\t\tvec4 shadowPenumbra;\n\t\t\tvec4 shadowOuter;";
   const args =
-    "sampler2D shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 penumbra, vec4 shadowCoord";
+    "sampler2D shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 penumbra, vec4 outer, vec4 shadowCoord";
   const pass =
     "{ return getShadow( shadowMap, shadowMapSize, shadowIntensity, shadowBias, shadowRadius, shadowCoord ); }";
   ShaderChunk.shadowmap_pars_vertex = vert.replace(struct, field);
@@ -3700,22 +3762,42 @@ float penumbraTap( sampler2D map, vec2 uv, float z, vec2 size, bool smoothTap ) 
 }
 // penumbra.x: core radius (u) per unit depth = tan(sun radius) * depthRange / width
 // penumbra.y: width / height   penumbra.z: deepest occluder gap searched   penumbra.w: aureole / sun radius
+// outer: 0 = one box fills the map. Otherwise the left half holds the box around the near objects, the right
+// half the box around everything in view, and outer.xy, outer.zw scale and shift the first into the second.
 float getShadowPenumbra( ${args} ) {
 	shadowCoord.xyz /= shadowCoord.w;
 	shadowCoord.z += shadowBias;
 	vec3 sx = dFdx( shadowCoord.xyz ), sy = dFdy( shadowCoord.xyz );
+	float phi = penumbraNoise( gl_FragCoord.xy ) * PI2, share = 1.0, half0 = 0.0;
+	if ( outer.x > 0.0 ) {
+		share = 0.5;
+		vec2 rim = min( shadowCoord.xy, 1.0 - shadowCoord.xy );
+		if ( min( rim.x, rim.y ) < 0.03 + 0.05 * phi / PI2 ) {
+			shadowCoord.xy = shadowCoord.xy * outer.xy + outer.zw;
+			sx.xy *= outer.xy;
+			sy.xy *= outer.xy;
+			penumbra.x *= outer.x;
+			penumbra.y *= outer.y / outer.x;
+			shadowCoord.z += shadowBias * ( 2.2 / outer.x - 1.0 );
+			half0 = 0.5;
+			rim = min( shadowCoord.xy, 1.0 - shadowCoord.xy );
+			if ( min( rim.x, rim.y ) < 0.015 ) return 1.0;
+		}
+	}
 	float det = sx.x * sy.y - sx.y * sy.x;
 	vec2 tilt = abs( det ) > 1e-14 ? vec2( sy.y * sx.z - sx.y * sy.z, sx.x * sy.z - sy.x * sx.z ) / det : vec2( 0.0 );
 	if ( any( lessThan( shadowCoord.xy, vec2( 0.0 ) ) ) || any( greaterThan( shadowCoord.xyz, vec3( 1.0 ) ) ) ) return 1.0;
-	float z = shadowCoord.z, phi = penumbraNoise( gl_FragCoord.xy ) * PI2;
-	float floor0 = max( shadowRadius, 1.0 ) / shadowMapSize.x;
+	float z = shadowCoord.z;
+	float floor0 = max( shadowRadius, 1.0 ) / ( shadowMapSize.x * share );
 	float shadow = 0.0;
 	if ( penumbra.x <= 0.0 ) {
 		for ( int i = 0; i < 5; i ++ ) shadow += penumbraTap( shadowMap, shadowCoord.xy + penumbraDisc( i, 5, phi ) * floor0, z, shadowMapSize, true );
 		return mix( 1.0, shadow * 0.2, shadowIntensity );
 	}
-	vec2 aspect = vec2( 1.0, penumbra.y );
+	vec2 aspect = vec2( share, penumbra.y );
 	tilt *= min( 1.0, 4.0 * ${Math.tan(PENUMBRA_SUN.radius).toFixed(7)} / penumbra.x / max( length( tilt ), 1e-6 ) );
+	tilt.x /= share;
+	shadowCoord.x = shadowCoord.x * share + half0;
 	float reach = penumbra.x * penumbra.w, search = max( reach * min( z, penumbra.z ), floor0 );
 	float found = 0.0, gap = 0.0;
 	for ( int i = 0; i < ${search}; i ++ ) {
@@ -3754,7 +3836,7 @@ float getShadowPenumbra( ${args} ) ${pass}
       .replace("getShadow(", "getShadowPenumbra(")
       .replace(
         "directionalLightShadow.shadowRadius,",
-        "directionalLightShadow.shadowRadius, directionalLightShadow.shadowPenumbra,",
+        "directionalLightShadow.shadowRadius, directionalLightShadow.shadowPenumbra, directionalLightShadow.shadowOuter,",
       ),
   );
   return true;
@@ -3768,9 +3850,10 @@ function updatePenumbraShadow(light, reach) {
     p.set(0, 0, 0, 0);
     return;
   }
-  const width = (cam.right - cam.left) / cam.zoom,
-    height = (cam.top - cam.bottom) / cam.zoom,
-    depth = cam.far - cam.near;
+  const box = shadow.box ?? cam,
+    width = (box.right - box.left) / box.zoom,
+    height = (box.top - box.bottom) / box.zoom,
+    depth = box.far - box.near;
   p.set(
     (Math.tan(PENUMBRA_SUN.radius) * depth) / width,
     width / height,
@@ -29116,7 +29199,8 @@ function ShadowUniformsCache() {
             shadowNormalBias: 0,
             shadowRadius: 1,
             shadowMapSize: new Vector2(),
-            shadowPenumbra: new Vector4()
+            shadowPenumbra: new Vector4(),
+            shadowOuter: new Vector4()
           };
           break;
         case "SpotLight":
@@ -29241,6 +29325,7 @@ function WebGLLights(extensions) {
           shadowUniforms.shadowRadius = shadow.radius;
           shadowUniforms.shadowMapSize = shadow.mapSize;
           if (shadow.penumbra) shadowUniforms.shadowPenumbra.copy(shadow.penumbra);
+          if (shadow.outer) shadowUniforms.shadowOuter.copy(shadow.outer);
           state2.directionalShadow[directionalLength] = shadowUniforms;
           state2.directionalShadowMap[directionalLength] = shadowMap;
           state2.directionalShadowMatrix[directionalLength] = light.shadow.matrix;
@@ -29647,7 +29732,7 @@ function WebGLShadowMap(renderer2, objects, capabilities) {
         }
         shadow.camera.updateProjectionMatrix();
       }
-      const faceCount = shadow.map.isWebGLCubeRenderTarget ? 6 : 1;
+      const faceCount = shadow.map.isWebGLCubeRenderTarget ? 6 : shadow.getViewportCount();
       for (let face = 0; face < faceCount; face++) {
         if (shadow.map.isWebGLCubeRenderTarget) {
           renderer2.setRenderTarget(shadow.map, face);
@@ -29685,7 +29770,7 @@ function WebGLShadowMap(renderer2, objects, capabilities) {
           _projScreenMatrix2.multiplyMatrices(camera3.projectionMatrix, camera3.matrixWorldInverse);
           shadow._frustum.setFromProjectionMatrix(_projScreenMatrix2, camera3.coordinateSystem, camera3.reversedDepth);
         } else {
-          shadow.updateMatrices(light);
+          shadow.updateMatrices(light, face);
         }
         _frustum = shadow.getFrustum();
         renderObject(scene2, camera2, shadow.camera, light, this.type);
@@ -38630,23 +38715,27 @@ var PALE_MINERAL_GLSL = `
   // differently. A tilted section crosses the horizontal mineral layers.
   float bedHeight=basinPosition.y+23.*bedWarp+dot(basinPosition.xz,vec2(.014,-.009));
   float bedFamily=basinNoise(vec2(bedHeight*.009,4.25+basinPosition.z*.0008))-.5;
-  float bedPhase=(bedHeight+16.*bedFamily)*.10833;
+  // Thick and thin beds alternate: the family stretches the sequence without folding it.
+  float bedPhase=(bedHeight+46.*bedFamily)*.10833;
   float bedVisible=1.-smoothstep(.45,2.8,fwidth(bedPhase));
-  float bedEdge=sin(bedPhase)*bedVisible;
+  // A second, slightly tilted sequence: beds swell, pinch out and merge along the wall.
+  float bedEdge=(.66*sin(bedPhase)+.62*sin(bedPhase*.437+dot(basinPosition.xz,vec2(.0031,.0054))+1.7))*bedVisible;
   float bedRib=smoothstep(.18,.93,bedEdge)*(.65+.65*bedFamily);
   float bedShade=smoothstep(.22,.96,-bedEdge);
   // Elongated runnels follow the banks, opening into pale talus at the foot.
   vec2 bedFlow=vec2(basinPosition.z+.23*basinPosition.x+39.*bedWarp,
                     basinPosition.y+.15*basinPosition.x);
-  float bedRill=basinNoise(bedFlow*vec2(.043,.006))-.5;
-  float bedRun=bedRill*(1.-smoothstep(5.,26.,bedPixel));
+  // They spread and gather down the wall, and a resistant bed interrupts them.
+  float bedFan=clamp(basinPosition.y+1150.,-420.,420.)*(.9*bedWarp+.1);
+  float bedRill=basinNoise(vec2(bedFlow.x+bedFan+30.*bedFamily,bedFlow.y)*vec2(.031,.0085))-.5;
+  float bedRun=bedRill*(1.-smoothstep(5.,26.,bedPixel))*(1.-.75*bedRib-.35*bedShade*bedWall);
   float bedWash=basinNoise((basinPosition.xz+vec2(36.,8.)*bedWarp)*vec2(.036,.009))-.5;
   float bedFines=bedWash*(1.-smoothstep(8.,34.,bedPixel));
   vec3 bedDust=vec3(.395,.368,.328)*(1.+.25*bedFines+.11*bedWarp);
   diffuseColor.rgb=mix(diffuseColor.rgb,bedDust,paleDeposit*.80);
   diffuseColor.rgb=mix(diffuseColor.rgb,bedDust,bedFoot*(.21+.28*bedRun));
   diffuseColor.rgb*=1.+bedWall*(.27*bedFamily+.18*bedRib-.14*bedShade+.26*bedRun+
-                    .10*mineralCrest-.13*mineralPocket)+.19*bedFines*looseDeposit;
+                    (.10*mineralCrest-.13*mineralPocket)*smoothstep(1.,4.,bedPixel))+.19*bedFines*looseDeposit;
   diffuseColor.rgb*=mix(vec3(1.),vec3(1.04,.96,.90),bedWall*(.5+bedFamily));
   float bedRelief=bedWall*(1.9*bedRib-1.1*bedShade+3.2*bedRun)+.76*bedFoot*bedRun;
 `;
@@ -38704,7 +38793,9 @@ function installMobileSurface(material) {
         vec2 mineralPlane=planeNormal.y>max(planeNormal.x,planeNormal.z)?basinPosition.xz:
           (planeNormal.x>planeNormal.z?basinPosition.yz:basinPosition.xy);
         float rock=smoothstep(.10,.58,basinSlope)*(1.-looseDeposit*.42);
-        float mineral=basinNoise(mineralPlane*.027);
+        // At a slant on the walls, so that beds and runnels do not weave with it.
+        float mineral=basinNoise((planeNormal.y>max(planeNormal.x,planeNormal.z)?mineralPlane:
+          mat2(.79,.61,-.61,.79)*mineralPlane)*.027);
         float nearDetail=1.-smoothstep(90.,380.,length(vViewPosition));
         float grain=0.;
         if(nearDetail>.001)grain=(basinNoise(mineralPlane*.6)-.5)*
@@ -38744,7 +38835,7 @@ function installMobileSurface(material) {
     detailCompile(shader);
     installTerrainLight(shader);
   };
-  material.customProgramCacheKey = () => "canyon-mobile-mineral-sun-v5";
+  material.customProgramCacheKey = () => "canyon-mobile-mineral-sun-v6";
 }
 
 // works/first_dawn/timeline.js
@@ -39628,7 +39719,9 @@ function createSurface(scene2, tier2, bakedLight = null) {
       // Blended planar sampling avoids stretching the wall into vertical streaks.
       float basinStone(vec3 p,float frequency){
         vec3 w=pow(abs(basinNormal),vec3(4.));w/=max(dot(w,vec3(1.)),.001);
-        return basinNoise(p.yz*frequency)*w.x+basinNoise(p.xz*frequency)*w.y+basinNoise(p.xy*frequency)*w.z;
+        // On the walls the lattice lies at a slant to the beds and runnels, so the three do not weave.
+        const mat2 slant=mat2(.79,.61,-.61,.79);
+        return basinNoise(slant*p.yz*frequency)*w.x+basinNoise(p.xz*frequency)*w.y+basinNoise(slant*p.xy*frequency)*w.z;
       }
       float basinJoint(vec2 p){
         vec2 cell=floor(p),f=fract(p);float first=8.,second=8.;
@@ -39685,7 +39778,7 @@ function createSurface(scene2, tier2, bakedLight = null) {
       // Resolve finer shale only where its projected width exceeds a pixel.
       float layerAA=1.-smoothstep(1.,6.,bedPixel);
       float shale=basinNoise(vec2(bedHeight*.125,bedFlow.x*.015))-.5;
-      float chip=${tier2 === "high" ? "basinNoise(bedFlow*vec2(.18,.04))-.5" : "0."};
+      float chip=${tier2 === "high" ? "basinNoise(vec2(bedFlow.x+.45*bedFlow.y,bedFlow.y-.3*bedFlow.x)*vec2(.15,.055))-.5" : "0."};
       float fineRock=(shale+.6*chip)*layerAA*bedWall;
       float microAA=1.-smoothstep(.12,.7,length(fwidth(basinPosition.xz*.36)));
       float microNear=1.-smoothstep(90.,380.,length(vViewPosition));
@@ -39737,7 +39830,7 @@ function createSurface(scene2, tier2, bakedLight = null) {
     detailCompile(shader);
     installTerrainLight(shader);
   };
-  material.customProgramCacheKey = () => `canyon-mineral-sun-v13-${tier2}`;
+  material.customProgramCacheKey = () => `canyon-mineral-sun-v14-${tier2}`;
   if (tier2 === "low") installMobileSurface(material);
   const overhead = createOverheadField(tier2, pale, dark, layer);
   const surfaceCompile = material.onBeforeCompile,
@@ -71201,7 +71294,7 @@ const { MAINTENANCE_SHOT, createHabitatMaintenance } = (() => {
     },
   ];
 
-  function createServiceRig(units, habitat, heightAt, crew) {
+  function createServiceRig(units, habitat, heightAt, crew, tier) {
     const home = habitat.installationParts.payloads[0].target;
     const rig = units.serviceVehicle({ id: crew.vehicle });
     const vehicle = rig.group;
@@ -71277,7 +71370,25 @@ const { MAINTENANCE_SHOT, createHabitatMaintenance } = (() => {
     apron.add(collar);
     apron.visible = false;
 
+    // Both vehicles come from the ferry before the shot begins, so their tracks already lie
+    // behind them, and lengthen as they back up to the wall. 3 t assumed on four wheels.
+    const trackClock = { value: Infinity };
+    const site = createTrackSite(tier, heightAt);
+    if (site) {
+      const strips = site.strips(`${crew.vehicle}-tracks`, 0.4, trackClock, 3);
+      const lanes = hubs.map(() => strips.openLane(site.spec(3e3, 4, 0.308, rig.wheelRadius, 20)));
+      const lay = (distance, time, amount) =>
+        hubs.forEach((hub, i) =>
+          lanes[i].press(dockX - run + distance + hub.z, laneZ - hub.x, time, -Math.PI / 2, amount),
+        );
+      for (let back = 14; back > 0; back -= 0.25) lay(-back, 0, Math.min(1, (14 - back) / 6));
+      for (let time = crew.depart; time <= MAINTENANCE_SHOT.parked; time += 0.05)
+        lay(run * MathUtils.smootherstep(time, crew.depart, MAINTENANCE_SHOT.parked), time, 1);
+      apron.add(strips.bake());
+    }
+
     function update(time) {
+      trackClock.value = time ?? 0;
       apron.visible = time !== null && time >= MAINTENANCE_SHOT.begin;
       if (!apron.visible) return;
       const move = MathUtils.smootherstep(time, crew.depart, MAINTENANCE_SHOT.parked);
@@ -71305,8 +71416,8 @@ const { MAINTENANCE_SHOT, createHabitatMaintenance } = (() => {
     };
   }
 
-  function createHabitatMaintenance(units, habitat, heightAt) {
-    const rigs = SERVICE_CREWS.map((crew) => createServiceRig(units, habitat, heightAt, crew));
+  function createHabitatMaintenance(units, habitat, heightAt, tier) {
+    const rigs = SERVICE_CREWS.map((crew) => createServiceRig(units, habitat, heightAt, crew, tier));
     let lastTime = null;
     function update(time) {
       if (time !== null) time = Math.min(time, MAINTENANCE_SHOT.coupled);
@@ -71395,7 +71506,7 @@ const { createQ3ServiceRun } = (() => {
 
   // After the recovery module has been unloaded and the heavy carrier has cleared
   // its north face, the surveyor takes the outer lane around the parked TR-Q1.
-  function createQ3ServiceRun(probe, recovery, heightAt, start) {
+  function createQ3ServiceRun(probe, recovery, heightAt, start, tier) {
     const home = recovery.home,
       finalZ = home.z - 10;
     // A broad turn keeps the centre of rotation outside every wheel and gets
@@ -71471,7 +71582,32 @@ const { createQ3ServiceRun } = (() => {
       bracket.position.set(face.x - home.x, face.y - home.y, -2.99);
       recovery.group.add(bracket);
     }
+    // TR-Q3 on its four drive wheels, 18 t assumed. The lanes follow the offset curve of each wheel.
+    const trackClock = { value: 0 };
+    let tracks = null;
+    function layTracks() {
+      const site = createTrackSite(tier, heightAt);
+      if (!site) return;
+      const strips = site.strips("survey-carrier-tracks", 0.7, trackClock, 2);
+      const lanes = probe.mobility.wheels.map(() => strips.openLane(site.spec(18e3, 4, 0.45, 0.703, 18)));
+      for (let time = depart; time <= stop; time += 0.1) {
+        spot(MathUtils.smootherstep(time, depart, stop));
+        probe.mobility.wheels.forEach((wheel, i) =>
+          lanes[i].press(
+            unit.position.x + wheel.x * cos + wheel.z * sin,
+            unit.position.z - wheel.x * sin + wheel.z * cos,
+            time,
+          ),
+        );
+      }
+      tracks = strips.bake();
+      unit.parent.add(tracks);
+    }
     function update(t) {
+      if (tracks) {
+        trackClock.value = t;
+        tracks.visible = t >= depart;
+      }
       if (t < start) {
         if (unit && lastTime !== undefined) {
           unit.rotation.y = 0;
@@ -71485,6 +71621,7 @@ const { createQ3ServiceRun } = (() => {
         unit = probe.group;
         wheelMotion = createWheelTracks(lane, probe.mobility.wheels, heightAt);
         prepareSocket();
+        layTracks();
       }
       t = Math.min(t, stop + 8);
       if (t === lastTime) return true;
@@ -71622,6 +71759,7 @@ var keyLight;
 var fillLight;
 var arrivalLight;
 var settledLighting = false;
+var sunShadow;
 var seconds = segment.start + state.elapsed;
 var recordedSeconds = seconds;
 var paused = false;
@@ -72118,26 +72256,17 @@ function render2(t) {
     if (seconds - surfaceStart < 64) {
       renderer.shadowMap.autoUpdate = true;
       settledLighting = false;
+      sunShadow.release();
       arrivalLight.update(camera, seconds);
     } else {
       if (!settledLighting) {
         keyLight.target.position.set(-1400, environment.surfaceHeightAt(-1400, 3300), 3300);
         keyLight.position.copy(keyLight.target.position).add(sunlightOffset);
-        Object.assign(keyLight.shadow.camera, {
-          left: -320,
-          right: 320,
-          top: 320,
-          bottom: -320,
-          near: 100,
-          far: 9e3,
-        });
-        keyLight.shadow.camera.updateProjectionMatrix();
-        const texel = 640 / quality.shadow;
-        keyLight.shadow.bias = (-texel * 1.2) / 8900;
-        keyLight.shadow.normalBias = texel * 1.5;
+        Object.assign(keyLight.shadow.camera, { near: 100, far: 9e3 });
         renderer.shadowMap.needsUpdate = true;
         settledLighting = true;
       }
+      if (sunShadow.update(camera, seconds)) renderer.shadowMap.needsUpdate = true;
       renderer.shadowMap.autoUpdate = !installation?.crewAccessReady || installation.serviceMoving;
     }
   } else if (currentShot.startsWith("surface")) {
@@ -72350,6 +72479,13 @@ try {
     ringVibration = createApproachVibration(fleet[5]);
   }
   fitVoyageShadow = createVoyageShadowFit(keyLight, fleet);
+  // After the landing the shadow map covers what the camera sees, not a fixed square.
+  sunShadow = BTKSunShadow.createFit({
+    light: keyLight,
+    scene,
+    floor: environment.surfaceHeightAt(-1400, 3300) - 40,
+    split: true,
+  });
   window.VOYAGE_AGEING = installVoyageAgeing(fleet, tier);
   if (phase === "arrival") window.VOYAGE_ENGINES = installVoyageEngineGlow(fleet, tier);
   if (phase === "arrival") arrivalFrost = createArrivalFrost(fleet, tier, sunlightOffset);
@@ -72538,7 +72674,7 @@ try {
       calls: renderer.info.render.calls,
       pixelRatio,
       performance: pacer.snapshot(),
-      shadows: shadowBudget.snapshot(),
+      shadows: { ...shadowBudget.snapshot(), sun: sunShadow.snapshot() },
       detailLevels: fleetLOD.snapshot(),
       independent: !window.TI_WORLD,
       animation: "anime.js",

@@ -351,3 +351,31 @@ html.ti-venue.ti-venue-autonomous :is(#hint, footer, #opening-links, .series-nav
     },
   });
 })();
+
+/* Phones and tablets play no sound, so they show no sound button either.
+ * Same device rule as isPhoneOrTablet() in planet-engine.js: a computer with a touch
+ * screen keeps its button, and so does a display in venue mode.
+ * The button was the only way to start sound there; the M key is closed as well. */
+(() => {
+  "use strict";
+  if (window.TIVenue || !(navigator.maxTouchPoints > 0)) return;
+  const handheld =
+    /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "") ||
+    window.matchMedia("(pointer: coarse)").matches;
+  if (!handheld) return;
+  const root = document.documentElement;
+  root.classList.add("ti-silent");
+  const style = document.createElement("style");
+  style.id = "ti-silent-style";
+  // The last selector is the sound row of the data panel on planets 1-3.
+  style.textContent =
+    'html.ti-silent body :is(#sound, #ti-sound, #fh-hud .kv:has([data-v="score"])) { display: none !important; }';
+  (document.head || root).appendChild(style);
+  addEventListener(
+    "keydown",
+    (e) => {
+      if (e.code === "KeyM") e.stopImmediatePropagation();
+    },
+    { capture: true },
+  );
+})();

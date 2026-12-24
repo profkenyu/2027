@@ -50950,7 +50950,6 @@ var<${access}> ${name} : ${structName};`;
         tau: 7,
         gain: 2.4,
         flatten: 1.15,
-        relief: 0.55,
       },
       metric: null,
       vehicle: {
@@ -51177,12 +51176,276 @@ var<${access}> ${name} : ${structName};`;
       }
     }
   };
-  // gain: how readily the ground takes a wheel track. Zero is bare rock (planet 3): the track
-  // grid (Wake) is never built, so the wheels leave neither a groove nor a darker strip.
-  var TRACE_PROFILES = {
-      terra: { gain: 0.55, tau: 70, contrast: 0.1, plume: 0.075 },
-      desert: { gain: 1, tau: 100, contrast: 0.16, plume: 0.12 },
-      granite: { gain: 0, tau: 40, contrast: 0, plume: 0.045 },
+  // Sun shadows of the rover and the lander. The sun stands 6.6 degrees high, so a shadow is
+  // about nine times as long as the vehicle is tall.
+  // Each vehicle is a set of plates and discs. update() projects them along the sunlight onto a
+  // plane; a point of the ground is dark where its own projection falls on one of them, sunward
+  // of it. No extra pass over the scene, and nothing but a box test outside the shadow.
+  //   Physics: direction, length, and only sunlight is taken away (skylight stays).
+  //   Approximation: plates and discs in place of the real parts; vehicles do not shade each other.
+  //   Artistic: spread, half the width of the sun as drawn in the sky. The dust of planet 2
+  //   scatters part of the sunlight: wider edge, and only part of the light is lost.
+  const SUN_SHADOW = {
+    terra: { spread: 0.0165, depth: 1 },
+    desert: { spread: 0.045, depth: 0.75 },
+    granite: { spread: 0.0165, depth: 1 },
+  };
+  var SunShadow = class {
+    constructor() {
+      const S = (this.toSun = new Vector3(...cfg().sun).normalize());
+      this.across = new Vector3(S.z, 0, -S.x).normalize();
+      this.over = new Vector3().crossVectors(S, this.across);
+      if (this.over.y < 0) (this.over.negate(), this.across.negate());
+      this.look = SUN_SHADOW[entryPlanet];
+      const group = (first, size) => ({
+        first,
+        size,
+        used: 0,
+        centre: uniform2(new Vector4()), // xyz, w: strength
+        box: uniform2(new Vector4()), // least and greatest across, over
+        reach: uniform2(0), // farthest part towards the sun
+      });
+      this.rover = group(0, 14);
+      this.lander = group(14, 14);
+      // Three vectors per shape. The place on it (s, t; both -1 to 1) from the projected point:
+      // s = dot(a.xy, p) + a.z and the same for t with b; a.w, b.w: half widths, m.
+      // c: distance towards the sun = c.x + s c.y + t c.z; c.w = 1 for a disc.
+      this.shapes = Array.from({ length: 28 * 3 }, () => new Vector4());
+      this.nodes = uniformArray2(this.shapes, "vec4");
+      this.point = new Vector3();
+      this.axis = [new Vector3(), new Vector3(), new Vector3()];
+      this.matrix = new Matrix4();
+      const across = vec32(...this.across.toArray()),
+        over = vec32(...this.over.toArray()),
+        toSun = vec32(...S.toArray()),
+        { spread, depth } = this.look;
+      // Share of sunlight that reaches a point. soft: least width of the edge, m.
+      this.sunlit = Fn2(([position, soft]) => {
+        const dark = float2(0).toVar();
+        for (const { first, size, centre, box, reach } of [this.rover, this.lander]) {
+          const q = position.sub(centre.xyz).toVar(),
+            p = vec22(dot2(q, across), dot2(q, over)).toVar(),
+            far = dot2(q, toSun).toVar(),
+            room = reach.sub(far).mul(spread).add(soft).toVar();
+          If2(
+            centre.w
+              .greaterThan(0)
+              .and(far.lessThan(reach))
+              .and(p.x.greaterThan(box.x.sub(room)))
+              .and(p.x.lessThan(box.z.add(room)))
+              .and(p.y.greaterThan(box.y.sub(room)))
+              .and(p.y.lessThan(box.w.add(room))),
+            () => {
+              const sum = float2(0).toVar();
+              Loop2({ start: first, end: first + size, type: "int" }, ({ i }) => {
+                const a = this.nodes.element(i.mul(3)),
+                  b = this.nodes.element(i.mul(3).add(1)),
+                  c = this.nodes.element(i.mul(3).add(2));
+                const st = vec22(dot2(a.xy, p).add(a.z), dot2(b.xy, p).add(b.z)).toVar(),
+                  ahead = c.x.add(st.x.clamp(-1, 1).mul(c.y)).add(st.y.clamp(-1, 1).mul(c.z)).sub(far).toVar(),
+                  edge = max2(ahead, 0).mul(spread).add(soft).toVar(),
+                  // A strip seen through an edge of this width: thin parts fade with distance.
+                  cover = (x, half) => {
+                    const k = half.div(edge),
+                      side = (v) => smoothstep3(-1, 1, v);
+                    return side(float2(1).sub(x).mul(k)).add(side(float2(1).add(x).mul(k))).sub(1);
+                  };
+                const plate = cover(abs2(st.x), a.w).mul(cover(abs2(st.y), b.w)),
+                  disc = cover(length2(st), min2(a.w, b.w));
+                sum.addAssign(mix2(plate, disc, c.w).mul(smoothstep3(0, 0.06, ahead)));
+              });
+              dark.assign(max2(dark, min2(sum, 1).mul(centre.w)));
+            },
+          );
+        }
+        return float2(1).sub(dark.mul(depth));
+      });
+    }
+    // One plate or disc: centre and two half axes in the scene.
+    shape(group, centre, a, b, disc = 0) {
+      if (group.used >= group.size) return;
+      const at = (group.first + group.used++) * 3,
+        { across: U, over: V, toSun: S } = this;
+      const q = this.point.copy(centre).sub(group.origin);
+      const cu = q.dot(U),
+        cv = q.dot(V),
+        au = a.dot(U),
+        av = a.dot(V),
+        bu = b.dot(U),
+        bv = b.dot(V),
+        area = au * bv - av * bu || 1e-6;
+      const sx = bv / area,
+        sy = -bu / area,
+        tx = -av / area,
+        ty = au / area;
+      this.shapes[at].set(sx, sy, -(sx * cu + sy * cv), 1 / Math.hypot(sx, sy));
+      this.shapes[at + 1].set(tx, ty, -(tx * cu + ty * cv), 1 / Math.hypot(tx, ty));
+      const depth = q.dot(S),
+        da = a.dot(S),
+        db = b.dot(S);
+      this.shapes[at + 2].set(depth, da, db, disc);
+      const ru = disc ? Math.hypot(au, bu) : Math.abs(au) + Math.abs(bu),
+        rv = disc ? Math.hypot(av, bv) : Math.abs(av) + Math.abs(bv),
+        m = group.extent;
+      m[0] = Math.min(m[0], cu - ru);
+      m[1] = Math.min(m[1], cv - rv);
+      m[2] = Math.max(m[2], cu + ru);
+      m[3] = Math.max(m[3], cv + rv);
+      m[4] = Math.max(m[4], depth + Math.abs(da) + Math.abs(db));
+    }
+    // A box as its largest faces towards the sun: together they are its outline.
+    box(group, mesh, faces) {
+      if (!mesh) return;
+      for (let o = mesh; o; o = o.parent) if (!o.visible) return;
+      mesh.geometry.boundingBox || mesh.geometry.computeBoundingBox();
+      const { min, max } = mesh.geometry.boundingBox,
+        e = mesh.matrixWorld.elements,
+        axes = this.axis,
+        half = [max.x - min.x, max.y - min.y, max.z - min.z].map((v) => v / 2);
+      const middle = new Vector3().addVectors(min, max).multiplyScalar(0.5).applyMatrix4(mesh.matrixWorld);
+      axes.forEach((v, k) => v.set(e[k * 4], e[k * 4 + 1], e[k * 4 + 2]).multiplyScalar(half[k]));
+      const seen = [0, 1, 2]
+        .map((k) => {
+          const a = axes[(k + 1) % 3],
+            b = axes[(k + 2) % 3];
+          const normal = new Vector3().crossVectors(a, b);
+          return { k, a, b, size: Math.abs(normal.dot(this.toSun)) };
+        })
+        .sort((p, q) => q.size - p.size)
+        .slice(0, faces);
+      for (const { k, a, b } of seen) {
+        const face = middle.clone().addScaledVector(axes[k], axes[k].dot(this.toSun) < 0 ? -1 : 1);
+        this.shape(group, face, a, b);
+      }
+    }
+    // A bar between two points.
+    bar(group, from, to, half) {
+      const a = new Vector3().subVectors(to, from).multiplyScalar(0.5),
+        middle = new Vector3().addVectors(from, to).multiplyScalar(0.5);
+      const b = new Vector3().crossVectors(a, this.toSun).normalize().multiplyScalar(half);
+      this.shape(group, middle, a, b);
+    }
+    begin(group, origin) {
+      group.used = 0;
+      group.origin = origin;
+      group.extent = [1e9, 1e9, -1e9, -1e9, -1e9];
+    }
+    end(group) {
+      const [u0, v0, u1, v1, reach] = group.extent;
+      // Shapes that are not in use lie behind everything.
+      for (let i = group.used; i < group.size; i++) {
+        const at = (group.first + i) * 3;
+        this.shapes[at].set(0, 0, 9, 1);
+        this.shapes[at + 1].set(0, 0, 9, 1);
+        this.shapes[at + 2].set(-1e6, 0, 0, 0);
+      }
+      group.centre.value.set(group.origin.x, group.origin.y, group.origin.z, group.used ? 1 : 0);
+      group.box.value.set(u0, v0, u1, v1);
+      group.reach.value = reach;
+    }
+    update(rover, lander, camera, inSpace) {
+      const { rover: R, lander: L } = this;
+      R.centre.value.w = L.centre.value.w = 0;
+      if (inSpace) return;
+      const up = new Vector3(0, 1, 0);
+      if (!rover.stowedIn && camera.position.distanceToSquared(rover.group.position) < 40000) {
+        rover.group.updateMatrixWorld(true);
+        const part = (this.roverParts ??= (() => {
+          const all = (name) => {
+            const found = [];
+            rover.group.traverse((o) => o.name === name && o.isMesh && found.push(o));
+            return found;
+          };
+          return {
+            hull: all("warm-box")[0],
+            lid: [...all("lid-frame"), ...all("leaf-frame")],
+            mast: all("mast-upper")[0],
+            head: all("mast-head")[0],
+          };
+        })());
+        this.begin(R, rover.group.position);
+        this.box(R, part.hull, 2);
+        for (const plate of part.lid) this.box(R, plate, 1);
+        this.box(R, part.mast, 1);
+        this.box(R, part.head, 2);
+        const radius = cfg().vehicle.chassis.wheelR,
+          axle = new Vector3().setFromMatrixColumn((part.hull ?? rover.group).matrixWorld, 0).normalize();
+        // A wheel is a drum: an ellipse as tall as the tyre, as wide as it is turned to the sun.
+        const flat = axle.clone().addScaledVector(this.toSun, -axle.dot(this.toSun)),
+          turned = flat.length();
+        if (turned > 1e-3) flat.divideScalar(turned);
+        else flat.copy(this.across);
+        const tall = new Vector3().crossVectors(flat, this.toSun).normalize().multiplyScalar(radius);
+        flat.multiplyScalar(radius * Math.abs(axle.dot(this.toSun)) + 0.15 * turned);
+        const hub = new Vector3();
+        for (const wheel of rover.wheels) this.shape(R, wheel.getWorldPosition(hub), flat, tall, 1);
+        this.end(R);
+      }
+      const at = lander.group.position;
+      if (lander.group.visible && camera.position.distanceToSquared(at) < 360000) {
+        lander.group.updateMatrixWorld(true);
+        const part = (this.landerParts ??= (() => {
+          const found = { ramp: [] };
+          lander.group.traverse((o) => {
+            if (!o.isMesh) return;
+            if (o.name === "ramp-plate") found.ramp.push(o);
+            if (o.name === "crown-ti") found.crown = o;
+            if (o.name === "uplink-reflector") found.dish = o;
+          });
+          return found;
+        })());
+        const q = lander.group.quaternion,
+          own = (x, y, z) => new Vector3(x, y, z).applyQuaternion(q).add(at);
+        const wide = this.across,
+          high = this.over;
+        this.begin(L, at);
+        // Hull: 8.1 m wide, from the engine bell to the shoulder.
+        this.shape(L, own(0, 3.4, 0), wide.clone().multiplyScalar(4.05), high.clone().multiplyScalar(2.55), 1);
+        this.box(L, part.crown, 1);
+        if (part.dish) {
+          part.dish.geometry.boundingSphere || part.dish.geometry.computeBoundingSphere();
+          const { center, radius } = part.dish.geometry.boundingSphere;
+          this.shape(L, center.clone().applyMatrix4(part.dish.matrixWorld),
+            wide.clone().multiplyScalar(radius * 0.8), high.clone().multiplyScalar(radius * 0.8), 1);
+        }
+        for (const plate of part.ramp) this.box(L, plate, 1);
+        const foot = new Vector3();
+        for (const leg of lander.legs) {
+          if (!leg?.padMesh?.visible) continue;
+          leg.pad.getWorldPosition(foot);
+          const inward = new Vector3(at.x - foot.x, 0, at.z - foot.z).normalize();
+          const hip = foot.clone().addScaledVector(inward, 2.3).addScaledVector(up, 2.7);
+          this.bar(L, foot, hip, 0.17);
+          this.shape(L, foot, wide.clone().multiplyScalar(0.88), high.clone().multiplyScalar(0.2), 1);
+        }
+        this.end(L);
+      }
+    }
+  };
+  // Wheel tracks by surface (class WheelMarks). Planet 3 is bare rock and has no entry: its
+  // wheels leave nothing. load: kN on one wheel, a rover of 450 kg assumed on six wheels under
+  // 0.2 g and 0.3 g. depth, m, from the sinkage formula in assets/runtime/wheel-tracks-*.js.
+  //   keep, spring   share of the depth that stays, and seconds until the rest has sprung back
+  //   wall, berm     width of the side wall (tyre half widths, depths) and height of the edge
+  //   print          strength of the lug print; crumb: roughness of the edge
+  //   sun, sky       weights of sunlight and skylight in shadeGround()
+  // Physics: tyre width, wheel spacing, lug spacing, load. Approximation: depth and spring-back.
+  // Artistic: berm, crumb, print and tone.
+  var WHEEL_MARKS = {
+      terra: {
+        depth: 0.024, keep: 0.42, spring: 2.5, wall: [0.5, 1.2], berm: 0, print: 0.1, crumb: 0,
+        tone: [0.8, 0.81, 0.83], sun: 1.42, sky: 0.209,
+      },
+      desert: {
+        depth: 0.048, keep: 1, spring: 1, wall: [0.08, 1.1], berm: 0.24, print: 0.22, crumb: 0.6,
+        tone: [0.86, 0.84, 0.82], sun: 1.26, sky: 0.167,
+      },
+    },
+    // gain, tau: how far and how long a wheel lays the fibres of planet 1 flat (class Wake).
+    TRACE_PROFILES = {
+      terra: { gain: 0.55, tau: 70, plume: 0.075 },
+      desert: { gain: 0, tau: 0, plume: 0.12 },
+      granite: { gain: 0, tau: 0, plume: 0.045 },
     },
     SurfaceTraces = class {
       constructor() {
@@ -51190,7 +51453,6 @@ var<${access}> ${name} : ${structName};`;
           (this.axis = uniform2(vec22(1, 0))),
           (this.strength = uniform2(0)),
           (this.plume = uniform2(0.075)),
-          (this.contrast = uniform2(0.1)),
           (this.feet = Array.from({ length: LANDING_MOUNTS.length }, () => new Vector4())),
           (this.footNodes = uniformArray2(this.feet, "vec4")),
           (this.point = new Vector3()),
@@ -51812,7 +52074,6 @@ var<${access}> ${name} : ${structName};`;
           (this.sinkRim.value = 0));
         ((this.profile = TRACE_PROFILES[world] ?? TRACE_PROFILES.terra),
           (this.plume.value = this.profile.plume),
-          (this.contrast.value = this.profile.contrast),
           (this.strength.value = 0),
           (this.stamped = !1),
           this.blast.value.set(0, 0, 0, 0),
@@ -51923,6 +52184,21 @@ var<${access}> ${name} : ${structName};`;
           (this.scourI.value = 1 - Math.exp(-1.4 * s)),
           (this.scourLay.value = 3.2 * Math.sqrt(s / 0.35)));
       }
+      // Contact of one wheel, or null while it hangs free or stands on the ramp.
+      wheelOnSoil(index, probe, rover, lander, heightAt) {
+        const c = probe.wheelContacts?.[index];
+        if (
+          !c ||
+          (lander.group.visible &&
+            lander.restorationComplete &&
+            Math.abs(c.x - lander.group.position.x) < 32 &&
+            Math.abs(c.z - lander.group.position.z) < 32 &&
+            lander.dockingSupport(c.x, c.z, heightAt(c.x, c.z)) != null)
+        )
+          return null;
+        rover.wheels[index].getWorldPosition(this.point);
+        return this.point.y - cfg().vehicle.chassis.wheelR - c.y > 0.12 ? null : c;
+      }
       trackContacts(probe, rover, lander, heightAt, origin, enabled2) {
         let t = this.tracks;
         if (
@@ -51932,19 +52208,8 @@ var<${access}> ${name} : ${structName};`;
         )
           return t;
         for (let side = 0; side < 2; side++) {
-          let index = rover.wheels.length - 2 + side,
-            c = probe.wheelContacts?.[index];
-          if (
-            !c ||
-            (lander.group.visible &&
-              lander.restorationComplete &&
-              Math.abs(c.x - lander.group.position.x) < 32 &&
-              Math.abs(c.z - lander.group.position.z) < 32 &&
-              lander.dockingSupport(c.x, c.z, heightAt(c.x, c.z)) != null) ||
-            (rover.wheels[index].getWorldPosition(this.point),
-            this.point.y - cfg().vehicle.chassis.wheelR - c.y > 0.12)
-          )
-            continue;
+          let c = this.wheelOnSoil(rover.wheels.length - 2 + side, probe, rover, lander, heightAt);
+          if (!c) continue;
           let gain3 = this.profile.gain * Math.min(1, probe.speed / 0.8);
           side === 0
             ? ((t.ax = c.x - origin.x), (t.az = c.z - origin.y), (t.left = gain3))
@@ -52961,8 +53226,17 @@ var<${access}> ${name} : ${structName};`;
     return { place, index };
   }
   var Clipmap = class {
-    constructor({ height, shade, albedo, wake, contactOcclusion = null, surfaceTraces = null }) {
-      ((this.contactOcclusion = contactOcclusion), (this.surfaceTraces = surfaceTraces));
+    constructor({
+      height,
+      shade,
+      albedo,
+      contactOcclusion = null,
+      surfaceTraces = null,
+      sunShadow = null,
+    }) {
+      this.contactOcclusion = contactOcclusion;
+      this.surfaceTraces = surfaceTraces;
+      this.sunShadow = sunShadow;
       let C = cfg(),
         N2 = (this.N = C.clipmap.grid),
         SPAN = (this.span = C.clipmap.span),
@@ -53039,11 +53313,11 @@ var<${access}> ${name} : ${structName};`;
         })),
         // Planet 3 is bare rock: its pads leave no relief and the grid stays closed.
         (this.pads = surfaceTraces && entryPlanet !== "granite" ? padPatches(C.tier) : null),
-        (this.mesh = new Mesh(buildGrid(N2, SPAN, this.pads), this.buildMaterial(shade, albedo, wake))),
+        (this.mesh = new Mesh(buildGrid(N2, SPAN, this.pads), this.buildMaterial(shade, albedo))),
         (this.mesh.frustumCulled = !1),
         (this.stats = { vertices: COUNT, triangles: (N2 - 1) * (N2 - 1) * 2, cell: CELL }));
     }
-    buildMaterial(shade, albedoFn, wake) {
+    buildMaterial(shade, albedoFn) {
       let C = cfg(),
         [f0, f1] = C.clipmap.edgeFade,
         SPAN = C.clipmap.span,
@@ -53111,22 +53385,7 @@ var<${access}> ${name} : ${structName};`;
         fbm(bed.mul(.0075).add(this.uPatchShift), 2),
       )) : null;
       let vT = varying2(ground),
-        vEdge = varying2(max2(abs2(place.x), abs2(place.y)).div(SPAN * 0.5)),
-        vWake =
-          wake && cfg().wake.relief > 0
-            ? varying2(Fn2(() => {
-                // The wheel tracks cover the middle of the grid only. Past their edge the
-                // answer is always zero, so the twelve look-ups per vertex are left out there.
-                const relief = vec32(0).toVar();
-                If2(
-                  max2(abs2(place.x), abs2(place.y)).lessThan(wake.stats.span / 2 + 2 * wake.stats.cell),
-                  () => {
-                    relief.assign(wake.gradient(place.x, place.y));
-                  },
-                );
-                return relief;
-              })())
-            : null;
+        vEdge = varying2(max2(abs2(place.x), abs2(place.y)).div(SPAN * 0.5));
       return (
         (mat.colorNode = Fn2(() => {
           let nx = vT.x,
@@ -53135,23 +53394,17 @@ var<${access}> ${name} : ${structName};`;
             imprint = this.surfaceTraces
               ? this.surfaceTraces.imprint(positionWorld2).toVar()
               : vec42(0, 0, 1, 1),
-            base = normalize3(vec32(nx.sub(imprint.x.mul(ny)), ny, nz.sub(imprint.y.mul(ny)))),
-            n = vWake
-              ? normalize3(
-                  base.add(vec32(vWake.x.negate(), 0, vWake.y.negate()).mul(C.wake.relief)),
-                )
-              : base,
+            n = normalize3(vec32(nx.sub(imprint.x.mul(ny)), ny, nz.sub(imprint.y.mul(ny)))),
             sun = normalize3(vec32(...C.sun)),
             footprint = entryPlanet === "terra" ? null : fwidth2(positionWorld2).toVar();
           // Derivatives and footprint-dependent imprints must be evaluated
           // before the per-pixel distance branch, including in WebGPU.
           const surface = () => {
-            const ctx = { normal: n, slope: vT.z, worldPos: positionWorld2, sun, shear, footprint };
-            const track = vWake && this.surfaceTraces
-              ? float2(1).sub(vWake.z.mul(this.surfaceTraces.contrast)
-                .mul(float2(1).sub(smoothstep3(.05, .35, vT.z))))
+            const sunlit = this.sunShadow
+              ? this.sunShadow.sunlit(positionWorld2, positionView2.length().mul(0.0011).add(0.01))
               : float2(1);
-            const trace = this.surfaceTraces ? this.surfaceTraces.factor(positionWorld2).mul(track) : track;
+            const ctx = { normal: n, slope: vT.z, worldPos: positionWorld2, sun, shear, footprint, sunlit };
+            const trace = this.surfaceTraces ? this.surfaceTraces.factor(positionWorld2) : float2(1);
             const mineral = (albedoFn ? albedoFn(ctx) : vec32(...C.color.dust)).toVar();
             const alb = mineral.mul(trace).mul(imprint.w);
             const lit = shade(ctx, mineral).mul(trace).mul(imprint.w).mul(imprint.z);
@@ -53430,38 +53683,84 @@ var<${access}> ${name} : ${structName};`;
       }
     return new Uint32Array(indices);
   }
+  // Strands are stored tile by tile along a Hilbert curve, so that neighbouring tiles follow each
+  // other. A frame draws a few runs of tiles instead of the whole ring: see Scatter.update().
+  const STRAND_TILES = 16, // per side of a ring
+    STRAND_RUNS = 8; // draw calls per ring at most
+  function hilbertIndex(x, y) {
+    let d = 0;
+    for (let s = STRAND_TILES >> 1; s > 0; s >>= 1) {
+      const rx = x & s ? 1 : 0,
+        ry = y & s ? 1 : 0;
+      d += s * s * ((3 * rx) ^ ry);
+      if (!ry) {
+        if (rx) {
+          x = STRAND_TILES - 1 - x;
+          y = STRAND_TILES - 1 - y;
+        }
+        [x, y] = [y, x];
+      }
+    }
+    return d;
+  }
+  function scatterTiles(ring, cells) {
+    const wide = Math.ceil(ring.side / STRAND_TILES),
+      half = (ring.side - 1) * 0.5;
+    const tiles = [];
+    for (let z = 0; z < STRAND_TILES; z++)
+      for (let x = 0; x < STRAND_TILES; x++)
+        tiles.push({ x, z, at: hilbertIndex(x, z), cells: [] });
+    for (const cell of cells) {
+      const col = cell % ring.side,
+        row = (cell - col) / ring.side;
+      tiles[Math.floor(row / wide) * STRAND_TILES + Math.floor(col / wide)].cells.push(cell);
+    }
+    const kept = tiles.filter((tile) => tile.cells.length).sort((a, b) => a.at - b.at);
+    const order = new Uint32Array(cells.length);
+    let first = 0;
+    for (const tile of kept) {
+      order.set(tile.cells, first);
+      tile.first = first;
+      first += tile.cells.length;
+      tile.end = first;
+      delete tile.cells;
+    }
+    // Corner k of the tile grid, m from the origin of the ring.
+    const corner = (k) => (k * wide - half - 0.5) * ring.cell;
+    return { order, tiles: kept, corner };
+  }
+  // The runs are read at an offset, which the WebGL2 path can only do from a texture.
+  const strandBuffer = (data, type) =>
+    globalThis.TI_GL_FALLBACK === true
+      ? TSL.instancedArray(data, type).setPBO(true)
+      : instancedArray2(data, type);
   var TAU = 6.283185307,
     Scatter = class {
       constructor(clipmap, field, wake, { shade, lengthOf, dirOf } = {}) {
         let S = cfg().scatter;
-        this.turn = 0;
         this.origin = clipmap.uOrigin.value;
+        this.colonyShift = clipmap.uPatchShift?.value;
         ((this.rings = S.rings.map((r) =>
           this.buildRing(r, clipmap, field, wake, { shade, lengthOf, dirOf }),
         )),
-          (this.meshes = this.rings.map((r) => r.mesh)),
+          (this.meshes = this.rings.flatMap((r) => r.runs)),
           (this.stats = {
-            instances: this.rings.reduce((sum, r) => sum + r.mesh.geometry.instanceCount, 0),
-            vertices: this.rings.reduce(
-              (sum, r) => sum + r.mesh.geometry.instanceCount * (r.ring.seg + 1) * 2,
-              0,
-            ),
-            rings: this.rings.map(
-              (r) => `${r.mesh.geometry.instanceCount.toLocaleString()}·${r.ring.seg}s`,
-            ),
+            instances: this.rings.reduce((sum, r) => sum + r.count, 0),
+            vertices: this.rings.reduce((sum, r) => sum + r.count * (r.ring.seg + 1) * 2, 0),
+            rings: this.rings.map((r) => `${r.count.toLocaleString()}·${r.ring.seg}s`),
           }));
       }
       buildRing(ring, clipmap, field, wake, hooks) {
         let C = cfg(),
           S = C.scatter,
-          cells = scatterCells(ring),
+          { order: cells, tiles, corner } = scatterTiles(ring, scatterCells(ring)),
           CNT = cells.length,
           SIDE = ring.side,
           CELL = ring.cell,
-          sourceIndex = instancedArray2(cells, "uint"),
+          sourceIndex = strandBuffer(cells, "uint"),
           uOrigin = clipmap.uOrigin,
-          bufA = instancedArray2(CNT, "vec4"),
-          bufB = instancedArray2(CNT, "vec4"),
+          bufA = strandBuffer(CNT, "vec4"),
+          bufB = strandBuffer(CNT, "vec4"),
           pass3 = Fn2(() => {
             let slot = instanceIndex2,
               i = sourceIndex.element(slot),
@@ -53522,8 +53821,11 @@ var<${access}> ${name} : ${structName};`;
             (bufA.element(slot).assign(vec42(world.x, ts.x, world.y, len)),
               bufB.element(slot).assign(vec42(dir2.x, dir2.y, bend, phase)));
           })().compute(CNT),
-          A = bufA.element(instanceIndex2),
-          B3 = bufB.element(instanceIndex2),
+          strand = instanceIndex2.add(
+            uniform2(0, "uint").onObjectUpdate(({ object }) => object.userData.firstStrand),
+          ),
+          A = bufA.element(strand),
+          B3 = bufB.element(strand),
           // positionLocal is displaced before varyings are written. Use the
           // original ribbon coordinates so pigment never tracks planet altitude.
           t = positionGeometry2.y,
@@ -53583,14 +53885,16 @@ var<${access}> ${name} : ${structName};`;
             ),
           ),
           vT = varying2(t),
-          vSeed = varying2(hash2(sourceIndex.element(instanceIndex2))),
+          vSeed = varying2(hash2(sourceIndex.element(strand))),
           vR = varying2(length2(vec22(A.x, A.z))),
           vFlow = varying2(vec32(dir, B3.z)),
           vPos = varying2(A.xyz),
+          // One value per strand, taken at its root.
+          vSun = clipmap.sunShadow ? varying2(clipmap.sunShadow.sunlit(A.xyz, float2(0.05))) : float2(1),
           L = normalize3(vec32(...C.sun));
         mat.colorNode = Fn2(() => {
           let n = normalize3(vN),
-            ndl = abs2(dot2(n, L)),
+            ndl = abs2(dot2(n, L)).mul(vSun),
             lit = shadeOr(hooks.shade)({
               t: vT,
               seed: vSeed,
@@ -53607,39 +53911,120 @@ var<${access}> ${name} : ${structName};`;
             fog3 = float2(1).sub(exp3(positionView2.length().mul(-C.atmosphere.fogDensity)));
           return vec42(mix2(shifted, vec32(...C.color.horizon), smoothstep3(0, 1, fog3)), 1);
         })();
-        // Two equal ribbons each, see recompute().
-        const pair = (seg, blunt) => {
-            const one = ribbonGeometry(seg, CNT, blunt);
-            return [one, one.clone()];
-          },
-          full = pair(ring.seg),
-          light = ring.light ? pair(ring.light.seg, ring.light.seg === 1 ? 1 : 0) : full;
-        let mesh = new Mesh(full[0], mat);
-        return (
-          (mesh.frustumCulled = !1),
-          { ring, pass: pass3, mesh, bufA, bufB, sourceIndex, full, light, shape: full }
-        );
+        // Every run has its own count, so each owns the shells of its two geometries.
+        const full = ribbonGeometry(ring.seg, CNT),
+          light = ring.light ? ribbonGeometry(ring.light.seg, CNT, ring.light.seg === 1 ? 1 : 0) : null;
+        const runs = Array.from({ length: STRAND_RUNS }, (_, k) => {
+          const mesh = new Mesh(k ? shareRibbon(full) : full, mat);
+          mesh.frustumCulled = false;
+          mesh.userData.firstStrand = 0;
+          mesh.userData.full = mesh.geometry;
+          mesh.userData.light = light ? (k ? shareRibbon(light) : light) : null;
+          // Until the first update() the first run holds the whole ring.
+          if (k) mesh.geometry.instanceCount = 0;
+          return mesh;
+        });
+        return { ring, pass: pass3, count: CNT, tiles, corner, runs, bufA, bufB, sourceIndex };
       }
       async recompute(renderer) {
         for (let r of this.rings) await renderer.computeAsync(r.pass);
-        // The WebGL2 path computes into two buffers in turn, but keeps reading the one a
-        // geometry was first drawn with. Another geometry object makes it look again;
-        // without this every second set of strands stayed around the previous grid point.
-        this.turn ^= 1;
-        for (const r of this.rings) r.mesh.geometry = r.shape[this.turn];
+        this.placedAt = null;
       }
-      // The strands lie around the rover's grid point, but the camera may stand elsewhere,
-      // for example beside the lander. Near strands then get all their pieces back.
-      update(camera, heightAt) {
-        if (!this.rings.some((r) => r.ring.light)) return;
-        const { x, y, z } = camera.position,
-          height = y - heightAt(x, z);
+      // Height range of each tile and whether fibre can stand on it, for the present grid point.
+      placeTiles(heightAt) {
+        const { x, y } = this.origin,
+          { x: sx, y: sz } = this.colonyShift,
+          n = STRAND_TILES + 1,
+          height = new Float32Array(n * n),
+          cover = new Float32Array(n * n);
+        let corner = null;
         for (const r of this.rings) {
-          const { from, r0, light } = r.ring;
-          if (!light) continue;
-          const gap = Math.max(0, (from ?? r0) - Math.hypot(x - this.origin.x, z - this.origin.y));
-          r.shape = Math.hypot(gap, height) > light.beyond ? r.light : r.full;
-          r.mesh.geometry = r.shape[this.turn];
+          // The two parts of a split ring share one grid.
+          if (r.corner(1) !== corner) {
+            corner = r.corner(1);
+            for (let j = 0, k = 0; j < n; j++)
+              for (let i = 0; i < n; i++, k++) {
+                const wx = x + r.corner(i),
+                  wz = y + r.corner(j);
+                height[k] = heightAt(wx, wz);
+                cover[k] = fbm2(wx * 0.0075 + sx, wz * 0.0075 + sz, 2);
+              }
+          }
+          const size = r.corner(1) - r.corner(0);
+          for (const tile of r.tiles) {
+            const k = tile.z * n + tile.x,
+              of = [k, k + 1, k + n, k + n + 1];
+            const low = Math.min(...of.map((q) => height[q])),
+              high = Math.max(...of.map((q) => height[q]));
+            const spare = 0.6 + 0.25 * size;
+            tile.low = low - spare;
+            tile.high = high + spare;
+            // Fibre starts at 0.629; the colony noise bends by less than the margin inside a tile.
+            tile.bare = Math.max(...of.map((q) => cover[q])) < 0.629 - 0.02 - 0.003 * size;
+          }
+        }
+        this.placedAt = [x, y];
+      }
+      // Chooses the strands of this frame: runs of tiles that are in view and may carry fibre. The
+      // strands lie around the rover's grid point, but the camera may stand elsewhere, for example
+      // beside the lander. Near strands then get all their pieces back (light rings only).
+      update(camera, heightAt) {
+        if (!this.rings.length) return;
+        const { x, y, z } = camera.position,
+          { origin } = this;
+        if (!this.placedAt || this.placedAt[0] !== origin.x || this.placedAt[1] !== origin.y)
+          this.placeTiles(heightAt);
+        camera.updateMatrixWorld();
+        const m = (this.view ??= new Matrix4())
+          .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).elements;
+        // Left, right, bottom and top of the view, inside positive.
+        const planes = [];
+        for (let axis = 0; axis < 2; axis++)
+          for (const sign of [1, -1])
+            planes.push([0, 1, 2, 3].map((c) => m[c * 4 + 3] + sign * m[c * 4 + axis]));
+        const height = y - heightAt(x, z);
+        for (const r of this.rings) {
+          const { from, r0, light, cell } = r.ring;
+          let shape = "full";
+          if (light) {
+            const gap = Math.max(0, (from ?? r0) - Math.hypot(x - origin.x, z - origin.y));
+            if (Math.hypot(gap, height) > light.beyond) shape = "light";
+          }
+          const rim = 0.6 + cell;
+          const runs = [];
+          for (const tile of r.tiles) {
+            if (tile.bare) continue;
+            const x0 = origin.x + r.corner(tile.x) - rim,
+              x1 = origin.x + r.corner(tile.x + 1) + rim,
+              z0 = origin.y + r.corner(tile.z) - rim,
+              z1 = origin.y + r.corner(tile.z + 1) + rim;
+            let seen = true;
+            for (const [a, b, c, d] of planes)
+              if (
+                a * (a > 0 ? x1 : x0) + b * (b > 0 ? tile.high : tile.low) + c * (c > 0 ? z1 : z0) + d < 0
+              ) {
+                seen = false;
+                break;
+              }
+            if (!seen) continue;
+            const last = runs[runs.length - 1];
+            if (last && last[1] === tile.first) last[1] = tile.end;
+            else runs.push([tile.first, tile.end]);
+          }
+          // Too many runs: close the smallest gaps.
+          while (runs.length > STRAND_RUNS) {
+            let k = 1;
+            for (let i = 2; i < runs.length; i++)
+              if (runs[i][0] - runs[i - 1][1] < runs[k][0] - runs[k - 1][1]) k = i;
+            runs[k - 1][1] = runs[k][1];
+            runs.splice(k, 1);
+          }
+          r.runs.forEach((mesh, k) => {
+            const run = runs[k];
+            mesh.geometry = mesh.userData[shape];
+            mesh.geometry.instanceCount = run ? run[1] - run[0] : 0;
+            mesh.userData.firstStrand = run ? run[0] : 0;
+          });
         }
       }
     },
@@ -53687,6 +54072,196 @@ var<${access}> ${name} : ${structName};`;
       geo
     );
   }
+  // Another shell over the same vertices, with a count of its own.
+  function shareRibbon(ribbon) {
+    const geo = new InstancedBufferGeometry();
+    geo.setAttribute("position", ribbon.getAttribute("position"));
+    geo.setIndex(ribbon.getIndex());
+    geo.boundingSphere = ribbon.boundingSphere;
+    return geo;
+  }
+  // Wheel tracks on planets 1 and 2: strips of the width of the tyre along the path of each wheel
+  // (assets/runtime/wheel-tracks-*.js lays them, this class gives height and shading). A strip only
+  // multiplies the ground it lies on. Each point of the ground is shaded by the newest strip alone.
+  var WheelMarks = class {
+    constructor(ground, kit) {
+      const soil = (this.soil = WHEEL_MARKS[entryPlanet]),
+        { wheelR, wheelW } = cfg().vehicle.chassis,
+        tier = cfg().tier;
+      this.clock = uniform2(0);
+      this.strips = kit.createStrips(
+        { BufferGeometry, BufferAttribute, Mesh },
+        {
+          capacity: { high: 4096, mid: 3072, low: 2048 }[tier],
+          spacing: tier === "low" ? 0.45 : 0.3,
+          material: this.buildMaterial(ground, soil),
+        },
+      );
+      this.mesh = this.strips.mesh;
+      const spec = { width: wheelW, depth: soil.depth, pitch: (TAU * wheelR) / 20 };
+      // Front wheels first; the middle ones run in their marks. A rear wheel that follows the
+      // front one finds its mark already there.
+      this.wheels = [0, 1, 4, 5].map((index) => ({ index, lane: this.strips.openLane(spec) }));
+    }
+    update(dt, probe, rover, lander, heightAt, traces, enabled2) {
+      this.clock.value += dt;
+      if (!enabled2 || rover.stowedIn) {
+        for (const { lane } of this.wheels) lane.lift();
+        return;
+      }
+      if (probe.speed < 0.01) return;
+      const heading = rover.heading + Math.PI;
+      for (const { index, lane } of this.wheels) {
+        const c = traces.wheelOnSoil(index, probe, rover, lander, heightAt);
+        if (c) lane.press(c.x, c.z, this.clock.value, heading);
+        else lane.lift();
+      }
+      this.strips.flush();
+    }
+    clear() {
+      this.strips.clear();
+    }
+    show(visible) {
+      this.mesh.visible = visible && this.strips.count > 0;
+    }
+    buildMaterial(ground, soil) {
+      const mat = new MeshBasicNodeMaterial(),
+        lane = attribute2("trackLane", "vec4"),
+        tyre = attribute2("trackTyre", "vec3"),
+        way = attribute2("trackWay", "vec3");
+      const seat = Fn2(() => {
+          const at = positionGeometry2.xz.sub(ground.uOrigin).toVar(),
+            t = ground.surfaceAt(at).toVar();
+          return vec42(
+            t.x,
+            entryPlanet === "desert" ? t.w.sub(basinDrop(positionGeometry2.xz)) : t.w,
+            t.y,
+            0,
+          );
+        })().toVar(),
+        stand = vec32(positionGeometry2.x, seat.y, positionGeometry2.z);
+      const vLane = varying2(lane),
+        vTyre = varying2(tyre),
+        vWay = varying2(way.xy),
+        vNormal = varying2(seat.xz),
+        vAt = varying2(stand);
+      mat.positionNode = stand;
+      // Drawn at its place, tested a little nearer, so that the strip never sinks into the coarser
+      // triangles of the ground. A newer mark lies above an older one.
+      mat.vertexNode = Fn2(() => {
+        const near = cameraPosition2.sub(stand),
+          range = length2(near).toVar(),
+          pull = min2(
+            range.mul(0.5),
+            tyre.x.mul(0.05).add(0.03).add(range.mul(0.0012)).add(float2(1).sub(way.z).mul(0.02)),
+          ),
+          toClip = (p) => cameraProjectionMatrix2.mul(cameraViewMatrix2).mul(vec42(p, 1)),
+          clip = toClip(stand).toVar(),
+          pulled = toClip(stand.add(near.div(range).mul(pull))).toVar();
+        return vec42(clip.x, clip.y, pulled.z.div(pulled.w).mul(clip.w), clip.w);
+      })();
+      const rand = (p) => fract2(sin2(dot2(p, vec22(127.1, 311.7))).mul(43758.5453)),
+        noise = Fn2(([p]) => {
+          const i = floor2(p).toVar(),
+            q = fract2(p).toVar(),
+            f = q.mul(q).mul(float2(3).sub(q.mul(2))).toVar();
+          return mix2(
+            mix2(rand(i), rand(i.add(vec22(1, 0))), f.x),
+            mix2(rand(i.add(vec22(0, 1))), rand(i.add(vec22(1, 1))), f.x),
+            f.y,
+          );
+        });
+      const sun = vec32(...new Vector3(...cfg().sun).normalize().toArray());
+      mat.colorNode = Fn2(() => {
+        const u = vLane.x,
+          s = vLane.y,
+          a = abs2(u).toVar(),
+          side = select2(u.lessThan(0), float2(-1), float2(1)).toVar(),
+          w = vTyre.x,
+          left = exp3(this.clock.sub(vLane.z).max(0).div(-soil.spring)).mul(1 - soil.keep).add(soil.keep),
+          D = vTyre.y.mul(vLane.w).mul(left).toVar(),
+          pixel = max2(length2(vec22(dFdx2(u), dFdy2(u))), 1e-5).toVar(),
+          along = length2(vec22(dFdx2(s), dFdy2(s))),
+          t = s.sub(a.mul(select2(vTyre.z.lessThan(0), float2(-0.63), float2(0.63)))).div(abs2(vTyre.z)).toVar(),
+          blur = float2(1).sub(smoothstep3(0.18, 0.55, fwidth2(t))).toVar(),
+          fine = float2(1).sub(smoothstep3(0.02, 0.3, max2(pixel, along).div(w))).toVar();
+        // Section: floor, side wall, edge.
+        const edge = w.toVar();
+        if (soil.crumb)
+          edge.mulAssign(
+            noise(vec22(s.div(w).mul(1.7), side.mul(9))).sub(0.5).mul(0.09)
+              .add(noise(vec22(s.div(w).mul(7), side.mul(23))).sub(0.5).mul(0.1))
+              .mul(fine).add(1),
+          );
+        const wall = w.mul(soil.wall[0]).add(D.mul(soil.wall[1])).add(w.mul(float2(1).sub(vLane.w)).mul(0.6)).toVar(),
+          x = saturate2(edge.add(wall.mul(0.5)).sub(a).div(wall)).toVar(),
+          down = x.mul(x).mul(float2(3).sub(x.mul(2))).toVar(),
+          slope = x.mul(float2(1).sub(x)).mul(6).div(max2(wall, pixel.mul(1.2))).mul(D).toVar();
+        if (soil.berm) {
+          const bw = w.mul(0.16).add(D.mul(0.6)).toVar(),
+            e = a.sub(edge).sub(wall.mul(0.5)).sub(bw.mul(0.55)).div(bw).toVar(),
+            height = D.mul(soil.berm).mul(exp3(e.mul(e).negate()))
+              .mul(noise(vec22(s.div(w).mul(3.1), side.mul(5))).mul(0.9).add(0.55));
+          slope.subAssign(e.mul(2).mul(height).div(bw));
+        }
+        // Print of the lugs, softened by the grain of the ground.
+        const f = abs2(fract2(t).sub(0.5)).mul(2).toVar(),
+          seat2 = blur.mul(down).mul(float2(1).sub(smoothstep3(0.78, 1, a.div(w)))).mul(vLane.w)
+            .mul(smoothstep3(0.25, 0.75, noise(vec22(s.div(w).mul(0.9), u.div(w).mul(1.4).add(57)))).mul(0.7).add(0.3)).toVar(),
+          bar = smoothstep3(0.45, 0.85, f).mul(seat2).toVar(),
+          rise = select2(fract2(t).lessThan(0.5), float2(-1), float2(1))
+            .mul(smoothstep3(0.4, 0.62, f)).mul(float2(1).sub(smoothstep3(0.7, 0.95, f))).mul(seat2)
+            .mul(soil.print * 0.75).toVar();
+        const tilt = vec22(side.mul(slope).add(rise.mul(side).mul(0.63)), rise.negate()).toVar();
+        if (soil.crumb) {
+          const loose = max2(float2(1).sub(down), 0.12).mul(fine)
+            .mul(float2(1).sub(smoothstep3(1.1, 1.7, a.div(w)))).mul(vLane.w).mul(0.45 * soil.crumb);
+          tilt.addAssign(
+            vec22(noise(vAt.xz.mul(38)), noise(vAt.zx.mul(38).add(31))).sub(0.5).mul(loose),
+          );
+        }
+        const up = normalize3(vec32(vNormal.x, sqrt2(max2(float2(1).sub(dot2(vNormal, vNormal)), 0.01)), vNormal.y)).toVar(),
+          flat = vec32(vWay.x, 0, vWay.y).toVar(),
+          ahead = normalize3(flat.sub(up.mul(dot2(up, flat)))).toVar(),
+          right = cross2(up, ahead).mul(-1).toVar(), // +u: (-dz, dx)
+          bent = normalize3(up.sub(right.mul(tilt.x)).sub(ahead.mul(tilt.y))).toVar(),
+          level = max2(dot2(up, sun), 0.02).toVar(),
+          across = dot2(sun, right).toVar();
+        // Shade of the wall towards the sun.
+        const run = max2(edge.sub(u.mul(sign3(across))), 0),
+          clear = run.mul(level).div(max2(abs2(across), 1e-3)),
+          shade = down.mul(vLane.w).mul(float2(1).sub(smoothstep3(0.45, 1.05, clear.div(max2(D.mul(down.add(0.15)), 1e-4)))));
+        const direct = max2(dot2(bent, sun), 0).mul(float2(1).sub(shade.mul(0.8))).mul(soil.sun),
+          skylight = up.y.mul(0.5).add(0.5).mul(soil.sky).toVar(),
+          open = float2(1).sub(down.mul(smoothstep3(0, 0.5, D.div(w))).mul(0.3)).sub(bar.mul(0.3 * soil.print));
+        const light = skylight.mul(open).add(direct).div(skylight.add(level.mul(soil.sun))),
+          tone = mix2(vec32(1), vec32(...soil.tone), down.mul(vLane.w)),
+          value = tone.mul(clamp3(light, 0.42, 1.3)).toVar();
+        const seen = float2(1).sub(smoothstep3(0.7, 3, pixel.div(w)))
+          .mul(float2(1).sub(smoothstep3(1.5, 1.74, a.div(w)))).toVar();
+        if (entryPlanet === "desert")
+          seen.mulAssign(float2(1).sub(smoothstep3(68, 230, length2(vAt.sub(cameraPosition2)))));
+        value.assign(mix2(vec32(1), value, seen));
+        Discard2(max2(abs2(value.x.sub(1)), abs2(value.z.sub(1))).lessThan(0.012));
+        return vec42(value.mul(0.5), 1);
+      })();
+      mat.name = "wheel-tracks-" + entryPlanet;
+      mat.transparent = true;
+      mat.fog = false;
+      mat.toneMapped = false;
+      mat.side = DoubleSide;
+      mat.depthFunc = LessDepth;
+      // 2 x source x ground, in the linear light of the scene pass.
+      mat.blending = CustomBlending;
+      mat.blendSrc = DstColorFactor;
+      mat.blendDst = SrcColorFactor;
+      mat.blendSrcAlpha = ZeroFactor;
+      mat.blendDstAlpha = OneFactor;
+      return mat;
+    }
+  };
+  // Planet 1 only: a grid that remembers where wheels have laid the fibres flat. The mark in the
+  // ground itself is drawn by WheelMarks.
   var Wake = class {
     constructor() {
       let W = cfg().wake,
@@ -53751,30 +54326,6 @@ var<${access}> ${name} : ${structName};`;
                 .add(clamp3(round2(gx), 0, G2 - 1)),
             );
           return this.buf.element(i).mul(inside);
-        })),
-        (this.sampleSmooth = Fn2(([lx, lz]) => {
-          let gx = clamp3(lx.div(CELL).add((G2 - 1) * 0.5), 0, G2 - 1.002).toVar(),
-            gz = clamp3(lz.div(CELL).add((G2 - 1) * 0.5), 0, G2 - 1.002).toVar(),
-            c0 = int2(floor2(gx)),
-            r0 = int2(floor2(gz)),
-            fx = gx.sub(floor2(gx)),
-            fz = gz.sub(floor2(gz)),
-            i00 = uint2(r0.mul(int2(G2)).add(c0)),
-            a = this.buf.element(i00),
-            b = this.buf.element(i00.add(uint2(1))),
-            c = this.buf.element(i00.add(uint2(G2))),
-            d = this.buf.element(i00.add(uint2(G2 + 1))),
-            inside = step2(abs2(lx), float2(SPAN * 0.5 - CELL)).mul(
-              step2(abs2(lz), float2(SPAN * 0.5 - CELL)),
-            );
-          return mix2(mix2(a, b, fx), mix2(c, d, fx), fz).mul(inside);
-        })),
-        (this.gradient = Fn2(([lx, lz]) => {
-          let e = float2(CELL * 1.5),
-            w02 = this.sampleSmooth(lx, lz).toVar(),
-            wx = this.sampleSmooth(lx.add(e), lz),
-            wz = this.sampleSmooth(lx, lz.add(e));
-          return vec32(wx.sub(w02).div(e), wz.sub(w02).div(e), w02);
         })),
         (this.stats = { grid: G2, cell: CELL, span: SPAN }));
     }
@@ -66424,129 +66975,176 @@ body.ti-voyage #ti-transfer-trigger {
     },
     // Planet 3: the relief valves of the tanks, drawn as vapour. Tank boil-off vented into a haze of
     // about 1 Pa (assumed) expands freely for the first ten metres, so it does not curl or
-    // billow: it leaves the mouth as one soft fan, freezes to fine ice and thins as it widens.
-    // The haze slows the ice a little (Epstein drag, time constant SLOW), so the fan gathers
-    // softly toward its end. Each cross-section shows what the valve released one flight time
-    // earlier. One quad strip; no grains.
-    //   The Gaussian fan, the drag and the 0.1 g droop are computed. The rounded, uneven front
-    //   is drawn by hand, and the speed is far below that of real vented gas so that the rise
-    //   can be seen.
+    // billow: it leaves the mouth as one soft cone, freezes to fine ice and thins as it widens.
+    // The haze slows the ice a little (Epstein drag, time constant SLOW), so the cone gathers
+    // softly toward its end. The shader adds up the ice along each line of sight, so the vapour
+    // is round from every side; each place shows what the valve released one flight time earlier.
+    //   The Gaussian cone, the drag, the 0.1 g droop and the sum along the sight are computed. The
+    //   uneven density is drawn by hand, and the speed is far below that of real vented gas so
+    //   that the rise can be seen.
     VentPlume = (() => {
       const REACH = 11,
         SPEED = 11,
         SLOW = 1.5, // drag time, s: ice grains of 15-20 um in cold nitrogen at 1 Pa
         CROSSING = -SLOW * Math.log(1 - REACH / (SPEED * SLOW)), // mouth to end, s
-        SPREAD = 0.19, // standard deviation of the fan, rad
-        MOUTH = 0.4, // distance behind the mouth where the fan would meet, m
-        FADE = 0.95; // blow-down time of the valve, s
+        SPREAD = 0.19, // standard deviation of the cone, rad
+        RIM = 3.1, // edge of the drawn cone, in standard deviations
+        MOUTH = 0.4, // distance behind the mouth where the cone would meet, m
+        AMOUNT = 6.5, // ice at the mouth, sets how dense the vapour looks
+        FADE = 0.95, // blow-down time of the valve, s
+        SECTORS = 14,
+        STEPS = { high: 12, mid: 10, low: 7 }; // places looked at along each line of sight
       return class VentPlume {
         constructor(vents) {
           const {
             Fn,
+            If,
+            Loop,
             float,
             vec2,
             vec3,
             vec4,
             uniform,
-            varying,
+            select,
             mix,
             smoothstep,
             exp,
+            log,
+            sqrt,
             floor,
             fract,
             dot,
-            cross,
+            length,
+            min,
             max,
-            positionGeometry: strip,
+            frontFacing,
+            positionGeometry: place,
+            varying,
             modelWorldMatrixInverse,
             cameraPosition,
           } = TSL;
-          const tier = cfg().tier;
+          const tier = cfg().tier,
+            steps = STEPS[tier] ?? STEPS.mid;
           this.vents = vents;
           this.mouth = uniform(new Vector3());
           this.axis = uniform(new Vector3(0, 1, 0));
+          this.side = uniform(new Vector3(1, 0, 0)); // two directions square to the axis
+          this.over = uniform(new Vector3(0, 0, 1));
           this.age = uniform(0);
           this.hold = uniform(2);
           this.fall = uniform(0.5 * dustGravity());
           this.seed = uniform(0);
-          const steps = 10,
-            place = [],
+          // A closed cone, cut off at the mouth: x, z on the rim, y from the mouth to the end.
+          const corner = [0, 0, 0, 0, 1, 0],
             index = [];
-          for (let k = 0; k <= steps; k++) {
-            place.push(-1, k / steps, 0, 1, k / steps, 0);
-            const a = k * 2;
-            k < steps && index.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
+          for (let k = 0; k < SECTORS; k++) {
+            const turn = (k * 2 * Math.PI) / SECTORS,
+              x = Math.cos(turn),
+              z = Math.sin(turn),
+              i = 2 + k * 2,
+              j = 2 + ((k + 1) % SECTORS) * 2;
+            corner.push(x, 0, z, x, 1, z);
+            index.push(i, i + 1, j, j, i + 1, j + 1, 0, i, j, 1, j + 1, i + 1);
           }
           const geometry = new BufferGeometry();
-          geometry.setAttribute("position", new BufferAttribute(new Float32Array(place), 3));
+          geometry.setAttribute("position", new BufferAttribute(new Float32Array(corner), 3));
           geometry.setIndex(index);
-          const along = strip.y.mul(REACH),
-            flight = along
-              .div(-SPEED * SLOW)
-              .add(1)
-              .log()
-              .mul(-SLOW),
-            centre = this.mouth
-              .add(this.axis.mul(along))
-              .sub(vec3(0, this.fall.mul(flight).mul(flight), 0)),
-            toEye = modelWorldMatrixInverse
-              .mul(vec4(cameraPosition, 1))
-              .xyz.sub(centre)
-              .normalize(),
-            across = cross(this.axis, toEye),
-            broad = max(across.length(), 0.3),
-            offset = strip.x.mul(along.add(MOUTH).mul(SPREAD * 3.2));
           const material = new MeshBasicNodeMaterial({
             transparent: true,
             depthWrite: false,
             side: DoubleSide,
           });
-          material.positionNode = centre.add(across.div(broad).mul(offset));
-          const at = varying(vec4(offset, along, broad, flight));
+          material.forceSinglePass = true;
+          const wide = place.y.mul(REACH).add(MOUTH).mul((SPREAD * RIM) / Math.cos(Math.PI / SECTORS));
+          const skin = this.mouth
+            .add(this.axis.mul(place.y.mul(REACH)))
+            .add(this.side.mul(place.x.mul(wide)))
+            .add(this.over.mul(place.z.mul(wide)));
+          material.positionNode = skin;
+          const point = varying(skin);
           const cell = (p) => {
-            const a = fract(vec3(p.x, p.y, p.x).mul(vec3(0.1031, 0.103, 0.0973)));
-            const b = a.add(dot(a, a.yzx.add(33.33)));
-            return fract(b.x.add(b.y).mul(b.z));
+            const a = fract(p.mul(vec3(0.1031, 0.103, 0.0973))).toVar();
+            a.addAssign(dot(a, a.yzx.add(33.33)));
+            return fract(a.x.add(a.y).mul(a.z));
           };
           const wisp = (p) => {
             const i = floor(p).toVar(),
               f = fract(p).toVar(),
               u = f
                 .mul(f)
-                .mul(vec2(3).sub(f.mul(2)))
+                .mul(vec3(3).sub(f.mul(2)))
                 .toVar();
-            return mix(
-              mix(cell(i), cell(i.add(vec2(1, 0))), u.x),
-              mix(cell(i.add(vec2(0, 1))), cell(i.add(vec2(1, 1))), u.x),
-              u.y,
-            );
+            const row = (y, z) =>
+              mix(cell(i.add(vec3(0, y, z))), cell(i.add(vec3(1, y, z))), u.x);
+            return mix(mix(row(0, 0), row(1, 0), u.y), mix(row(0, 1), row(1, 1), u.y), u.z);
           };
           material.colorNode = Fn(() => {
-            const gone = at.y.add(MOUTH).toVar(),
-              lean = at.x.div(gone.mul(SPREAD)).toVar(), // off the axis, in units of the spread
-              // Time after opening at which this parcel left the valve; the rim of the fan is slower.
-              left = this.age.sub(at.w.mul(lean.mul(lean).mul(0.06).add(1))).toVar(),
-              drift = left.mul(3.7).add(this.seed);
-            // Every parcel keeps its direction, so unevenness widens with the fan.
-            let body = wisp(vec2(lean.mul(0.9).add(this.seed), drift));
-            if (tier !== "low")
-              body = body
-                .mul(0.65)
-                .add(wisp(vec2(lean.mul(1.9).sub(this.seed), drift.mul(2.2))).mul(0.35));
-            body = body.toVar();
-            const since = left.add(body.sub(0.5).mul(0.3)).toVar(),
-              flow = smoothstep(0, 0.26, since)
-                .mul(exp(max(since, 0).div(-FADE)))
-                .mul(float(1).sub(smoothstep(this.hold.sub(0.5), this.hold, since))),
-              bent = lean.add(body.sub(0.5).mul(1.7)),
-              column = flow
-                .mul(exp(bent.mul(bent).mul(-0.5)))
-                .mul(float(1).sub(smoothstep(1.6, 3, lean.abs())))
-                .mul(body.mul(1.1).add(0.45))
-                .mul(MOUTH * 5.5)
-                .div(gone.mul(at.z).mul(float(1).sub(at.y.div(SPEED * SLOW))))
-                .mul(float(1).sub(smoothstep(REACH * 0.45, REACH, at.y)));
-            return vec4(vec3(0.36, 0.39, 0.42), float(1).sub(exp(column.negate())).mul(0.82));
+            const eye = modelWorldMatrixInverse.mul(vec4(cameraPosition, 1)).xyz.toVar(),
+              reach = point.sub(eye).toVar(),
+              near = length(reach).toVar(),
+              sight = reach.div(near).toVar();
+            // Where the line of sight enters and leaves the cone: |x|2 = ROUND (x . axis)2 from the
+            // point where the cone would meet. It also ends at the flat end and at the ground.
+            const ROUND = 1 + (SPREAD * RIM) ** 2;
+            const from = eye.sub(this.mouth).add(this.axis.mul(MOUTH)).toVar(),
+              up = dot(sight, this.axis).toVar(),
+              at = dot(from, this.axis).toVar();
+            const c2 = float(1).sub(up.mul(up).mul(ROUND)).toVar(),
+              c1 = dot(from, sight).sub(at.mul(up).mul(ROUND)).toVar(),
+              c0 = dot(from, from).sub(at.mul(at).mul(ROUND)).toVar(),
+              root = sqrt(max(c1.mul(c1).sub(c2.mul(c0)), 0)).toVar(),
+              steep = select(c2.abs().lessThan(1e-4), float(1e-4), c2).toVar();
+            const inside = c0.lessThan(0).and(at.greaterThan(MOUTH)).and(at.lessThan(REACH + MOUTH));
+            const start = select(inside, float(0), near).toVar(),
+              stop = start.add(16).toVar();
+            If(steep.greaterThan(0).or(up.greaterThan(0)), () => {
+              start.assign(max(start, c1.negate().sub(root).div(steep)));
+            });
+            If(steep.greaterThan(0).or(up.lessThan(0)), () => {
+              stop.assign(min(stop, root.sub(c1).div(steep)));
+            });
+            If(up.greaterThan(1e-4), () => {
+              stop.assign(min(stop, float(REACH + MOUTH).sub(at).div(up)));
+            });
+            If(sight.y.lessThan(-1e-4), () => {
+              stop.assign(min(stop, eye.y.negate().div(sight.y)));
+            });
+            // One face per line of sight: the near one, or from within the cone the far one.
+            const shown = select(inside, frontFacing.not(), frontFacing);
+            const column = float(0).toVar();
+            If(shown.and(stop.greaterThan(start)), () => {
+              const stride = stop.sub(start).div(steps).toVar();
+              Loop({ start: 0, end: steps, type: "int" }, ({ i }) => {
+                const p = from.add(sight.mul(start.add(stride.mul(float(i).add(0.5))))).toVar(),
+                  gone = max(dot(p, this.axis), MOUTH).toVar(), // from the meeting point
+                  along = min(gone.sub(MOUTH), REACH).toVar(),
+                  slowed = float(1).sub(along.div(SPEED * SLOW)).toVar(),
+                  flight = log(slowed).mul(-SLOW).toVar();
+                const rim = length(p.sub(this.axis.mul(gone))).div(gone.mul(SPREAD));
+                p.addAssign(vec3(0, this.fall.mul(flight).mul(flight), 0));
+                // Off the axis, in units of the spread.
+                const lean = vec2(dot(p, this.side), dot(p, this.over)).div(gone.mul(SPREAD)).toVar(),
+                  off = dot(lean, lean).toVar();
+                // Time after opening at which this ice left the valve; the rim of the cone is slower.
+                const left = this.age.sub(flight.mul(off.mul(0.06).add(1))).toVar();
+                // Every grain keeps its direction, so unevenness widens with the cone.
+                const body = wisp(vec3(lean.mul(0.8), left.mul(2.4)).add(this.seed)).toVar();
+                const since = left.add(body.sub(0.5).mul(0.35)).toVar();
+                const flow = smoothstep(0, 0.4, since)
+                  .mul(exp(max(since, 0).div(-FADE)))
+                  .mul(float(1).sub(smoothstep(this.hold.sub(0.5), this.hold, since)));
+                column.addAssign(
+                  flow
+                    .mul(exp(off.mul(body.mul(-0.5).sub(0.25))))
+                    .mul(float(1).sub(smoothstep(2, RIM, rim)))
+                    .mul(body.mul(0.9).add(0.55))
+                    .mul(float(1).sub(smoothstep(REACH * 0.4, REACH, along)))
+                    .div(gone.mul(gone).mul(slowed)),
+                );
+              });
+              column.mulAssign(stride.mul(AMOUNT));
+            });
+            return vec4(vec3(0.36, 0.39, 0.42), float(1).sub(exp(column.negate())).mul(0.72));
           })();
           this.mesh = new Mesh(geometry, material);
           this.mesh.name = "lander-vent-vapour";
@@ -66575,7 +67173,11 @@ body.ti-voyage #ti-transfer-trigger {
             this.burstIndex++;
             const vent = this.vents[this.burstIndex % this.vents.length];
             this.mouth.value.fromArray(vent.position);
-            this.axis.value.fromArray(vent.direction).normalize();
+            const axis = this.axis.value.fromArray(vent.direction).normalize();
+            this.side.value.set(axis.y, -axis.x, 0);
+            if (this.side.value.lengthSq() < 0.05) this.side.value.set(0, axis.z, -axis.y);
+            this.side.value.normalize();
+            this.over.value.crossVectors(this.side.value, axis);
             this.seed.value = 17 + hash11(this.burstIndex * 17) * 60;
             this.hold.value = 1.9 + hash11(this.burstIndex * 41) * 0.7;
             this.fall.value = 0.5 * dustGravity();
@@ -68604,8 +69206,8 @@ body.ti-voyage #ti-transfer-trigger {
         return granite;
       },
     shadeGround = () => (ctx, albedo) => {
-      const { normal: n, sun, worldPos: p } = ctx;
-      const ndl = saturate2(dot2(n, sun));
+      const { normal: n, sun, worldPos: p, sunlit } = ctx;
+      const ndl = saturate2(dot2(n, sun)).mul(sunlit);
       const sky = n.y.mul(.5).add(.5);
       // A page never switches surface type. Keep its diffuse law constant
       // during approach, driving, observation, recovery and liftoff.
@@ -69851,6 +70453,7 @@ body.ti-voyage #ti-transfer-trigger {
       document.documentElement.classList.add("ti-gl-fallback");
     }
     let contactOcclusion = new ContactOcclusion(),
+      sunShadow,
       surfaceTraces = new SurfaceTraces(),
       sensory = new SensoryState(),
       nextVehicleProbe = 0,
@@ -70381,7 +70984,7 @@ body.ti-voyage #ti-transfer-trigger {
       TEST = DEV || location.search.includes("test"),
       OFF = new Set(location.search.replace(/^\?/, "").split(/[&,]/).filter(Boolean)),
       off = (name) => SAFE || OFF.has("no" + name),
-      // Planet 3 has no track grid; ?nowake keeps the grid but leaves it empty.
+      // Planet 1 only: the fibres that wheels lay flat. ?nowake keeps the grid but leaves it empty.
       tracksWheels = () => wake !== null && !off("wake");
     const GL_FALLBACK = globalThis.TI_GL_FALLBACK === true;
     let switchingRenderer = false, faultReported = false;
@@ -70445,6 +71048,7 @@ body.ti-voyage #ti-transfer-trigger {
       ground,
       field,
       wake,
+      wheelMarks = null,
       jetDebris,
       scatter,
       beam,
@@ -70564,13 +71168,14 @@ body.ti-voyage #ti-transfer-trigger {
           heightCPU,
           () => lander,
         )),
+        (sunShadow = new SunShadow()),
         (ground = new Clipmap({
           contactOcclusion,
+          sunShadow,
           surfaceTraces,
           height: heightGPU,
           shade: shadeGround(),
           albedo: albedoGround(),
-          wake,
         })),
         (field = CFG.scatter.rings.length ? new Field(ground, { potential }) : null),
         (scatter = new Scatter(ground, field, wake, { shade: shadeBlade(CFG.color) })),
@@ -70666,7 +71271,7 @@ body.ti-voyage #ti-transfer-trigger {
             (world === "desert" && destination.key === "granite") ||
             (world === "granite" && destination.key === "candidate"),
           onSpace: (active) => {
-            ((sky.visible = !active), (ground.mesh.visible = !active));
+            ((sky.visible = !active), (ground.mesh.visible = !active), wheelMarks?.show(!active));
             for (let mesh of scatter.meshes) mesh.visible = !active && PLANETS[world].metric;
             for (let mesh of beam.meshes) mesh.visible = !active && PLANETS[world].metric;
             ((landmark.visible = !1),
@@ -70738,6 +71343,9 @@ body.ti-voyage #ti-transfer-trigger {
         (power = new Power(heightCPU, solarAccessCPU)),
         (optics = new Optics()),
         (survey = new Survey(heightCPU, TERRA_SURVEY)),
+        WHEEL_MARKS[entryPlanet] &&
+          globalThis.BTKWheelTracks &&
+          ((wheelMarks = new WheelMarks(ground, globalThis.BTKWheelTracks)), scene.add(wheelMarks.mesh)),
         scene.add(
           sky,
           landmark,
@@ -72026,6 +72634,8 @@ body.ti-voyage #ti-transfer-trigger {
           laterMaterials.push(node);
         });
       }
+      // Needed first: the rover drives off as soon as the page opens.
+      include(wheelMarks?.mesh);
       include(lander.exhaust?.mesh);
       include(lander.purge?.mesh);
       include(jetDebris.mesh);
@@ -72495,6 +73105,16 @@ body.ti-voyage #ti-transfer-trigger {
           await rebuild(),
           adaptive.skip(),
           hud.flash()),
+        !voyage.inSpace &&
+          wheelMarks?.update(
+            dt,
+            v,
+            rover,
+            lander,
+            heightCPU,
+            surfaceTraces,
+            !voyage.active || voyage.phase === "egress" || voyage.phase === "close",
+          ),
         tracksWheels() && !voyage.inSpace)
       ) {
         let contact = surfaceTraces.trackContacts(
@@ -72513,6 +73133,7 @@ body.ti-voyage #ti-transfer-trigger {
         voyage.inSpace ? (jetDebris.mesh.visible = !1) : jetDebris.update(dt, camera, PAD_WORLD),
         lander.update(now2, landerPresent || voyage.active),
         contactOcclusion.update(rover, lander, v, camera, heightCPU, now2, voyage.inSpace),
+        sunShadow.update(rover, lander, camera, voyage.inSpace),
         updateLampOcclusion(lander),
         completionTableau)
       ) {
@@ -73327,6 +73948,7 @@ body.ti-voyage #ti-transfer-trigger {
         const [dx, dz] = flightProfile(planet.key).lateral;
         ground.syncTo(berth.x + dx, berth.z + dz);
       }
+      wheelMarks?.clear();
       if (tracksWheels()) await wake.clear(renderer);
       await rebuild();
       lens?.focusAt(camera.position.distanceTo(lander.group.position));
@@ -73401,6 +74023,7 @@ body.ti-voyage #ti-transfer-trigger {
         captions.rearm(),
         survey.reset(TERRA_SURVEY),
         ground.syncTo(rover.pos.x, rover.pos.z),
+        wheelMarks?.clear(),
         tracksWheels() && (await wake.clear(renderer)),
         await rebuild(),
         shotDirector.setIntro(!1),

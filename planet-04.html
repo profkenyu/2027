@@ -5,7 +5,7 @@
     <script defer src="assets/runtime/discovery-784b43258e65c124.js"></script>
     <script defer src="assets/runtime/seen-ground-f3ca154b095b3f50.js"></script>
     <script defer src="assets/runtime/journey-audio-bc447fcf5a546d8d.js"></script>
-    <script src="venue.js?v=ddb06b171a840a88"></script><script src="site-ui.js?v=7777f81ae93d8a58" defer></script>
+    <script src="venue.js?v=4dc4e437f4506f52"></script><script src="site-ui.js?v=7777f81ae93d8a58" defer></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" sizes="any" />
@@ -235,6 +235,10 @@
           justify-items: center;
           justify-content: center;
           column-gap: 14px;
+        }
+        /* No sound button on phones (venue.js): the third link sits centred below. */
+        html.ti-silent:not([data-scene-preview]) body footer nav:has(#vehicle-preview-link) #return {
+          grid-column: 1 / -1;
         }
       }
       .touch {
@@ -520,6 +524,7 @@ body #intro p {
       </nav>
     </footer>
     <script defer src="assets/runtime/units-7d3208b1d97677f9.js"></script>
+    <script defer src="assets/runtime/wheel-tracks-f9d970728681f893.js"></script>
     <script type="module">
 /* ═══════════ 20회 개인전 《BEYOND THE KNOWN》 · planet-04.html ═══════════
  *
@@ -54047,7 +54052,6 @@ function installPadImprint(surface, feet, sink, tier) {
     press = carvePadGround(surface.ground, feet, plates, sink, tier);
   const uniforms = {
     padPlate: { value: plates },
-    tracks: { value: 0 },
     padFeet: { value: feet.map((f) => new Vector4(f.x, f.y, f.z, 1)) },
     padPress: { value: 0 },
     padDepth: { value: sink },
@@ -54080,15 +54084,12 @@ function installPadImprint(surface, feet, sink, tier) {
         `#include <normal_fragment_maps>${PAD_GLSL_NORMAL}`,
       );
   };
-  material.customProgramCacheKey = () => `${key.call(material)}-pad-crust-v4-${tier}`;
+  material.customProgramCacheKey = () => `${key.call(material)}-pad-crust-v5-${tier}`;
   material.needsUpdate = true;
   return {
     setPress(value) {
       uniforms.padPress.value = value;
       press(value);
-    },
-    setTracks(visible) {
-      uniforms.tracks.value = visible ? 1 : 0;
     },
     setScour(value) {
       uniforms.padScour.value = value;
@@ -54102,7 +54103,7 @@ function installPadImprint(surface, feet, sink, tier) {
 }
 var PAD_GLSL_COMMON = `
       uniform vec4 padFeet[4]; uniform float padPress; uniform float padDepth; uniform vec3 padSun;
-      uniform float padScour, tracks; uniform vec2 padSite;
+      uniform float padScour; uniform vec2 padSite;
       uniform vec4 padPlate[36];
       float padIce;
       float basinNoise(vec2 p);
@@ -54174,15 +54175,6 @@ var PAD_GLSL_COLOR = `
         // is stripped to the denser, bluer crust where shear x exposure passes the
         // threshold; thrown powder settles a little brighter at the edge.
         vec2 sq=padAway;
-        // Both passes share the straight 4 m on the ground just before the ramp.
-        // No marks on the ramp itself and no invented path beyond the alignment point.
-        if(tracks>.5 && abs(sq.x)<1.4 && sq.y< -8.5 && sq.y> -13.){
-          float lane=abs(abs(sq.x)-.69);
-          float aa=clamp(scourAA*.45,.004,.18);
-          float band=1.-smoothstep(.1425-aa,.1425+aa,lane);
-          float lengthMask=smoothstep(8.68,9.28,-sq.y)*(1.-smoothstep(11.92,12.68,-sq.y));
-          diffuseColor.rgb*=1.-.17*band*lengthMask*(1.-smoothstep(.12,.5,scourAA));
-        }
         float sr=length(sq);
         if(sr<16.){
           vec2 m=vec2(0.);
@@ -54685,10 +54677,124 @@ function roverHeightAt(x, z) {
     lander.group.position.y + lander.rampHeight(localX, localZ),
   );
 }
+// Wheel marks in the snow, drawn by assets/runtime/wheel-tracks-*.js at the width of the
+// tyre. Front and rear wheels press; where a rear wheel follows the front one, the mark is
+// already there. The driven poses are kept for this visit, so a reload shows the same tracks.
+const ROVER_MASS = 450; // kg, assumed
+const TRACK_STORE = "beyond-known:candidate-tracks:v1";
+let wheelTracks = null;
+function createRoverTracks() {
+  const { SNOW, markDepth, createStrips, snowMaterial } = window.BTKWheelTracks;
+  const track = Math.abs(rover.wheelRest[0].x),
+    axle = Math.max(...rover.wheelRest.map((rest) => rest.z)),
+    R = rover.wheelRadius,
+    W = rover.wheelWidth;
+  const strips = createStrips(
+    { BufferGeometry, BufferAttribute, Mesh },
+    {
+      capacity: { high: 4096, mid: 3072, low: 2048 }[tier],
+      spacing: tier === "low" ? 0.45 : 0.3,
+      heightAt: surface.heightAt,
+      material: snowMaterial(ShaderMaterial, { sun: lightOffset.clone().normalize() }),
+      name: "rover-tracks",
+    },
+  );
+  scene.add(strips.mesh);
+  const spec = {
+    width: W,
+    depth: markDepth(ROVER_MASS, 6, W, R, SNOW),
+    pitch: (2 * Math.PI * R) / 20,
+  };
+  const wheels = [axle, -axle].flatMap((ahead) =>
+    [-track, track].map((side) => ({ ahead, side, lane: strips.openLane(spec) })),
+  );
+  const storage = globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage;
+  let poses = [],
+    last = null;
+  function press(x, z, heading, onGround = (px, pz) => roverHeightAt(px, pz) - surface.heightAt(px, pz) < 0.04) {
+    const fx = Math.sin(heading),
+      fz = Math.cos(heading);
+    for (const { ahead, side, lane } of wheels) {
+      const px = x + fx * ahead - fz * side,
+        pz = z + fz * ahead + fx * side;
+      if (onGround(px, pz)) lane.press(px, pz, 0, heading);
+      else lane.lift();
+    }
+  }
+  // The toe of the ramp in the plan; behind it the wheels stand on metal.
+  const offRamp = (x, z) =>
+    Math.abs(x - landing.x) > lander.site.dock.halfWidth ||
+    z - landing.z < lander.site.dock.entryZ ||
+    z - landing.z > lander.site.dock.backZ;
+  return {
+    update(visible) {
+      if (!visible) {
+        for (const { lane } of wheels) lane.lift();
+        last = null;
+        return;
+      }
+      const heading = Math.atan2(forward.x, forward.z);
+      if (
+        last &&
+        Math.hypot(position.x - last[0], position.z - last[1]) < 0.03 &&
+        Math.abs(Math.sin(heading - last[2])) < 0.02
+      )
+        return;
+      last = [position.x, position.z, heading];
+      press(...last);
+      strips.flush();
+      const kept = poses.at(-1);
+      if (
+        !kept ||
+        Math.hypot(last[0] - kept[0], last[1] - kept[1]) > 0.25 ||
+        Math.abs(Math.sin(heading - kept[2])) > 0.12
+      ) {
+        poses.push(last);
+        if (poses.length > 1600) poses = poses.slice(400);
+      }
+    },
+    restore() {
+      let saved = null;
+      try {
+        saved = JSON.parse(storage?.getItem(TRACK_STORE) ?? "null");
+      } catch {}
+      const end = saved?.poses?.at(-1);
+      if (
+        saved?.seed === state.seed &&
+        Array.isArray(end) &&
+        saved.poses.every((p) => p?.length === 3 && p.every(Number.isFinite)) &&
+        Math.hypot(end[0] - position.x, end[1] - position.z) < 6
+      )
+        poses = saved.poses;
+      // An older visit left no poses: only the straight way down from the ramp is certain.
+      else
+        poses = Array.from({ length: 40 }, (_, i) => [
+          landing.x,
+          landing.z - 0.58 + ((start2.z - landing.z + 0.58) * i) / 39,
+          Math.PI,
+        ]);
+      for (const pose of poses) press(...pose, offRamp);
+      strips.flush();
+    },
+    save() {
+      if (poses.length < 2) return;
+      try {
+        storage?.setItem(
+          TRACK_STORE,
+          JSON.stringify({ seed: state.seed, poses: poses.map((p) => p.map((v) => +v.toFixed(3))) }),
+        );
+      } catch {}
+    },
+    get marks() {
+      return strips.count;
+    },
+  };
+}
 function placeRover(dt = 0, snap = false) {
   roverContact ??= createRoverContact(rover, roverHeightAt);
   roverContact.update(position, forward, dt, snap);
   rover.spin(travel, Math.atan2(-forward.x, -forward.z), snap);
+  wheelTracks?.update(rover.group.visible && state.phase !== "landing" && state.phase !== "deploy");
   // Dust builds with the survey distance; the shielded surfaces stay clean after the run.
   EDS_P4.dust.value = Math.min(0.5, 0.1 + travel / 500);
   EDS_P4.recover.value = departurePhases.has(state.phase) || state.phase === "dock" ? 0 : 1;
@@ -54958,7 +55064,6 @@ function returnToRecord() {
   leaving = false;
   delete document.body.dataset.liftOff;
   renderer.domElement.style.removeProperty("opacity");
-  padImprint?.setTracks(false);
   applyVehicleState();
   placeRover(0, true);
   updateDecision();
@@ -54973,7 +55078,6 @@ function renderLiftOff(t) {
   rover.group.visible = false;
   rover.group.position.y = lander.group.position.y + site.dock.floorY + .57;
   uplink.update(3 * (1 - MathUtils.smootherstep(t, .18, 1.32)), false);
-  padImprint?.setTracks(true);
   const seconds = state.seconds + t;
   descentGas?.update(seconds, "lift-off", t, altitude);
   surface.update(seconds);
@@ -55711,6 +55815,11 @@ try {
   );
   restoreRover();
   applyVehicleState();
+  if (window.BTKWheelTracks) {
+    wheelTracks = createRoverTracks();
+    if (!entryPhases.has(state.phase)) wheelTracks.restore();
+    addEventListener("pagehide", () => wheelTracks.save());
+  }
   placeRover(0, true);
 
   recorder = createPlaceRecorder(
@@ -55860,6 +55969,7 @@ try {
       ),
       roverVisible: rover.group.visible,
       rampOpenness,
+      wheelMarks: wheelTracks?.marks ?? 0,
       audio: audio.snapshot(),
       elements: CANDIDATE_STATIONS.filter((s) => state.observations.includes(s.id)).flatMap(
         (s) => s.elements,
