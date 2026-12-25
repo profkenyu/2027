@@ -2828,6 +2828,69 @@ vHullPosition=position;`,
       exposure: 1.05 - 0.12 * brightHull,
     };
   }
+  // Thin air beyond the limb: a flat strip on the circle where sight lines graze the
+  // sphere, so the rest of the frame costs nothing. (B) one exponential layer.
+  // (C) its scale height is several times too deep, so that it survives on a small screen.
+  function createLimbAir(planet, sun) {
+    const inner = 0.994, outer = 1.0132, segments = 200;
+    const position = [], index = [];
+    for (let i = 0; i <= segments; i++) {
+      const angle = (i / segments) * Math.PI * 2, x = Math.cos(angle), y = Math.sin(angle);
+      position.push(inner * x, inner * y, 0, outer * x, outer * y, 0);
+      if (i) index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2 - 1, i * 2 + 1, i * 2);
+    }
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new Float32BufferAttribute(position, 3));
+    geometry.setIndex(index);
+    const air = new Mesh(geometry, new ShaderMaterial({
+      name: "limb-air",
+      transparent: true,
+      depthWrite: false,
+      blending: 2, // AdditiveBlending
+      side: DoubleSide,
+      uniforms: { sun: { value: sun } },
+      vertexShader: `
+        varying vec2 at;
+        varying vec3 outward;
+        void main(){
+          at=position.xy;
+          outward=normalize(mat3(modelMatrix)*vec3(position.xy,0.));
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        }`,
+      fragmentShader: `
+        varying vec2 at;
+        varying vec3 outward;
+        uniform vec3 sun;
+        void main(){
+          float h=length(at)-1.,px=max(fwidth(h),1e-5);
+          float lit=smoothstep(-.95,.30,dot(normalize(outward),sun))+.05;
+          float density=exp(-max(h,0.)/.0022)*smoothstep(-2.*px,px*.5,h)*(1.-smoothstep(.0101,.0132,h));
+          gl_FragColor=vec4(vec3(.10,.17,.28)*density*lit,1.);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    }));
+    air.name = "limb-air";
+    air.frustumCulled = false;
+    air.renderOrder = 2;
+    const right = new Vector3(), above = new Vector3(), toward = new Vector3();
+    const up = new Vector3(0, 1, 0), basis = new Matrix4();
+    // Follow the apparent disc, whatever its scale is this frame.
+    function update(camera2) {
+      air.visible = planet.visible;
+      if (!air.visible) return;
+      const radius = planet.geometry.parameters.radius * planet.scale.x;
+      toward.subVectors(camera2.position, planet.position);
+      const distance = toward.length();
+      toward.divideScalar(distance);
+      air.position.copy(planet.position).addScaledVector(toward, (radius * radius) / distance);
+      air.scale.setScalar(radius * Math.sqrt(Math.max(1e-6, 1 - (radius / distance) ** 2)));
+      right.crossVectors(up, toward).normalize();
+      above.crossVectors(toward, right);
+      air.quaternion.setFromRotationMatrix(basis.makeBasis(right, above, toward));
+    }
+    return { mesh: air, update };
+  }
   function createVoid(scene2, tier2, passage2 = 1) {
     let stars = new Group(),
       count = { high: 1800, mid: 1200, low: 700 }[tier2],
@@ -2864,13 +2927,13 @@ vHullPosition=position;`,
     const planetMaterial = new ShaderMaterial({
       uniforms: { sun: { value: flightSun(passage2).normalize() }, solarRGB: { value: window.TRHullLight.sunRGB } },
       vertexShader:
-        "varying vec3 world;void main(){world=normalize(normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-      fragmentShader: `uniform vec3 sun;uniform vec3 solarRGB;varying vec3 world;
+        "varying vec3 world;varying vec3 eye;void main(){world=normalize(normal);vec4 at=modelMatrix*vec4(position,1.);eye=cameraPosition-at.xyz;gl_Position=projectionMatrix*viewMatrix*at;}",
+      fragmentShader: `uniform vec3 sun;uniform vec3 solarRGB;varying vec3 world;varying vec3 eye;
     float hash(vec3 p){p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
     float field(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
     // Unresolved octaves return their mean, keeping the same brightness as the disc grows.
     float terrain(vec3 p,float footprint){
-      const int octaves=${tier2 === "low" ? 3 : 5};
+      const int octaves=3;
       float s=.5*(1.-exp2(-float(octaves))),a=.5;
       for(int i=0;i<octaves;i++){
         if(footprint>=.9) break;
@@ -2883,20 +2946,53 @@ vHullPosition=position;`,
       vec3 N=normalize(world);float light=max(dot(N,sun),0.);
       float px=length(fwidth(N));
       float strata=terrain(N*5.3,5.3*px);
-      float detail=terrain(N*27.+strata*2.,27.*px);
-      vec3 ground=mix(vec3(.045,.060,.081),vec3(.24,.27,.30),
-        .7*smoothstep(.25,.72,strata)+.2*detail);
-      // JOINTED GRANITE: only the broad, intermittently exposed belts resolve from orbit.
-      if(px<.012){
-        vec3 warp=vec3(field(N*7.+3.),field(N*7.+17.),field(N*7.+31.))-.5;
-        float joint=abs(terrain(N*10.+warp*2.2,18.*px)-(.43+field(N*3.+9.)*.08));
-        float width=.014+field(N*16.+5.)*.02;
-        float span=width+4.*px;
-        float exposed=smoothstep(.36,.58,detail)*(1.-smoothstep(.003,.012,px));
-        ground*=1.-.23*exposed*(1.-smoothstep(.002,span,joint))*width/span;
+      // The same height a little toward the sun: where the two differ, a slope faces
+      // the light or turns from it. No finite-difference passes.
+      vec3 sunward=normalize(sun-N*dot(N,sun)+1e-4);
+      float ahead=terrain((N+sunward*.006)*5.3,5.3*px);
+      // JOINTED GRANITE: two steep joint sets cut the plateau into blocks. Each joint is
+      // a plane through the sphere. (C) seen from here real joints would be far too thin,
+      // so their width is exaggerated.
+      vec3 q=vec3(dot(N,vec3(.79,.21,.576)),dot(N,vec3(-.36,.87,.337)),dot(N,vec3(.55,-.62,.56)));
+      q+=(field(N*3.4+2.)-.5)*vec3(.110,-.085,.13)+(field(N*17.+4.)-.5)*vec3(.012,.010,-.012);
+      float tone=0.,joint=0.,lip=0.;
+      vec2 spacing=vec2(31.,23.);
+      for(int k=0;k<2;k++){
+        vec2 s=(k==0?q.xy:q.zx)*spacing;
+        // Uneven spacing: every joint is shifted off the lattice by its own offset.
+        vec2 row=floor(s);
+        s+=.34*(vec2(hash(vec3(row.x,1.,k)),hash(vec3(2.,row.y,k)))-.5)*sin(3.14159*(s-row));
+        vec2 id=floor(s),g=s-id;
+        float pixel=max(fwidth(s.x),fwidth(s.y));
+        float show=1.-smoothstep(.16,.55,pixel);
+        // Open width differs by joint; most stretches are filled with weathered grit.
+        vec2 open=vec2(hash(vec3(id.x,floor(s.y*.37+id.x*.61),k*7+1)),hash(vec3(floor(s.x*.43+id.y*.57),id.y,k*7+3)));
+        vec2 gate=smoothstep(.56,.80,open);
+        vec2 width=mix(vec2(.018),vec2(.066),open*open)+pixel*.8;
+        vec2 line=(1.-smoothstep(width*.35,width,g))*gate;
+        vec2 edge=smoothstep(1.-width*1.6,vec2(1.),g)*gate;
+        joint=max(joint,max(line.x,line.y)*show*(k==0?1.:.8));
+        lip=max(lip,max(edge.x,edge.y)*show*(k==0?1.:.7));
+        tone+=(hash(vec3(id,k*7+5))-.5)*show*(k==0?.10:.08);
+        spacing*=2.7;
       }
+      // Belts where the bedrock is swept clean; elsewhere it lies under dust.
+      float bare=mix(.22,1.,smoothstep(.36,.50,strata+.10*(field(N*19.)-.5)));
+      // Plateau scarps: three height steps, each lit from the sun's bearing.
+      float rough=.05*(field(N*41.)-.5)+.03*(field(N*97.)-.5);
+      float high=smoothstep(.455,.470,strata+rough),highAhead=smoothstep(.455,.470,ahead+rough);
+      float top=smoothstep(.555,.568,strata+rough),topAhead=smoothstep(.555,.568,ahead+rough);
+      float base=smoothstep(.362,.376,strata-rough),baseAhead=smoothstep(.362,.376,ahead-rough);
+      float scarp=(high-highAhead)+.8*(top-topAhead)+.7*(base-baseAhead);
+      vec3 ground=mix(vec3(.085,.103,.128),vec3(.235,.265,.300),
+        .30*smoothstep(.22,.66,strata)+.24*high+.20*top+.12*base);
+      ground*=(1.+tone*bare)*(1.-.60*joint*bare)*(1.+.30*lip*bare);
+      float graze=1.-smoothstep(.15,.75,light);
+      float relief=clamp(1.+scarp*(.30+.55*graze),.25,1.6);
       // A small exposure fill keeps the unlit surface visible.
-      vec3 color=ground*(vec3(.055)+solarRGB*light*2.1);
+      vec3 color=ground*relief*(vec3(.030,.034,.042)+solarRGB*light*2.25);
+      float slant=1.-max(dot(N,normalize(eye)),0.);
+      color+=vec3(.05,.085,.14)*pow(slant,4.)*smoothstep(-.25,.5,dot(N,sun))*.8;
       gl_FragColor=vec4(color,1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -2916,7 +3012,9 @@ vHullPosition=position;`,
       passage2 === 2 ? -5550 : -5150,
     ),
       scene2.add(planet));
-    return { stars, planet };
+    const air = createLimbAir(planet, planetMaterial.uniforms.sun.value);
+    scene2.add(air.mesh);
+    return { stars, planet, air };
   }
 
   var ARRIVAL_HANDOFF = Object.freeze({
@@ -3415,6 +3513,7 @@ vHullPosition=position;`,
       fillLight.position.copy(voidScene.planet.position),
       fillLight.target.position.copy(centre));
     const planet = voidScene.planet;
+    voidScene.air.update(camera);
     window.TRHullLight.planetshine(fillLight, keyLight, lightOffset,
       planet.visible ? planet.geometry.parameters.radius * planet.scale.x : 0);
     const lensResponse = spaceLensResponse(camera, surveyor.group, f);

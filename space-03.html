@@ -2724,13 +2724,36 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     // Cruise seconds. The camera has almost finished turning, so its pan no longer
     // carries the disc along. The disc clears the limb 18.1 s later, before the fade.
     contact: 56,
+    // One sun lights the whole cruise (2026-12-25). It stands behind the planet, so the
+    // side we face is night. The ship slides into the planet's shadow over these cruise
+    // seconds and is lit again only by the sunrise. (A) the night side and the shadow.
+    // (C) how long the shadow takes to cross the ship.
+    shadow: Object.freeze([37, 46]),
+    // Direction from the ship to the sun at first contact, read from the framing.
+    toward: Object.freeze([0.7384, -0.29669, -0.60559]),
   });
+  // Share of the ship's direct light the planet has taken, 0 to 1.
+  const sunBlocked = (cruise) => MathUtils.smootherstep(cruise, ...SUNRISE.shadow);
+  // Where the sun meets the limb, turned from the horizontal of the frame.
+  const SUN_BEARING = 0.395;
+  function limbStrip(inner, outer, segments) {
+    const position = [], index = [];
+    for (let i = 0; i <= segments; i++) {
+      const angle = (i / segments) * Math.PI * 2, x = Math.cos(angle), y = Math.sin(angle);
+      position.push(inner * x, inner * y, 0, outer * x, outer * y, 0);
+      if (i) index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2 - 1, i * 2 + 1, i * 2);
+    }
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new Float32BufferAttribute(position, 3));
+    geometry.setIndex(index);
+    return geometry;
+  }
   function createFirstLight(scene, planet) {
     const angularRadius = 0.0046, range = 16000;
     const axis = new Vector3(), radial = new Vector3(), up = new Vector3(0, 1, 0);
     const ray = new Vector3();
     // Depth testing against the actual sphere exposes only the part of the
-    // photosphere above the horizon. One small quad, no atmospheric shell.
+    // photosphere above the horizon. One small quad.
     const disc = new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({
       transparent: true,
       depthWrite: false,
@@ -2754,29 +2777,85 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     }));
     disc.name = "first-light-disc";
     disc.scale.setScalar(1.25 * range * Math.tan(angularRadius));
-    const rim = new DirectionalLight(0xffffff, 0);
-    rim.color.fromArray(window.TRHullLight.sunRGB);
-    rim.name = "first-light-rim";
-    scene.add(disc, rim, rim.target);
+    // Twilight: air lit from behind, seen edge-on. A flat strip on the horizon circle,
+    // only as wide as the air is deep, so the rest of the frame costs nothing.
+    // (B) two exponential layers, dust below and clear air above. (C) their scale
+    // heights are several times too deep, so that the arc survives on a small screen.
+    const arc = new Mesh(limbStrip(0.9965, 1.028, 220), new ShaderMaterial({
+      name: "first-light-arc",
+      transparent: true,
+      depthWrite: false,
+      blending: 2, // AdditiveBlending
+      side: DoubleSide,
+      uniforms: { sunAngle: { value: 0 }, power: { value: 0 } },
+      vertexShader: `
+        varying vec2 at;
+        void main(){
+          at=position.xy;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        }`,
+      fragmentShader: `
+        varying vec2 at;
+        uniform float sunAngle;
+        uniform float power;
+        void main(){
+          float r=length(at),h=r-1.;
+          float a=atan(at.y,at.x)-sunAngle;a=abs(atan(sin(a),cos(a)));
+          float px=max(fwidth(r),.00001);
+          float low=exp(-max(h,0.)/.0016),high=exp(-max(h,0.)/.0044);
+          float edge=smoothstep(-1.5*px-.0006,.5*px,h);
+          // Forward scattering gathers the light around the sun's bearing.
+          float near=1./(1.+pow(a/.075,2.)),wide=exp(-a/.23);
+          vec3 warm=mix(vec3(.62,.25,.085),vec3(1.,.70,.40),near);
+          vec3 cold=vec3(.10,.19,.36);
+          vec3 c=warm*low*(near*1.5+wide*.55+.012)+cold*high*(near+wide*.42+.02);
+          c*=edge*power*(1.-smoothstep(.021,.028,h));
+          gl_FragColor=vec4(c,1.);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    }));
+    arc.name = "first-light-arc";
+    arc.frustumCulled = false;
+    scene.add(disc, arc);
+    const arcX = new Vector3(), arcY = new Vector3(), arcBasis = new Matrix4();
+    // Keep the strip on the circle where sight lines graze the sphere.
+    function placeArc(camera, cruise) {
+      arc.visible = planet.visible && cruise > 0;
+      if (!arc.visible) return;
+      const radius = planet.geometry.parameters.radius * planet.scale.x;
+      axis.subVectors(camera.position, planet.position);
+      const distance = axis.length();
+      axis.divideScalar(distance);
+      arc.position.copy(planet.position).addScaledVector(axis, (radius * radius) / distance);
+      arc.scale.setScalar(radius * Math.sqrt(Math.max(0, 1 - (radius / distance) ** 2)));
+      arcX.crossVectors(up, axis).normalize();
+      arcY.crossVectors(axis, arcX);
+      arc.quaternion.setFromRotationMatrix(arcBasis.makeBasis(arcX, arcY, axis));
+      radial.copy(arcX).applyAxisAngle(axis, -SUN_BEARING);
+      arc.material.uniforms.sunAngle.value = Math.atan2(radial.dot(arcY), radial.dot(arcX));
+      arc.material.uniforms.power.value =
+        0.34 + 0.5 * MathUtils.smoothstep(cruise, 44, 58) + 0.95 * state.directFraction;
+    }
     const surface = planet.material.uniforms;
     const state = { visible: false, altitude: null, directFraction: 0 };
     // cruise: seconds since the cut to the cruise. It runs on after the ship has stopped.
-    function update(camera, centre, cruise) {
+    function update(camera, cruise) {
       const active = planet.visible && cruise > 49;
       disc.visible = active;
       if (!active) {
-        rim.intensity = 0;
-        surface.firstLight.value = 0;
+        surface.risingSun.value.set(0, 0, 0);
         state.visible = false;
         state.altitude = null;
         state.directFraction = 0;
+        placeArc(camera, cruise);
         return;
       }
       const radius = planet.geometry.parameters.radius * planet.scale.x;
       axis.subVectors(planet.position, camera.position);
       const horizon = Math.asin(radius / axis.length());
       axis.normalize();
-      radial.crossVectors(axis, up).normalize().applyAxisAngle(axis, .395);
+      radial.crossVectors(axis, up).normalize().applyAxisAngle(axis, SUN_BEARING);
       const rate = Math.sqrt(SUNRISE.gravity / SUNRISE.radius) * Math.sin(horizon) ** 1.5;
       const altitude = rate * (cruise - SUNRISE.contact) - angularRadius;
       ray.copy(axis).multiplyScalar(Math.cos(horizon + altitude))
@@ -2790,16 +2869,12 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       // as a straight chord.
       const x = MathUtils.clamp(altitude / angularRadius, -1, 1);
       const visible = .5 + (Math.asin(x) + x * Math.sqrt(1 - x * x)) / Math.PI;
-      rim.target.position.copy(centre);
-      rim.position.copy(centre).addScaledVector(ray, 45);
-      // The backlight grows with the uncovered part of the disc. The front
-      // light holds still, so the locking ring stays readable as it opens.
+      // The backlight on the ship grows with this uncovered part of the disc.
       surface.risingSun.value.copy(ray);
-      surface.firstLight.value = visible;
-      rim.intensity = 2.65 * visible;
       state.visible = altitude > -angularRadius;
       state.altitude = altitude;
       state.directFraction = visible;
+      placeArc(camera, cruise);
     }
     return { update, snapshot: () => ({ ...state }) };
   }
@@ -2836,91 +2911,29 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
         ),
       ),
       scene2.add(stars));
-    const surfacePalette = passage2 === 2
-      ? "vec3(.052,.065,.077),vec3(.24,.27,.29)"
-      : "vec3(.085,.063,.042),vec3(.27,.19,.10)";
-    const surfaceDetail = passage2 === 2
-      ? `
-            vec3 warp=vec3(field(N*7.+3.),field(N*7.+17.),field(N*7.+31.))-.5;
-            float joint=abs(terrain(N*10.+warp*2.2)-(.43+field(N*3.+9.)*.08));
-            float width=.014+field(N*16.+5.)*.02;
-            float fracture=(1.-smoothstep(.002,width,joint))*smoothstep(.35,.60,detail);
-            // Broad low-contrast erosion margins, no bright contour-line shoulder.
-            ground*=1.-fracture*.16;`
-      : passage2 === 3
-        ? `
-            float deposit=smoothstep(.36,.64,terrain(N*9.+vec3(3,7,11)))*(.6+.4*abs(N.y));
-            ground=mix(ground,vec3(.34,.35,.34),deposit*.78);
-            // A pale, split terrace on the approach hemisphere. Use existing
-            // strata and detail so the outcrop stays fixed to the surface.
-            float east=N.x-.23;
-            float bed=N.y+.12+east*(.13+1.25*east)+.075*(strata-.5)+.025*(detail-.5);
-            float terrace=1.-smoothstep(.005,.027,abs(bed));
-            terrace+=.55*(1.-smoothstep(.003,.012,abs(bed+.036)));
-            terrace*=(1.-smoothstep(.13,.31,abs(east)))*smoothstep(.74,.9,N.z);
-            ground=mix(ground,vec3(.40,.39,.35),terrace*(.39+.22*deposit));`
-        : "";
+    const surfacePalette = "vec3(.085,.063,.042),vec3(.27,.19,.10)";
     const planetMaterial = new ShaderMaterial({
       uniforms: {
-        sun: { value: flightSun(passage2).normalize() }, solarRGB: { value: window.TRHullLight.sunRGB },
-        risingSun: { value: new Vector3() }, firstLight: { value: 0 },
+        solarRGB: { value: window.TRHullLight.sunRGB },
+        risingSun: { value: new Vector3() },
       },
       vertexShader:
         "varying vec3 world;void main(){world=normalize(normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-      fragmentShader: `uniform vec3 sun;uniform vec3 solarRGB;varying vec3 world;
-          uniform vec3 risingSun;
-          uniform float firstLight;
+      fragmentShader: `uniform vec3 solarRGB;uniform vec3 risingSun;varying vec3 world;
           float hash(vec3 p){p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
           float field(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
-          // Return the slope and height of a cubic-interpolated value field
-          // from the same eight lattice corners. No finite-difference passes.
-          vec4 rockField(vec3 p) {
-            vec3 i=floor(p),f=fract(p),u=f*f*(3.-2.*f);
-            vec3 a=vec3(1,0,0),b=vec3(0,1,0),c=vec3(0,0,1);
-            vec4 lo=vec4(hash(i),hash(i+a),hash(i+b),hash(i+a+b));
-            vec4 hi=vec4(hash(i+c),hash(i+a+c),hash(i+b+c),hash(i+a+b+c));
-            vec4 xy=mix(lo,hi,u.z);
-            vec2 y=mix(xy.xz,xy.yw,u.x);
-            vec4 dz=hi-lo;
-            vec3 slope=6.*f*(1.-f)*vec3(mix(xy.y-xy.x,xy.w-xy.z,u.y),y.y-y.x,
-              mix(mix(dz.x,dz.y,u.x),mix(dz.z,dz.w,u.x),u.y));
-            return vec4(slope,mix(y.x,y.y,u.y));
-          }
           float terrain(vec3 p){float s=0.,a=.5;for(int i=0;i<${tier2 === "low" ? 3 : 5};i++){s+=field(p)*a;p=p*2.07+vec3(7,13,3);a*=.5;}return s;}
           void main(){
-            vec3 N=normalize(world);float light=max(dot(N,sun),0.);
+            vec3 N=normalize(world);
             float strata=terrain(N*5.3);
-            // Redistribute the detail octaves across oblique beds and joints.
-            // Still three field samples on mobile and five on desktop.
-            const mat3 strataBasis=mat3(.80,.36,-.48, -.60,.48,-.64, .00,.80,.60);
-            vec3 rock=strataBasis*N;
-            vec4 bedField=rockField(N*30.+strata*1.3);
-            vec3 freq=vec3(118.,184.,109.);
-            vec4 ledge=rockField(rock*freq+bedField.w*2.4);
-            float shelf=ledge.w;
-            float gravel=field(rock*328.+shelf*1.5);
-            float detail=.5*bedField.w+.25*shelf+.125*gravel;
-            float footprint=max(length(dFdx(N)),length(dFdy(N)));
-            float fine=1.-smoothstep(.0012,.0036,footprint);
-            float joint=abs(shelf-.51);
-            float resolvable=1.-smoothstep(.002,.006,footprint);
-            vec3 slope=bedField.xyz*.090;
-            vec3 shelfSlope=(ledge.xyz*freq)*strataBasis+bedField.xyz*(72.*dot(ledge.xyz,vec3(1.)));
-            slope+=shelfSlope*.00091*resolvable*(1.4-.8*smoothstep(.44,.58,shelf));
-            ${tier2 === "low" ? "" : `
-            vec4 blocks=rockField(N*368.+shelf*1.3);
-            detail+=.0625*blocks.w+.03125*field(rock*725.+blocks.w);
-            slope+=blocks.xyz*.079*fine;`}
-            vec3 facet=normalize(N-(slope-N*dot(N,slope)));
-            light=mix(light,max(0.,dot(facet,sun)),.89)*(1.-.43*firstLight)
-                +firstLight*.81*max(0.,dot(facet,risingSun));
+            float detail=field(N*30.+strata*1.3);
             vec3 ground=mix(${surfacePalette},smoothstep(.25,.72,strata)*.7+detail*.2);
-            ${surfaceDetail}
-            // Break joints where loose material conceals the fracture.
-            float split=(1.-smoothstep(.008,.065,joint))*smoothstep(.31,.64,.6*gravel+.4*bedField.w);
-            ground*=1.+resolvable*(.27*(shelf-.5)-.115*split)+fine*.39*(gravel-.5);
-            // A small exposure fill keeps the unlit surface visible.
-            vec3 color=ground*(vec3(.055)+solarRGB*light*2.1);
+            float deposit=smoothstep(.36,.64,terrain(N*9.+vec3(3,7,11)))*(.6+.4*abs(N.y));
+            ground=mix(ground,vec3(.34,.35,.34),deposit*.78);
+            // Starlight and airglow only: the sun is behind this hemisphere. (C) both
+            // are lifted well above their real level to keep the disc off pure black.
+            float light=max(dot(N,risingSun),0.);
+            vec3 color=ground*(vec3(.034,.041,.058)+solarRGB*light*2.1);
             gl_FragColor=vec4(color,1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -3323,6 +3336,10 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       inspect: test,
     }),
     lightOffset = flightSun(passage),
+    sunriseOffset = new Vector3(...SUNRISE.toward).multiplyScalar(45),
+    // The lit limb spans tens of degrees above the sun: a wide, warm second source.
+    twilightOffset = new Vector3(...SUNRISE.toward).multiplyScalar(38).add(new Vector3(6, 40, 10)),
+    planetshineColour,
     renderer,
     scene,
     camera,
@@ -3414,13 +3431,14 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     fitStackShadow(docking.gap);
     (voidScene.stars.position.copy(camera.position),
       keyLight.target.position.copy(centre),
-      keyLight.position.copy(centre).add(lightOffset),
       fillLight.position.copy(voidScene.planet.position),
       fillLight.target.position.copy(centre));
     const planet = voidScene.planet;
-    voidScene.firstLight.update(camera, centre, T - STACK.cut);
-    separationVapour.update(T, anchor, voidScene.firstLight.snapshot().directFraction);
-    window.TRHullLight.planetshine(fillLight, keyLight, lightOffset,
+    const cruise = T - STACK.cut;
+    voidScene.firstLight.update(camera, cruise);
+    const sunrise = voidScene.firstLight.snapshot().directFraction;
+    separationVapour.update(T, anchor, sunrise);
+    lightShip(centre, cruise, sunrise,
       planet.visible ? planet.geometry.parameters.radius * planet.scale.x : 0);
     const lensResponse = spaceLensResponse(camera, surveyor.group, f);
     voidScene.stars.children[0].material.opacity = lensResponse.stars;
@@ -3431,6 +3449,25 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       audio.update(f, void 0, (1 - stackEllipsis(T)) * (1 - stackEndFade(t, TOTAL))),
       shadowBudget.update(f, passageShot(t)),
       prepared && renderer.render(scene, camera));
+  }
+  // The key light turns to the sunrise while the planet hides the sun and its
+  // intensity is zero, so the change of direction is never seen.
+  function lightShip(centre, cruise, sunrise, planetRadius) {
+    const blocked = sunBlocked(cruise);
+    const rising = blocked >= 1;
+    keyLight.position.copy(centre).add(rising ? sunriseOffset : lightOffset);
+    keyLight.intensity = rising ? 4.2 * sunrise : 2.65 * (1 - blocked);
+    scene.environmentIntensity = 0.36 * (1 - 0.62 * blocked);
+    if (blocked < 0.5) {
+      // Light returned by the planet leaves together with the direct sun.
+      fillLight.color.copy(planetshineColour);
+      window.TRHullLight.planetshine(fillLight, keyLight, lightOffset, planetRadius);
+      fillLight.intensity *= 1 - 2 * blocked;
+    } else {
+      fillLight.color.setRGB(1, 0.8, 0.62);
+      fillLight.position.copy(centre).add(twilightOffset);
+      fillLight.intensity = (2 * blocked - 1) * (0.75 + 1.5 * sunrise);
+    }
   }
   // Compile every program and upload every texture and buffer behind the
   // loading veil. Objects that first appear later (other vehicles, the rover at
@@ -3666,6 +3703,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
         scene.add(keyLight, keyLight.target));
       fillLight = new DirectionalLight(0xffffff, 0);
       window.TRHullLight.setSun(keyLight, fillLight, passage);
+      planetshineColour = fillLight.color.clone();
       (scene.add(fillLight, fillLight.target),
         (units = transitUnits(tier)),
         (surveyor = createSurveyor(units, tier, passage)),
