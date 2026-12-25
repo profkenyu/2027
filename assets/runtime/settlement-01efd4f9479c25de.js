@@ -754,15 +754,19 @@ function createDescentGas(
       if (phase === "landing") {
         const upper = MathUtils.smoothstep(currentAltitude, 0, 6);
         const braking = 1 - MathUtils.smoothstep(currentAltitude, 9, 64);
-        const valve = 1 - MathUtils.smoothstep(time, 15.62, 16);
-        gas = valve * (0.34 + 0.26 * upper + 0.34 * braking);
+        gas = 0.34 + 0.26 * upper + 0.34 * braking;
         // Limit the wash to actual jet reach. The soil responds before
         // contact, while the dark footprint is still separated from the feet.
-        soil = Math.exp(-currentAltitude * 0.37) * (0.72 + 0.28 * valve) *
+        soil = Math.exp(-currentAltitude * 0.37) *
           (1 - MathUtils.smoothstep(currentAltitude, 3.5, 7));
-      } else if (phase === "deploy" || phase === "egress") {
-        after = time + (phase === "egress" ? 4 : 0);
-        soil = 0.72 * Math.exp(-after * 0.63) * (1 - MathUtils.smoothstep(after, 2.1, 4));
+      } else if (phase === "deploy") {
+        // The engines run down while the legs take over the weight.
+        const { CUTOFF } = BTKLandingLoad,
+          valve = 1 - MathUtils.smoothstep(time, 0, CUTOFF);
+        after = Math.max(0, time - CUTOFF / 2);
+        gas = valve * 0.34;
+        soil = Math.exp(-currentAltitude * 0.37 - after * 0.63) * (0.72 + 0.28 * valve) *
+          (1 - MathUtils.smoothstep(after, 2.1, 4));
       }
       uniforms.uClock.value = seconds;
       uniforms.uGas.value = gas;
@@ -874,6 +878,7 @@ const LANDING_SITES = {
   cargo: [-1362, 3486],
 };
 const LANDER_PADS = { radius: 0.9, mass: 18e3, stop: 0.6 };
+const FERRY_MASS = 20e3;
 const landerSink = () =>
   globalThis.BTKPadMarks?.padSinkage(LANDER_PADS.mass, 4, LANDER_PADS.radius, LANDER_PADS.stop) ?? 0;
 function createPadSite(surface, surveyor, tier) {
@@ -894,7 +899,7 @@ function createPadSite(surface, surveyor, tier) {
         power: lander(LANDING_SITES.power),
         assembly: lander(LANDING_SITES.assembly),
         parked: lander([-1430, 3284]), // TR-Q3 back on its pads beside the recovery module
-        crew: { ...lander(LANDING_SITES.crew), mass: 20e3 },
+        crew: { ...lander(LANDING_SITES.crew), mass: FERRY_MASS },
         cargo: {
           radius: 2.13,
           mass: 300e3,
@@ -1073,7 +1078,7 @@ function createInstallation(
   },
 ) {
   const CARGO_ENTRY = 162, CARGO_TOUCHDOWN = 190;
-  const CONTACT = 16, STAIRS = 17.5, HATCH = 21, OPEN = 24;
+  const CONTACT = 15, STAIRS = 17.5, HATCH = 21, OPEN = 24;
   const CREW_SHOT = 2.5;
   const CARRIER_RELEASE = 194;
   const CARRY_HEIGHT = 4.22;
@@ -1169,10 +1174,16 @@ function createInstallation(
         { bay, ramp } = unit,
         dock = unit.dock ?? surveyor.site.dock;
       const sink = pads?.sink[mark] ?? 0;
-      const rig = createLandingRig(unit, dock, { x, z, ground, heightAt, sink });
+      const rig = createLandingRig(unit, dock, {
+        x,
+        z,
+        ground,
+        heightAt,
+        sink,
+        mass: registration === "H-01" ? FERRY_MASS : LANDER_PADS.mass,
+      });
       g.position.set(x, ground, z);
-      rig.setLandingContact(0, 1100);
-      g.rotation.set(0, 0, 0);
+      rig.stand(rig.gear.at(Infinity));
       g.name = name;
       root.add(g);
       if (registration === "TR-Q3") result.mobility = createQ3Mobility(units, g, rig, sink);
@@ -2854,7 +2865,7 @@ function createInstallation(
     segment.mesh.position.copy(segment.a).lerp(segment.b, p * 0.5);
   }
   function poseProbeExhaust(p, time, elapsed, altitude = 0) {
-    if (elapsed < 0 || elapsed >= 20) {
+    if (elapsed < 0 || elapsed >= CONTACT + 5) {
       if (p.flowActive) p.flow.update(time, "parked", 0, 0);
       p.flowActive = false;
       return;
@@ -2880,14 +2891,16 @@ function createInstallation(
       return;
     }
     p.prepare();
-    const f = phase(time, start, start + CONTACT);
-    const altitude = 110 * (1 - f);
-    const settle = time < start + CONTACT ? null : Math.min(1100, (time - start - CONTACT) * 1000);
-    const drop = p.rig.setLandingContact(altitude, settle);
-    pads?.press(p.mark, settle === null ? 0 : BTKPadMarks.penetration(settle));
-    p.group.position.set(p.x, p.ground + altitude - drop, p.z + 20 * (1 - f));
+    const { gear } = p.rig,
+      elapsed = time - start,
+      pose =
+        elapsed < CONTACT ? gear.approach(elapsed, CONTACT, 110, ease) : gear.at(elapsed - CONTACT),
+      altitude = p.rig.stand(pose),
+      left = phase(CONTACT - elapsed, 0, CONTACT);
+    pads?.press(p.mark, pose.press);
+    p.group.position.set(p.x, p.ground + altitude, p.z + 20 * left);
     p.group.visible = time >= start;
-    poseProbeExhaust(p, time, time - start, altitude);
+    poseProbeExhaust(p, time, elapsed, altitude);
     if (p.ramp) {
       const open = phase(time, start + STAIRS, start + 20);
       const rise = p.toeHeight - p.group.position.y - p.floorY;
@@ -3122,6 +3135,11 @@ function createInstallation(
     const room = span - low;
     return room >= h ? low : room <= -h ? span : span - ((room + h) * (room + h)) / (4 * h);
   };
+  // Over the last metre the view no longer rides on the hull, so the legs are seen to give.
+  function aimHeight({ group, ground }) {
+    const height = Math.max(0, group.position.y - ground);
+    return height < 1 ? (height * height) / 2 : height - 0.5;
+  }
   function frame(camera) {
     if (existing || clock < 142) return;
     // An overview keeps A/B/C and the installation site in a single terrain frame.
@@ -3200,9 +3218,9 @@ function createInstallation(
       // Follow the descending capsule, then settle low enough to see the
       // four outlets clear the dust before resuming the airlock view.
       const approach = phase(clock, crewAt + 5.0, crewAt + 14.6);
-      const handoff = phase(clock, crewAt + 15, crewAt + 21);
+      const handoff = phase(clock, crewAt + CONTACT + 1.5, crewAt + 21);
       detailAim.copy(crew.group.position);
-      detailAim.y += 3 - 0.65 * approach * (1 - handoff);
+      detailAim.y = crew.ground + aimHeight(crew) + 3 - 0.65 * approach * (1 - handoff);
       detailPos.set(
         crew.x - 32 + 24 * approach,
         crew.ground + 16 - 13.6 * approach,
@@ -3789,44 +3807,15 @@ function poseLandingLeg(leg, foot, compression = 0, fold = 0) {
   leg.c.set(...foot);
   leg.render(fold);
 }
-function poseLandingContact(legs, altitude = 0, settleMilliseconds = null, stroke = 0.11) {
-  const ease = (x) => MathUtils.smoothstep(x, 0, 1);
-  let highest = -Infinity;
+// All legs for a hull at `pose` (assets/runtime/landing-load-*.js): feet on their spot of ground, or
+// hanging with the leg out at full length, `rest` below the loaded pose. reach 0: every leg equally
+// long as in flight, 1: each one has found the height of its own ground.
+function poseLandingGear(legs, pose, rest, reach = 1) {
   for (const leg of legs) {
-    highest = Math.max(highest, leg.deployedFoot[1]);
+    const hang = MathUtils.lerp(leg.foot[1], leg.deployedFoot[1], reach) - rest;
+    const foot = BTKLandingLoad.placeFoot(leg, pose, rest, hang);
+    poseLandingLeg(leg, foot, Math.max(0, foot[1] - leg.deployedFoot[1]));
   }
-  let drop = 0;
-  const settling = settleMilliseconds !== null;
-  for (const leg of legs) {
-    const delay = Math.min(90, (highest - leg.deployedFoot[1]) * 180);
-    const t = settling ? Math.max(0, settleMilliseconds - delay) : 0;
-    const q = settling ? (t < 160 ? ease(t / 160) : 1 - ease((t - 160) / (940 - delay))) : 0;
-    leg.contactCompression = q;
-    drop += (q * stroke) / legs.length;
-  }
-  // Before the pads have sunk, the feet stand higher by what is left of the depth.
-  const unpressed = settling ? 1 - (globalThis.BTKPadMarks?.penetration(settleMilliseconds) ?? 1) : 1;
-  for (const leg of legs) {
-    const foot = leg.poseFoot,
-      lift = (leg.sink ?? 0) * unpressed;
-    foot[0] = leg.deployedFoot[0];
-    foot[2] = leg.deployedFoot[2];
-    if (settling) {
-      foot[1] = leg.deployedFoot[1] + drop + lift;
-      leg.terrainContact = true;
-    } else {
-      const free = MathUtils.lerp(
-        leg.foot[1],
-        Math.min(leg.foot[1], leg.deployedFoot[1]),
-        ease(1 - Math.max(0, altitude) / 0.65),
-      );
-      const constrained = leg.deployedFoot[1] + lift - Math.max(0, altitude);
-      foot[1] = Math.max(free, constrained);
-      leg.terrainContact = constrained >= free - 1e-5;
-    }
-    poseLandingLeg(leg, foot, stroke * leg.contactCompression);
-  }
-  return drop;
 }
 
 // works/shared/aerospace-textures.js
@@ -4772,8 +4761,8 @@ function createParkedSurveyor(tier) {
   return { group, site };
 }
 
-// A hull on its own ground: every foot finds its height and slope, the legs take up the touchdown.
-function createLandingRig({ group, legs, ramp }, dock, { x, z, ground, heightAt, sink = 0 }) {
+// A hull on its own ground: every foot finds its height and slope, the legs take over the weight.
+function createLandingRig({ group, legs, ramp }, dock, { x, z, ground, heightAt, sink = 0, mass }) {
   const up = new Vector3(0, 1, 0),
     normal = new Vector3(),
     padRotation = new Quaternion();
@@ -4810,12 +4799,18 @@ function createLandingRig({ group, legs, ramp }, dock, { x, z, ground, heightAt,
     leg.padRotation.identity().slerp(padRotation, tilt > 0.28 ? 0.28 / tilt : 1);
   }
   const deck = ramp.pivot && createSurveyRamp(ramp.pivot, dock);
-  let lastAltitude = NaN,
-    lastMilliseconds = NaN,
-    lastDrop = 0,
+  const gear = BTKLandingLoad.landing({
+    mass,
+    gravity: globalThis.BTKPadMarks?.GRAVITY ?? 0.8 * 9.81,
+    feet: legs.map(({ deployedFoot: [i, , k] }) => [i, k]),
+    sink,
+    soil: (load, most) => BTKPadMarks.padDepth(most, LANDER_PADS.radius),
+  });
+  let standing = NaN,
     legRevision = 0;
   return {
     group,
+    gear,
     setRamp: deck?.pose,
     rampHeight: deck?.height,
     get legRevision() {
@@ -4824,7 +4819,7 @@ function createLandingRig({ group, legs, ramp }, dock, { x, z, ground, heightAt,
     // A driving lander chooses new foot heights as it crosses terrain.
     // The pad normals of its landing place are kept.
     setMobileFeet(heights, normals) {
-      lastAltitude = lastMilliseconds = NaN;
+      standing = NaN;
       for (let i = 0; i < legs.length; i++) {
         const leg = legs[i];
         padRotation.copy(leg.padRotation);
@@ -4837,22 +4832,19 @@ function createLandingRig({ group, legs, ramp }, dock, { x, z, ground, heightAt,
       }
       legRevision++;
     },
-    setLandingContact(altitude = 0, milliseconds = null) {
-      if (altitude === lastAltitude && milliseconds === lastMilliseconds) return lastDrop;
-      lastAltitude = altitude;
-      lastMilliseconds = milliseconds;
-      const unconstrainedDrop = poseLandingContact(legs, altitude, milliseconds);
-      lastDrop = Math.min(bodyDropLimit, unconstrainedDrop);
-      if (unconstrainedDrop > lastDrop) {
-        // The joints can take a small load without moving a low hull into
-        // the terrain. Every pad keeps the same world-space contact point.
-        for (const leg of legs) {
-          leg.poseFoot[1] -= unconstrainedDrop - lastDrop;
-          poseLandingLeg(leg, leg.poseFoot, 0.11 * leg.contactCompression);
-        }
-      }
+    // The hull at pose.y above its resting height, leaning by pose.pitch and pose.roll. A low hull
+    // never moves into the terrain. The height that it takes is left to the caller to apply.
+    stand(pose) {
+      const y = Math.max(pose.y, -bodyDropLimit),
+        key = y + 7 * pose.pitch + 11 * pose.roll + 13 * pose.press;
+      if (key === standing) return y;
+      standing = key;
+      group.rotation.set(pose.pitch, 0, pose.roll, "YXZ");
+      // On a slope the uphill legs draw in over the last 3 m, so that all four touch down together.
+      const reach = MathUtils.smoothstep(1 - (y - gear.contact) / 3, 0, 1);
+      poseLandingGear(legs, { ...pose, y }, gear.rest, reach);
       legRevision++;
-      return lastDrop;
+      return y;
     },
     landingSnapshot: () =>
       legs.map((leg) => ({

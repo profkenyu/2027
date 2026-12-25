@@ -449,7 +449,12 @@
       float left = trackFade > 0.
         ? 1. - .9 * smoothstep(.05, 1., (min(trackClock, 1e6) - vLane.z) / trackFade * (.5 + noise(vAt.xz * .075)))
         : 1.;
-      float u = vLane.x, s = vLane.y, a = abs(u), side = u < 0. ? -1. : 1.;
+      vec3 up = normalize(cross(dFdx(vAt), dFdy(vAt))); if (up.y < 0.) up = -up;
+      vec3 ahead = normalize(vec3(vWay.x, 0., vWay.y) - up * dot(up, vec3(vWay.x, 0., vWay.y)));
+      vec3 right = cross(ahead, up); // +u: (-dz, dx)
+      if (dot(right.xz, vec2(-vWay.y, vWay.x)) < 0.) right = -right;
+      // The strip is laid out on the map. Along a side slope the tyre covers less of it.
+      float u = vLane.x / max(length(right.xz), .5), s = vLane.y, a = abs(u), side = u < 0. ? -1. : 1.;
       float w = vTyre.x, D = vTyre.y * vLane.w * left, pitch = abs(vTyre.z), arm = vTyre.z < 0. ? -.63 : .63;
       float pixel = max(length(vec2(dFdx(u), dFdy(u))), 1e-5), along = length(vec2(dFdx(s), dFdy(s)));
       // Crust breaks unevenly along the shoulder of the tyre.
@@ -477,10 +482,6 @@
       // Loose crumbs on the broken shoulder.
       float loose = fine * max(1. - down, .12) * smoothstep(w * 1.7, w * 1.1, a);
       tilt += (vec2(noise(vAt.xz * 5.5 / w), noise(vAt.zx * 5.5 / w + 31.)) - .5) * .5 * loose * vLane.w;
-      vec3 up = normalize(cross(dFdx(vAt), dFdy(vAt))); if (up.y < 0.) up = -up;
-      vec3 ahead = normalize(vec3(vWay.x, 0., vWay.y) - up * dot(up, vec3(vWay.x, 0., vWay.y)));
-      vec3 right = cross(ahead, up); // +u: (-dz, dx)
-      if (dot(right.xz, vec2(-vWay.y, vWay.x)) < 0.) right = -right;
       vec3 bent = normalize(up - right * tilt.x - ahead * tilt.y);
       float sunny = max(dot(up, trackSun), .02), across = dot(trackSun, right);
       // Shade of the wall towards the sun.

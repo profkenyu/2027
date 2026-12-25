@@ -50713,8 +50713,10 @@ var<${access}> ${name} : ${structName};`;
     return (PAD_LOAD.mass * (PAD_LOAD.g * gravity + stop)) / PAD_LOAD.pads / 1e3;
   }
   function padDepth(world, touchdown) {
+    return depthUnder(world, padForce(world, touchdown));
+  }
+  function depthUnder(world, load) {
     let soil = PAD_SOILS[world] ?? PAD_SOILS.terra,
-      load = padForce(world, touchdown),
       pressure = load / (Math.PI * PAD_LOAD.radius ** 2);
     return soil.model === "bekker"
       ? Math.pow(pressure / (soil.kc / PAD_LOAD.radius + soil.kphi), 1 / soil.n)
@@ -50728,11 +50730,33 @@ var<${access}> ${name} : ${structName};`;
       { model, kept } = PAD_SOILS[world] ?? PAD_SOILS.terra;
     return model === "fibre" ? padDepth(world, false) * (1 - kept) + peak * kept : peak;
   }
-  // Leg stroke at touchdown. A spring leg's static deflection is linear in g; it is
-  // drawn as sqrt(g) so a light landing still reads (P3 0.1 g: 39 mm).
+  // Stroke within which the touchdown speed is taken up, for the design load above.
   function padStroke(world) {
     let soil = PAD_SOILS[world] ?? PAD_SOILS.terra;
     return 0.11 * Math.sqrt(soil.gravity / 0.8);
+  }
+  // How the four legs of the 18 t lander take its weight over on this planet, from the first
+  // contact until it stands still (assets/runtime/landing-load-*.js). The pads go in with the load:
+  // sand keeps the deepest point, the mat comes back part of the way, on rock only the grit gives.
+  var gearMotions = {};
+  function gearMotion(world) {
+    let key = PAD_SOILS[world] ? world : "terra",
+      { gravity, model, kept } = PAD_SOILS[key];
+    return (gearMotions[key] ??= window.BTKLandingLoad.landing({
+      mass: PAD_LOAD.mass,
+      gravity: PAD_LOAD.g * gravity,
+      feet: LANDING_MOUNTS.map(({ angle }) => [
+        FOOT_RADIUS * Math.cos(angle),
+        FOOT_RADIUS * Math.sin(angle),
+      ]),
+      sink: padSinkage(key),
+      soil: (load, most) =>
+        model === "fibre"
+          ? depthUnder(key, load) * (1 - kept) + depthUnder(key, most) * kept
+          : model === "bekker"
+            ? depthUnder(key, most)
+            : Math.min(1, most / 3),
+    }));
   }
   // Engine thrust on the pad before release, 0..1 of liftoff thrust. Igniter pulse
   // (0-240 ms), chamber start to 78 % by half the spool, throttle to full by three
@@ -50750,14 +50774,23 @@ var<${access}> ${name} : ${structName};`;
       (0.22 + 0.56 * ramp(240, spoolMs * 0.5) + 0.22 * ramp(spoolMs * 0.5, spoolMs * 0.75))
     );
   }
+  // Share of the weight the engines carry before release, 0..1. It reaches 1 just after the
+  // release, so the legs stretch until the hull is already rising. Their oil follows a little later.
+  function liftoffRelief(ms, spoolMs) {
+    let carried = (at) => {
+      let x = Math.max(0, Math.min(1, (at - spoolMs * 0.55) / (spoolMs * 0.45 + 200)));
+      return at <= 0 ? 0 : 0.82 * liftoffThrust(at, spoolMs) + 0.18 * x * x * (3 - 2 * x);
+    };
+    return (carried(ms) + carried(ms - 80) + carried(ms - 160)) / 3;
+  }
   // Jet scour exposure: integral of p^2 / (1 + alt/1.2)^2 dt over a nominal powered
-  // descent (P4 law, p from VoyageSequence._engineThrust). Same on all three planets
-  // to within 1 % (terra 2.273, desert 2.253, granite 2.270).
-  var SCOUR_LAND = 2.26,
+  // descent (P4 law, p from VoyageSequence._engineThrust) and the second in which the engines
+  // run down on the ground. Same on all three planets to within 12 % (terra 1.01, desert 0.93, granite 1.16).
+  var SCOUR_LAND = 1.04,
     SCOUR_REACH = 13,
     SCOUR_HEIGHT = 1.2;
-  // Bay door after touchdown. The pads stop sinking at 1.0 s and "settle" ends at
-  // 1.1 s; the lander then rests HATCH.hold ms before the door (the ramp, hinged at
+  // Bay door after touchdown. "settle" ends when the legs carry the whole weight and stand
+  // still, 2 to 2.3 s after the contact; the lander then rests HATCH.hold ms before the door (the ramp, hinged at
   // the hatch) lowers, latches, and the ramp plates slide out. setRamp folds over
   // progress 0-0.48 and slides over 0.52-1, easing each stage itself, so time maps
   // onto progress linearly here. Hold-downs release after the ramp is fully out.
@@ -50912,19 +50945,6 @@ var<${access}> ${name} : ${structName};`;
     if (ms < HATCH.fold) return (0.48 * ms) / HATCH.fold;
     if (ms < HATCH.fold + HATCH.latch) return 0.48 + (0.04 * (ms - HATCH.fold)) / HATCH.latch;
     return Math.min(1, 0.52 + (0.48 * (ms - HATCH.fold - HATCH.latch)) / HATCH.slide);
-  }
-  // Fraction of the final sinkage reached t ms after touchdown (1 from 1000 ms).
-  // Sand: impact then granular creep. Fibre: overshoot, then elastic spring-back.
-  function padPenetration(world, ms) {
-    let t = Math.max(0, ms);
-    if (t >= 1e3) return 1;
-    if (world === "desert")
-      return Math.min(1, 0.8 * (1 - Math.exp(-t / 85)) + 0.2 * MathUtils.smoothstep(t, 120, 1e3));
-    if (world === "terra") {
-      let over = padDepth("terra", true) / padSinkage("terra") - 1;
-      return (1 - Math.exp(-t / 45)) * (1 + over * (1 - MathUtils.smoothstep(t, 120, 1e3)));
-    }
-    return MathUtils.smoothstep(t, 0, 120);
   }
   function deviceTier() {
     return performanceTier();
@@ -52123,12 +52143,19 @@ var<${access}> ${name} : ${structName};`;
           (this.strength.value = Math.min(1, this.strength.value + Math.max(0, dt) / 1.4)),
           this.pressClock !== null &&
             ((this.pressClock += Math.max(0, dt) * 1e3),
-            (this.pressRatio.value = padPenetration(this.soilWorld, this.pressClock)),
+            (this.pressRatio.value = gearMotion(this.soilWorld).at(this.pressClock / 1e3).press),
             (this.sinkDepth.value = this.pressFinal * this.pressRatio.value),
             (this.sinkRim.value = this.rimFinal * Math.min(1, this.pressRatio.value)),
-            this.pressClock >= 1e3 && (this.pressClock = null)));
+            this.pressClock >= gearMotion(this.soilWorld).seconds * 1e3 && (this.pressClock = null)));
         // After lift-off sand slides into the pit; the mat comes back to less than half.
-        if (this.stamped && this.blastAge < 0.2 && this.blastAlt > 0.02 && this.lifted.value < 1) {
+        // The pads leave once the legs are out at full length.
+        if (
+          this.stamped &&
+          this.pressClock === null &&
+          this.blastAge < 0.2 &&
+          this.blastAlt > gearMotion(this.soilWorld).rest + 0.02 &&
+          this.lifted.value < 1
+        ) {
           this.lifted.value = Math.min(1, this.lifted.value + Math.max(0, dt) / 0.6);
         }
         if (this.lifted.value > 0 && this.soilWorld === "terra") {
@@ -52184,7 +52211,7 @@ var<${access}> ${name} : ${structName};`;
           (this.scourI.value = 1 - Math.exp(-1.4 * s)),
           (this.scourLay.value = 3.2 * Math.sqrt(s / 0.35)));
       }
-      // Contact of one wheel, or null while it hangs free or stands on the ramp.
+      // Where the tread of one wheel meets the soil, or null while it hangs free or stands on the ramp.
       wheelOnSoil(index, probe, rover, lander, heightAt) {
         const c = probe.wheelContacts?.[index];
         if (
@@ -52197,7 +52224,9 @@ var<${access}> ${name} : ${structName};`;
         )
           return null;
         rover.wheels[index].getWorldPosition(this.point);
-        return this.point.y - cfg().vehicle.chassis.wheelR - c.y > 0.12 ? null : c;
+        return this.point.y - cfg().vehicle.chassis.wheelR - c.y > 0.12
+          ? null
+          : rover.treadContact(index, heightAt, this.point);
       }
       trackContacts(probe, rover, lander, heightAt, origin, enabled2) {
         let t = this.tracks;
@@ -54173,7 +54202,12 @@ var<${access}> ${name} : ${structName};`;
         });
       const sun = vec32(...new Vector3(...cfg().sun).normalize().toArray());
       mat.colorNode = Fn2(() => {
-        const u = vLane.x,
+        const up = normalize3(vec32(vNormal.x, sqrt2(max2(float2(1).sub(dot2(vNormal, vNormal)), 0.01)), vNormal.y)).toVar(),
+          flat = vec32(vWay.x, 0, vWay.y).toVar(),
+          ahead = normalize3(flat.sub(up.mul(dot2(up, flat)))).toVar(),
+          right = cross2(up, ahead).mul(-1).toVar(); // +u: (-dz, dx)
+        // The strip is laid out on the map. Along a side slope the tyre covers less of it.
+        const u = vLane.x.div(max2(length2(right.xz), 0.5)).toVar(),
           s = vLane.y,
           a = abs2(u).toVar(),
           side = select2(u.lessThan(0), float2(-1), float2(1)).toVar(),
@@ -54220,11 +54254,7 @@ var<${access}> ${name} : ${structName};`;
             vec22(noise(vAt.xz.mul(38)), noise(vAt.zx.mul(38).add(31))).sub(0.5).mul(loose),
           );
         }
-        const up = normalize3(vec32(vNormal.x, sqrt2(max2(float2(1).sub(dot2(vNormal, vNormal)), 0.01)), vNormal.y)).toVar(),
-          flat = vec32(vWay.x, 0, vWay.y).toVar(),
-          ahead = normalize3(flat.sub(up.mul(dot2(up, flat)))).toVar(),
-          right = cross2(up, ahead).mul(-1).toVar(), // +u: (-dz, dx)
-          bent = normalize3(up.sub(right.mul(tilt.x)).sub(ahead.mul(tilt.y))).toVar(),
+        const bent = normalize3(up.sub(right.mul(tilt.x)).sub(ahead.mul(tilt.y))).toVar(),
           level = max2(dot2(up, sun), 0.02).toVar(),
           across = dot2(sun, right).toVar();
         // Shade of the wall towards the sun.
@@ -62106,37 +62136,15 @@ body.ti-voyage #ti-transfer-trigger {
       leg.c.set(...foot),
       leg.render(fold));
   }
-  function poseLandingContact(legs, altitude = 0, settleMilliseconds = null, stroke = 0.11) {
-    let ease2 = (x) => MathUtils.smoothstep(x, 0, 1),
-      highest = -1 / 0;
-    for (let leg of legs) highest = Math.max(highest, leg.deployedFoot[1]);
-    let drop = 0,
-      settling = settleMilliseconds !== null;
+  // All legs for a hull at `pose` (BTKLandingLoad): feet on their spot of ground, or hanging with
+  // the leg out at full length, `rest` below the loaded pose. reach 0: every leg equally long as in
+  // flight, 1: each one has found the height of its own ground.
+  function poseLandingGear(legs, pose, rest, reach = 1) {
     for (let leg of legs) {
-      let delay = Math.min(90, (highest - leg.deployedFoot[1]) * 180),
-        t = settling ? Math.max(0, settleMilliseconds - delay) : 0,
-        q = settling ? (t < 160 ? ease2(t / 160) : 1 - ease2((t - 160) / (940 - delay))) : 0;
-      ((leg.contactCompression = q), (drop += (q * stroke) / legs.length));
+      let hang = MathUtils.lerp(leg.foot[1], leg.deployedFoot[1], reach) - rest,
+        foot = window.BTKLandingLoad.placeFoot(leg, pose, rest, hang);
+      poseLandingLeg(leg, foot, Math.max(0, foot[1] - leg.deployedFoot[1]));
     }
-    let unpressed = 1 - (settling ? padPenetration(PAD_WORLD, settleMilliseconds) : 0);
-    for (let leg of legs) {
-      let foot = leg.poseFoot,
-        lift = (leg.sink ?? 0) * unpressed;
-      if (((foot[0] = leg.deployedFoot[0]), (foot[2] = leg.deployedFoot[2]), settling))
-        ((foot[1] = leg.deployedFoot[1] + drop + lift), (leg.terrainContact = !0));
-      else {
-        let free = MathUtils.lerp(
-            leg.foot[1],
-            Math.min(leg.foot[1], leg.deployedFoot[1]),
-            ease2(1 - Math.max(0, altitude) / 0.65),
-          ),
-          constrained = leg.deployedFoot[1] + lift - Math.max(0, altitude);
-        ((foot[1] = Math.max(free, constrained)),
-          (leg.terrainContact = constrained >= free - 1e-5));
-      }
-      poseLandingLeg(leg, foot, stroke * leg.contactCompression);
-    }
-    return drop;
   }
   var VoyageSequence = class {
     constructor({
@@ -62173,6 +62181,8 @@ body.ti-voyage #ti-transfer-trigger {
         (this.liftReleased = !1),
         (this.foldCued = !1),
         (this.hatchCued = !1),
+        // The feet meet or leave the ground: the camera stands beside them.
+        (this.besideFeet = !1),
         (this._camera = new Vector3()),
         (this._aim = new Vector3()),
         (this._target = new Vector3()),
@@ -62231,6 +62241,7 @@ body.ti-voyage #ti-transfer-trigger {
     }
     resumeArrival(destination, now2 = performance.now()) {
       (this.start(destination, now2),
+        (this.besideFeet = !1),
         (this.phase = "descent"),
         (this.t0 = now2),
         (this.swapped = !0),
@@ -62270,6 +62281,7 @@ body.ti-voyage #ti-transfer-trigger {
       ) {
         elapsed >= 1500 &&
           ((this.phase = "lift"),
+          (this.besideFeet = !0),
           (this.t0 = now2),
           (this.baseY = this.lander.group.position.y),
           this.lander.setRamp(0),
@@ -62280,16 +62292,20 @@ body.ti-voyage #ti-transfer-trigger {
       }
       if (this.phase === "lift") {
         let { ignitionMs: buildMs, liftMs: flightMs, height, lateral } = this.departureProfile,
-          spool = liftoffThrust(elapsed, buildMs);
-        // Legs unload only as thrust nears weight; the pads stay in their pits until release.
-        if (elapsed < buildMs)
-          this.lander.group.position.y = this.baseY + smooth4((spool - 0.62) / 0.38) * 0.018;
-        else {
-          let p = smooth4((elapsed - buildMs) / flightMs);
-          ((this.lander.group.position.y = this.baseY + 0.018 + p * (height - 0.018)),
-            (this.lander.group.position.x = this.flightOrigin.x + lateral[0] * p * p),
-            (this.lander.group.position.z = this.flightOrigin.z + lateral[1] * p * p));
-        }
+          spool = liftoffThrust(elapsed, buildMs),
+          // The legs stretch as the engines take the weight; the pads stay in their pits until
+          // the hull has risen by the whole stroke.
+          { gear } = this.lander,
+          p = smooth4((elapsed - buildMs) / flightMs),
+          pose = {
+            y: gear.relief(liftoffRelief(elapsed, buildMs)) + p * (height - gear.rest),
+            pitch: 0,
+            roll: 0,
+            press: 1,
+          };
+        ((this.lander.group.position.y = this.baseY + pose.y),
+          (this.lander.group.position.x = this.flightOrigin.x + lateral[0] * p * p),
+          (this.lander.group.position.z = this.flightOrigin.z + lateral[1] * p * p));
         !this.liftReleased &&
           elapsed >= buildMs &&
           ((this.liftReleased = !0),
@@ -62300,7 +62316,8 @@ body.ti-voyage #ti-transfer-trigger {
           cutoff = 1 - smooth4((elapsed - buildMs - flightMs + 500) / 500);
         if (
           (this._engineThrust(ignition * cutoff, this.lander.group.position.y - this.baseY, now2),
-          this.lander.setLegFold(fold),
+          this.lander.setGearPose(pose, 1, fold),
+          (this.besideFeet = elapsed < buildMs + 500),
           !this.foldCued &&
             elapsed >= buildMs + 450 &&
             ((this.foldCued = !0), this.onCue?.("fold", now2, this.destination)),
@@ -62366,9 +62383,14 @@ body.ti-voyage #ti-transfer-trigger {
       if (this.phase === "descent") {
         let { descentMs, height, lateral } = this.arrivalProfile,
           t = clamp014(elapsed / descentMs),
-          // Planet 4's descent law: h = H (1 - t)^2.5, zero speed at contact.
-          p = 1 - Math.pow(1 - t, 2.5),
-          altitude = (1 - p) * height,
+          // Planet 4's descent law: braking as (1 - t)^2.5, the last metre at 0.6 m/s.
+          { gear } = this.lander,
+          pose =
+            elapsed < descentMs
+              ? gear.approach(elapsed / 1e3, descentMs / 1e3, height)
+              : gear.at((elapsed - descentMs) / 1e3),
+          altitude = pose.y,
+          p = 1 - altitude / height,
           // Cross-range nulled first; the last ~20% of height is a vertical drop.
           traverse = 1 - smooth4(Math.min(1, t / 0.47));
         ((this.lander.group.position.x = this.flightOrigin.x + lateral[0] * traverse),
@@ -62381,30 +62403,32 @@ body.ti-voyage #ti-transfer-trigger {
             altitude,
             this.baseY,
           ),
-          this.lander.setLegFold(1 - smooth4((p - 0.42) / 0.5)),
-          this.lander.setLandingContact?.(altitude),
+          this.lander.setGearPose(
+            pose,
+            smooth4(1 - (altitude - gear.contact) / 0.65),
+            1 - smooth4((p - 0.42) / 0.5),
+          ),
+          (this.besideFeet = elapsed > descentMs - 2200),
           elapsed >= descentMs &&
-            ((this.lander.group.position.y = this.baseY),
-            this.lander.setLegFold(0),
-            (this.phase = "settle"),
-            this.lander.setFlightThrust?.(0),
-            (this.t0 = now2),
+            ((this.phase = "settle"),
+            // The part of this frame after the contact already counts.
+            (this.t0 = Math.max(this.t0 + descentMs, now2 - 50)),
             this.ambient?.transferCue("contact"),
             this.onCue?.("touchdown", now2, this.destination)));
         return;
       }
       if (this.phase === "settle") {
-        this.lander.setLandingContactLight?.(1 - smooth4(elapsed / 1100), 0, this.baseY);
-        let attack = smooth4(elapsed / 160),
-          release = 1 - smooth4((elapsed - 160) / 940),
-          compression = elapsed < 160 ? attack : release,
-          drop = this.lander.setLandingContact?.(0, elapsed) ?? compression * padStroke(PAD_WORLD);
-        ((this.lander.group.position.y = this.baseY - drop),
-          this.lander.setLandingContact ||
-            this.lander.setLegCompression(compression, padStroke(PAD_WORLD)),
-          elapsed >= 1100 &&
+        // The first pad is down. The engines run down within a second and the legs take the weight.
+        let { gear } = this.lander,
+          pose = gear.at(elapsed / 1e3);
+        (this.lander.setLandingContactLight?.(1 - smooth4(elapsed / 1100), pose.y, this.baseY),
+          (this.lander.group.position.y = this.baseY + pose.y),
+          this._engineThrust(pose.thrust, pose.y, now2),
+          this.lander.setGearPose(pose),
+          elapsed >= gear.seconds * 1e3 &&
             ((this.lander.group.position.y = this.baseY),
-            this.lander.setLegCompression(0),
+            this.lander.setLegFold(0),
+            this.lander.setFlightThrust?.(0),
             this.ambient?.setVoyage(!1),
             (this.phase = "deploy"),
             (this.t0 = now2)));
@@ -62543,8 +62567,7 @@ body.ti-voyage #ti-transfer-trigger {
         (this.rover.surfaceOverride = null),
         (this.rover.stowedIn = null),
         this.lander.setBeaconOverride(null),
-        this.lander.setLegFold(0),
-        this.lander.setLegCompression?.(0));
+        this.lander.setLegFold(0));
     }
   };
   function surveyStopRadius(site) {
@@ -64188,6 +64211,11 @@ body.ti-voyage #ti-transfer-trigger {
       portrait ? 66 : 46
     );
   }
+  // The camera goes with the hull in flight but not over the last metre, where the legs give and stretch.
+  function clearAltitude(hull, reach = 0.5) {
+    let y = Math.max(0, hull);
+    return y < 2 * reach ? (y * y) / (4 * reach) : y - reach;
+  }
   var clamp018 = (value) => Math.max(0, Math.min(1, value)),
     arrivalUp = new Vector3(0, 1, 0),
     smooth5 = (value) => {
@@ -64278,6 +64306,7 @@ body.ti-voyage #ti-transfer-trigger {
           (this.focus = new Vector3()),
           (this._camera = new Vector3()),
           (this._returnCamera = new Vector3()),
+          (this._gearView = new Vector3()),
           (this._returnAim = new Vector3()),
           (this._aim = new Vector3()));
         let style = document.createElement("style");
@@ -64425,7 +64454,10 @@ body.ti-voyage #ti-transfer-trigger {
         if (this.introActive) return "rear";
         if (this.openingActive) return "wide";
         if (this.voyage.active)
-          return ["lift", "transit", "descent"].includes(this.voyage.phase) ? "ascent" : "return";
+          return ["lift", "transit", "descent"].includes(this.voyage.phase) &&
+            !this.voyage.besideFeet
+            ? "ascent"
+            : "return";
         if (this.docking.started) return "return";
         if (
           this.restoration.group.visible &&
@@ -64454,7 +64486,7 @@ body.ti-voyage #ti-transfer-trigger {
           to === "macro" ||
           to === "tele" ||
           to === "ascent" ||
-          (from === "return" && to === "ascent")
+          (from === "ascent" && to === "return")
           ? "cut"
           : "dissolve";
       }
@@ -64792,6 +64824,36 @@ body.ti-voyage #ti-transfer-trigger {
           (this.camera.fov = 38));
       }
       lowSide(now2) {
+        this.frameLowSide(now2);
+        if (!this.voyage.active || !this.lander.site) return;
+        this.frameWholeGear(now2);
+        let hull = this.lander.group.position.y - this.lander.site.y,
+          steady = clearAltitude(hull) - hull;
+        ((this._aim.y += steady),
+          (this._camera.y = Math.max(
+            this._camera.y + steady,
+            this.heightAt(this._camera.x, this._camera.z) + 0.42,
+          )));
+      }
+      // On a narrow screen the side view cuts the lander. All its legs stay in frame while they take
+      // the weight or give it back, before and after the view goes to the bay door.
+      frameWholeGear(now2) {
+        let aspect2 = this.camera.aspect,
+          { phase, t0 } = this.voyage;
+        if (aspect2 >= 1) return;
+        let share =
+          phase === "deploy"
+            ? 1 - smooth5((now2 - t0) / 1900)
+            : phase === "hold"
+              ? smooth5((now2 - t0) / 1400)
+              : +["descent", "settle", "lift"].includes(phase);
+        if (!share) return;
+        let side = 3 + 6.2 / Math.max(0.42, aspect2);
+        (this._camera.lerp(this.lander.dockingPoint(-side * 0.3, side, 3.1, this._gearView), share),
+          this._aim.lerp(this.lander.dockingPoint(0, 0, 2.6, this._gearView), share),
+          (this.camera.fov = MathUtils.lerp(this.camera.fov, 56, share)));
+      }
+      frameLowSide(now2) {
         if (this.lander.site?.ramp) {
           // Frame the actual P01 carry-in from the first wheel at the toe to the
           // rear of the bay. Narrow screens need more lateral stand-off.
@@ -65832,6 +65894,8 @@ body.ti-voyage #ti-transfer-trigger {
           let ground = this.h(x, z);
           return this.surfaceOverride ? this.surfaceOverride(x, z, ground) : ground;
         }),
+        (this.treadHub = new Vector3()),
+        (this.treadAxle = new Vector3()),
         (this.wheelContacts = Array.from({ length: this.sus.length }, () => ({
           x: 0,
           z: 0,
@@ -65958,6 +66022,26 @@ body.ti-voyage #ti-transfer-trigger {
             ) - D.wheelR));
       }
       return this.wheelContacts;
+    }
+    // Where the middle of the tread of wheel i touches the ground. The tyre stands square to the
+    // slope, so on an incline this point lies uphill of the hub. planet-04.html has the same rule.
+    treadContact(i, heightAt, target) {
+      let fx = -Math.sin(this.heading),
+        fz = -Math.cos(this.heading),
+        radius = D.wheelR * (1 - wheelSag.value),
+        reach = radius * 0.85,
+        { x, z } = this.wheels[i].getWorldPosition(this.treadHub),
+        along =
+          (heightAt(x + fx * reach, z + fz * reach) - heightAt(x - fx * reach, z - fz * reach)) /
+          (2 * reach),
+        across =
+          (heightAt(x - fz * reach, z + fx * reach) - heightAt(x + fz * reach, z - fx * reach)) /
+          (2 * reach),
+        axle = this.treadAxle.set(1, 0, 0).transformDirection(this.chassis.matrixWorld);
+      // Ground normal, then its part within the plane of the wheel: the way down to the tread.
+      target.set(across * fz - along * fx, 1, -across * fx - along * fz).normalize();
+      target.addScaledVector(axle, -target.dot(axle)).normalize();
+      return target.multiplyScalar(-radius).add(this.treadHub);
     }
     update(dt) {
       if (this.stowedIn) {
@@ -68071,12 +68155,29 @@ body.ti-voyage #ti-transfer-trigger {
     _renderLeg(leg, fold = 0) {
       leg.render(fold);
     }
+    // This planet's touchdown and the stroke of the legs under the weight.
+    get gear() {
+      return gearMotion(PAD_WORLD);
+    }
+    // The hull at pose.y above its resting height, leaning by pose.pitch and pose.roll.
+    setGearPose(pose, reach = 1, fold = 0) {
+      (this.group.rotation.set(pose.pitch, this.group.rotation.y, pose.roll, "YXZ"),
+        poseLandingGear(this.legs, pose, this.gear.rest, reach));
+      if (fold > 0) this.setLegFold(fold);
+      else this.legFold = 0;
+    }
+    // 0: standing with the whole weight on the legs. Above 0 they fold from where they hang.
     setLegFold(progress = 0) {
       let p = Math.max(0, Math.min(1, progress));
+      if (p === 0) {
+        this.group.rotation.set(0, this.group.rotation.y, 0, "YXZ");
+        for (let leg of this.legs)
+          for (let i = 0; i < 3; i++) leg.poseFoot[i] = leg.deployedFoot[i];
+      }
       for (let leg of this.legs) {
         let staged = Math.max(0, Math.min(1, (p - leg.foldOffset * 0.3) / 0.7)),
           angle = Math.atan2(leg.shoulder[2], leg.shoulder[0]);
-        this._poseLeg(leg, leg.deployedFoot);
+        this._poseLeg(leg, leg.poseFoot);
         let shoulderRadius = Math.hypot(leg.a.x, leg.a.z),
           kneeRadius = Math.hypot(leg.b.x, leg.b.z),
           footRadius = Math.hypot(leg.c.x, leg.c.z),
@@ -68107,24 +68208,6 @@ body.ti-voyage #ti-transfer-trigger {
           (leg.downLocked = staged <= 0.001));
       }
       this.legFold = p;
-    }
-    setLegCompression(progress = 0, stroke = 0.11) {
-      let q = Math.max(0, Math.min(1, progress));
-      if (!(this.legFold > 0.001)) {
-        for (let leg of this.legs) {
-          let foot = leg.poseFoot;
-          ((foot[0] = leg.deployedFoot[0]),
-            (foot[1] = leg.deployedFoot[1] + stroke * q),
-            (foot[2] = leg.deployedFoot[2]),
-            this._poseLeg(leg, foot, stroke * q));
-        }
-        this.legCompression = q;
-      }
-    }
-    setLandingContact(altitude = 0, settleMilliseconds = null, stroke = padStroke(PAD_WORLD)) {
-      if (this.legFold > 0.001) return 0;
-      let drop = poseLandingContact(this.legs, altitude, settleMilliseconds, stroke);
-      return ((this.legCompression = drop / stroke), drop);
     }
     setHoldDown(progress = 0, localZ = this.dock.turntableZ) {
       this.holdProgress = Math.max(0, Math.min(1, progress));

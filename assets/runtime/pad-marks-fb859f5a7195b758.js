@@ -19,8 +19,13 @@
   // Sinkage of a pad, m. mass kg, radius m; stop: speed in m/s that the 0.11 m stroke of the
   // legs takes up at the touchdown. Wong's n and kc for snow, kphi raised for a wind-packed bed.
   function padSinkage(mass, pads, radius, stop = 0) {
-    const load = (mass * (GRAVITY + stop ** 2 / (2 * 0.11))) / pads / 1e3,
-      pressure = load / (Math.PI * radius ** 2);
+    return padDepth((mass * (GRAVITY + stop ** 2 / (2 * 0.11))) / pads / 1e3, radius);
+  }
+  // Depth under a pad that has carried `most` kN: the crust flexes and holds up to 5.9 kPa
+  // (assumed), then the pad punches through and compacts the snow below.
+  function padDepth(most, radius) {
+    const pressure = most / (Math.PI * radius ** 2);
+    if (pressure < 5.9) return (0.0055 * pressure) / 5.9;
     return CRUST + Math.pow(pressure / (4.37 / radius + 3e3), 1 / 1.6);
   }
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -28,18 +33,6 @@
     const t = clamp((x - a) / (b - a), 0, 1);
     return t * t * (3 - 2 * t);
   };
-  // Share of the depth, ms after the touchdown: the crust flexes and holds, then punches
-  // through, then the snow below compacts.
-  function penetration(ms) {
-    const t = Math.max(0, ms);
-    if (t >= 1e3) return 1;
-    if (t < 150) return (0.1 * t) / 150;
-    if (t < 220) {
-      const x = (t - 150) / 70;
-      return 0.1 + 0.78 * x * x * x * (x * (x * 6 - 15) + 10);
-    }
-    return 0.88 + 0.12 * smoothstep(t, 220, 1e3);
-  }
   // Eighth turns keep the corners of the square patch covered. The first craft, TR-Q1, keeps the
   // pattern that planet 4 left. The same rule stands in the shader.
   const turnOf = (id) => (id < 4 ? 0 : (((id * 3) % 8) * Math.PI) / 4);
@@ -433,5 +426,5 @@
     };
   }
 
-  globalThis.BTKPadMarks = Object.freeze({ padSinkage, penetration, create });
+  globalThis.BTKPadMarks = Object.freeze({ GRAVITY, padSinkage, padDepth, create });
 })();

@@ -525,7 +525,8 @@ body #intro p {
       </nav>
     </footer>
     <script defer src="assets/runtime/units-7d3208b1d97677f9.js"></script>
-    <script defer src="assets/runtime/wheel-tracks-f9d970728681f893.js"></script>
+    <script defer src="assets/runtime/landing-load-71ec7e4c0e91fe52.js"></script>
+    <script defer src="assets/runtime/wheel-tracks-e9dcd574e8e56be0.js"></script>
     <script type="module">
 /* ═══════════ 20회 개인전 《BEYOND THE KNOWN》 · planet-04.html ═══════════
  *
@@ -618,11 +619,30 @@ function wheelHubHeight(heightAt, x, z, fx, fz, ax, ay, az, radius, shoulder) {
   const disk = radius * Math.sqrt(Math.max(0, 1 + along * along + across * across - dot * dot));
   return h + disk + shoulder * Math.abs(dot) + Math.max(0, (left + right) * 0.5 - h);
 }
+// Where the middle of the tread touches the ground. The tyre stands square to the slope, so on
+// an incline this point lies uphill of the hub and of the point under the chassis, by the height
+// of each above the ground times the sine of the slope.
+function treadContact(out, heightAt, hub, axle, fx, fz, radius) {
+  const reach = radius * 0.85,
+    along =
+      (heightAt(hub.x + fx * reach, hub.z + fz * reach) -
+        heightAt(hub.x - fx * reach, hub.z - fz * reach)) /
+      (2 * reach),
+    across =
+      (heightAt(hub.x - fz * reach, hub.z + fx * reach) -
+        heightAt(hub.x + fz * reach, hub.z - fx * reach)) /
+      (2 * reach);
+  // Ground normal, then its part within the plane of the wheel: the way down to the tread.
+  out.set(across * fz - along * fx, 1, -across * fx - along * fz).normalize();
+  out.addScaledVector(axle, -out.dot(axle)).normalize();
+  return out.multiplyScalar(-radius).add(hub);
+}
 function createRoverContact(rover, heightAt) {
   const rest = rover.wheelRest;
   const shoulder = (rover.wheelWidth ?? 0.285) * 0.42;
   const heights = new Float64Array(rest.length);
   const offsets = new Float64Array(rest.length);
+  const treads = rest.map(() => new Vector3());
   const center = new Vector3();
   const up = new Vector3();
   const axle = new Vector3();
@@ -728,12 +748,23 @@ function createRoverContact(rover, heightAt) {
         rover.wheelTravel,
       );
       maxError = Math.max(maxError, Math.abs(center.y + offsets[i] * supportTravel - heights[i]));
+      center.addScaledVector(up, offsets[i]);
+      treadContact(
+        treads[i],
+        heightAt,
+        center,
+        axle,
+        forward.x,
+        forward.z,
+        rover.wheelRadius * (1 - WHEEL_SAG_P4),
+      );
     }
     rover.setWheelOffsets(offsets);
     initialized = true;
   }
   return {
     update,
+    treads,
     snapshot: () => ({
       offsets: Array.from(offsets),
       maxContactError: maxError,
@@ -1802,8 +1833,11 @@ function createDescentGas(
       if (phase === "landing") {
         const upper = MathUtils.smoothstep(currentAltitude, 0, 6);
         const braking = 1 - MathUtils.smoothstep(currentAltitude, 9, 64);
-        const valve = 1 - MathUtils.smoothstep(time, 15.62, 16);
-        gas = valve * (0.34 + 0.26 * upper + 0.34 * braking);
+        gas = 0.34 + 0.26 * upper + 0.34 * braking;
+        load = Math.exp(-currentAltitude * 0.42);
+      } else if (phase === "deploy" && time < BTKLandingLoad.CUTOFF) {
+        const valve = 1 - MathUtils.smoothstep(time, 0, BTKLandingLoad.CUTOFF);
+        gas = valve * 0.34;
         load = valve * Math.exp(-currentAltitude * 0.42);
       } else if (phase === "lift-off") {
         const ignition = MathUtils.smootherstep(time, 1.08, 1.96);
@@ -5014,43 +5048,15 @@ function poseLandingLeg(leg, foot, compression = 0, fold = 0) {
   leg.c.set(...foot);
   leg.render(fold);
 }
-function poseLandingContact(legs, altitude = 0, settleMilliseconds = null, stroke = 0.11) {
-  const ease = (x) => MathUtils.smoothstep(x, 0, 1);
-  let highest = -Infinity;
+// All legs for a hull at `pose` (assets/runtime/landing-load-*.js): feet on their spot of ground, or
+// hanging with the leg out at full length, `rest` below the loaded pose. reach 0: every leg equally
+// long as in flight, 1: each one has found the height of its own ground.
+function poseLandingGear(legs, pose, rest, reach = 1) {
   for (const leg of legs) {
-    highest = Math.max(highest, leg.deployedFoot[1]);
+    const hang = MathUtils.lerp(leg.foot[1], leg.deployedFoot[1], reach) - rest;
+    const foot = BTKLandingLoad.placeFoot(leg, pose, rest, hang);
+    poseLandingLeg(leg, foot, Math.max(0, foot[1] - leg.deployedFoot[1]));
   }
-  let drop = 0;
-  const settling = settleMilliseconds !== null;
-  for (const leg of legs) {
-    const delay = Math.min(90, (highest - leg.deployedFoot[1]) * 180);
-    const t = settling ? Math.max(0, settleMilliseconds - delay) : 0;
-    const q = settling ? (t < 160 ? ease(t / 160) : 1 - ease((t - 160) / (940 - delay))) : 0;
-    leg.contactCompression = q;
-    drop += (q * stroke) / legs.length;
-  }
-  const unpressed = 1 - (settling ? candidatePadPenetration(settleMilliseconds) : 0);
-  for (const leg of legs) {
-    const foot = leg.poseFoot,
-      lift = (leg.sink ?? 0) * unpressed;
-    foot[0] = leg.deployedFoot[0];
-    foot[2] = leg.deployedFoot[2];
-    if (settling) {
-      foot[1] = leg.deployedFoot[1] + drop + lift;
-      leg.terrainContact = true;
-    } else {
-      const free = MathUtils.lerp(
-        leg.foot[1],
-        Math.min(leg.foot[1], leg.deployedFoot[1]),
-        ease(1 - Math.max(0, altitude) / 0.65),
-      );
-      const constrained = leg.deployedFoot[1] + lift - Math.max(0, altitude);
-      foot[1] = Math.max(free, constrained);
-      leg.terrainContact = constrained >= free - 1e-5;
-    }
-    poseLandingLeg(leg, foot, stroke * leg.contactCompression);
-  }
-  return drop;
 }
 
 // works/shared/wheel-distance.js
@@ -6150,26 +6156,34 @@ function createSurveyLander(tier2) {
     legs[i].padRotation.fromArray(pad);
   });
   const ramp = createSurveyRamp(unit.ramp.pivot, site.dock);
-  let landingAltitude = NaN,
-    landingMilliseconds = NaN,
-    landingDrop = 0;
+  let standing = NaN;
+  // The hull at pose.y above its resting height, leaning by pose.pitch and pose.roll.
+  function stand(pose, reach = 1) {
+    const key = pose.y + 7 * pose.pitch + 11 * pose.roll + 13 * pose.press + 17 * reach;
+    if (key === standing) return;
+    standing = key;
+    group.position.y = site.y + pose.y;
+    group.rotation.set(pose.pitch, 0, pose.roll, "YXZ");
+    poseLandingGear(legs, pose, SURVEYOR_GEAR.rest, reach);
+  }
   return {
     group,
     site,
     uplink: unit.uplink,
     setRamp: ramp.pose,
     rampHeight: ramp.height,
-    liftGear(altitude) {
-      // Match the fold sequence used by the same ship on planets 1–3.
-      // Release the feet from their actual pressed depths, then retract opposite pairs.
-      landingAltitude = landingMilliseconds = NaN;
+    stand,
+    liftGear(pose) {
+      // The legs stretch as the engines take the weight and leave the pits at full length. Then the
+      // fold sequence of the same ship on planets 1–3: opposite pairs retract.
+      standing = NaN;
+      stand(pose);
+      standing = NaN;
+      const clear = pose.y - SURVEYOR_GEAR.rest;
       for (let i = 0; i < legs.length; i++) {
         const leg = legs[i];
-        leg.terrainContact = altitude <= 0;
-        leg.contactCompression = 0;
-        poseLandingLeg(leg, leg.deployedFoot);
         const delay = [0, 2, 1, 3][i] * .57;
-        const q = MathUtils.clamp((altitude - 1.35 - delay) / 6.2, 0, 1);
+        const q = MathUtils.clamp((clear - 1.35 - delay) / 6.2, 0, 1);
         if (q === 0) continue;
         const az = Math.atan2(leg.a.z, leg.a.x), ca = Math.cos(az), sa = Math.sin(az);
         const r = Math.hypot(leg.a.x, leg.a.z), k = Math.hypot(leg.b.x, leg.b.z);
@@ -6185,13 +6199,6 @@ function createSurveyLander(tier2) {
         leg.c.set(ca * ankle, leg.b.y + leg.lowerExtension * Math.sin(b), sa * ankle);
         leg.render(MathUtils.smoothstep(q, .28, .86));
       }
-    },
-    setLandingContact(altitude = 0, milliseconds = null) {
-      if (altitude === landingAltitude && milliseconds === landingMilliseconds) return landingDrop;
-      landingAltitude = altitude;
-      landingMilliseconds = milliseconds;
-      landingDrop = poseLandingContact(legs, altitude, milliseconds);
-      return landingDrop;
     },
     landingSnapshot: () =>
       legs.map((leg) => ({
@@ -7725,14 +7732,22 @@ var CANDIDATE_PAD_SINK = (() => {
     pressure = load / (Math.PI * 0.81);
   return 0.055 + Math.pow(pressure / (4.37 / 0.9 + 3e3), 1 / 1.6);
 })();
-// Crust flexes and holds, then punches through, then the soil compacts.
-function candidatePadPenetration(ms) {
-  const t = Math.max(0, ms);
-  if (t >= 1e3) return 1;
-  if (t < 150) return (0.1 * t) / 150;
-  if (t < 220) return 0.1 + 0.78 * MathUtils.smootherstep(t, 150, 220);
-  return 0.88 + 0.12 * MathUtils.smoothstep(t, 220, 1e3);
+// Depth under a load in kN: the crust flexes and holds up to about 15 kN (assumed), then the pad
+// punches through and compacts the snow below. Nothing comes back when the load goes.
+function candidatePadDepth(load, most = load) {
+  if (most < 15) return (0.0055 * most) / 15;
+  return 0.055 + Math.pow(most / (Math.PI * 0.81) / (4.37 / 0.9 + 3e3), 1 / 1.6);
 }
+// How the legs of TR-Q1 take over 18 t at 0.8 g, from the first contact until it stands still. The
+// four legs together carry 1.4 times the weight at most, 50 kN each; the depth above was set for
+// 42.7 kN, which leaves it 3 mm short of that.
+const SURVEYOR_GEAR = BTKLandingLoad.landing({
+  mass: 18e3,
+  gravity: 9.81 * 0.8,
+  feet: [[4.243, 4.243], [-4.243, 4.243], [-4.243, -4.243], [4.243, -4.243]],
+  sink: CANDIDATE_PAD_SINK,
+  soil: candidatePadDepth,
+});
 // The crust round each pad breaks into nine plates. [start angle, radius of the straight outer
 // break, share of the pad depth its inner edge is dragged down, length of the crack beside it].
 // The same numbers shape the ground mesh and its shading.
@@ -8166,10 +8181,10 @@ var sealedPhases = /* @__PURE__ */ new Set(["uplink", "decision", "complete"]);
 var departurePhases = /* @__PURE__ */ new Set(["stow", "uplink", "decision", "complete"]);
 var hiddenRoverPhases = /* @__PURE__ */ new Set(["landing", "uplink", "decision", "complete"]);
 var archivePhases = /* @__PURE__ */ new Set(["survey", "return", "uplink"]);
-// Bay door after touchdown, matched to planet-engine.js (HATCH): the pads stop sinking
-// at 1.1 s, the lander rests 2 s, then the door lowers on its hinge, latches, and the
-// ramp plates slide out. The ramp pose folds over 0-0.48 and slides over 0.52-1.
-var BAY_HATCH = { start: 3.1, fold: 4.2, latch: 0.45, slide: 3.2, rest: 0.55 };
+// Bay door after touchdown, matched to planet-engine.js (HATCH): once the legs carry the whole
+// weight and stand still the lander rests 2 s, then the door lowers on its hinge, latches, and
+// the ramp plates slide out. The ramp pose folds over 0-0.48 and slides over 0.52-1.
+var BAY_HATCH = { start: SURVEYOR_GEAR.seconds + 2, fold: 4.2, latch: 0.45, slide: 3.2, rest: 0.55 };
 BAY_HATCH.end =
   BAY_HATCH.start + BAY_HATCH.fold + BAY_HATCH.latch + BAY_HATCH.slide + BAY_HATCH.rest;
 function bayHatchProgress(t) {
@@ -8552,15 +8567,15 @@ function roverHeightAt(x, z) {
   );
 }
 // Wheel marks in the snow, drawn by assets/runtime/wheel-tracks-*.js at the width of the
-// tyre. Front and rear wheels press; where a rear wheel follows the front one, the mark is
-// already there. The driven poses are kept for this visit, so a reload shows the same tracks.
+// tyre. Front and rear wheels press where their treads touch the ground, on a slope as on the
+// level; where a rear wheel follows the front one, the mark is already there. The driven poses
+// are kept for this visit, so a reload shows the same tracks.
 const ROVER_MASS = 450; // kg, assumed
 const TRACK_STORE = "beyond-known:candidate-tracks:v1";
 let wheelTracks = null;
 function createRoverTracks() {
   const { SNOW, markDepth, createStrips, snowMaterial } = window.BTKWheelTracks;
-  const track = Math.abs(rover.wheelRest[0].x),
-    axle = Math.max(...rover.wheelRest.map((rest) => rest.z)),
+  const axle = Math.max(...rover.wheelRest.map((rest) => rest.z)),
     R = rover.wheelRadius,
     W = rover.wheelWidth;
   const strips = createStrips(
@@ -8579,22 +8594,23 @@ function createRoverTracks() {
     depth: markDepth(ROVER_MASS, 6, W, R, SNOW),
     pitch: (2 * Math.PI * R) / 20,
   };
-  const wheels = [axle, -axle].flatMap((ahead) =>
-    [-track, track].map((side) => ({ ahead, side, lane: strips.openLane(spec) })),
+  // Forward is -z of the rover: the front wheels first.
+  const wheels = [-axle, axle].flatMap((z) =>
+    rover.wheelRest.flatMap((rest, index) =>
+      rest.z === z ? [{ index, lane: strips.openLane(spec) }] : [],
+    ),
   );
   const storage = globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage;
   let poses = [],
     last = null;
-  function press(x, z, heading, onGround = (px, pz) => roverHeightAt(px, pz) - surface.heightAt(px, pz) < 0.04) {
-    const fx = Math.sin(heading),
-      fz = Math.cos(heading);
-    for (const { ahead, side, lane } of wheels) {
-      const px = x + fx * ahead - fz * side,
-        pz = z + fz * ahead + fx * side;
-      if (onGround(px, pz)) lane.press(px, pz, 0, heading);
+  function press(treads, heading, onGround) {
+    for (const { index, lane } of wheels) {
+      const { x, z } = treads[index];
+      if (onGround(x, z)) lane.press(x, z, 0, heading);
       else lane.lift();
     }
   }
+  const onSoil = (x, z) => roverHeightAt(x, z) - surface.heightAt(x, z) < 0.04;
   // The toe of the ramp in the plan; behind it the wheels stand on metal.
   const offRamp = (x, z) =>
     Math.abs(x - landing.x) > lander.site.dock.halfWidth ||
@@ -8615,7 +8631,7 @@ function createRoverTracks() {
       )
         return;
       last = [position.x, position.z, heading];
-      press(...last);
+      press(roverContact.treads, heading, onSoil);
       strips.flush();
       const kept = poses.at(-1);
       if (
@@ -8647,7 +8663,21 @@ function createRoverTracks() {
           landing.z - 0.58 + ((start2.z - landing.z + 0.58) * i) / 39,
           Math.PI,
         ]);
-      for (const pose of poses) press(...pose, offRamp);
+      // Stand the same six wheels on the ground at every pose to find their treads again.
+      const place = new Vector3(),
+        ahead = new Vector3(),
+        standing = createRoverContact(
+          {
+            ...rover,
+            group: { position: new Vector3(), quaternion: new Quaternion() },
+            setWheelOffsets() {},
+          },
+          surface.heightAt,
+        );
+      for (const [x, z, heading] of poses) {
+        standing.update(place.set(x, 0, z), ahead.set(Math.sin(heading), 0, Math.cos(heading)), 0, true);
+        press(standing.treads, heading, offRamp);
+      }
       strips.flush();
     },
     save() {
@@ -8945,9 +8975,10 @@ function returnToRecord() {
   render(0, true);
 }
 function renderLiftOff(t) {
-  const altitude = liftAltitude(t), site = lander.site;
-  lander.group.position.y = site.y + altitude;
-  lander.liftGear(altitude);
+  // The hull rises by the stroke of the legs while the engines take the weight, then it climbs.
+  const altitude = SURVEYOR_GEAR.relief(MathUtils.smootherstep(t, 1.08, 2.5)) + liftAltitude(t),
+    site = lander.site;
+  lander.liftGear({ y: altitude, pitch: 0, roll: 0, press: 1 });
   lander.setRamp(0);
   rover.group.visible = false;
   rover.group.position.y = lander.group.position.y + site.dock.floorY + .57;
@@ -8992,7 +9023,11 @@ function update(dt, draw = true) {
       "\uD589\uC131 4 \xB7 \uD0D0\uC0AC\uC120 \uCC29\uB959",
       "\uAC10\uC18D \uD558\uAC15 \xB7 \uC9C0\uD45C \uACE0\uB3C4 \uD655\uC778",
     );
-    if (state.phaseTime >= 16) setPhase("deploy");
+    const since = state.phaseTime - 16;
+    if (since >= 0) {
+      setPhase("deploy");
+      state.phaseTime = since;
+    }
   } else if (state.phase === "deploy") {
     const opening = state.phaseTime >= BAY_HATCH.start;
     message(
@@ -9191,12 +9226,13 @@ function applyVehicleState() {
     forward.set(0, 0, -1);
     roverMotion.reset();
   }
-  const altitude = p === "landing" ? 70 * Math.pow(Math.max(0, 1 - t / 16), 2.5) : 0;
-  const settling = p === "landing" ? null : p === "deploy" ? Math.min(1100, t * 1e3) : 1100;
-  const compression = lander.setLandingContact(altitude, settling);
-  padImprint?.setPress(settling === null ? 0 : candidatePadPenetration(settling));
+  const pose = p === "landing" ? SURVEYOR_GEAR.approach(t, 16, 70)
+    : SURVEYOR_GEAR.at(p === "deploy" ? t : Infinity);
+  const altitude = pose.y;
+  lander.stand(pose, p === "landing" ?
+    MathUtils.smoothstep(1 - (altitude - SURVEYOR_GEAR.contact) / 0.65, 0, 1) : 1);
+  padImprint?.setPress(pose.press);
   padImprint?.setScour(p === "landing" ? 1 - MathUtils.smoothstep(altitude, 0.4, 7) : 1);
-  lander.group.position.y = lander.site.y + altitude - compression;
   descentGas?.update(state.seconds, p, t, altitude);
   const openness =
     p === "landing"
@@ -9322,13 +9358,19 @@ function render(dt = 0, vehicleStateReady = false) {
     target.lerp(bayTarget, blend);
   }
   if (entryPhases.has(state.phase)) {
-    // Stay on the same side of the approach until the feet settle.
+    // Stay on the same side of the approach. Over the last metres the eye comes down beside the
+    // feet; there it no longer rides on the hull, so the legs are seen to give under the weight.
+    const t = state.phase === "landing" ? state.phaseTime : 16,
+      near = stillEntry ? +(t >= 12) : MathUtils.smootherstep(t, 11.4, 15.2),
+      wider = camera.aspect < 1 ? Math.min(2, 1 / camera.aspect) : 1,
+      hull = Math.max(0, lander.group.position.y - lander.site.y),
+      height = hull < 1 ? (hull * hull) / 2 : hull - 0.5;
     initialCamera.set(
-      landing.x - 24,
-      lander.site.y + 19 + (lander.group.position.y - lander.site.y) * 0.75,
-      landing.z - 38,
+      landing.x - MathUtils.lerp(24, 11.5 * wider, near),
+      lander.site.y + MathUtils.lerp(19, 3.4 * wider, near) + height * 0.75,
+      landing.z - MathUtils.lerp(38, 15 * wider, near),
     );
-    initialTarget.set(landing.x, lander.group.position.y + 3, landing.z);
+    initialTarget.set(landing.x, lander.site.y + height + MathUtils.lerp(3, 2.5, near), landing.z);
   }
   const first = initialCamera,
     look = initialTarget;
