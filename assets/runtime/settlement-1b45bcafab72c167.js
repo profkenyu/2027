@@ -528,12 +528,15 @@ const FERRY_DESCENT_OUTLETS = [
   [1.54, 1.41, 1.08, 0.64],
 ];
 
-// One transparent batch contains the gas columns, recessed chamber faces and
-// soil lifted by their impingement. Gas travels down; only soil travels outward.
+// The exhaust itself: assets/runtime/landing-exhaust-*.js. In the 90 kPa of the settlement model
+// the gas is pinched harder than on the first visit and its bright cells lie closer together.
+const DESCENT_EXHAUST = { air: 90000, cool: [0.62, 0.61, 0.59], hot: [2.1, 0.98, 0.34] };
+
+// Soil lifted where the jets meet the ground, in one transparent batch.
 const descentFlowTiers = {
-  low: { strips: 5, soil: 28 },
-  mid: { strips: 8, soil: 40 },
-  high: { strips: 12, soil: 64 },
+  low: { soil: 28 },
+  mid: { soil: 40 },
+  high: { soil: 64 },
 };
 const descentFlowVertex = /* glsl */ `
   attribute vec4 flowOutlet;
@@ -541,111 +544,62 @@ const descentFlowVertex = /* glsl */ `
   attribute vec3 flowGround;
   uniform mat4 uHull;
   uniform vec3 uSite;
-  uniform float uClock, uGas, uSoil, uAfter, uLength;
-  varying float vKind, vPower, vTravel, vEdge, vAbove, vSeed;
+  uniform float uClock, uSoil, uAfter;
+  varying float vKind, vPower, vAbove, vSeed;
   varying vec2 vUv;
   void main() {
     vUv = uv;
     vKind = flowParticle.x;
     vSeed = flowParticle.z;
-    vTravel = 0.;
-    vEdge = position.x * 2.;
-    vAbove = 1.;
-    if (vKind < 1.5) {
-      vec3 mouth = (uHull * vec4(flowOutlet.xyz,1.)).xyz;
-      float radius = .44 * flowOutlet.w;
-      if (vKind < .5) {
-        float fraction = flowParticle.y + uv.y * flowParticle.w;
-        float lengthNow = min(uLength * sqrt(flowOutlet.w), max(.0,mouth.y-flowGround.x));
-        float axial = fraction * lengthNow;
-        float expansion = radius + axial * (.124 + .042 * uGas);
-        vec4 center = viewMatrix * vec4(mouth - vec3(0.,axial,0.),1.);
-        vec3 down = mat3(viewMatrix) * vec3(0.,-1.,0.);
-        vec2 transverse = vec2(-down.y,down.x);
-        transverse = length(transverse) > .0001 ? normalize(transverse) : vec2(1.,0.);
-        vec2 offset = transverse * (vEdge * expansion);
-        center.xy += offset;
-        vTravel = axial / radius;
-        vAbove = mouth.y - axial + dot(viewMatrix[1].xy,offset) - flowGround.x;
-        float trim = 1. + .032 * sin(3.2*uClock + vSeed);
-        vPower = uGas * trim * (1. - smoothstep(.45,1.,axial/(uLength*sqrt(flowOutlet.w))));
-        gl_Position = projectionMatrix * center;
-      } else {
-        // Inner chamber or rim, both recessed inside the nozzle aperture.
-        float r = (vKind > 1.1 ? .39 : .16) * flowOutlet.w;
-        vec3 local = flowOutlet.xyz + vec3(vEdge*r,vKind > 1.1 ? .016 : .445,(uv.y*2.-1.)*r);
-        gl_Position = projectionMatrix * viewMatrix * uHull * vec4(local,1.);
-        vPower = uGas;
-      }
-    } else {
-      // Once the valve closes the current cohort continues outward. No new
-      // sediment appears at the old impact point during the settling tail.
-      float rate = .25 + .045 * flowParticle.w;
-      float age = fract(flowParticle.y + (uClock-uAfter)*rate) + uAfter*rate;
-      float turn = flowParticle.z;
-      vec2 radial = vec2(cos(turn),sin(turn));
-      float reach = 6.4 + 3.4*flowParticle.w;
-      float progress = (1. - exp(-1.85*min(age,1.))) / .84276;
-      float radiusNow = reach*progress;
-      float width = 1.25 + 4.2*progress;
-      float loft = sin(min(1.,age)*3.14159);
-      // The fresh impact point tracks the last lateral drift of the hull.
-      // Older grains and the settling tail stay in the ground frame.
-      vec2 offset = (uHull[3].xz - uSite.xz) * (1. - smoothstep(.0,.38,age));
-      vec2 center = uSite.xz + flowOutlet.xz + offset;
-      bool sheet = vKind > 2.5;
-      if (sheet) {
-        // Oblique fans retain their direction even from an overhead camera.
-        radiusNow += position.y * min(width, 1.85 * radiusNow);
-        center += vec2(-radial.y,radial.x) * position.x * width * .89;
-      }
-      float base = mix(flowGround.x,flowGround.y,clamp(radiusNow/3.,0.,1.));
-      base = mix(base,flowGround.z,clamp((radiusNow-3.)/(reach-3.),0.,1.));
-      center += radial * radiusNow;
-      float lift = sheet ? .042 + .075*loft : .04 + loft*(.115+.22*flowParticle.w);
-      vec4 view = viewMatrix * vec4(center.x,base+lift,center.y,1.);
-      vAbove = lift;
-      if (!sheet) {
-        vec2 bill = position.xy * vec2(width, width*(.1+.085*flowParticle.w));
-        view.xy += bill;
-        vAbove += dot(viewMatrix[1].xy,bill);
-      }
-      gl_Position = projectionMatrix * view;
-      vPower = uSoil*smoothstep(.0,.12,age)*(1.-smoothstep(.48,1.,age));
+    // Once the valve closes the current cohort continues outward. No new
+    // sediment appears at the old impact point during the settling tail.
+    float rate = .25 + .045 * flowParticle.w;
+    float age = fract(flowParticle.y + (uClock-uAfter)*rate) + uAfter*rate;
+    float turn = flowParticle.z;
+    vec2 radial = vec2(cos(turn),sin(turn));
+    float reach = 6.4 + 3.4*flowParticle.w;
+    float progress = (1. - exp(-1.85*min(age,1.))) / .84276;
+    float radiusNow = reach*progress;
+    float width = 1.25 + 4.2*progress;
+    float loft = sin(min(1.,age)*3.14159);
+    // The fresh impact point tracks the last lateral drift of the hull.
+    // Older grains and the settling tail stay in the ground frame.
+    vec2 offset = (uHull[3].xz - uSite.xz) * (1. - smoothstep(.0,.38,age));
+    vec2 center = uSite.xz + flowOutlet.xz + offset;
+    bool sheet = vKind > 2.5;
+    if (sheet) {
+      // Oblique fans retain their direction even from an overhead camera.
+      radiusNow += position.y * min(width, 1.85 * radiusNow);
+      center += vec2(-radial.y,radial.x) * position.x * width * .89;
     }
+    float base = mix(flowGround.x,flowGround.y,clamp(radiusNow/3.,0.,1.));
+    base = mix(base,flowGround.z,clamp((radiusNow-3.)/(reach-3.),0.,1.));
+    center += radial * radiusNow;
+    float lift = sheet ? .042 + .075*loft : .04 + loft*(.115+.22*flowParticle.w);
+    vec4 view = viewMatrix * vec4(center.x,base+lift,center.y,1.);
+    vAbove = lift;
+    if (!sheet) {
+      vec2 bill = position.xy * vec2(width, width*(.1+.085*flowParticle.w));
+      view.xy += bill;
+      vAbove += dot(viewMatrix[1].xy,bill);
+    }
+    gl_Position = projectionMatrix * view;
+    vPower = uSoil*smoothstep(.0,.12,age)*(1.-smoothstep(.48,1.,age));
   }
 `;
 const descentFlowFragment = /* glsl */ `
-  uniform float uClock, uSoilWeight;
+  uniform float uSoilWeight;
   uniform vec3 uDustColor;
-  varying float vKind, vPower, vTravel, vEdge, vAbove, vSeed;
+  varying float vKind, vPower, vAbove, vSeed;
   varying vec2 vUv;
   void main() {
     vec2 p = 2.*vUv-1.;
     float r2 = dot(p,p);
-    vec3 color;
-    float alpha;
-    if (vKind < .5) {
-      float chord = sqrt(max(0.,1.-vEdge*vEdge));
-      float shear = sin(vTravel*2.2-uClock*13.+vSeed) * sin(vTravel*1.05-uClock*8.6-vEdge*2.);
-      // Short warm core, cooler expanding gas. The visible flow is a
-      // compositional cue; emissivity is not a measured temperature.
-      float core = exp(-vTravel*1.25-3.6*vEdge*vEdge);
-      float lip = exp(-vTravel*9.);
-      float mixing = (1.+.12*shear*smoothstep(.25,2.,vTravel)) / (1.+.36*vTravel);
-      alpha = vPower * chord * mixing * (.34 + .51*core + .21*lip) * smoothstep(.012,.15,vAbove);
-      color = mix(vec3(.48,.56,.63),vec3(1.8,1.28,.75),min(1.,core+.62*lip));
-    } else if (vKind < 1.5) {
-      float rim = vKind > 1.1 ? smoothstep(.28,.76,r2)*.56 : 1.;
-      alpha = vPower*(1.-smoothstep(.80,1.,r2))*rim;
-      color = mix(vec3(1.3,.59,.2),vec3(2.,1.5,.85),exp(-2.*r2));
-    } else {
-      float veil = exp(-2.55*r2)*(1.-smoothstep(.55,1.,r2));
-      float streaks = vKind > 2.5 ? p.x*21.+p.y*1.8 : p.y*10.+p.x*1.7;
-      float breakup = .88+.18*sin(streaks+vSeed+sin(4.*p.x-1.3*p.y));
-      alpha = vPower * uSoilWeight * veil * breakup * smoothstep(-.018,.067,vAbove);
-      color = uDustColor * (vKind > 2.5 ? .78 : 1.10);
-    }
+    float veil = exp(-2.55*r2)*(1.-smoothstep(.55,1.,r2));
+    float streaks = vKind > 2.5 ? p.x*21.+p.y*1.8 : p.y*10.+p.x*1.7;
+    float breakup = .88+.18*sin(streaks+vSeed+sin(4.*p.x-1.3*p.y));
+    float alpha = vPower * uSoilWeight * veil * breakup * smoothstep(-.018,.067,vAbove);
+    vec3 color = uDustColor * (vKind > 2.5 ? .78 : 1.10);
     if (alpha < .001) discard;
     gl_FragColor = vec4(color,alpha);
     #include <tonemapping_fragment>
@@ -663,8 +617,7 @@ function createDescentGas(
   dustTint = null,
 ) {
   const quality = descentFlowTiers[tier] ?? descentFlowTiers.mid;
-  const gasCount = outlets.length * quality.strips;
-  const count = gasCount + 2 * outlets.length + quality.soil;
+  const count = quality.soil;
   const geometry = new PlaneGeometry(1, 1);
   const outletData = new Float32Array(count * 4),
     particleData = new Float32Array(count * 4);
@@ -680,14 +633,6 @@ function createDescentGas(
     particleData.set([kind, fraction, angle, width], cursor * 4);
     groundData.set([near, mid, far], cursor * 3);
     cursor++;
-  }
-  for (let i = 0; i < outlets.length; i++) {
-    const outlet = outlets[i],
-      ground = heightAt(site.x + outlet[0], site.z + outlet[1]);
-    for (let band = 0; band < quality.strips; band++)
-      record(outlet, 0, band / quality.strips, i * 2.4, 1 / quality.strips, ground, ground, ground);
-    record(outlet, 1, 0, 0, 0, ground, ground, ground);
-    record(outlet, 1.25, 0, 0, 0, ground, ground, ground);
   }
   for (let i = 0; i < quality.soil; i++) {
     const outlet = outlets[i % outlets.length],
@@ -718,10 +663,8 @@ function createDescentGas(
     uClock: { value: 0 },
     uHull: { value: new Matrix4() },
     uSite: { value: site },
-    uGas: { value: 0 },
     uSoil: { value: 0 },
     uAfter: { value: 0 },
-    uLength: { value: 0 },
     uSoilWeight: { value: (0.36 * 64) / quality.soil },
     uDustColor: { value: dustTint ?? new Color(0xaaa49b) },
   };
@@ -741,8 +684,11 @@ function createDescentGas(
   mesh.visible = false;
   mesh.renderOrder = 3;
   scene.add(mesh);
+  const jets = window.BTKLandingExhaust.jets({ ...DESCENT_EXHAUST, outlets, site, heightAt, tier });
+  scene.add(jets.mesh);
   let currentPhase = "",
-    currentAltitude = 0;
+    currentAltitude = 0,
+    power = 0;
   return {
     update(seconds, phase, phaseTime, altitude) {
       const time = Math.max(0, phaseTime || 0);
@@ -761,39 +707,40 @@ function createDescentGas(
           (1 - MathUtils.smoothstep(currentAltitude, 3.5, 7));
       } else if (phase === "deploy") {
         // The engines run down while the legs take over the weight.
-        const { CUTOFF } = BTKLandingLoad,
-          valve = 1 - MathUtils.smoothstep(time, 0, CUTOFF);
+        const { CUTOFF, thrustLeft } = BTKLandingLoad,
+          valve = thrustLeft(time);
         after = Math.max(0, time - CUTOFF / 2);
         gas = valve * 0.34;
         soil = Math.exp(-currentAltitude * 0.37 - after * 0.63) * (0.72 + 0.28 * valve) *
           (1 - MathUtils.smoothstep(after, 2.1, 4));
       }
       uniforms.uClock.value = seconds;
-      uniforms.uGas.value = gas;
       uniforms.uSoil.value = soil;
       uniforms.uAfter.value = after;
-      uniforms.uLength.value = 1.7 + gas * 7.6;
-      mesh.visible = gas > 0.001 || soil > 0.001;
+      mesh.visible = soil > 0.001;
       if (mesh.visible) {
         landerGroup.updateWorldMatrix(true, false);
         uniforms.uHull.value.copy(landerGroup.matrixWorld);
       }
+      power = gas;
+      jets.update(seconds, gas, landerGroup);
     },
     snapshot() {
       return {
         phase: currentPhase,
         altitude: currentAltitude,
-        visible: mesh.visible,
-        gasPower: uniforms.uGas.value,
+        visible: mesh.visible || jets.mesh.visible,
+        gasPower: power,
         dustPower: uniforms.uSoil.value,
         outlets: outlets.length,
-        gasInstances: gasCount,
+        gasInstances: jets.mesh.count,
         dustInstances: quality.soil,
-        drawCalls: mesh.visible ? 1 : 0,
+        drawCalls: Number(mesh.visible) + Number(jets.mesh.visible),
         site: site.toArray(),
       };
     },
     dispose() {
+      jets.dispose();
       mesh.removeFromParent();
       mesh.dispose();
       geometry.dispose();
@@ -1078,7 +1025,7 @@ function createInstallation(
   },
 ) {
   const CARGO_ENTRY = 162, CARGO_TOUCHDOWN = 190;
-  const CONTACT = 15, STAIRS = 17.5, HATCH = 21, OPEN = 24;
+  const CONTACT = 14.5, STAIRS = 17.5, HATCH = 21, OPEN = 24;
   const CREW_SHOT = 2.5;
   const CARRIER_RELEASE = 194;
   const CARRY_HEIGHT = 4.22;
@@ -1159,7 +1106,8 @@ function createInstallation(
   // The crew ferry shares the articulated gear with the surveyors.
   function probe(registration, role, mark, [x, z] = LANDING_SITES[mark]) {
     const name = registration + " / " + role;
-    const ground = heightAt(x, z);
+    const outlets = registration === "H-01" ? FERRY_DESCENT_OUTLETS : SURVEY_DESCENT_OUTLETS;
+    const ground = standingHeight(heightAt, outlets, x, z);
     const placeholder = new T.Group();
     placeholder.name = name;
     placeholder.visible = false;
@@ -3217,8 +3165,8 @@ function createInstallation(
       const arrivalAim = phase(clock, crewAt, crewAt + CREW_SHOT) * (clock < leaveAt ? 1 : 0);
       // Follow the descending capsule, then settle low enough to see the
       // four outlets clear the dust before resuming the airlock view.
-      const approach = phase(clock, crewAt + 5.0, crewAt + 14.6);
-      const handoff = phase(clock, crewAt + CONTACT + 1.5, crewAt + 21);
+      const approach = phase(clock, crewAt + 5.0, crewAt + 14.1);
+      const handoff = phase(clock, crewAt + CONTACT + 2, crewAt + 21);
       detailAim.copy(crew.group.position);
       detailAim.y = crew.ground + aimHeight(crew) + 3 - 0.65 * approach * (1 - handoff);
       detailPos.set(
@@ -4761,6 +4709,24 @@ function createParkedSurveyor(tier) {
   return { group, site };
 }
 
+// Height of a level hull at x, z. On a slope it stands higher than the ground under its middle, so
+// that the rising side stays clear of the engine bells; the legs make up the difference.
+const BELL_CLEARANCE = 0.2; // m
+function standingHeight(heightAt, outlets, x, z, yaw = 0) {
+  const cos = Math.cos(yaw),
+    sin = Math.sin(yaw);
+  let height = heightAt(x, z);
+  for (const [ox, oz, scale, exit] of outlets)
+    for (let i = 0; i < 16; i++) {
+      const angle = (i * Math.PI) / 8,
+        bx = ox + 0.44 * scale * Math.cos(angle),
+        bz = oz + 0.44 * scale * Math.sin(angle),
+        soil = heightAt(x + bx * cos + bz * sin, z - bx * sin + bz * cos);
+      height = Math.max(height, soil + BELL_CLEARANCE - exit);
+    }
+  return height;
+}
+
 // A hull on its own ground: every foot finds its height and slope, the legs take over the weight.
 function createLandingRig({ group, legs, ramp }, dock, { x, z, ground, heightAt, sink = 0, mass }) {
   const up = new Vector3(0, 1, 0),
@@ -4768,7 +4734,8 @@ function createLandingRig({ group, legs, ramp }, dock, { x, z, ground, heightAt,
     padRotation = new Quaternion();
   let bodyDropLimit = 0.11;
   for (const mesh of group.children) {
-    if (!mesh.isMesh || mesh.isInstancedMesh) continue;
+    // The engine bells already have their own clearance (standingHeight).
+    if (!mesh.isMesh || mesh.isInstancedMesh || mesh.name === "hull-bell") continue;
     const positions = mesh.geometry.attributes.position;
     mesh.updateMatrix();
     for (let i = 0; i < positions.count; i++) {
@@ -21399,13 +21366,26 @@ const { createQ3ServiceRun } = (() => {
     const localGround = (lx, lz) =>
       heightAt(unit.position.x + lx * cos + lz * sin, unit.position.z - lx * sin + lz * cos) -
       unit.position.y;
+    // It drives off at the height it landed at and arrives at the height its new place asks for.
+    const lifts = [0, 1].map((u) => {
+      const { x, z } = lane.getPointAt(u, point),
+        heading = lane.getTangentAt(u, ahead);
+      return (
+        standingHeight(heightAt, SURVEY_DESCENT_OUTLETS, x, z, Math.atan2(-heading.x, -heading.z)) -
+        heightAt(x, z)
+      );
+    });
     function spot(u) {
       lane.getPointAt(u, point);
       lane.getTangentAt(u, ahead);
       yaw = Math.atan2(-ahead.x, -ahead.z);
       sin = Math.sin(yaw);
       cos = Math.cos(yaw);
-      unit.position.set(point.x, heightAt(point.x, point.z), point.z);
+      unit.position.set(
+        point.x,
+        heightAt(point.x, point.z) + MathUtils.lerp(lifts[0], lifts[1], u),
+        point.z,
+      );
       unit.rotation.set(0, yaw, 0);
     }
     function prepareSocket() {

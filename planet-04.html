@@ -525,7 +525,8 @@ body #intro p {
       </nav>
     </footer>
     <script defer src="assets/runtime/units-7d3208b1d97677f9.js"></script>
-    <script defer src="assets/runtime/landing-load-71ec7e4c0e91fe52.js"></script>
+    <script defer src="assets/runtime/landing-load-485928fa8f03b639.js"></script>
+    <script defer src="assets/runtime/landing-exhaust-e7e3ae5bc7764290.js"></script>
     <script defer src="assets/runtime/wheel-tracks-e9dcd574e8e56be0.js"></script>
     <script type="module">
 /* ═══════════ 20회 개인전 《BEYOND THE KNOWN》 · planet-04.html ═══════════
@@ -1684,81 +1685,10 @@ function createPowderAndVapour(scene, landerGroup, heightAt, tier, site) {
     },
   };
 }
-// One transparent batch contains the gas columns and the recessed chamber faces.
-// The assumed 30 kPa of air holds the exhaust back: past the exit it is pinched to about
-// four fifths of the bell, runs on as a slender column with a row of bright cells where the
-// pressure waves meet, and frays at the edge as it mixes. The spacing of the cells is drawn.
-const descentFlowTiers = {
-  low: { strips: 6 },
-  mid: { strips: 9 },
-  high: { strips: 14 },
-};
-const descentFlowVertex = /* glsl */ `
-  attribute vec4 flowOutlet;
-  attribute vec4 flowParticle;
-  attribute float flowGround;
-  uniform mat4 uHull;
-  uniform float uGas, uLength;
-  varying float vKind, vPower, vTravel, vEdge, vAbove, vSeed;
-  varying vec2 vUv;
-  void main() {
-    vUv = uv;
-    vKind = flowParticle.x;
-    vSeed = flowParticle.z;
-    vTravel = 0.;
-    vEdge = position.x * 2.;
-    vAbove = 1.;
-    vec3 mouth = (uHull * vec4(flowOutlet.xyz,1.)).xyz;
-    float radius = .44 * flowOutlet.w;
-    if (vKind < .5) {
-      float fraction = flowParticle.y + uv.y * flowParticle.w;
-      float lengthNow = min(uLength * sqrt(flowOutlet.w), max(.0,mouth.y-flowGround));
-      float axial = fraction * lengthNow;
-      float expansion = radius*(.78+.22*exp(-2.2*axial/radius)) + axial*(.035+.02*uGas);
-      vec4 center = viewMatrix * vec4(mouth - vec3(0.,axial,0.),1.);
-      vec3 down = mat3(viewMatrix) * vec3(0.,-1.,0.);
-      vec2 transverse = vec2(-down.y,down.x);
-      transverse = length(transverse) > .0001 ? normalize(transverse) : vec2(1.,0.);
-      vec2 offset = transverse * (vEdge * expansion);
-      center.xy += offset;
-      vTravel = axial / radius;
-      vAbove = mouth.y - axial + dot(viewMatrix[1].xy,offset) - flowGround;
-      vPower = uGas * (1. - smoothstep(.57,1.,fraction));
-      gl_Position = projectionMatrix * center;
-    } else {
-      vec3 local = flowOutlet.xyz + vec3(vEdge*.175*flowOutlet.w,.445,(uv.y-.5)*.35*flowOutlet.w);
-      gl_Position = projectionMatrix * viewMatrix * uHull * vec4(local,1.);
-      vPower = uGas;
-    }
-  }
-`;
-const descentFlowFragment = /* glsl */ `
-  uniform float uClock;
-  varying float vKind, vPower, vTravel, vEdge, vAbove, vSeed;
-  varying vec2 vUv;
-  void main() {
-    vec2 p = 2.*vUv-1.;
-    float r2 = dot(p,p);
-    vec3 color;
-    float alpha;
-    if (vKind < .5) {
-      float chord = sqrt(max(0.,1.-vEdge*vEdge));
-      float shear = sin(vTravel*2.2-uClock*13.+vSeed) * sin(vTravel*1.05-uClock*8.6-vEdge*2.);
-      float cell = pow(.5+.5*cos(vTravel*2.6),3.);
-      float core = exp(-vTravel*.17-3.2*vEdge*vEdge)*(.34+.66*cell);
-      float mixing = (1.+.3*shear*smoothstep(.6,4.,vTravel)) / (1.+.12*vTravel);
-      alpha = vPower * chord * mixing * (.5 + .5*core) * smoothstep(0.,.9,vAbove);
-      color = mix(vec3(.27,.32,.39),vec3(2.4,1.55,.8), core);
-    } else {
-      alpha = vPower*(1.-smoothstep(.66,1.,r2))*.85;
-      color = mix(vec3(.77,.34,.12),vec3(1.,.83,.57),exp(-2.*r2));
-    }
-    if (alpha < .001) discard;
-    gl_FragColor = vec4(color,alpha);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-  }
-`;
+// The exhaust itself: assets/runtime/landing-exhaust-*.js. About 30 kPa of air is assumed, more
+// than the bells were made for, so the gas is pinched past the exit and runs on as a slender
+// column with a row of bright cells. The steam in it is white against the snow.
+const DESCENT_EXHAUST = { air: 30000, cool: [0.95, 1.03, 1.16], hot: [2.6, 1.15, 0.38] };
 
 function createDescentGas(
   scene,
@@ -1768,60 +1698,16 @@ function createDescentGas(
   outlets = SURVEY_DESCENT_OUTLETS,
   landingSite = null,
 ) {
-  const quality = descentFlowTiers[tier] ?? descentFlowTiers.mid;
-  const gasCount = outlets.length * quality.strips;
-  const count = gasCount + outlets.length;
-  const geometry = new PlaneGeometry(1, 1);
-  const outletData = new Float32Array(count * 4),
-    particleData = new Float32Array(count * 4);
-  const groundData = new Float32Array(count);
   landerGroup.updateWorldMatrix(true, false);
   const site = new Vector3().setFromMatrixPosition(landerGroup.matrixWorld);
   if (landingSite) site.set(landingSite.x, landingSite.ground, landingSite.z);
   else site.y = heightAt(site.x, site.z);
-  let cursor = 0;
-  function record(outlet, kind, fraction, angle, width, ground) {
-    const [x, z, scale, y] = outlet;
-    outletData.set([x, y, z, scale], cursor * 4);
-    particleData.set([kind, fraction, angle, width], cursor * 4);
-    groundData[cursor] = ground;
-    cursor++;
-  }
-  for (let i = 0; i < outlets.length; i++) {
-    const outlet = outlets[i],
-      ground = heightAt(site.x + outlet[0], site.z + outlet[1]);
-    for (let band = 0; band < quality.strips; band++)
-      record(outlet, 0, band / quality.strips, i * 2.4, 1 / quality.strips, ground);
-    record(outlet, 1, 0, 0, 0, ground);
-  }
-  geometry.setAttribute("flowOutlet", new InstancedBufferAttribute(outletData, 4));
-  geometry.setAttribute("flowParticle", new InstancedBufferAttribute(particleData, 4));
-  geometry.setAttribute("flowGround", new InstancedBufferAttribute(groundData, 1));
-  const uniforms = {
-    uClock: { value: 0 },
-    uHull: { value: new Matrix4() },
-    uGas: { value: 0 },
-    uLength: { value: 0 },
-  };
-  const material = new ShaderMaterial({
-    uniforms,
-    vertexShader: descentFlowVertex,
-    fragmentShader: descentFlowFragment,
-    transparent: true,
-    depthWrite: false,
-    depthTest: true,
-    side: DoubleSide,
-  });
-  material.forceSinglePass = true;
-  const mesh = new InstancedMesh(geometry, material, count);
-  mesh.name = "candidate-descent-gas";
-  mesh.frustumCulled = false;
-  mesh.visible = false;
-  mesh.renderOrder = 3;
-  scene.add(mesh);
+  const jets = window.BTKLandingExhaust.jets({ ...DESCENT_EXHAUST, outlets, site, heightAt, tier });
+  scene.add(jets.mesh);
   const powder = createPowderAndVapour(scene, landerGroup, heightAt, tier, site);
   let currentPhase = "",
-    currentAltitude = 0;
+    currentAltitude = 0,
+    power = 0;
   return {
     face: powder.face,
     update(seconds, phase, phaseTime, altitude) {
@@ -1836,7 +1722,7 @@ function createDescentGas(
         gas = 0.34 + 0.26 * upper + 0.34 * braking;
         load = Math.exp(-currentAltitude * 0.42);
       } else if (phase === "deploy" && time < BTKLandingLoad.CUTOFF) {
-        const valve = 1 - MathUtils.smoothstep(time, 0, BTKLandingLoad.CUTOFF);
+        const valve = BTKLandingLoad.thrustLeft(time);
         gas = valve * 0.34;
         load = valve * Math.exp(-currentAltitude * 0.42);
       } else if (phase === "lift-off") {
@@ -1844,33 +1730,26 @@ function createDescentGas(
         gas = ignition * (.82 + .12 * MathUtils.smoothstep(currentAltitude, 0, 5));
         load = ignition * Math.exp(-currentAltitude * 0.34);
       }
-      uniforms.uClock.value = seconds;
-      uniforms.uGas.value = gas;
-      uniforms.uLength.value = 2.2 + gas * 9;
-      mesh.visible = gas > 0.001;
-      landerGroup.updateWorldMatrix(true, false);
-      if (mesh.visible) uniforms.uHull.value.copy(landerGroup.matrixWorld);
+      power = gas;
+      jets.update(seconds, gas, landerGroup);
       powder.update(seconds, load, phase !== "lift-off");
     },
     snapshot() {
       return {
         phase: currentPhase,
         altitude: currentAltitude,
-        visible: mesh.visible,
-        gasPower: uniforms.uGas.value,
+        visible: jets.mesh.visible,
+        gasPower: power,
         parcels: powder.parcels.alive,
         outlets: outlets.length,
-        gasInstances: gasCount,
-        drawCalls: mesh.visible ? 1 : 0,
+        gasInstances: jets.mesh.count,
+        drawCalls: jets.mesh.visible ? 1 : 0,
         site: site.toArray(),
       };
     },
     dispose() {
       powder.dispose();
-      mesh.removeFromParent();
-      mesh.dispose();
-      geometry.dispose();
-      material.dispose();
+      jets.dispose();
     },
   };
 }

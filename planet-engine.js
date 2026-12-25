@@ -66747,162 +66747,293 @@ body.ti-voyage #ti-transfer-trigger {
   ]);
   var LANDER_EXIT_Y = 0.45;
 
-  // How far the exhaust spreads depends on the air it meets. Planet 3 has almost none, so its
-  // jets open as a wide fan. Air of about 50 Pa (planet 1) and 700 Pa (planet 2), both assumed,
-  // turns the gas back: it swells past the exit, then runs on as a column that tightens and
-  // swells again, with a bright cell wherever it tightens. The thinner the air, the wider the
-  // swelling and the longer the cells. Sizes and spacing are drawn after that order.
-  //   swell   width after the first expansion, exit radii    turn  how soon it gets there
-  //   pulse   change of width from cell to cell              cell  spacing, exit radii
-  //   spread  widening by mixing                             reach length: per thrust, fixed
-  const HELD_EXHAUST = {
-    terra: { swell: 2.05, turn: 0.75, pulse: 0.16, cell: 8.4, spread: 0.075, reach: [7.6, 4] },
-    desert: { swell: 1.44, turn: 1.5, pulse: 0.08, cell: 4.6, spread: 0.05, reach: [8.6, 4.2] },
+  // Exhaust of the five engines. The shape follows from the air the gas meets, by one law for all
+  // four planets (assets/runtime/landing-exhaust-*.js, where the same drawing is in GLSL):
+  // on planet 3 the gas opens freely as a wide fan, 50 Pa on planet 1 bend it into a broad bell,
+  // 700 Pa on planet 2 hold it to a slender column that brightens where it is squeezed again.
+  // Each engine has three parts in one draw call: 0 the column, 1 the layer where the gas is
+  // stopped by the ground and runs outward, 2 the mouth of the bell seen from below.
+  //   air  Pa, assumed    cool  colour of the thin gas    gain  how dense it is drawn
+  const EXHAUST = {
+    terra: { air: 50, cool: [0.24, 0.31, 0.36], gain: 0.72 },
+    desert: { air: 700, cool: [0.44, 0.38, 0.31], gain: 0.72 },
+    granite: { air: 1, cool: [0.24, 0.31, 0.36], gain: 0.85 },
   };
   var LanderExhaust = (() => {
     const {
+      Discard,
       Fn,
+      If,
       float,
+      vec2,
       vec3,
       vec4,
       uniform,
       attribute,
-      varying,
+      varyingProperty,
       mix,
       smoothstep,
+      cross,
+      dot,
       exp,
+      texture,
       positionGeometry,
       modelWorldMatrixInverse,
       cameraPosition,
     } = TSL;
+    const PARTS = 3,
+      REACH = 15; // m around the craft in which the ground under the layer is known
     return class LanderExhaust {
       constructor() {
-        const held = HELD_EXHAUST[entryPlanet];
-        const steps = { low: 4, mid: 6, high: 8 }[cfg().tier];
+        const S = window.BTKLandingExhaust.shape(EXHAUST[entryPlanet].air);
+        const { cool, gain } = EXHAUST[entryPlanet],
+          hot = [1.55, 1.27, 0.94];
         const geometry = new InstancedBufferGeometry();
-        const box = new BoxGeometry(1, 1, 1);
-        geometry.copy(box);
-        box.dispose();
-        const mouths = LANDER_NOZZLES.flatMap(([x, z, width]) => [
-          x,
-          LANDER_EXIT_Y,
-          z,
-          0.44 * width,
-        ]);
+        const [across, along, side] = { low: [4, 6, 15], mid: [6, 8, 21], high: [8, 10, 25] }[cfg().tier];
+        const plate = new PlaneGeometry(1, 1, across, along);
+        geometry.copy(plate);
+        plate.dispose();
+        const bells = [],
+          parts = [];
+        for (const part of [1, 0, 2])
+          for (const [x, z, width] of LANDER_NOZZLES) {
+            bells.push(x, LANDER_EXIT_Y, z, 0.44 * width);
+            parts.push(0, part);
+          }
         geometry.setAttribute(
-          "surveyMouth",
-          new InstancedBufferAttribute(new Float32Array(mouths), 4),
+          "exhaustBell",
+          new InstancedBufferAttribute(new Float32Array(bells), 4),
         );
-        this.ground = new InstancedBufferAttribute(new Float32Array(LANDER_NOZZLES.length * 3), 3);
+        this.ground = new InstancedBufferAttribute(new Float32Array(parts), 2);
         this.ground.setUsage(DynamicDrawUsage);
-        geometry.setAttribute("surveyGround", this.ground);
-        geometry.instanceCount = LANDER_NOZZLES.length;
+        geometry.setAttribute("exhaustGround", this.ground);
+        geometry.instanceCount = PARTS * LANDER_NOZZLES.length;
         this.outlets = LANDER_NOZZLES.map(([, , width]) => ({
           x: 0,
           z: 0,
           y: 0,
           radius: 0.44 * width,
         }));
+        // The uneven ground round the landing place, in the frame of the craft: a small height map
+        // read once per landing. The layer of gas rests on it.
+        this.relief = new DataTexture(new Uint8Array(side * side * 4), side, side);
+        this.relief.magFilter = this.relief.minFilter = LinearFilter;
+        this.reliefLow = uniform(0);
+        this.reliefSpan = uniform(0);
+        const reliefAt = (at) =>
+          texture(this.relief, at.xz.mul((side - 1) / (2 * REACH * side)).add(0.5))
+            .level(0)
+            .x.mul(this.reliefSpan)
+            .add(this.reliefLow)
+            .sub(this.bodyY);
         this.terrainKey = null;
-        this.clock = uniform(0);
         this.power = uniform(0);
+        this.heat = uniform(0);
         this.bodyY = uniform(0);
+        this.lastUpdate = null;
 
-        // One bounded gas volume per opening. Integrate along the viewing ray,
-        // stopping at the exit plane and the local ground under that particular bell.
-        const mouth = attribute("surveyMouth", "vec4");
-        const floor = attribute("surveyGround", "vec3");
-        const radius = mouth.w,
-          freeLength = radius.mul(
-            this.power.mul(held?.reach[0] ?? 6.8).add(held?.reach[1] ?? 3.7),
+        // Lengths in exit radii: edge of the jet, width of its dense middle, how far the glow carries.
+        const edgeAt = (x) =>
+          exp(x.mul(-S.bend))
+            .mul(1 - S.body)
+            .add(S.body)
+            .add(x.mul(S.mix));
+        const coreAt = (x) => {
+          const open = x.mul(S.core[1]).add(S.core[0]).toVar(),
+            most = edgeAt(x).mul(S.core[2]).toVar(),
+            sum = open.mul(open).mul(open).add(most.mul(most).mul(most));
+          return open.mul(most).div(sum.pow(1 / 3)).mul(1.12);
+        };
+        const carry = (x) =>
+          exp(x.mul(x).mul(-1 / (S.reach * S.reach))).mul(
+            float(1).sub(smoothstep(S.longest * 0.5, S.longest, x)),
           );
-        const groundClearance = this.bodyY.add(mouth.y).sub(floor.x);
-        const length = freeLength.min(groundClearance.add(1.3).max(0.04));
-        const halfWidth = held
-          ? radius.mul(held.swell + held.pulse).add(length.mul(held.spread))
-          : radius.add(length.mul(0.26));
-        const entry = vec3(
-          positionGeometry.x.mul(halfWidth).mul(2),
-          positionGeometry.y.sub(0.5).mul(length),
-          positionGeometry.z.mul(halfWidth).mul(2),
-        );
+
+        const place = varyingProperty("vec3", "vExhaustPlace"),
+          way = varyingProperty("vec3", "vExhaustWay"),
+          size = varyingProperty("vec4", "vExhaustSize"),
+          spot = varyingProperty("vec3", "vExhaustSpot"); // place on the plate, part
         const material = new MeshBasicNodeMaterial({
           transparent: true,
           depthWrite: false,
           depthTest: true,
+          side: DoubleSide,
         });
-        material.positionNode = mouth.xyz.add(entry);
-        const p0 = varying(entry),
-          lip = varying(mouth),
-          plane = varying(floor);
-        const limits = varying(vec3(halfWidth, length, freeLength));
+        material.forceSinglePass = true;
+        material.positionNode = Fn(() => {
+          const bell = attribute("exhaustBell", "vec4"),
+            floor = attribute("exhaustGround", "vec2");
+          const eye = modelWorldMatrixInverse.mul(vec4(cameraPosition, 1)).xyz.toVar();
+          const mouth = bell.xyz,
+            a = bell.w,
+            groundY = floor.x.sub(this.bodyY).toVar(),
+            clear = mouth.y.sub(groundY).max(0.02).toVar(),
+            x = clear.div(a).toVar(),
+            u = positionGeometry.x.mul(2).toVar(),
+            v = positionGeometry.y.add(0.5).toVar();
+          const facing = eye.xz.sub(mouth.xz).add(vec2(1e-4, 0)).normalize().toVar(),
+            side = vec3(facing.y.negate(), 0, facing.x).toVar();
+          const at = vec3(0).toVar();
+          If(floor.y.lessThan(0.5), () => {
+            // An upright strip through the axis of the jet, as wide as the gas.
+            const down = v
+                .mul(mix(v, 1, 0.3))
+                .mul(x.min(S.longest))
+                .toVar(),
+              across = u.mul(edgeAt(down).mul(1.1).min(coreAt(down).mul(2).add(1.2))).toVar();
+            at.assign(mouth.add(side.mul(across).sub(vec3(0, down, 0)).mul(a)));
+            place.assign(vec3(across, down, 0));
+            size.assign(vec4(x, a, 0, 0));
+          })
+            .ElseIf(floor.y.lessThan(1.5), () => {
+              // A flat cushion under the bell and a thinner, wider layer running outward. Behind
+              // the bell the plate stands up, in front of it lies on the ground.
+              const wide = coreAt(x).mul(1.2).add(0.5).mul(a).toVar(),
+                flat = wide.mul(S.foot).min(clear.mul(0.5).add(0.1)).toVar(),
+                foot = vec3(mouth.x, groundY, mouth.z).toVar(),
+                look = eye.sub(foot).normalize().toVar(),
+                w = v.mul(2).sub(1).toVar();
+              at.assign(
+                foot
+                  .add(
+                    side
+                      .mul(u)
+                      .add(cross(side, look).mul(w.mul(look.y)))
+                      .mul(wide.mul(S.plate)),
+                  )
+                  .add(vec3(0, w.mul(flat).mul(3), 0)),
+              );
+              // Moved toward the eye it keeps its place on the screen and comes out of the ground.
+              for (let step = 0; step < 4; step++) {
+                const back = eye.sub(at).toVar();
+                at.addAssign(
+                  back.mul(reliefAt(at).add(0.16).sub(at.y).div(back.y.max(0.5)).clamp(0, 0.4)),
+                );
+              }
+              place.assign(at.sub(foot));
+              size.assign(vec4(wide, flat, wide.mul(2.6), x));
+            })
+            .Else(() => {
+              place.assign(vec3(u, 0, v.mul(2).sub(1)));
+              at.assign(mouth.add(vec3(u.mul(a), 0.02, v.mul(2).sub(1).mul(a))));
+              size.assign(vec4(0));
+            });
+          way.assign(at.sub(eye));
+          spot.assign(vec3(u, v.mul(2).sub(1), floor.y));
+          return at;
+        })();
+
+        // Gas along the line of sight through a flat bell-shaped cushion, down to the ground.
+        const cushion = (ray, wide, flat) => {
+          const k = vec3(float(1).div(wide), float(1).div(flat), float(1).div(wide)).toVar(),
+            o = place.sub(vec3(0, flat.mul(0.2), 0)).mul(k).toVar(),
+            d = ray.mul(k).toVar(),
+            dd = dot(d, d).toVar(),
+            near = dot(o, d).negate().div(dd).toVar(),
+            miss = dot(o, o).sub(dd.mul(near).mul(near)),
+            hit = ray.y.lessThan(-0.002).select(place.y.negate().div(ray.y.min(-0.002)), float(1e3)),
+            seen = hit.sub(near).mul(dd.sqrt()).mul(0.8).clamp(-1, 1).mul(0.5).add(0.5);
+          return exp(miss.negate()).mul(float(3.1416).div(dd).sqrt()).mul(seen);
+        };
         material.colorNode = Fn(() => {
-          const eye = modelWorldMatrixInverse.mul(vec4(cameraPosition, 1)).xyz.sub(lip.xyz);
-          const ray = p0.sub(eye).normalize().toVar();
-          const farFace = mix(
-            vec3(limits.x.negate(), limits.y.negate(), limits.x.negate()),
-            vec3(limits.x, 0, limits.x),
-            ray.step(0),
-          );
-          // Avoid undefined face intersections for an exactly axial camera ray.
-          const sign = ray.step(0).mul(2).sub(1);
-          const t = farFace.sub(p0).div(ray.abs().max(0.00001).mul(sign));
-          const stepSize = t.x.min(t.y).min(t.z).max(0).div(steps).toVar();
-          const column = float(0).toVar(),
-            hotColumn = float(0).toVar();
-          for (let i = 0; i < steps; i++) {
-            const p = p0.add(ray.mul(stepSize.mul(i + 0.5))).toVar();
-            const travel = p.y.negate().max(0);
-            const axial = travel.div(lip.w);
-            const wave = held ? axial.mul((2 * Math.PI) / held.cell).cos().toVar() : null;
-            const aperture = held
-              ? lip.w.mul(
-                  float(held.swell)
-                    .sub(exp(axial.mul(-held.turn)).mul(held.swell - held.pulse - 1))
-                    .sub(wave.mul(held.pulse))
-                    .add(axial.mul(held.spread)),
-                )
-              : lip.w.add(travel.mul(0.26));
-            const radial2 = p.xz.dot(p.xz).div(aperture.mul(aperture));
-            // A narrow hot interior, cool shear layer and dilution with area.
-            // Small convected variations are confined to the fading outer shear layer.
-            const shear = smoothstep(0.26, 0.84, radial2).mul(smoothstep(0.3, 2.5, axial));
-            const fluctuation = axial
-              .mul(2.3)
-              .sub(this.clock.mul(8))
-              .add(p.x.div(aperture).mul(2))
-              .sin();
-            const edge = float(1).sub(
-              smoothstep(0.53, 1, radial2.add(fluctuation.mul(shear).mul(0.08))),
-            );
-            const atGround = this.bodyY
-              .add(lip.y)
-              .add(p.y)
-              .sub(plane.x.add(plane.y.mul(p.x)).add(plane.z.mul(p.z)));
-            // In air the column breaks up in the spray over the ground.
-            const visible = held ? smoothstep(0, 1.1, atGround) : smoothstep(0.004, 0.095, atGround);
-            const taper = float(1).sub(smoothstep(0.35, 1, travel.div(limits.z)));
-            const mass = exp(radial2.mul(-1.7))
-              .mul(edge)
-              .mul(lip.w.div(aperture).pow(2))
-              .mul(taper)
-              .mul(visible)
-              .mul(stepSize)
-              .div(lip.w);
-            column.addAssign(mass);
-            hotColumn.addAssign(
-              mass.mul(
-                held
-                  ? exp(axial.mul(-0.2).sub(radial2.mul(2.6))).mul(
-                      wave.mul(0.5).add(0.5).pow(4).mul(0.85).add(0.15),
-                    )
-                  : exp(axial.mul(-0.7).sub(radial2.mul(1.8))),
+          const ray = way.normalize().toVar(),
+            slant = ray.xz.length().max(0.3),
+            tint = vec4(0).toVar();
+          If(spot.z.greaterThan(1.5), () => {
+            const r2 = place.xz.dot(place.xz).toVar();
+            Discard(r2.greaterThan(1));
+            // The throat lies deeper than the mouth and shifts with the eye. The wall round it
+            // stays hot for a while after the gas has stopped, hottest near the throat.
+            const deep = place.xz.add(ray.xz.div(ray.y.max(0.12)).mul(0.75)).toVar(),
+              d2 = deep.dot(deep).toVar(),
+              throat = exp(d2.mul(-5)).toVar(),
+              ember = this.heat.mul(this.heat),
+              wall = vec3(1, 0.31, 0.07).mul(ember).mul(exp(d2.mul(-1.6)).mul(0.75).add(0.12)),
+              lit = vec3(...hot).mul(this.power).mul(throat.mul(1.15).add(0.1)),
+              cover = this.power
+                .mul(throat.mul(0.65).add(0.35))
+                .max(ember.mul(0.75))
+                .clamp(0, 1)
+                .toVar();
+            tint.assign(
+              vec4(
+                wall.add(lit).div(cover.max(0.05)),
+                cover.mul(float(1).sub(smoothstep(0.86, 1, r2))),
               ),
             );
-          }
-          const heat = hotColumn.div(column.max(0.0001));
-          const alpha = float(1).sub(exp(column.mul(this.power).mul(-0.82)));
-          return vec4(mix(vec3(0.24, 0.31, 0.36), vec3(1.55, 1.27, 0.94), heat), alpha);
+          }).Else(() => {
+            const gas = float(0).toVar(),
+              warm = float(0).toVar();
+            If(spot.z.lessThan(0.5), () => {
+              const x = place.y,
+                b2 = place.x.mul(place.x).toVar(),
+                core = coreAt(x).toVar(),
+                core2 = core.mul(core).toVar(),
+                middle = exp(b2.div(core2).negate()).div(core).toVar(),
+                close = smoothstep(0, coreAt(size.x).mul(0.3).add(0.35), size.x.sub(x)),
+                edge = edgeAt(x).toVar();
+              warm.assign(exp(x.mul(-0.42).sub(b2.div(core2).mul(1.1))));
+              if (S.bright > 0) {
+                // The pressure waves meet once per cell and squeeze the middle bright again.
+                const knot = x
+                  .div(S.cell)
+                  .sub(S.first)
+                  .mul(2 * Math.PI)
+                  .cos()
+                  .mul(0.5)
+                  .add(0.5)
+                  .pow(S.narrow)
+                  .mul(exp(x.mul(-1 / (2.6 * S.cell)).sub(b2.div(core2).mul(3.2))))
+                  .mul(x.step((S.first - 0.5) * S.cell))
+                  .mul(S.bright)
+                  .toVar();
+                middle.mulAssign(knot.mul(1.5).add(1));
+                warm.addAssign(knot.mul(0.9));
+              }
+              middle.mulAssign(float(1).sub(smoothstep(0.7, 1.1, place.x.abs().div(edge))));
+              if (S.shell > 0) {
+                // Gas that has turned back at the edge: a hollow skin, densest where the eye
+                // grazes it.
+                const edge2 = edge.mul(edge).toVar();
+                middle.addAssign(
+                  edge2
+                    .sub(b2)
+                    .max(0)
+                    .sqrt()
+                    .sub(edge2.mul(0.64).sub(b2).max(0).sqrt())
+                    .mul(float(1).sub(float(1).div(core2)))
+                    .div(edge2)
+                    .mul(1.1 * S.shell),
+                );
+              }
+              gas.assign(middle.mul(carry(x)).mul(close).div(slant));
+            }).Else(() => {
+              // The same gas, stopped: what arrives per square metre, packed into a thin layer.
+              const x = size.w,
+                core = coreAt(x).toVar(),
+                a = size.x.div(core.mul(1.2).add(0.5)),
+                held = cushion(ray, size.x, size.y).toVar(),
+                run = cushion(ray, size.z, size.y.mul(0.8)).toVar(),
+                rim = float(1).sub(spot.xy.mul(spot.xy)).toVar(),
+                window = smoothstep(0, 0.6, rim.x).mul(smoothstep(0, 0.6, rim.y));
+              gas.assign(
+                held
+                  .mul(0.9)
+                  .add(run.mul(window).mul(0.25))
+                  .mul(carry(x))
+                  .mul(S.pile)
+                  .div(core.mul(core).mul(a)),
+              );
+              warm.assign(exp(x.mul(-0.3)).mul(0.8).mul(held).div(held.add(run).add(0.001)));
+            });
+            tint.assign(
+              vec4(
+                mix(vec3(...cool), vec3(...hot), warm.min(1)),
+                float(1).sub(exp(gas.mul(this.power).mul(-gain))),
+              ),
+            );
+          });
+          return tint;
         })();
         this.mesh = new Mesh(geometry, material);
         this.mesh.name = "lander-engine-exhaust";
@@ -66912,10 +67043,9 @@ body.ti-voyage #ti-transfer-trigger {
       }
       setPower(intensity, altitude = 0, groundY = 0, body = null, heightAt = null) {
         this.power.value = Math.max(0, Math.min(1, intensity));
-        this.mesh.visible = this.power.value > 0.001;
-        if (!this.mesh.visible) return;
+        if (!(this.power.value > 0.001) && !this.mesh.visible) return;
         this.bodyY.value = body ? body.position.y : groundY + altitude;
-        // Near the surface, five CPU height queries serve all fragments and dust
+        // Near the surface the CPU reads the ground once for all fragments and dust
         // release points. Vertical motion reuses the previous footprint.
         const x = body?.position.x ?? 0,
           z = body?.position.z ?? 0,
@@ -66941,19 +67071,39 @@ body.ti-voyage #ti-transfer-trigger {
           port.z = z - dx * s + dz * c;
           port.y = near ? heightAt(port.x, port.z) : groundY;
         }
-        const [, a, b, c1, d] = this.outlets;
-        const dx = (b.y - a.y + (d.y - c1.y)) / (2 * 2.9);
-        const dz = (c1.y - a.y + (d.y - b.y)) / (2 * 2.5);
-        for (let i = 0; i < this.outlets.length; i++)
-          this.ground.setXYZ(i, this.outlets[i].y, dx, dz);
+        for (let i = 0; i < PARTS * this.outlets.length; i++)
+          this.ground.setX(i, this.outlets[i % this.outlets.length].y);
         this.ground.needsUpdate = true;
+        this.reliefLow.value = groundY;
+        this.reliefSpan.value = 0;
+        if (!near) return;
+        const { data, width: side } = this.relief.image,
+          heights = Float32Array.from({ length: side * side }, (_, i) => {
+            const dx = ((i % side) / (side - 1) - 0.5) * 2 * REACH,
+              dz = (Math.floor(i / side) / (side - 1) - 0.5) * 2 * REACH;
+            return heightAt(x + dx * c + dz * s, z - dx * s + dz * c);
+          }),
+          low = Math.min(...heights),
+          span = Math.max(...heights) - low;
+        for (let i = 0; i < heights.length; i++)
+          data[4 * i] = Math.round((255 * (heights[i] - low)) / (span || 1));
+        this.relief.needsUpdate = true;
+        this.reliefLow.value = low;
+        this.reliefSpan.value = span;
       }
+      // The bells take a moment to glow and cool more slowly than the gas stops.
       update(now) {
-        if (this.mesh.visible) this.clock.value = now * 0.001;
+        const power = this.power.value,
+          step = this.lastUpdate === null ? Infinity : Math.max(0, now - this.lastUpdate) * 0.001,
+          rate = power > this.heat.value ? 0.45 : 1.3;
+        this.lastUpdate = now;
+        this.heat.value += (power - this.heat.value) * (1 - Math.exp(-Math.min(step, 60) / rate));
+        this.mesh.visible = power > 0.001 || this.heat.value > 0.06;
       }
       dispose() {
         this.mesh.geometry.dispose();
         this.mesh.material.dispose();
+        this.relief.dispose();
       }
     };
   })();

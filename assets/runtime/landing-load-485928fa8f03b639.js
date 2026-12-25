@@ -9,16 +9,27 @@
  *
  * 물리: 다리 하나의 하중 = 질량 x 중력 / 4. 기체 용수철은 누를수록 단단해집니다.
  *       선체의 상하 움직임과 앞뒤, 좌우 기울기를 네 다리의 힘으로 적분합니다.
- * 근사: 질량, 닿는 속도 0.6m/s, 용수철과 감쇠기의 값, 닿을 때의 기울기, 엔진이 꺼지는 1초는 가정입니다.
- *       네 행성에서 같은 다리를 쓰므로 눌리는 양의 차이는 중력에서만 나옵니다.
+ *       내려오던 기세로 선 자세보다 조금 더 눌렸다가 기체 용수철이 천천히 한 번 밀어 올립니다.
+ * 근사: 질량, 닿는 속도 0.6m/s, 용수철과 감쇠기의 값, 닿을 때의 기울기, 엔진이 꺼지는 0.9초는 가정입니다.
+ *       네 행성에서 같은 다리를 쓰므로 눌리고 되돌아오는 양의 차이는 중력에서만 나옵니다.
  * 연출: 땅에 선 뒤 남은 몇 mm의 움직임은 0.35초 안에 멎게 합니다.
  */
 (() => {
   "use strict";
-  // One leg: kN, m, s. Gas spring F = A ((1 - d / travel)^-gamma - 1), oil damper.
-  const LEG = Object.freeze({ travel: 0.5, gas: 13, gamma: 1.3, damper: 27, rebound: 0.5 });
+  // One leg: kN, m, s. Gas spring F = A ((1 - d / travel)^-gamma - 1).
+  // Pressed in, the oil passes an orifice: kN per (m/s)², opening with the stroke by `opens`, so it
+  // stops the touchdown but lets the hull run a little past its rest. On the way back a valve holds
+  // the oil: `rebound` is its damping ratio, above 1 the hull comes up once and does not bob.
+  const LEG = Object.freeze({
+    travel: 0.5,
+    gas: 13,
+    gamma: 1.3,
+    orifice: 24,
+    opens: 0.7,
+    rebound: 1.3,
+  });
   const TOUCHDOWN = 0.6; // m/s
-  const CUTOFF = 1; // s, thrust runs down from the first contact on
+  const CUTOFF = 0.9; // s, thrust runs down from the first contact on
   const TILT = Object.freeze([0.007, 0.004]); // rad, pitch and roll at the first contact
   const GYRATION = 2.2; // m, radius of gyration of the hull
   const RATE = 120, // table entries per second
@@ -29,6 +40,8 @@
     const t = clamp(x);
     return t * t * (3 - 2 * t);
   };
+  // Share of the thrust left t s after the first contact: throttled back, then cut.
+  const thrustLeft = (t) => 1 - clamp(t / CUTOFF) ** 2;
   const room = (d) => 1 - clamp(d / LEG.travel, 0, 0.97);
   const spring = (d) => LEG.gas * (Math.pow(room(d), -LEG.gamma) - 1);
   const stiffness = (d) => ((LEG.gas * LEG.gamma) / LEG.travel) * Math.pow(room(d), -LEG.gamma - 1);
@@ -58,8 +71,8 @@
         depth = 0,
         most = 0;
       peak = 0;
-      // The loads have peaked well within 1.5 s; the table needs the whole settling.
-      const steps = Math.round((record ? 2.5 : 1.5) / STEP),
+      // The loads have peaked within 1.5 s; the table needs the whole settling.
+      const steps = Math.round((record ? 3.4 : 1.5) / STEP),
         every = Math.round(1 / (RATE * STEP));
       for (let n = 0; n <= steps; n++) {
         const t = n * STEP;
@@ -71,7 +84,9 @@
             rate = -speed - spinRoll * feet[i][0] + spinPitch * feet[i][1];
           if (pressed <= 0) continue;
           const oil =
-              rate > 0 ? LEG.damper : LEG.rebound * 2 * Math.sqrt(stiffness(pressed) * share),
+              rate > 0
+                ? LEG.orifice * (1 - LEG.opens * clamp(pressed / LEG.travel)) * rate
+                : LEG.rebound * 2 * Math.sqrt(stiffness(pressed) * share),
             force = Math.max(0, spring(pressed) + oil * rate);
           lift += force;
           turnRoll += force * feet[i][0];
@@ -82,7 +97,7 @@
         most = Math.max(most, mean);
         if (scale) depth += (soil(mean, most) * scale - depth) * (1 - Math.exp(-STEP / 0.03));
         if (record && n % every === 0) record(t, height, pitch, roll, depth, mean);
-        const thrust = m * gravity * (1 - ease(t / CUTOFF));
+        const thrust = m * gravity * thrustLeft(t);
         speed += ((lift + thrust) / m - gravity) * STEP;
         height += speed * STEP;
         spinPitch += (turnPitch / inertia) * STEP;
@@ -103,7 +118,7 @@
     for (const [t, height, pitch, roll] of settled)
       if (Math.abs(height - end) > 0.004 || Math.abs(pitch) + Math.abs(roll) > 0.0006) last = t;
     // At rest from here on.
-    const seconds = Math.min(2.4, Math.ceil((last + 0.35) * 20) / 20);
+    const seconds = Math.min(3.3, Math.ceil((last + 0.35) * 20) / 20);
     const count = Math.round(seconds * RATE) + 1,
       table = new Float32Array(count * 5);
     for (let k = 0; k < count; k++) {
@@ -129,7 +144,7 @@
       out.roll = read(2);
       out.press = read(3);
       out.load = read(4);
-      out.thrust = 1 - ease(t / CUTOFF);
+      out.thrust = thrustLeft(t);
       return out;
     }
     // Descent from `from` metres in `duration` s: braking all the way, then the last metre at the
@@ -179,5 +194,5 @@
     leg.contactCompression = rest > 0 ? (foot[1] - hang) / rest : 0;
     return foot;
   }
-  globalThis.BTKLandingLoad = Object.freeze({ LEG, CUTOFF, stroke, landing, placeFoot });
+  globalThis.BTKLandingLoad = Object.freeze({ LEG, CUTOFF, thrustLeft, stroke, landing, placeFoot });
 })();
