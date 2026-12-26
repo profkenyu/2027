@@ -330,7 +330,8 @@ body[data-return-base] .topbar {
       </nav>
     </footer>
 
-    <script defer src="assets/runtime/units-7d3208b1d97677f9.js"></script>
+    <script defer src="assets/runtime/units-45e63de03596d94f.js"></script>
+    <script defer src="assets/runtime/planet-surface-39b0a9058e0071fa.js"></script>
     <script type="application/json" id="transit-runtime" data-src="assets/transit-runtime/runtime-d5dceccfb8b8971e.js"></script>
     <script id="passage-entry">(() => {
   // exhibition-source/engine/core/planet-state.js
@@ -507,7 +508,8 @@ body[data-return-base] .topbar {
  *
  * 무엇   행성 간 항행 1 — 탐사선과 TR-T1 원자로 추진부 도킹, 순항, 감속 접근, 정지·분리, 페이드.
  * 순서   planet-01 → [space-01] → planet-02
- * 함께   assets/transit-runtime/* (three.js·Tone.js 묶음), assets/runtime/units-*.js (기체 모델)
+ * 함께   assets/transit-runtime/* (three.js·Tone.js 묶음), assets/runtime/units-*.js (기체 모델),
+ *        assets/runtime/planet-surface-*.js (행성 2의 지표)
  *
  * 구성   전부 이 작품을 위해 쓴 코드다 (외부 라이브러리 없음).
  *
@@ -661,7 +663,8 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
         this.samples.length >= this.fps * 3)
       ) {
         this.samples.sort((a, b) => a - b);
-        let mean = this.samples.reduce((sum, value) => sum + value, 0) / this.samples.length;
+        // One long stall (a shader build, a returning tab) is not a slow device: a frame counts for three at most.
+        let mean = this.samples.reduce((sum, value) => sum + Math.min(value, this.interval * 3), 0) / this.samples.length;
         ((this.p95 = this.samples[Math.floor(this.samples.length * 0.95)]),
           now2 >= this.cooldown &&
             mean > this.interval * 1.22 &&
@@ -1313,7 +1316,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     return (geometry.setAttribute("uv", new BufferAttribute(uv, 2)), geometry);
   }
   var flightSun = (passage2) =>
-    new Vector3(passage2 === 2 ? -28 : 28, passage2 === 1 ? 20 : 24, passage2 === 1 ? -21 : 26);
+    new Vector3(passage2 === 2 ? -28 : 28, passage2 === 1 ? 20 : 24, passage2 === 1 ? 14 : 26);
   function flightMaterial(rgb, kind, tier2 = "mid", profile = null) {
     let properties = {
         ceramic: [0.7, 0.025],
@@ -2412,6 +2415,108 @@ vHullPosition=position;`,
     const drift = Q1_SHARE * springTravel(e);
     return -(drift + stackRamp(e, 5.5, 2.5, 1.2));
   }
+  // Water vapour at separation (2026-12-26, after space-03.html, the reference for all three
+  // passages). The humid air left between the two docking faces escapes through the opening
+  // gap and freezes into fine ice. The small vent mist of the shared stage is over before the
+  // gap can be seen.
+  // (A) No air slows it: every parcel flies straight at constant speed, spreads and
+  // thins, so there are no rolling billows. (B) A fan about the docking axis, uneven
+  // around the ring. (C) 1-4 m/s, far below the real speed, and the amount and opacity.
+  // This camera sees the fan edge-on, where a flat one reads as a narrow beam. It leans up to
+  // about 60 degrees to either side here, so its puffs stand apart as they do in space-03.
+  const VAPOUR = Object.freeze({ lead: 0.25, burst: 1.9, life: 6, amount: 160, light: 0.92, cone: 1.8 });
+  function createSeparationVapour() {
+    // Same count on every tier: with fewer parcels the cloud breaks up into dots.
+    const rays = 40, depth = 16;
+    const positions = [], corners = [], streams = [], births = [], indices = [];
+    let seed = 7321;
+    const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0), seed / 4294967296);
+    for (let i = 0; i < rays; i++) {
+      const a = ((i + 0.8 * random()) / rays) * 2 * Math.PI;
+      // Two broad lobes where the seal lets go first.
+      const lobe = 0.55 + 0.45 * Math.cos(a - 0.9) ** 2;
+      // Each side of the seal leans its own way, so the fan stays open when seen edge-on.
+      const lift = VAPOUR.cone * (0.3 * Math.cos(2.3 * a + 0.7) + 1.2 * (random() - 0.5));
+      for (let j = 0; j < depth; j++) {
+        const u = (j + random()) / depth;
+        const theta = a + 0.22 * (random() - 0.5);
+        const speed = lobe * (4.2 - 3 * u) * (0.85 + 0.3 * random());
+        const base = positions.length / 3;
+        for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+          positions.push(1.15 * Math.cos(a), 1.15 * Math.sin(a), 0);
+          corners.push(x, y);
+          streams.push(speed * Math.cos(theta), speed * Math.sin(theta), speed * lift);
+          births.push(VAPOUR.burst * u * u, 0.6 + 0.8 * random());
+        }
+        indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      }
+    }
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+    geometry.setAttribute("uv", new Float32BufferAttribute(corners, 2));
+    geometry.setAttribute("stream", new Float32BufferAttribute(streams, 3));
+    geometry.setAttribute("birth", new Float32BufferAttribute(births, 2));
+    geometry.setIndex(indices);
+    const uniforms = {
+      age: { value: 0 },
+      strength: { value: VAPOUR.amount / (rays * depth) },
+      light: { value: VAPOUR.light },
+    };
+    const vapour = new Mesh(geometry, new ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms,
+      vertexShader: `
+        attribute vec3 stream;
+        attribute vec2 birth;
+        uniform float age, strength;
+        varying vec2 offset;
+        varying float density;
+        void main() {
+          float t = max(0., age - birth.x);
+          vec3 travel = t * stream;
+          float width = .34 + .33 * length(travel);
+          vec4 eye = modelViewMatrix * vec4(position + travel, 1.);
+          // Column density falls with the area the parcel has spread over.
+          density = strength * birth.y * smoothstep(0., .18, t)
+            * (1. - smoothstep(1.2, ${(VAPOUR.life - VAPOUR.burst).toFixed(1)}, t)) * pow(.34 / width, 1.15);
+          // Leave out the rim and the parcels that the fragment stage would discard anyway.
+          float seen = density > .002 ? sqrt(1. - sqrt(.002 / density)) : 0.;
+          eye.xy += uv * width * seen;
+          offset = uv * seen;
+          gl_Position = projectionMatrix * eye;
+        }`,
+      fragmentShader: `
+        uniform float light;
+        varying vec2 offset;
+        varying float density;
+        void main() {
+          float f = max(0., 1. - dot(offset, offset));
+          float alpha = 1. - exp(-density * f * f);
+          if (alpha < .002) discard;
+          gl_FragColor = vec4(vec3(.80, .87, .93) * light, alpha);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    }));
+    vapour.name = "separation-vapour";
+    vapour.visible = false;
+    vapour.frustumCulled = false;
+    const ring = new Vector3();
+    return {
+      vapour,
+      // The cloud keeps the frame of the joint at release while the ships drift out of it.
+      update(T, anchor) {
+        const age = T - (RELEASE_AT - VAPOUR.lead);
+        vapour.visible = age > 0 && age < VAPOUR.life;
+        if (!vapour.visible) return;
+        uniforms.age.value = age;
+        vapour.quaternion.copy(stackAttitude);
+        vapour.position.copy(ring.set(0, STACK.axisY, STACK.face - 0.1)).applyQuaternion(stackAttitude)
+          .add(anchor.position);
+      },
+    };
+  }
   function poseStack(anchor, q1, f, e) {
     const psi = stackTurnover(f);
     q1.quaternion.copy(stackAttitude);
@@ -2742,7 +2847,6 @@ vHullPosition=position;`,
   }
   // Light and shadow box follow the whole stack, including the approach gap.
   const stackCentre = new Vector3();
-  const foldJoint = new Vector3();
   function stackShadowCentre(q1, gap) {
     return stackCentre.set(0, 3.3, (-4 + STACK.face + 28.6 + gap) / 2).applyMatrix4(q1.matrixWorld);
   }
@@ -2975,49 +3079,12 @@ vHullPosition=position;`,
         ),
       ),
       scene2.add(stars));
-    const planetMaterial = new ShaderMaterial({
-      uniforms: { sun: { value: flightSun(passage2).normalize() }, solarRGB: { value: window.TRHullLight.sunRGB } },
-      vertexShader:
-        "varying vec3 world;void main(){world=normalize(normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-      fragmentShader: `uniform vec3 sun;uniform vec3 solarRGB;varying vec3 world;
-    float hash(vec3 p){p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
-    float field(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
-    // Unresolved octaves return their mean, keeping the same brightness as the disc grows.
-    float terrain(vec3 p,float footprint){
-      const int octaves=${tier2 === "low" ? 3 : 5};
-      float s=.5*(1.-exp2(-float(octaves))),a=.5;
-      for(int i=0;i<octaves;i++){
-        if(footprint>=.9) break;
-        s+=(field(p)-.5)*a*(1.-smoothstep(.25,.9,footprint));
-        p=p*2.07+vec3(7,13,3); footprint*=2.07; a*=.5;
-      }
-      return s;
-    }
-    void main(){
-      vec3 N=normalize(world);
-      float mu=dot(N,sun), light=max(mu,0.);
-      float px=length(fwidth(N));
-      float strata=terrain(N*5.3,5.3*px);
-      // YARDANG FIELD: broad deposits parallel to the ground survey's wind axis.
-      // Sample the sphere in 3D so the elongated beds have no longitude seam.
-      vec3 wind=vec3(.9906,0.,.1366);
-      vec3 flow=N-.74*dot(N,wind)*wind;
-      float detail=terrain(flow*27.+strata*1.8,27.*px);
-      vec3 ground=mix(vec3(.085,.063,.042),vec3(.27,.19,.10),
-        .67*smoothstep(.25,.72,strata)+.25*detail);
-      // At close approach only the night side is in frame. Lift surface
-      // shadows before ACES, keeping the sun direction and the day side intact.
-      float shadow=1.-smoothstep(0.,.42,mu);
-      float fill=mix(.218,.41,smoothstep(-1.,-.12,mu));
-      vec3 color=ground*(vec3(.055)+solarRGB*light*2.1);
-      // Retain the existing terrain variation through the toe of the tone curve.
-      float textureGain=.66+.78*detail;
-      color+=ground*vec3(.90,1.,1.26)*(textureGain*fill*shadow);
-      gl_FragColor=vec4(color,1.);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-    }`,
-    });
+    // Relief, light and shadow come from assets/runtime/planet-surface-*.js.
+    const planetMaterial = window.BTKPlanetSurface.material(
+      passage2,
+      flightSun(passage2).normalize(),
+      window.TRHullLight.sunRGB,
+    );
     let planet = new Mesh(
       new SphereGeometry(
         passage2 === 2 ? 3700 : 3300,
@@ -3424,14 +3491,14 @@ vHullPosition=position;`,
     units,
     surveyor,
     voidScene,
+    environment,
     keyLight,
     fillLight,
     recovery,
     TOTAL = RELEASE_AT + STACK.post - DOCK_IN,
     anchor = new Group(),
     flightEnd = new Vector3(0, 0, -displacement(DURATION) - closingDistance(DURATION, passage)),
-    stage,
-    shadowSpread = -1,
+    stage, separationVapour,
     t = test
       ? 0
       : transfer?.stage === "flight"
@@ -3461,24 +3528,50 @@ vHullPosition=position;`,
   function persist() {
     route.persist((t * DURATION) / TOTAL);
   }
-  function fitStackShadow(gap, close = 0) {
-    // Fixed solar projection for the entire capture and coast. Only the
-    // departing pair outgrows this passage's light-space hull bounds.
-    // FOLD close-up (12-19): the box closes on the joint (32 x 22 m to 12 x 10 m),
-    // so one shadow texel stays near one screen pixel on the cone. The edge
-    // softens by 1.5 texels, about the 1-2 cm penumbra of a 0.5 deg sun disc.
-    const spread = 0.5 * Math.max(0, gap - 2.5);
-    const key = spread + 1e3 * close;
-    if (key === shadowSpread) return;
-    shadowSpread = key;
-    keyLight.shadow.radius = 1.5 * close;
-    const x = MathUtils.lerp(16 + spread, 6, close),
-      y = MathUtils.lerp(11 + spread, 5, close);
-    const shadow = keyLight.shadow, ortho = shadow.camera;
-    Object.assign(ortho, { left: -x, right: x, top: y, bottom: -y });
+  // The map covers the part of the stack that is in view and no more. Seen from the sun, whatever
+  // shades a point lies on the very spot of that point, so nothing that matters is left out.
+  // The size goes in steps and the box rides with the stack: shadow edges do not crawl.
+  const shadowPoint = new Vector3();
+  const shadowSun = new Vector3();
+  const shadowAcross = new Vector3();
+  const shadowUp = new Vector3();
+  const shadowSeen = new Matrix4();
+  function fitStackShadow(ship, centre, gap) {
+    ship.updateWorldMatrix(true, false);
+    camera.updateMatrixWorld();
+    shadowSeen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    shadowSun.copy(lightOffset).normalize();
+    shadowAcross.set(shadowSun.z, 0, -shadowSun.x).normalize();
+    shadowUp.crossVectors(shadowSun, shadowAcross);
+    // Points through the hull, 1.2 m apart: rings of 0, 2.6 and 5.2 m round the axis of the stack.
+    let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity;
+    for (let z = -5; z < STACK.face + 29.6 + gap; z += 1.2)
+      for (let i = 0; i < 25; i++) {
+        const r = i === 0 ? 0 : i < 9 ? 2.6 : 5.2, a = i < 9 ? (i * Math.PI) / 4 : (i * Math.PI) / 8;
+        shadowPoint.set(r * Math.cos(a), 3.3 + r * Math.sin(a), z).applyMatrix4(ship.matrixWorld);
+        const e = shadowSeen.elements, { x, y, z: d } = shadowPoint;
+        const w = 1.12 * (e[3] * x + e[7] * y + e[11] * d + e[15]);
+        if (Math.abs(e[0] * x + e[4] * y + e[8] * d + e[12]) > w) continue;
+        if (Math.abs(e[1] * x + e[5] * y + e[9] * d + e[13]) > w) continue;
+        shadowPoint.sub(centre);
+        const u = shadowPoint.dot(shadowAcross), v = shadowPoint.dot(shadowUp);
+        left = Math.min(left, u);
+        right = Math.max(right, u);
+        bottom = Math.min(bottom, v);
+        top = Math.max(top, v);
+      }
+    if (left > right) return;
+    const shadow = keyLight.shadow, ortho = shadow.camera, step = 1.2;
+    const size = (length) => step ** Math.ceil(Math.log(length + 1.4) / Math.log(step));
+    const w = size(right - left), h = size(top - bottom);
+    const fits =
+      left - 0.6 >= ortho.left && right + 0.6 <= ortho.right && bottom - 0.6 >= ortho.bottom && top + 0.6 <= ortho.top;
+    if (fits && ortho.right - ortho.left < 1.01 * step * w && ortho.top - ortho.bottom < 1.01 * step * h) return;
+    const texel = Math.max(w, h) / shadow.mapSize.x;
+    const x = Math.round((left + right) / 2 / texel) * texel, y = Math.round((bottom + top) / 2 / texel) * texel;
+    Object.assign(ortho, { left: x - w / 2, right: x + w / 2, bottom: y - h / 2, top: y + h / 2 });
     ortho.updateProjectionMatrix();
     // Scale the contact offset with the coarser axis, including low-tier maps.
-    const texel = 2 * x / shadow.mapSize.x;
     shadow.normalBias = 0.8 * texel;
     shadow.bias = (-0.2 * texel) / (ortho.far - ortho.near);
   }
@@ -3509,24 +3602,13 @@ vHullPosition=position;`,
     camera.userData.focus.y += .50 * course.rise;
     poseStack(anchor, surveyor.group, f, e);
     const docking = stage.update(T, f, e);
+    separationVapour.update(T, anchor);
     frameStack(camera, surveyor.group, T, e, passage, progress);
     rockStack(surveyor.group, docking);
     stackArrivalPlanet(voidScene, T, remaining, anchor.position, flightEnd);
     surveyor.update(f, e > 0 ? e : -1);
     const centre = stackShadowCentre(surveyor.group, docking.gap);
-    // The narrower side of the view at the focus: 3.5 m in the landscape
-    // close-up, 5.7 m on an upright phone, 9 m or more before 25 s.
-    const span =
-      2 *
-      camera.position.distanceTo(camera.userData.focus) *
-      Math.tan(MathUtils.degToRad(camera.fov) / 2) *
-      Math.min(1, camera.aspect);
-    const close = T < STACK.cut ? 1 - MathUtils.smoothstep(span, 4.5, 9) : 0;
-    if (close > 0) {
-      foldJoint.set(0, 3.3, STACK.face + docking.gap / 2);
-      centre.lerp(foldJoint.applyMatrix4(surveyor.group.matrixWorld), close);
-    }
-    fitStackShadow(docking.gap, close);
+    fitStackShadow(surveyor.group, centre, docking.gap);
     (voidScene.stars.position.copy(camera.position),
       keyLight.target.position.copy(centre),
       keyLight.position.copy(centre).add(lightOffset),
@@ -3766,7 +3848,8 @@ vHullPosition=position;`,
         document.body.prepend(renderer.domElement),
         (scene = new Scene()),
         (scene.background = new Color(197895)),
-        (scene.environment = createFlightEnvironment(renderer, tier, passage).texture),
+        (environment = createFlightEnvironment(renderer, tier, passage)),
+        (scene.environment = environment.texture),
         (camera = new PerspectiveCamera(43, innerWidth / innerHeight, 2, 3e4)),
         // Reflected light separates the shield, ceramic panels and docking hardware.
         scene.add(new HemisphereLight(10202298, 1380621, 0.065)),
@@ -3775,8 +3858,8 @@ vHullPosition=position;`,
         (keyLight.castShadow = !0),
         keyLight.shadow.mapSize.setScalar(quality.shadow),
         Object.assign(keyLight.shadow.camera, { near: 1, far: 100 }),
-        // Keep hardware depth filtering, without the extra PCF disk.
-        (keyLight.shadow.radius = 0),
+        // The sun is a disc of 0.5 deg: an edge thrown 2-5 m far is 2-5 cm wide, about 1.5 texels.
+        (keyLight.shadow.radius = 1.5),
         scene.add(keyLight, keyLight.target));
       fillLight = new DirectionalLight(0xffffff, 0);
       window.TRHullLight.setSun(keyLight, fillLight, passage);
@@ -3787,7 +3870,11 @@ vHullPosition=position;`,
         scene.add(surveyor.group),
         (stage = createTransferStage(units, tier, surveyor.group)),
         surveyor.group.add(stage.group),
+        (separationVapour = createSeparationVapour()),
+        scene.add(separationVapour.vapour),
         (voidScene = createVoid(scene, tier, passage)),
+        // The one render target at hand lends its class, which the library bundle does not export.
+        await window.BTKPlanetSurface.bake(renderer, voidScene.planet.material, tier, environment.constructor),
         finishPlainParts(scene),
         window.TRHullLight.recoverHull(surveyor.group, renderer),
         render(t),

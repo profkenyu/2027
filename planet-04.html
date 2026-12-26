@@ -3,9 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <script defer src="assets/runtime/discovery-784b43258e65c124.js"></script>
-    <script defer src="assets/runtime/seen-ground-f3ca154b095b3f50.js"></script>
+    <script defer src="assets/runtime/seen-ground-84fe3122ddfdf751.js"></script>
     <script defer src="assets/runtime/journey-audio-bc447fcf5a546d8d.js"></script>
     <script defer src="assets/runtime/libraries-539740ce1c828cb3.js"></script>
+    <script defer src="assets/runtime/clear-view-461030a1eb532fb3.js"></script>
     <script src="venue.js?v=4dc4e437f4506f52"></script><script src="site-ui.js?v=7777f81ae93d8a58" defer></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48" />
@@ -524,10 +525,13 @@ body #intro p {
         ><a href="field-archive.html">FIELD ARCHIVE</a><a id="return" href="index.html">BACK TO START</a>
       </nav>
     </footer>
-    <script defer src="assets/runtime/units-7d3208b1d97677f9.js"></script>
-    <script defer src="assets/runtime/landing-load-485928fa8f03b639.js"></script>
-    <script defer src="assets/runtime/landing-exhaust-e7e3ae5bc7764290.js"></script>
-    <script defer src="assets/runtime/wheel-tracks-e9dcd574e8e56be0.js"></script>
+    <script defer src="assets/runtime/units-45e63de03596d94f.js"></script>
+    <script defer src="assets/runtime/landing-load-1316feeb587db9e9.js"></script>
+    <script defer src="assets/runtime/sun-shadow-26e1686d17f63d72.js"></script>
+    <script defer src="assets/runtime/landing-exhaust-c54160a886f49d8b.js"></script>
+    <script defer src="assets/runtime/ground-relief-05eca447e2610f5c.js"></script>
+    <script defer src="assets/runtime/ground-heat-19841f90cdc9b372.js"></script>
+    <script defer src="assets/runtime/wheel-tracks-25a9aab677b668e2.js"></script>
     <script type="module">
 /* ═══════════ 20회 개인전 《BEYOND THE KNOWN》 · planet-04.html ═══════════
  *
@@ -595,6 +599,7 @@ const {
   Scene,
   ShaderChunk,
   ShaderMaterial,
+  Sphere,
   SphereGeometry,
   Vector2,
   Vector3,
@@ -864,133 +869,6 @@ function createRoverMotion() {
 }
 
 // works/shared/shadow-budget.js
-// works/shared/penumbra-shadows.js
-// The sun is a disc, not a point. The sun map is orthographic, so its depth is linear and the
-// occluder-to-ground distance D is read directly: penumbra width = D x apparent solar diameter
-// (contact hardening). A faint aureole (forward scattering in the haze) is the same light spread
-// over a wider cone; it lightens and spreads the shadows of small or high occluders.
-var PENUMBRA_SUN = {
-  radius: (0.45 * Math.PI) / 180,
-  aureole: (4 * Math.PI) / 180,
-  aureoleShare: 0.25,
-};
-var PENUMBRA_TAPS = { high: [16, 24, 20], mid: [12, 20, 16], low: [8, 8, 6] };
-function installPenumbraShadows(tier2) {
-  const [search, core, halo] = PENUMBRA_TAPS[tier2] || PENUMBRA_TAPS.low,
-    bilinear = tier2 !== "low";
-  const struct = /(struct DirectionalLightShadow \{[^}]*?vec2 shadowMapSize;)/;
-  const call =
-    "getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] )";
-  const frag = ShaderChunk.shadowmap_pars_fragment,
-    vert = ShaderChunk.shadowmap_pars_vertex,
-    lit = ShaderChunk.lights_fragment_begin;
-  if (!struct.test(frag) || !struct.test(vert) || !lit.includes(call)) return false;
-  const field = "$1\n\t\t\tvec4 shadowPenumbra;";
-  const args =
-    "sampler2D shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 penumbra, vec4 shadowCoord";
-  const pass =
-    "{ return getShadow( shadowMap, shadowMapSize, shadowIntensity, shadowBias, shadowRadius, shadowCoord ); }";
-  ShaderChunk.shadowmap_pars_vertex = vert.replace(struct, field);
-  ShaderChunk.shadowmap_pars_fragment =
-    frag.replace(struct, field) +
-    `
-#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
-#if defined( SHADOWMAP_TYPE_BASIC )
-float penumbraNoise( vec2 p ) { return fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) ); }
-vec2 penumbraDisc( int i, int n, float phi ) {
-	float a = float( i ) * 2.399963229728653 + phi;
-	return vec2( cos( a ), sin( a ) ) * sqrt( ( float( i ) + 0.5 ) / float( n ) );
-}
-float penumbraTap( sampler2D map, vec2 uv, float z, vec2 size, bool smoothTap ) {
-	if ( smoothTap ) {
-		vec2 st = uv * size - 0.5, f = fract( st ), c = ( floor( st ) + 0.5 ) / size, t = 1.0 / size;
-		vec4 s = step( vec4( z ), vec4( textureLod( map, c, 0.0 ).r, textureLod( map, c + vec2( t.x, 0.0 ), 0.0 ).r,
-			textureLod( map, c + vec2( 0.0, t.y ), 0.0 ).r, textureLod( map, c + t, 0.0 ).r ) );
-		return mix( mix( s.x, s.y, f.x ), mix( s.z, s.w, f.x ), f.y );
-	}
-	return step( z, textureLod( map, uv, 0.0 ).r );
-}
-// penumbra.x: core radius (u) per unit depth = tan(sun radius) * depthRange / width
-// penumbra.y: width / height   penumbra.z: deepest occluder gap searched   penumbra.w: aureole / sun radius
-float getShadowPenumbra( ${args} ) {
-	shadowCoord.xyz /= shadowCoord.w;
-	shadowCoord.z += shadowBias;
-	vec3 sx = dFdx( shadowCoord.xyz ), sy = dFdy( shadowCoord.xyz );
-	float det = sx.x * sy.y - sx.y * sy.x;
-	vec2 tilt = abs( det ) > 1e-14 ? vec2( sy.y * sx.z - sx.y * sy.z, sx.x * sy.z - sy.x * sx.z ) / det : vec2( 0.0 );
-	if ( any( lessThan( shadowCoord.xy, vec2( 0.0 ) ) ) || any( greaterThan( shadowCoord.xyz, vec3( 1.0 ) ) ) ) return 1.0;
-	float z = shadowCoord.z, phi = penumbraNoise( gl_FragCoord.xy ) * PI2;
-	float floor0 = max( shadowRadius, 1.0 ) / shadowMapSize.x;
-	float shadow = 0.0;
-	if ( penumbra.x <= 0.0 ) {
-		for ( int i = 0; i < 5; i ++ ) shadow += penumbraTap( shadowMap, shadowCoord.xy + penumbraDisc( i, 5, phi ) * floor0, z, shadowMapSize, true );
-		return mix( 1.0, shadow * 0.2, shadowIntensity );
-	}
-	vec2 aspect = vec2( 1.0, penumbra.y );
-	tilt *= min( 1.0, 4.0 * ${Math.tan(PENUMBRA_SUN.radius).toFixed(7)} / penumbra.x / max( length( tilt ), 1e-6 ) );
-	float reach = penumbra.x * penumbra.w, search = max( reach * min( z, penumbra.z ), floor0 );
-	float found = 0.0, gap = 0.0;
-	for ( int i = 0; i < ${search}; i ++ ) {
-		float a = float( i ) * 2.399963229728653 + phi, r = float( i ) / ${search}.0 * search;
-		vec2 uv = vec2( cos( a ), sin( a ) ) * r * aspect;
-		float dz = z + dot( tilt, uv ) - textureLod( shadowMap, shadowCoord.xy + uv, 0.0 ).r;
-		if ( dz > 0.0 && r <= reach * dz + floor0 ) { found += 1.0; gap += dz; }
-	}
-	if ( found == 0.0 ) return 1.0;
-	gap /= found;
-	vec2 core = max( penumbra.x * gap, floor0 ) * aspect;
-	bool fine = ${bilinear} && core.x * shadowMapSize.x < 3.0;
-	for ( int i = 0; i < ${core}; i ++ ) {
-		vec2 uv = penumbraDisc( i, ${core}, phi ) * core;
-		shadow += penumbraTap( shadowMap, shadowCoord.xy + uv, z + dot( tilt, uv ), shadowMapSize, fine );
-	}
-	shadow /= ${core}.0;
-	vec2 halo = max( reach * gap, floor0 ) * aspect;
-	float aureole = 0.0;
-	for ( int i = 0; i < ${halo}; i ++ ) {
-		vec2 uv = penumbraDisc( i, ${halo}, phi + 1.7 ) * halo;
-		aureole += step( z + dot( tilt, uv ), textureLod( shadowMap, shadowCoord.xy + uv, 0.0 ).r );
-	}
-	shadow = mix( shadow, aureole / ${halo}.0, ${PENUMBRA_SUN.aureoleShare.toFixed(3)} );
-	return mix( 1.0, shadow, shadowIntensity );
-}
-#elif defined( SHADOWMAP_TYPE_PCF )
-float getShadowPenumbra( ${args.replace("sampler2D", "sampler2DShadow")} ) ${pass}
-#else
-float getShadowPenumbra( ${args} ) ${pass}
-#endif
-#endif`;
-  ShaderChunk.lights_fragment_begin = lit.replace(
-    call,
-    call
-      .replace("getShadow(", "getShadowPenumbra(")
-      .replace(
-        "directionalLightShadow.shadowRadius,",
-        "directionalLightShadow.shadowRadius, directionalLightShadow.shadowPenumbra,",
-      ),
-  );
-  return true;
-}
-// reach: largest occluder-to-ground distance (m, along the sunlight) the scene needs; 0 = old filter.
-function updatePenumbraShadow(light, reach) {
-  const shadow = light.shadow,
-    cam = shadow.camera;
-  const p = shadow.penumbra || (shadow.penumbra = new Vector4());
-  if (!(reach > 0)) {
-    p.set(0, 0, 0, 0);
-    return;
-  }
-  const width = (cam.right - cam.left) / cam.zoom,
-    height = (cam.top - cam.bottom) / cam.zoom,
-    depth = cam.far - cam.near;
-  p.set(
-    (Math.tan(PENUMBRA_SUN.radius) * depth) / width,
-    width / height,
-    Math.min(1, reach / depth),
-    Math.tan(PENUMBRA_SUN.aureole) / Math.tan(PENUMBRA_SUN.radius),
-  );
-}
-
 function createShadowBudget(renderer2, tier2) {
   let last = -Infinity,
     lastKey = null,
@@ -1019,6 +897,7 @@ function createShadowBudget(renderer2, tier2) {
 
 // works/shared/frame-capture.js
 function copyFrame(source, width = 480, maxHeight = 640) {
+  source.wholeFrame?.(); // a record also keeps what the black bars cover
   if (!source.width || !source.height) throw new Error("Empty capture source");
   const scale = Math.min(width / source.width, maxHeight / source.height, 1);
   const canvas = document.createElement("canvas");
@@ -1103,7 +982,8 @@ var FramePacer = class {
     this.samples.push(elapsed);
     if (this.samples.length >= this.fps * 3) {
       this.samples.sort((a, b) => a - b);
-      const mean2 = this.samples.reduce((sum, value) => sum + value, 0) / this.samples.length;
+      // One long stall (a shader build, a returning tab) is not a slow device: a frame counts for three at most.
+      const mean2 = this.samples.reduce((sum, value) => sum + Math.min(value, this.interval * 3), 0) / this.samples.length;
       this.p95 = this.samples[Math.floor(this.samples.length * 0.95)];
       if (now >= this.cooldown && mean2 > this.interval * 1.22 && this.dpr > this.minimum) {
         this.dpr = Math.max(this.minimum, Math.round((this.dpr - 0.1) * 100) / 100);
@@ -1433,7 +1313,13 @@ const powderVertex = /* glsl */ `
     if (parcelLight.w > 1.5) at += vec3(turned.x,dot(turned,uSlope)+.07,turned.y);
     else at += uRight*turned.x+uUp*turned.y;
     vState = vec4((at.y-parcelLight.x)/parcelPlace.w,parcelLight.y,parcelLight.w,0.);
-    gl_Position = projectionMatrix*viewMatrix*vec4(at,1.);
+    vec4 seen = viewMatrix*vec4(at,1.);
+    gl_Position = projectionMatrix*seen;
+    if (parcelLight.w > 1.5) {
+      // The snow is not flat. Its rises must not cut straight edges into the shade that lies on it.
+      vec4 nearer = projectionMatrix*vec4(seen.xyz*(1.-min(.5,.8/length(seen.xyz))),1.);
+      gl_Position.z = nearer.z/nearer.w*gl_Position.w;
+    }
   }
 `;
 const powderFragment = /* glsl */ `
@@ -1871,12 +1757,56 @@ function terrainSunVisibility(heightAt, x, y, z, tier2 = "mid") {
   return 1 - smooth(profile.lo, profile.hi, horizon);
 }
 var PALE_MINERAL_GLSL = `
+  vec3 mineralNormal=normalize(basinNormal);
+  vec3 mineralDx=dFdx(basinPosition),mineralDy=dFdy(basinPosition);
+  float mineralMetric=max(dot(mineralDx,mineralDx)+dot(mineralDy,mineralDy),.0001);
+  float mineralCurvature=(dot(dFdx(mineralNormal),mineralDx)+dot(dFdy(mineralNormal),mineralDy))/mineralMetric;
+  float mineralPocket=smoothstep(.00008,.0013,-mineralCurvature);
+  float mineralCrest=smoothstep(.00008,.0013,mineralCurvature);
+  float sedimentStability=1.-smoothstep(.045,.30,basinSlope);
+  float sedimentShelter=clamp((1.-basinAO)*2.1+mineralPocket*.22,0.,1.);
+  float looseDeposit=sedimentStability*(.35+.65*sedimentShelter);
   vec2 depositWarp=vec2(sin(basinPosition.z*.0017),sin(basinPosition.x*.0021))*95.;
   float depositDistance=length((basinPosition.xz-vec2(-1456.,3190.)+depositWarp)*vec2(1.15,.62));
   float depositReach=1.-smoothstep(380.,1550.,depositDistance);
-  float depositFloor=smoothstep(1360.,1635.,-basinPosition.y)*(1.-smoothstep(.16,.70,basinSlope));
+  float depositFloor=smoothstep(1360.,1635.,-basinPosition.y)*sedimentStability;
   float paleDeposit=depositReach*depositFloor;
-  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.69,.70,.68),paleDeposit*.96);
+  // Dry mineral fines collect on the sheltered floor. Keep their value below
+  // the white vehicle panels so that glancing light can still reveal texture.
+  float bedPixel=sqrt(mineralMetric);
+  float bedWarp=basinNoise(basinPosition.xz*.0018)-.5;
+  float bedExposure=smoothstep(650.,840.,-basinPosition.y)*
+                    (1.-smoothstep(1430.,1670.,-basinPosition.y));
+  float bedWall=smoothstep(.045,.48,basinSlope)*(.55+.45*bedExposure);
+  float bedFoot=smoothstep(1150.,1570.,-basinPosition.y)*
+                smoothstep(.012,.14,basinSlope)*(1.-smoothstep(.2,.56,basinSlope));
+  // Follow the elevation scale of the 58 m ledges. Uneven beds weather
+  // differently. A tilted section crosses the horizontal mineral layers.
+  float bedHeight=basinPosition.y+23.*bedWarp+dot(basinPosition.xz,vec2(.014,-.009));
+  float bedFamily=basinNoise(vec2(bedHeight*.009,4.25+basinPosition.z*.0008))-.5;
+  // Thick and thin beds alternate: the family stretches the sequence without folding it.
+  float bedPhase=(bedHeight+46.*bedFamily)*.10833;
+  float bedVisible=1.-smoothstep(.45,2.8,fwidth(bedPhase));
+  // A second, slightly tilted sequence: beds swell, pinch out and merge along the wall.
+  float bedEdge=(.66*sin(bedPhase)+.62*sin(bedPhase*.437+dot(basinPosition.xz,vec2(.0031,.0054))+1.7))*bedVisible;
+  float bedRib=smoothstep(.18,.93,bedEdge)*(.65+.65*bedFamily);
+  float bedShade=smoothstep(.22,.96,-bedEdge);
+  // Elongated runnels follow the banks, opening into pale talus at the foot.
+  vec2 bedFlow=vec2(basinPosition.z+.23*basinPosition.x+39.*bedWarp,
+                    basinPosition.y+.15*basinPosition.x);
+  // They spread and gather down the wall, and a resistant bed interrupts them.
+  float bedFan=clamp(basinPosition.y+1150.,-420.,420.)*(.9*bedWarp+.1);
+  float bedRill=basinNoise(vec2(bedFlow.x+bedFan+30.*bedFamily,bedFlow.y)*vec2(.031,.0085))-.5;
+  float bedRun=bedRill*(1.-smoothstep(5.,26.,bedPixel))*(1.-.75*bedRib-.35*bedShade*bedWall);
+  float bedWash=basinNoise((basinPosition.xz+vec2(36.,8.)*bedWarp)*vec2(.036,.009))-.5;
+  float bedFines=bedWash*(1.-smoothstep(8.,34.,bedPixel));
+  vec3 bedDust=vec3(.395,.368,.328)*(1.+.25*bedFines+.11*bedWarp);
+  diffuseColor.rgb=mix(diffuseColor.rgb,bedDust,paleDeposit*.80);
+  diffuseColor.rgb=mix(diffuseColor.rgb,bedDust,bedFoot*(.21+.28*bedRun));
+  diffuseColor.rgb*=1.+bedWall*(.27*bedFamily+.18*bedRib-.14*bedShade+.26*bedRun+
+                    (.10*mineralCrest-.13*mineralPocket)*smoothstep(1.,4.,bedPixel))+.19*bedFines*looseDeposit;
+  diffuseColor.rgb*=mix(vec3(1.),vec3(1.04,.96,.90),bedWall*(.5+bedFamily));
+  float bedRelief=bedWall*(1.9*bedRib-1.1*bedShade+3.2*bedRun)+.76*bedFoot*bedRun;
 `;
 function installTerrainLight(shader) {
   shader.vertexShader = shader.vertexShader
@@ -1918,7 +1848,7 @@ function installMobileSurface(material) {
         varying vec3 basinPosition; varying vec3 basinNormal;
         varying float basinSlope; varying float basinAO;
         float mobileHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-        float mobileNoise(vec2 p){
+        float basinNoise(vec2 p){
           vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
           return mix(mix(mobileHash(i),mobileHash(i+vec2(1,0)),f.x),
             mix(mobileHash(i+vec2(0,1)),mobileHash(i+vec2(1,1)),f.x),f.y);
@@ -1931,27 +1861,28 @@ function installMobileSurface(material) {
         vec3 planeNormal=abs(basinNormal);
         vec2 mineralPlane=planeNormal.y>max(planeNormal.x,planeNormal.z)?basinPosition.xz:
           (planeNormal.x>planeNormal.z?basinPosition.yz:basinPosition.xy);
-        float rock=smoothstep(.10,.58,basinSlope);
-        float mineral=mobileNoise(mineralPlane*.027);
-        float bedding=sin(basinPosition.y*.108);
+        float rock=smoothstep(.10,.58,basinSlope)*(1.-looseDeposit*.42);
+        // At a slant on the walls, so that beds and runnels do not weave with it.
+        float mineral=basinNoise((planeNormal.y>max(planeNormal.x,planeNormal.z)?mineralPlane:
+          mat2(.79,.61,-.61,.79)*mineralPlane)*.027);
         float nearDetail=1.-smoothstep(90.,380.,length(vViewPosition));
         float grain=0.;
-        if(nearDetail>.001)grain=(mobileNoise(mineralPlane*.6)-.5)*
+        if(nearDetail>.001)grain=(basinNoise(mineralPlane*.6)-.5)*
           (1.-smoothstep(.25,.8,length(fwidth(mineralPlane*.6))));
-        diffuseColor.rgb*=1.+(mineral-.5)*.095+bedding*.025*rock+grain*.10*nearDetail;
-        diffuseColor.rgb*=mix(vec3(1.025,1.018,1.01),vec3(.91,.925,.94),rock*.46);
+        diffuseColor.rgb*=1.+(mineral-.5)*(.08+.09*rock)+grain*.15*nearDetail;
+        diffuseColor.rgb*=mix(vec3(1.025,1.018,1.01),vec3(.91,.925,.94),rock*(.48+.12*mineralCrest));
         // Sub-metre aggregate
         float veil=1.-exp(-length(vViewPosition)*.00042);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.34,.195,.15),veil*.10);`,
       )
       .replace(
         "#include <roughnessmap_fragment>",
-        "#include <roughnessmap_fragment>\nroughnessFactor=mix(.97,.79,rock);",
+        "#include <roughnessmap_fragment>\nroughnessFactor=clamp(mix(.99,.85,rock)+looseDeposit*.025,.80,1.);",
       )
       .replace(
         "#include <normal_fragment_maps>",
         `#include <normal_fragment_maps>
-        float relief=(mineral-.5)*mix(.18,.60,rock)+bedding*.24*basinSlope;
+        float relief=((mineral-.5)*mix(.14,2.1,rock)+bedRelief)*(1.-looseDeposit*.48);
         float visibility=1.-smoothstep(.45,1.5,length(fwidth(mineralPlane*.027)));
         vec3 sigmaX=dFdx(-vViewPosition),sigmaY=dFdy(-vViewPosition);
         vec3 gradX=cross(sigmaY,normal),gradY=cross(normal,sigmaX);
@@ -1973,7 +1904,7 @@ function installMobileSurface(material) {
     detailCompile(shader);
     installTerrainLight(shader);
   };
-  material.customProgramCacheKey = () => "canyon-mobile-mineral-sun-v3";
+  material.customProgramCacheKey = () => "canyon-mobile-mineral-sun-v6";
 }
 
 // works/first_dawn/timeline.js
@@ -2403,7 +2334,9 @@ function createSurface(scene2, tier2, bakedLight = null) {
       // Blended planar sampling avoids stretching the wall into vertical streaks.
       float basinStone(vec3 p,float frequency){
         vec3 w=pow(abs(basinNormal),vec3(4.));w/=max(dot(w,vec3(1.)),.001);
-        return basinNoise(p.yz*frequency)*w.x+basinNoise(p.xz*frequency)*w.y+basinNoise(p.xy*frequency)*w.z;
+        // On the walls the lattice lies at a slant to the beds and runnels, so the three do not weave.
+        const mat2 slant=mat2(.79,.61,-.61,.79);
+        return basinNoise(slant*p.yz*frequency)*w.x+basinNoise(p.xz*frequency)*w.y+basinNoise(slant*p.xy*frequency)*w.z;
       }
       float basinJoint(vec2 p){
         vec2 cell=floor(p),f=fract(p);float first=8.,second=8.;
@@ -2434,23 +2367,21 @@ function createSurface(scene2, tier2, bakedLight = null) {
         float outcrop=smoothstep(.56,.76,basinNoise(p.xz*.021));
         return max(slopes,outcrop*.65);
       }
-      float basinRelief(vec3 p){
-        float rock=basinRockMask(p);
+      float basinRelief(vec3 p,float rock,float deposited,float bedding,float jointCut){
         float stone=(basinStone(p,.027)-.5)*1.15;
         ${tier2 === "low" ? "" : "stone+=(basinStone(p,.087)-.5)*.32;"}
-        float bedding=sin((p.y+18.*basinNoise(p.xz*.0013))*.108);
-        float relief=stone*mix(.18,1.,rock)+bedding*.48*basinSlope;
+        // Exposed beds retain metre-scale relief; sheltered fines soften it.
+        float relief=stone*mix(.14,2.4,rock)+bedding;
+        relief*=1.-deposited*.48;
         float closeRange=1.-smoothstep(90.,380.,length(vViewPosition));
-        float jointAA=1.-smoothstep(.12,.7,length(fwidth(p.xz*.36)));
-        float joints=0.;if(closeRange>.001&&rock>.01)joints=basinFracture(p);
-        relief-=joints*.035*rock*closeRange*jointAA;
-        ${tier2 === "low" ? "" : "relief+=(basinStone(p,1.8)-.5)*.014*closeRange*(1.-rock);"}
-        float grains=basinNoise(p.xz*${tier2 === "high" ? "40." : tier2 === "mid" ? "22." : "12."});
+        relief-=jointCut*.035;
+        ${tier2 === "low" ? "" : "if(closeRange>0.)relief+=(basinStone(p,1.8)-.5)*.014*closeRange*(1.-rock);"}
+        float grains=closeRange>0.?basinNoise(p.xz*${tier2 === "high" ? "40." : tier2 === "mid" ? "22." : "12."}):.5;
         float grainFootprint=length(fwidth(p.xz*${tier2 === "high" ? "40." : tier2 === "mid" ? "22." : "12."}));
-        relief+=(grains-.5)*.004*closeRange*(1.-smoothstep(.25,.8,grainFootprint));
-        float windPhase=dot(p.xz,vec2(8.1,3.6))+basinNoise(p.xz*.65)*3.;
+        relief+=(grains-.5)*.0027*closeRange*(1.-smoothstep(.25,.8,grainFootprint));
+        float windPhase=dot(p.xz,vec2(8.1,3.6));if(closeRange>0.)windPhase+=basinNoise(p.xz*.65)*3.;
         float rippleAA=1.-smoothstep(.3,1.1,fwidth(windPhase));
-        relief+=sin(windPhase)*.014*(1.-rock)*closeRange*rippleAA;
+        relief+=sin(windPhase)*.014*deposited*closeRange*rippleAA;
         return relief;
       }`,
       )
@@ -2458,44 +2389,41 @@ function createSurface(scene2, tier2, bakedLight = null) {
         "#include <color_fragment>",
         `#include <color_fragment>
       ${PALE_MINERAL_GLSL}
-      float warp=(basinNoise(basinPosition.xz*.0018)-.5)*26.;
-      float phase=(basinPosition.y+warp)*.032;
-      float bands=sin(phase+.23*sin(phase*.31));
-      float materialRock=basinRockMask(basinPosition);
-      float exposure=smoothstep(760.,1030.,-basinPosition.y)*(1.-smoothstep(1440.,1690.,-basinPosition.y));
-      float nearDetail=1.-smoothstep(3500.,8000.,length(vViewPosition));
-      float aa=1.-smoothstep(.35,1.2,length(fwidth(basinPosition.xz*.09)));
-      float sediment=(basinNoise(basinPosition.xz*vec2(.025,.065))-.5);
-      ${tier2 === "low" ? "float grain=0.;" : "float grain=basinNoise(basinPosition.xz*.09)-.5;"}
-      float floorMask=smoothstep(1390.,1660.,-basinPosition.y);
-      float ripple=sin(dot(basinPosition.xz,vec2(.028,.014))+basinNoise(basinPosition.xz*.002)*2.);
+      float materialRock=basinRockMask(basinPosition)*(1.-looseDeposit*.42);
+      // Resolve finer shale only where its projected width exceeds a pixel.
+      float layerAA=1.-smoothstep(1.,6.,bedPixel);
+      float shale=basinNoise(vec2(bedHeight*.125,bedFlow.x*.015))-.5;
+      float chip=${tier2 === "high" ? "basinNoise(vec2(bedFlow.x+.45*bedFlow.y,bedFlow.y-.3*bedFlow.x)*vec2(.15,.055))-.5" : "0."};
+      float fineRock=(shale+.6*chip)*layerAA*bedWall;
       float microAA=1.-smoothstep(.12,.7,length(fwidth(basinPosition.xz*.36)));
       float microNear=1.-smoothstep(90.,380.,length(vViewPosition));
       float joints=0.;if(microNear>.001&&materialRock>.01)joints=basinFracture(basinPosition);
-      diffuseColor.rgb*=1.+bands*.08*exposure+sediment*.095*nearDetail+grain*.035*nearDetail*aa+ripple*.018*floorMask;
-      diffuseColor.rgb*=mix(vec3(1.025,1.018,1.01),vec3(.91,.925,.94),materialRock*.46);
-      diffuseColor.rgb*=1.-joints*.095*materialRock*microNear*microAA;
+      float jointCut=joints*materialRock*microNear*microAA;
+      diffuseColor.rgb*=1.+fineRock*.24+.08*bedWarp*materialRock-.14*jointCut;
       // Sub-metre aggregate remains readable in penumbra; filter it at distance.
       float sandAA=1.-smoothstep(.35,1.2,length(fwidth(basinPosition.xz*4.8)));
-      float aggregate=basinNoise(basinPosition.xz*1.25)-.5;
-      float mineralGrain=basinNoise(basinPosition.xz*4.8)-.5;
+      float clastAA=1.-smoothstep(.23,.77,bedPixel*1.25);
+      // Weightless beyond this distance, so the noise is not read there.
+      bool nearGround=microNear>0.;
+      float aggregate=nearGround?(basinNoise(basinPosition.xz*1.25)-.5)*clastAA:0.;
+      float mineralGrain=nearGround?basinNoise(basinPosition.xz*4.8)-.5:0.;
       float fineFrequency=${tier2 === "high" ? "40." : tier2 === "mid" ? "22." : "12."};
       float fineAA=1.-smoothstep(.25,.8,length(fwidth(basinPosition.xz*fineFrequency)));
-      float fineGrain=basinNoise(basinPosition.xz*fineFrequency)-.5;
-      diffuseColor.rgb*=1.+(aggregate*.14+mineralGrain*.10*sandAA+fineGrain*.35*fineAA)*microNear;
+      float fineGrain=nearGround?basinNoise(basinPosition.xz*fineFrequency)-.5:0.;
+      diffuseColor.rgb*=1.+(aggregate*.18+mineralGrain*.13*sandAA+fineGrain*.17*fineAA)*microNear;
       float veil=1.-exp(-length(vViewPosition)*.00042);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.34,.195,.15),veil*.10);`,
       )
       .replace(
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
-      roughnessFactor=clamp(mix(.97,.79,materialRock)+(basinStone(basinPosition,.17)-.5)*.045,.73,1.);`,
+      roughnessFactor=clamp(mix(.99,.85,materialRock)+(basinStone(basinPosition,.17)-.5)*.035+looseDeposit*.025,.80,1.);`,
       )
       .replace(
         "#include <normal_fragment_maps>",
         `#include <normal_fragment_maps>
       // Surface-gradient bump mapping in view space; amplitude is in world units.
-      float relief=basinRelief(basinPosition);
+      float relief=basinRelief(basinPosition,materialRock,looseDeposit,bedRelief+.48*fineRock,jointCut);
       float detailVisibility=1.-smoothstep(.45,1.5,length(fwidth(basinPosition.xz*.027)));
       vec3 sigmaX=dFdx(-vViewPosition),sigmaY=dFdy(-vViewPosition);
       vec3 gradX=cross(sigmaY,normal),gradY=cross(normal,sigmaX);
@@ -2519,7 +2447,7 @@ function createSurface(scene2, tier2, bakedLight = null) {
     detailCompile(shader);
     installTerrainLight(shader);
   };
-  material.customProgramCacheKey = () => `canyon-mineral-sun-v11-${tier2}`;
+  material.customProgramCacheKey = () => `canyon-mineral-sun-v14-${tier2}`;
   if (tier2 === "low") installMobileSurface(material);
   const terrain = new Mesh(geometry, material);
   terrain.castShadow = false;
@@ -3730,6 +3658,7 @@ function createHabitatWorld(scene2, surface2, tier2, checkpoint, options = {}) {
     new MeshStandardMaterial({ vertexColors: true, metalness: .16, roughness: .71 }), 4);
   posts.castShadow = posts.receiveShadow = true;
   posts.name = "preservation-survey-stakes";
+  posts.userData.shadowRange = 60; // m; farther posts would stretch the shadow map for a few pixels
   for (const [index, z] of [3220, 3260, 3300, 3340].entries()) {
     posts.setMatrixAt(
       index,
@@ -7519,7 +7448,7 @@ var tier = placeRenderTier(params);
 var quality = {
   high: { dpr: 1.65, shadow: 2048 },
   mid: { dpr: 1.25, shadow: 1024 },
-  low: { dpr: 0.9, shadow: 512 },
+  low: { dpr: 0.9, shadow: 1024 },
 }[tier];
 var state = readCandidate() ?? {
   version: 1,
@@ -7588,6 +7517,61 @@ var pacer = new FramePacer(tier, dpr, (value) => {
   dpr = value;
   renderer.setPixelRatio(budgetPixelRatio(value));
 });
+// LOW draws planet 04 without multisampling. One pass over the finished picture (after FXAA, T. Lottes)
+// softens the stair steps along the craft; flat areas keep their pixels.
+function createEdgeSmoothing() {
+  const texture = new CanvasTexture({ width: 0, height: 0 }),
+    material = new ShaderMaterial({
+      uniforms: { picture: { value: texture }, texel: { value: new Vector2() } },
+      vertexShader: "varying vec2 at;void main(){at=uv;gl_Position=vec4(position.xy,0.,1.);}",
+      fragmentShader: `
+        uniform sampler2D picture;uniform vec2 texel;varying vec2 at;
+        const vec3 LIGHT=vec3(.299,.587,.114);
+        float light(vec2 step){return dot(texture2D(picture,at+step*texel).rgb,LIGHT);}
+        void main(){
+          vec3 here=texture2D(picture,at).rgb;
+          float m=dot(here,LIGHT),nw=light(vec2(-1,-1)),ne=light(vec2(1,-1)),sw=light(vec2(-1,1)),se=light(vec2(1,1));
+          float low=min(m,min(min(nw,ne),min(sw,se))),high=max(m,max(max(nw,ne),max(sw,se)));
+          gl_FragColor=vec4(here,1.);
+          if(high-low<max(.03,high*.1))return;
+          // Along the edge, at right angles to the change of light.
+          vec2 along=vec2((sw+se)-(nw+ne),(nw+sw)-(ne+se));
+          float rest=max((nw+ne+sw+se)*.03125,.0078125);
+          along=clamp(along/(min(abs(along.x),abs(along.y))+rest),-8.,8.)*texel;
+          vec3 near=.5*(texture2D(picture,at-along/6.).rgb+texture2D(picture,at+along/6.).rgb);
+          vec3 far=.5*near+.25*(texture2D(picture,at-along*.5).rgb+texture2D(picture,at+along*.5).rgb);
+          float l=dot(far,LIGHT);
+          gl_FragColor=vec4(l<low||l>high?near:far,1.);
+        }`,
+      depthTest: false,
+      depthWrite: false,
+    }),
+    sheet = new Mesh(new PlaneGeometry(2, 2), material),
+    stage = new Scene(),
+    eye = new PerspectiveCamera();
+  texture.isFramebufferTexture = true;
+  texture.generateMipmaps = false;
+  texture.minFilter = texture.magFilter = LinearFilter;
+  sheet.frustumCulled = false;
+  stage.add(sheet);
+  return (renderer) => {
+    const { width, height } = renderer.domElement;
+    if (texture.image.width !== width || texture.image.height !== height) {
+      texture.dispose();
+      texture.image = { width, height };
+      texture.needsUpdate = true;
+      material.uniforms.texel.value.set(1 / width, 1 / height);
+    }
+    renderer.copyFramebufferToTexture(texture);
+    const { autoClear } = renderer,
+      { autoReset } = renderer.info;
+    renderer.autoClear = renderer.info.autoReset = false;
+    renderer.render(stage, eye);
+    renderer.autoClear = autoClear;
+    renderer.info.autoReset = autoReset;
+  };
+}
+
 // Pixel budget (12-11): this tier's DPR on a 1728x1117 view (16-inch MacBook default).
 // Laptops and phones keep their resolution; a larger screen (4K at DPR 1) renders at most as many pixels.
 function budgetPixelRatio(ratio, w, h) {
@@ -7597,6 +7581,7 @@ function budgetPixelRatio(ratio, w, h) {
   return Math.min(ratio, Math.sqrt((1728 * 1117 * quality.dpr * quality.dpr) / Math.max(1, w * h)));
 }
 var shadowBudget;
+var clearView;
 var start2 = { x: -1456, z: 3180 };
 
 // Pad sinkage on the candidate basin (0.8 g). An assumed 18 t landed mass stands on four
@@ -7652,7 +7637,7 @@ function breakPadCrust() {
 // The ground mesh is 20 to 50 m wide per cell. Under the lander its cells are cut along straight
 // lines so that a square falls out round each pad; the rest stays on the very same planes, and
 // round patches with the pits fill the squares. Same material and vertex colours: no seam.
-function carvePadGround({ mesh, xs, zs, segments }, feet, plates, sink, tier) {
+function carvePadGround({ mesh, xs, zs, segments }, material, feet, plates, sink, tier) {
   const R = 2,
     row = segments + 1,
     src = mesh.geometry,
@@ -7798,7 +7783,7 @@ function carvePadGround({ mesh, xs, zs, segments }, feet, plates, sink, tier) {
   );
   geometry.setIndex(index);
   geometry.computeBoundingSphere();
-  const ground = new Mesh(geometry, mesh.material),
+  const ground = new Mesh(geometry, material),
     place = geometry.attributes.position,
     level = pits.map(([i]) => place.getY(i));
   ground.receiveShadow = true;
@@ -7814,17 +7799,15 @@ function carvePadGround({ mesh, xs, zs, segments }, feet, plates, sink, tier) {
     place.needsUpdate = true;
   };
 }
-function installPadImprint(surface, feet, sink, tier) {
-  const { material } = surface,
-    plates = breakPadCrust(),
-    press = carvePadGround(surface.ground, feet, plates, sink, tier);
+function installPadImprint(ground, material, feet, sink, tier) {
+  const plates = breakPadCrust(),
+    press = carvePadGround(ground, material, feet, plates, sink, tier);
   const uniforms = {
     padPlate: { value: plates },
     padFeet: { value: feet.map((f) => new Vector4(f.x, f.y, f.z, 1)) },
     padPress: { value: 0 },
     padDepth: { value: sink },
     padSun: { value: new Vector3(-1400, 2600, 1700).normalize() },
-    padScour: { value: 0 },
     padSite: {
       value: new Vector2(
         feet.reduce((s, f) => s + f.x, 0) / feet.length,
@@ -7852,15 +7835,12 @@ function installPadImprint(surface, feet, sink, tier) {
         `#include <normal_fragment_maps>${PAD_GLSL_NORMAL}`,
       );
   };
-  material.customProgramCacheKey = () => `${key.call(material)}-pad-crust-v5-${tier}`;
+  material.customProgramCacheKey = () => `${key.call(material)}-pad-crust-v6-${tier}`;
   material.needsUpdate = true;
   return {
     setPress(value) {
       uniforms.padPress.value = value;
       press(value);
-    },
-    setScour(value) {
-      uniforms.padScour.value = value;
     },
     snapshot: () => ({
       press: uniforms.padPress.value,
@@ -7871,7 +7851,7 @@ function installPadImprint(surface, feet, sink, tier) {
 }
 var PAD_GLSL_COMMON = `
       uniform vec4 padFeet[4]; uniform float padPress; uniform float padDepth; uniform vec3 padSun;
-      uniform float padScour; uniform vec2 padSite;
+      uniform vec2 padSite;
       uniform vec4 padPlate[36];
       float padIce;
       float basinNoise(vec2 p);
@@ -7936,50 +7916,25 @@ var PAD_GLSL_COLOR = `
           if(dot(q,q)<3.4){vec4 m=padCrust(q,i,padAA);padMark.xy+=m.xy;padMark.z=min(padMark.z,m.z);padMark.w*=m.w;}
         }
       }
-      float scourAA=length(fwidth(basinPosition.xz));
-      if(padScour>.001){
-        // Jet scour, same law as planets 1-3: the five bells' wall jets as momentum-flux
-        // vectors (|m| = wall shear; opposed jets cancel in fountain seams). Loose powder
-        // is stripped to the denser, bluer crust where shear x exposure passes the
-        // threshold; thrown powder settles a little brighter at the edge.
-        vec2 sq=padAway;
-        float sr=length(sq);
-        if(sr<16.){
-          vec2 m=vec2(0.);
-          float tsum=0.,stag=0.,pA=0.,pB=0.;
-          for(int i=0;i<5;i++){
-            vec2 n=i==0?vec2(0.):vec2((i==1||i==3)?-1.45:1.45,i<3?-1.25:1.25);
-            float a=i==0?.88:.286,b=a+.312;
-            vec2 e=sq-n;
-            float rr=dot(e,e)+1e-4,r=sqrt(rr);
-            float U=r*(2.*a/.74)/(rr+b*b),U2=U*U;
-            m+=U2*e/r;tsum+=U2;stag+=exp(-rr/(b*b))*(a/.88)*(a/.88);
-            float th=atan(e.y,e.x);
-            pA+=th*(i==0?64.:10.);pB+=th*(i==0?23.:4.);
-          }
-          float tau=length(m),kap=tau/(tsum+1e-4);
-          float s=padScour,I=1.-exp(-1.4*s);
-          float zeta=(tau+.6*stag)*s;
-          float th0=atan(sq.y,sq.x);
-          float sector=.5+.5*(.4*sin(3.*th0+1.3)+.3*sin(7.*th0+4.1)+.2*sin(11.*th0+2.2)+.1*sin(17.*th0+.4));
-          float r0=max(sr,.4);
-          float aaA=1.-smoothstep(.6,1.5,scourAA*64./r0),aaB=1.-smoothstep(.6,1.5,scourAA*23./r0);
-          float rays=(.55*aaA*sin(pA+.8*sr)+.45*aaB*sin(pB-1.3*sr+1.7))*(.3+.9*sector);
-          float reach=1.+(.25*rays+.35*(sector-.5))*smoothstep(.8,3.,sr);
-          float seam=(1.-smoothstep(.25,.55,kap))*smoothstep(.3,.8,tsum)*I;
-          // Powder snow at 0.8 g moves at a lower shear than sand (threshold about 0.4x),
-          // so the stripped crust reaches about 7 m solid and breaks into rays near 10 m.
-          float zr=zeta*reach;
-          float padStrip=smoothstep(.05,.16,zr)*I*(1.-.85*seam);
-          float fringe=(smoothstep(.02,.05,zr)-smoothstep(.05,.16,zr))*I*(1.-smoothstep(13.,16.,sr));
-          diffuseColor.rgb*=mix(vec3(1.),vec3(.6,.68,.8),padStrip*(.75+.25*rays));
-          diffuseColor.rgb*=1.+.06*fringe;
-        }
-      }
       diffuseColor.rgb*=padMark.w*padMark.z*mix(vec3(1.),vec3(.84,.9,.98),padIce);`;
 var PAD_GLSL_NORMAL = `
       normal=normalize(normal+(viewMatrix*vec4(-padMark.x,0.,-padMark.y,0.)).xyz);`;
 var padImprint = null;
+// What the jets and their heat leave in the snow (assets/runtime/ground-heat-*.js).
+var groundHeat = null,
+  heatTaken = null;
+const HEAT_TOOLS = { BufferAttribute, BufferGeometry, Mesh, Sphere, Vector3, Vector4 };
+const LANDING_SECONDS = 16;
+function markGround(phase, time, rise) {
+  const flying = phase === "landing",
+    engines = flying ? time : LANDING_SECONDS + (phase === "deploy" ? time : BTKGroundHeat.CUTOFF);
+  groundHeat?.set(0, {
+    swept: flying ? 1 - MathUtils.smoothstep(rise, 0.4, 7) : 1,
+    melted: heatTaken?.(engines) ?? 0,
+    ice: flying ? 0 : BTKGroundHeat.frozen(state.seconds - LANDING_SECONDS),
+    rise,
+  });
+}
 var landing = { x: -1456, z: 3190 };
 if (!Number.isFinite(state.rover?.x) || !Number.isFinite(state.rover?.z)) delete state.rover;
 var position = state.rover ? { x: state.rover.x, z: state.rover.z } : { ...start2 };
@@ -8025,6 +7980,12 @@ function createRidgeFrame(heightAt) {
 let frameRidge;
 var cameraTarget = new Vector3();
 var lightOffset = new Vector3(-1400, 2600, 1700).normalize().multiplyScalar(220);
+// The shadow map covers the craft in view and no more (assets/runtime/sun-shadow-*.js).
+var sunShadow;
+function fitSunShadow(seconds) {
+  if (sunShadow.update(camera, seconds)) renderer.shadowMap.needsUpdate = true;
+  BTKSunShadow.setPenumbra(sun, sunShadow.reach);
+}
 var departureCamera = new Vector3();
 var eastRidgeCamera = createEastRidgeObservation();
 var departureTarget = new Vector3();
@@ -8864,6 +8825,14 @@ function renderLiftOff(t) {
   uplink.update(3 * (1 - MathUtils.smootherstep(t, .18, 1.32)), false);
   const seconds = state.seconds + t;
   descentGas?.update(seconds, "lift-off", t, altitude);
+  // The jets work the same ground again: about half as much heat as the landing gave it.
+  const again = MathUtils.smoothstep(t, 1.08, 4.2);
+  groundHeat?.set(0, {
+    swept: 1 + 0.6 * again,
+    melted: 1 + 0.55 * again,
+    ice: BTKGroundHeat.frozen(state.seconds - LANDING_SECONDS) * (1 - MathUtils.smoothstep(t, 1.08, 2)),
+    rise: altitude,
+  });
   surface.update(seconds);
   // Ground observer: keep the contact marks in view as the hull leaves
   // through the top edge. No target tracking, so the empty ground remains.
@@ -8877,15 +8846,13 @@ function renderLiftOff(t) {
   camera.fov = 46 + 10 * vertical + (innerHeight < 440 ? 8 : 0);
   camera.lookAt(cameraTarget);
   camera.updateProjectionMatrix();
-  sun.target.position.set(site.x, site.y, site.z);
-  sun.position.copy(sun.target.position).add(lightOffset);
   shadowBudget.update(seconds, "lift-off", { moving: true, close: true });
-  updatePenumbraShadow(sun, 130);
+  fitSunShadow(seconds);
   renderer.domElement.style.opacity = String(
     MathUtils.smootherstep(t, 0, .63) * (1 - MathUtils.smootherstep(t, 7.55, LIFT_DURATION)),
   );
   descentGas?.face(camera);
-  renderer.render(scene, camera);
+  clearView ? clearView.draw(scene, camera) : renderer.render(scene, camera);
 }
 function update(dt, draw = true) {
   if (liftTime !== null) {
@@ -9111,7 +9078,7 @@ function applyVehicleState() {
   lander.stand(pose, p === "landing" ?
     MathUtils.smoothstep(1 - (altitude - SURVEYOR_GEAR.contact) / 0.65, 0, 1) : 1);
   padImprint?.setPress(pose.press);
-  padImprint?.setScour(p === "landing" ? 1 - MathUtils.smoothstep(altitude, 0.4, 7) : 1);
+  markGround(p, t, altitude);
   descentGas?.update(state.seconds, p, t, altitude);
   const openness =
     p === "landing"
@@ -9299,16 +9266,14 @@ function render(dt = 0, vehicleStateReady = false) {
     if (limbEntry && !stillEntry) frameRidge(camera, t);
   }
 
-  sun.target.position.copy(rover.group.position);
-  sun.position.copy(sun.target.position).add(lightOffset);
   shadowBudget.update(state.seconds, state.phase, {
     moving: !ridgeDecision && (!uplinking || state.phaseTime <= 3.1),
     close: entryPhases.has(state.phase) || state.phase === "dock" || state.phase === "stow",
   });
   if (test) window.TI_PAD_VIEW?.(camera, lander, padImprint);
-  updatePenumbraShadow(sun, 130);
+  fitSunShadow(state.seconds);
   descentGas?.face(camera);
-  if (prepared) renderer.render(scene, camera);
+  if (prepared) clearView ? clearView.draw(scene, camera) : renderer.render(scene, camera);
   vehicleRecorder.sample({
     kind: state.phase === "survey" || state.phase === "return" ? "rover" : "surveyor",
     context: "candidate",
@@ -9530,9 +9495,10 @@ async function warmRenderer() {
 }
 try {
   const canyonLighting = loadCanyonLighting(tier);
+  window.BTKGroundRelief?.prepare(tier);
   rover = createSurveyRover(tier);
   lander = createSurveyLander(tier);
-  const penumbraReady = installPenumbraShadows(tier);
+  const penumbraReady = BTKSunShadow.installPenumbra(ShaderChunk, tier);
   renderer = new WebGLRenderer({
     antialias: tier !== "low",
     powerPreference: tier === "low" ? "low-power" : "high-performance",
@@ -9546,6 +9512,8 @@ try {
   renderer.shadowMap.type = penumbraReady ? 0 : PCFShadowMap;
   shadowBudget = createShadowBudget(renderer, tier);
   document.body.prepend(renderer.domElement);
+  if (tier === "low")
+    clearView = window.BTKClearView?.create({ renderer, finish: createEdgeSmoothing() });
   scene = new Scene();
   scene.background = new Color(197895);
   scene.fog = new FogExp2(7489080, 75e-6);
@@ -9566,28 +9534,51 @@ try {
     equipment: false,
   });
   habitat.update(0);
+  // Drifts, wind-cut crust and ripples of the snow (assets/runtime/ground-relief-*.js).
+  window.BTKGroundRelief?.snow({ DataTexture, RepeatWrapping, LinearFilter, LinearMipmapLinearFilter }, surface.material, tier, {
+    // Before the settlement the whole floor lies under snow, also beyond the modelled field.
+    fields: `vec2 snowBend=vec2(sin(basinPosition.z*.0017),sin(basinPosition.x*.0021))*95.;
+      float snowField=(1.-smoothstep(380.,1550.,length((basinPosition.xz-vec2(-1456.,3190.)+snowBend)*vec2(1.15,.62))))
+        *smoothstep(1360.,1635.,-basinPosition.y)*(1.-smoothstep(.16,.70,basinSlope));`,
+    cover: "max(frost,snowField)",
+    tint: "mix(vec3(.635,.648,.645),vec3(.52,.555,.56),frost)",
+    share: 0.96,
+    soft: 0.09,
+  });
+  if (window.BTKGroundHeat) {
+    heatTaken = BTKGroundHeat.descent(
+      (t) => SURVEYOR_GEAR.approach(t, LANDING_SECONDS, 70),
+      LANDING_SECONDS,
+    );
+    groundHeat = BTKGroundHeat.create(HEAT_TOOLS, surface.material, {
+      sites: [{ x: lander.site.x, z: lander.site.z }],
+      crust: [0.6, 0.68, 0.8],
+      water: [0.45, 0.54, 0.64],
+      tier,
+    });
+  }
+  // The pads lie inside the ground that the jets work, so that ground carries their marks too.
   padImprint = installPadImprint(
-    surface,
+    surface.ground,
+    groundHeat?.material ?? surface.material,
     lander.padFeet().map(([x, , z]) => ({ x: lander.site.x + x, y: 0, z: lander.site.z + z })),
     CANDIDATE_PAD_SINK,
     tier,
   );
+  groundHeat?.cover(surface.ground);
   const light = (sun = new DirectionalLight(14806271, 2.45));
   light.target.position.set(-1400, surface.heightAt(-1400, 3300), 3300);
-  light.position.copy(light.target.position).add(new Vector3(-1400, 2600, 1700));
+  light.position.copy(light.target.position).addScaledVector(lightOffset, 5);
   light.castShadow = true;
   light.shadow.mapSize.setScalar(quality.shadow);
-  Object.assign(light.shadow.camera, {
-    left: -48,
-    right: 48,
-    top: 48,
-    bottom: -48,
-    near: 1,
-    far: 500,
-  });
-  light.shadow.bias = -1e-4;
-  light.shadow.normalBias = 0.06;
+  Object.assign(light.shadow.camera, { near: 100, far: 2200 });
   scene.add(light, light.target);
+  sunShadow = BTKSunShadow.createFit({
+    light,
+    scene,
+    floor: surface.heightAt(-1400, 3300) - 40,
+    split: true,
+  });
   environment = createFlightEnvironment(renderer, tier, 3, {
     sun: lightOffset,
     planet: new Vector3(0, -1, 0),

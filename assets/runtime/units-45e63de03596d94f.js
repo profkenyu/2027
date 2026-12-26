@@ -2861,7 +2861,7 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
     return { root, azimuth, elevation };
   }
   // ---- working bays of TR-Q2, TR-Q3, TR-Q4: same hull, one insert each ------------------------------
-  // The insert of TR-Q2 and TR-Q3 hangs on a rack hinged at the starboard jamb. pose(open, working) opens the
+  // The insert of TR-Q3 and TR-Q4 hangs on a rack hinged at the starboard jamb. pose(open, working) opens the
   // door, swings the rack aside while the cart rolls out, then seats it again and unfolds the arm.
   function bayInsert(g, id, kind, { white, ti, dark, black, bright }) {
     const O = [0, 2.04, -3.78],
@@ -2968,7 +2968,7 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
         rack,
         [seat(block(0.5, 0.07, 0.03, [-0.98, 2.16, 0.045], [0, 0, 0], 0.01))],
         FIN.indicator,
-        "TR-Q2-terminal-indicator",
+        "TR-Q3-terminal-indicator",
       );
       lamp.castShadow = false;
       own.ti.push(seat(block(1.36, 0.1, 0.16, [0.55, 0.95, 0], [0, 0, 0], 0.02))); // level-wind guide
@@ -3119,7 +3119,7 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
           ),
         ],
         FIN.dark,
-        "TR-Q3-manipulator-socket",
+        "TR-Q4-manipulator-socket",
       );
       mesh(
         el,
@@ -3131,7 +3131,7 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
         "locating-pins",
       );
       contact = new Group();
-      contact.name = "TR-Q3-manipulator-socket";
+      contact.name = "TR-Q4-manipulator-socket";
       contact.position.z = -1.355;
       el.add(contact); // centre of the socket face
     }
@@ -3149,7 +3149,7 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
     pose(1);
     return { ramp, bay: { group: rack, contact, pose } };
   }
-  // TR-Q3 drive: one forged fork per foot carries a vertical slide; the wheel rides on it from its stowed height
+  // TR-Q4 drive: one forged fork per foot carries a vertical slide; the wheel rides on it from its stowed height
   // down to the ground. place(i, foot, side, ankle, axle, steer, roll) puts one unit together.
   function buildDrive(parent) {
     const R = 0.703,
@@ -3233,7 +3233,7 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
           collar(1.3),
         ],
         FIN.ti,
-        "q3-drive-forks",
+        "q4-drive-forks",
         4,
       ),
       slide: movable(
@@ -3254,14 +3254,14 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
           { p: [0.72, 0.06, 0] },
         ),
         FIN.dark,
-        "q3-drive-slides",
+        "q4-drive-slides",
         4,
       ),
       ram: movable(
         parent,
         rod(V3(0, 0, 0), V3(0, 1, 0), 0.105, 0.105, 18),
         FIN.bright,
-        "q3-drive-rams",
+        "q4-drive-rams",
         4,
       ),
       carriage: movable(
@@ -3271,15 +3271,15 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
           xform(disc(0.13, 0.34, 20, 0.015), { r: AX.x, p: [-0.29, 0, 0] }),
         ],
         FIN.ti,
-        "q3-drive-carriages",
+        "q4-drive-carriages",
         4,
       ),
-      tyre: movable(parent, tyre, tyreFinish(R, 56), "q3-drive-wheel", 4),
+      tyre: movable(parent, tyre, tyreFinish(R, 56), "q4-drive-wheel", 4),
       rim: mirroredWheels(
         parent,
         [...rim, ...lugs],
         FIN.ti,
-        "q3-rims",
+        "q4-rims",
         LN.legs.map((a) => Math.sign(Math.cos(a))),
       ),
       hub: movable(
@@ -3300,7 +3300,7 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
           { r: AX.x },
         ),
         FIN.dark,
-        "q3-wheel-motors",
+        "q4-wheel-motors",
         4,
       ),
     };

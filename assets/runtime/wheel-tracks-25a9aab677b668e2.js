@@ -8,7 +8,7 @@
  * 쓰는 곳
  *   planet-engine.js    로버 (행성 1, 2). 띠는 여기서 만들고 셰이더는 같은 식을 TSL로 옮겨 씁니다.
  *   planet-04.html      로버
- *   settlement-*.js, end.html   PORTER, TR-Q3, 작업 수레, TR-W01·TR-W02
+ *   settlement-*.js, end.html   PORTER, TR-Q4, 작업 수레, TR-W01·TR-W02
  *
  * 물리: 바퀴 하중 = 질량 x 중력 / 바퀴 수. 바퀴의 폭, 간격, 돌기 간격은 기체의 실제 치수.
  * 근사: 깊이는 Bekker의 바퀴 침하식. 질량과 지면의 단단한 정도는 가정입니다.

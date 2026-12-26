@@ -826,6 +826,8 @@ const LANDING_SITES = {
 };
 const LANDER_PADS = { radius: 0.9, mass: 18e3, stop: 0.6 };
 const FERRY_MASS = 20e3;
+// The four engine pods of CRADLE, from its middle.
+const CARGO_PODS = [-18, 18].flatMap((x) => [-23, 23].map((z) => [x, z]));
 const landerSink = () =>
   globalThis.BTKPadMarks?.padSinkage(LANDER_PADS.mass, 4, LANDER_PADS.radius, LANDER_PADS.stop) ?? 0;
 function createPadSite(surface, surveyor, tier) {
@@ -834,10 +836,33 @@ function createPadSite(surface, surveyor, tier) {
     gear = [[4.243, 4.243], [-4.243, 4.243], [-4.243, -4.243], [4.243, -4.243]],
     lander = (at) => ({ ...LANDER_PADS, feet: place(at, gear) }),
     [x, y, z] = TERRAIN_SUN;
+  // The jets and their heat (assets/runtime/ground-heat-*.js): the craft that land on engines, and
+  // TR-Q1, whose melted ground has long been ice again. The pads take over this ground afterwards.
+  const heated = ["surveyor", "power", "assembly", "crew"],
+    kit = { BufferAttribute, BufferGeometry, Mesh, Sphere, Vector2, Vector3, Vector4 },
+    heat = globalThis.BTKGroundHeat?.create(kit, surface.ground.mesh.material, {
+      sites: [
+        { x: surveyor.site.x, z: surveyor.site.z },
+        ...["power", "assembly", "crew"].map((name) => ({
+          x: LANDING_SITES[name][0],
+          z: LANDING_SITES[name][1],
+          bells: name === "crew" ? 4 : 5,
+        })),
+        ...CARGO_PODS.map(([x, z]) => ({
+          x: LANDING_SITES.cargo[0] + x,
+          z: LANDING_SITES.cargo[1] + z,
+          bells: 1,
+        })),
+      ],
+      crust: [0.7, 0.72, 0.76],
+      water: [0.47, 0.51, 0.56],
+      tier,
+    });
   const marks = BTKPadMarks.create(
-    { BufferGeometry, BufferAttribute, Mesh, Vector2, Vector4 },
+    kit,
     {
       ground: surface.ground,
+      material: heat?.material,
       tier,
       sun: new Vector3(x, y, z).normalize(),
       tone: new Vector3(0.875, 0.862, 0.846), // as the wheel marks: dusty snow darkens, not blue
@@ -845,7 +870,7 @@ function createPadSite(surface, surveyor, tier) {
         surveyor: lander([surveyor.site.x, surveyor.site.z]),
         power: lander(LANDING_SITES.power),
         assembly: lander(LANDING_SITES.assembly),
-        parked: lander([-1430, 3284]), // TR-Q3 back on its pads beside the recovery module
+        parked: lander([-1430, 3284]), // TR-Q4 back on its pads beside the recovery module
         crew: { ...lander(LANDING_SITES.crew), mass: FERRY_MASS },
         cargo: {
           radius: 2.13,
@@ -861,9 +886,17 @@ function createPadSite(surface, surveyor, tier) {
       },
     },
   );
+  heat?.cover(surface.ground);
   marks.press("surveyor", 1);
+  heat?.set(0, { swept: 1, melted: 1, ice: 1 });
   surface.ground.mesh.userData.padGround = marks.mesh;
-  return marks;
+  return {
+    ...marks,
+    heat(name, state) {
+      if (name === "cargo") CARGO_PODS.forEach((_, i) => heat?.set(heated.length + i, state));
+      else heat?.set(heated.indexOf(name), state);
+    },
+  };
 }
 // Wheel marks of the settlement vehicles, or null when the shared script did not load.
 function createTrackSite(tier, heightAt) {
@@ -1036,6 +1069,23 @@ function createInstallation(
     return p * p * p * (p * (p * 6 - 15) + 10);
   };
   const phase = (t, a, b) => ease((t - a) / (b - a));
+  const heatTaken = globalThis.BTKGroundHeat?.descent(
+    (t) => ({ y: 110 * ease(1 - t / CONTACT) }),
+    CONTACT,
+  );
+  const cargoHeat = globalThis.BTKGroundHeat?.descent(
+    (t) => ({ y: 240 * ease(1 - t / (CARGO_TOUCHDOWN - CARGO_ENTRY)) }),
+    CARGO_TOUCHDOWN - CARGO_ENTRY,
+  );
+  // Ground under a lander `elapsed` s after the start of its descent, its hull `rise` m up.
+  function heatGround(p, elapsed, rise) {
+    pads?.heat(p.mark, {
+      swept: elapsed < 0 ? 0 : 1 - T.MathUtils.smoothstep(rise, 0.4, 7),
+      melted: elapsed < 0 ? 0 : (heatTaken?.(elapsed) ?? 0),
+      ice: globalThis.BTKGroundHeat?.frozen(elapsed - CONTACT) ?? 0,
+      rise,
+    });
+  }
   const existing = validInstallation(saved) ? saved.existing : inherited;
   let clockOffset = validInstallation(saved)
     ? saved.clockOffset + (inherited && elapsed === 0 ? saved.elapsed - saved.clockOffset : 0)
@@ -1117,7 +1167,7 @@ function createInstallation(
       const unit =
         registration === "H-01"
           ? units.ferry()
-          : units.lander({ id: registration, bay: registration === "TR-Q2" ? "power" : "assembly" });
+          : units.lander({ id: registration, bay: registration === "TR-Q3" ? "power" : "assembly" });
       const g = unit.group,
         { bay, ramp } = unit,
         dock = unit.dock ?? surveyor.site.dock;
@@ -1134,7 +1184,7 @@ function createInstallation(
       rig.stand(rig.gear.at(Infinity));
       g.name = name;
       root.add(g);
-      if (registration === "TR-Q3") result.mobility = createQ3Mobility(units, g, rig, sink);
+      if (registration === "TR-Q4") result.mobility = createQ4Mobility(units, g, rig, sink);
       if (bay && !existing) bay.pose(0);
       const run = dock.hatchZ - dock.entryZ;
       const toeHeight = Math.max(
@@ -1188,8 +1238,8 @@ function createInstallation(
     }
     return result;
   }
-  const b = probe("TR-Q2", "POWER", "power"),
-    c = probe("TR-Q3", "ASSEMBLY", "assembly");
+  const b = probe("TR-Q3", "POWER", "power"),
+    c = probe("TR-Q4", "ASSEMBLY", "assembly");
   const crew = probe("H-01", "CREW TRANSFER", "crew");
   let maintenance = null,
     serviceTime = null;
@@ -1202,7 +1252,7 @@ function createInstallation(
     maintenance?.update(serviceTime);
   }
   const cargo = new T.Group();
-  cargo.name = "X04-X05-cargo-descent-platform";
+  cargo.name = "X01-X02-cargo-descent-platform";
   root.add(cargo);
   // The six bearing plates and the port-side handoff sit on the alluvial terrace.
   const [cx, cz] = LANDING_SITES.cargo,
@@ -1254,7 +1304,7 @@ function createInstallation(
   cargo.add(cradle.group);
   // Four powered descent pods are integrated into the load-bearing frame.
   // The exhaust follows the authored descent interval; it is not a fluid solver.
-  const descentPods = [-18, 18].flatMap((x) => [-23, 23].map((z) => [x, z]));
+  const descentPods = CARGO_PODS;
   const nozzleExitY = 0.78;
   // Scene-scale approximation: a narrow exhaust sheet carries turbulent
   // density downward. Suspended dust is a separate response to ground contact.
@@ -1726,7 +1776,7 @@ function createInstallation(
     dark,
   );
   const coupling = new T.Group();
-  coupling.name = "TR-Q3-alignment-head";
+  coupling.name = "TR-Q4-alignment-head";
   tool.add(coupling);
   coupling.position.set(0, 1.61, -1.2);
   box(coupling, 0.24, 0.19, 0.86, 0, 0, -0.39, metal);
@@ -2201,7 +2251,7 @@ function createInstallation(
   }
   const loadNames = ["거주 모듈 HAB-01", "거주 모듈 HAB-02", "물 회수 설비 REC-01", "저수조 H2O-01"];
   // All rigging, hauling and deployment stays on the original site clock.
-  // Ellipses only replace empty travel. Later returns overlap Q3 and the cable cart.
+  // Ellipses only replace empty travel. Later returns overlap Q4 and the cable cart.
   const emptyReturns = placements.slice(0, 2).map((p) => ({
     out: p.releaseAt + 3 + 7,
     back: p.end - 5,
@@ -2284,11 +2334,17 @@ function createInstallation(
     }
   }
   const recovery = placements[2];
-  const q3Run = createQ3ServiceRun(c, recovery, heightAt, recovery.releaseAt + 14, tier, pads);
-  function poseQ3(time, inspect = false) {
-    if (q3Run.update(time)) {
+  const q4Run = createQ4ServiceRun(c, recovery, heightAt, recovery.releaseAt + 14, tier, pads);
+  function poseQ4(time, inspect = false) {
+    if (q4Run.update(time)) {
       if (c.flowActive) poseProbeExhaust(c, time, -1);
       pads?.press(c.mark, 1);
+      pads?.heat(c.mark, {
+        swept: 1,
+        melted: 1,
+        ice: globalThis.BTKGroundHeat?.frozen(time - 147 - CONTACT) ?? 0,
+        rise: 100, // it has driven away: nothing stands over the ice
+      });
       return;
     }
     landProbe(c, time, 147, inspect);
@@ -2307,12 +2363,12 @@ function createInstallation(
   // The receiving end recalls the one warm window on TR-X06.
   serviceLamp.emissive.setHex(0xffb35c);
   const statusLamp = box(placements[2].group, 0.08, 0.28, 1.15, -4.53, 4.4, 1.8, serviceLamp);
-  // Matching keys on the Q3 tool and the receiving socket indicate axial
+  // Matching keys on the Q4 tool and the receiving socket indicate axial
   // alignment. The inset panel remains dark until the cable is continuous.
-  box(coupling, 0.09, 0.08, 0.36, 0, 0.15, -0.77, mark).name = "q3-plug-key";
+  box(coupling, 0.09, 0.08, 0.36, 0, 0.15, -0.77, mark).name = "q4-plug-key";
   box(recovery.group, 0.18, 0.09, 0.13, -4.68, 4.89, 0, mark).name = "power-inlet-key";
   const sourceLamp = box(power, 0.045, 0.13, 0.52, -0.61, 0.62, 0, powerIndicator);
-  sourceLamp.name = "q2-power-output-indicator";
+  sourceLamp.name = "q3-power-output-indicator";
   sourceLamp.castShadow = false;
   statusLamp.name = "recovery-power-accepted";
   // A narrow return around the casing keeps the same receiver signal
@@ -2329,7 +2385,27 @@ function createInstallation(
   const cableEnd = connectionAt + 1;
   const cableStart = cableEnd - 56;
   const connectionIn = cableEnd - 3.5, connectionOut = connectionAt + 22;
-  const focusCuts = [...q3Run.cuts, connectionIn, connectionOut];
+  // The haul seen from the ground, 16 s for each module, and the first set-down.
+  // PORTER never turns: it crabs along the lane, so offsets are in site axes.
+  // Heights are above the ground, averaged over 48 m so that the camera does not
+  // take the bumps the wheels take. With `post` it stands and only turns to follow.
+  const [hab1, hab2, rec1] = placements;
+  const ride = (p) => ({ from: p.haulAt + 14, to: p.haulAt + 30, at: carrier.position });
+  const haulShots = [
+    { ...ride(hab1), eye: [-24, 3.4, -33], look: [1.5, 8.4, 0] },
+    { from: hab1.settleAt - 0.5, to: hab1.releaseAt + 5, at: hab1.home, eye: [-30, 4.6, -25], look: [0, 6, 1.4] },
+    { ...ride(hab2), post: true, eye: [-1422, 2.8, 3358], look: [0, 8.4, 0] },
+    { ...ride(rec1), eye: [18, 19, 50], look: [6, 4.5, -8] },
+  ];
+  function railHeight(x, z) {
+    let sum = 0;
+    for (let i = -6; i <= 6; i++) sum += (7 - Math.abs(i)) * heightAt(x, z + 4 * i);
+    return sum / 49;
+  }
+  const focusCuts = [
+    ...q4Run.cuts, connectionIn, connectionOut,
+    ...haulShots.flatMap((shot) => [shot.from, shot.to]),
+  ];
   const cartWait = cableStart - 42;
   const socketLead = 7;
   let cableTime = cableStart;
@@ -2639,6 +2715,12 @@ function createInstallation(
     // The bearing plates reach the ground while the platform still comes down.
     if (pads)
       pads.press("cargo", cargo.visible ? clamp(1 - (240 * fall) / pads.sink.cargo) : 0);
+    pads?.heat("cargo", {
+      swept: cargo.visible ? 1 - T.MathUtils.smoothstep(240 * fall, 0.4, 7) : 0,
+      melted: cargo.visible ? 1.3 * (cargoHeat?.(t - CARGO_ENTRY) ?? 0) : 0,
+      ice: globalThis.BTKGroundHeat?.frozen(t - CARGO_TOUCHDOWN) ?? 0,
+      rise: 100, // the deck stands high and to the side: the sky is mirrored
+    });
     for (const p of placements) {
       p.group.rotation.z = 0;
       p.loadAngle = 0;
@@ -2835,6 +2917,7 @@ function createInstallation(
     if (!inspect && time < start - 3) {
       p.group.visible = false;
       pads?.press(p.mark, 0);
+      heatGround(p, -1, 0);
       poseProbeExhaust(p, time, -1);
       return;
     }
@@ -2846,6 +2929,7 @@ function createInstallation(
       altitude = p.rig.stand(pose),
       left = phase(CONTACT - elapsed, 0, CONTACT);
     pads?.press(p.mark, pose.press);
+    heatGround(p, elapsed, altitude);
     p.group.position.set(p.x, p.ground + altitude, p.z + 20 * left);
     p.group.visible = time >= start;
     poseProbeExhaust(p, time, elapsed, altitude);
@@ -2913,7 +2997,7 @@ function createInstallation(
     root.visible = t >= 142;
     habitat.group.visible = t >= CARGO_ENTRY;
     landProbe(b, t, 142);
-    poseQ3(t);
+    poseQ4(t);
     const active = assembly(t);
     updateWheelDust(t);
     trackClock.value = t;
@@ -2985,6 +3069,7 @@ function createInstallation(
     hatchOpen = 0;
     if (crewAt === null) {
       pads?.press(crew.mark, 0);
+      heatGround(crew, -1, 0);
       poseProbeExhaust(crew, t, -1);
     } else {
       landProbe(crew, t, crewAt);
@@ -2997,17 +3082,17 @@ function createInstallation(
       caption = "";
     } else if (t < CARGO_ENTRY) {
       stage = "support-landing";
-      caption = !siteChecks || t < 150 ? "정착 지원 기체 TR-Q2·TR-Q3 착륙"
+      caption = !siteChecks || t < 150 ? "정착 지원 기체 TR-Q3·TR-Q4 착륙"
         : t < 156 ? siteChecks.siteReading : siteChecks.foundationReading;
     } else if (t < CARGO_TOUCHDOWN) {
       stage = "cargo-landing";
-      caption = "TR-X04·TR-X05의 화물을 실은 CRADLE 하강 중";
+      caption = "TR-X01·TR-X02의 화물을 실은 CRADLE 하강 중";
     } else if (t < placements[0].start) {
       stage = "carrier-deployment";
       caption = t < CARRIER_RELEASE ? "CRADLE 착륙" : "운반차 PORTER 전개";
     } else if (t < connectionAt) {
       stage = "placement";
-      if (q3Run.framing(t)) caption = q3Run.caption(t);
+      if (q4Run.framing(t)) caption = q4Run.caption(t);
       else if (!active) caption = "PORTER · 다음 화물 인수 준비";
       else {
         const load = loadNames[active.index];
@@ -3015,7 +3100,7 @@ function createInstallation(
         else if (t < active.settleAt) caption = load + " 운반";
         else if (t < active.releaseAt + 3) caption = load + " 설치";
         else if (t >= cableStart) caption = "회수 설비까지 전력선 연결 중";
-        else if (t >= q3Run.start) caption = q3Run.caption(t);
+        else if (t >= q4Run.start) caption = q4Run.caption(t);
         else caption = "PORTER · 다음 화물을 받으러 복귀 중";
       }
     } else if (!ready) {
@@ -3051,7 +3136,7 @@ function createInstallation(
       caption = t < crewAt + CREW_SHOT
         ? "생명유지 설비 시험 통과"
         : t < crewAt + 6.5
-          ? "H-01 · TR-X02에서 출발"
+          ? "H-01 · TR-X05에서 출발"
           : "H-01 · 첫 정착 대원을 태우고 하강 중";
     } else if (hatchOpen < 1) {
       stage = "crew-access";
@@ -3135,14 +3220,14 @@ function createInstallation(
     aim.lerp(detailAim, connectAim);
     pos.lerp(detailPos, connectView);
     let cameraClearance = 12;
-    const q3View = q3Run.framing(clock);
+    const q4View = q4Run.framing(clock);
     // Centre the same feature on both sides of each cut, without flying the eye
     // across the work site. Ease the wide shot into and out of that framing.
-    const [rollIn, rollOut, gripIn, gripOut] = q3Run.cuts;
+    const [rollIn, rollOut, gripIn, gripOut] = q4Run.cuts;
     const grip = clock >= (rollOut + gripIn) * 0.5;
     const inTime = grip ? gripIn : rollIn, outTime = grip ? gripOut : rollOut;
-    const q3Aim = phase(clock, inTime - 7, inTime) * (1 - phase(clock, outTime, outTime + 7));
-    if (q3Aim > 0) {
+    const q4Aim = phase(clock, inTime - 7, inTime) * (1 - phase(clock, outTime, outTime + 7));
+    if (q4Aim > 0) {
       const probe = c.group.position;
       if (grip) {
         // From the west shoulder, the opening between the pressure hull and
@@ -3153,9 +3238,9 @@ function createInstallation(
         detailAim.set(probe.x, probe.y + 2.1, probe.z);
         detailPos.set(probe.x - 12.7, probe.y + 6.2, probe.z - 17.4);
       }
-      aim.lerp(detailAim, q3Aim);
-      pos.lerp(detailPos, q3View);
-      cameraClearance += (3 - cameraClearance) * q3View;
+      aim.lerp(detailAim, q4Aim);
+      pos.lerp(detailPos, q4View);
+      cameraClearance += (3 - cameraClearance) * q4View;
     }
     if (crewAt !== null) {
       // Cut to the ferry instead of a 270 m flight. With the maintenance shot
@@ -3197,7 +3282,18 @@ function createInstallation(
         cameraClearance += (2 - cameraClearance) * inspection;
       }
     }
-    if (narrow > 0) pos.lerpVectors(aim, pos, 1 + 0.9 * narrow);
+    const haul = haulShots.find((shot) => clock >= shot.from && clock < shot.to);
+    if (haul) {
+      const { at, eye, look } = haul;
+      aim.set(at.x + look[0], railHeight(at.x, at.z) + look[1], at.z + look[2]);
+      if (haul.post) pos.set(eye[0] + 26 * narrow, 0, eye[2]);
+      else {
+        pos.set(at.x + eye[0], aim.y, at.z + eye[2]);
+        pos.lerpVectors(aim, pos, 1 + 1.1 * narrow);
+      }
+      pos.y = railHeight(pos.x, pos.z) + eye[1];
+      cameraClearance = 1.4;
+    } else if (narrow > 0) pos.lerpVectors(aim, pos, 1 + 0.9 * narrow);
     pos.y = Math.max(pos.y, heightAt(pos.x, pos.z) + cameraClearance);
     observer.position.copy(pos);
     observer.up.set(0, 1, 0);
@@ -3219,7 +3315,7 @@ function createInstallation(
     },
     get c() {
       if (existing) c.prepare();
-      else poseQ3(clock, true);
+      else poseQ4(clock, true);
       return c;
     },
     cargo,
@@ -3326,7 +3422,7 @@ function createInstallation(
         crewLanded,
         hatchOpen,
         maintenance: maintenance?.snapshot() ?? null,
-        q3Service: q3Run.snapshot(clock),
+        q4Service: q4Run.snapshot(clock),
         crewAccessReady: existing || hatchOpen === 1,
         commissioned: ready,
         habitatChecks: { ...checks },
@@ -3366,154 +3462,6 @@ function createInstallation(
 }
 
 // works/shared/shadow-budget.js
-// works/shared/penumbra-shadows.js
-// The sun is a disc, not a point. The sun map is orthographic, so its depth is linear and the
-// occluder-to-ground distance D is read directly: penumbra width = D x apparent solar diameter
-// (contact hardening). A faint aureole (forward scattering in the haze) is the same light spread
-// over a wider cone; it lightens and spreads the shadows of small or high occluders.
-var PENUMBRA_SUN = {
-  radius: (0.45 * Math.PI) / 180,
-  aureole: (4 * Math.PI) / 180,
-  aureoleShare: 0.25,
-};
-var PENUMBRA_TAPS = { high: [16, 24, 20], mid: [12, 20, 16], low: [8, 8, 6] };
-function installPenumbraShadows(tier2) {
-  const [search, core, halo] = PENUMBRA_TAPS[tier2] || PENUMBRA_TAPS.low,
-    bilinear = tier2 !== "low";
-  const struct = /(struct DirectionalLightShadow \{[^}]*?vec2 shadowMapSize;)/;
-  const call =
-    "getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] )";
-  const frag = ShaderChunk.shadowmap_pars_fragment,
-    vert = ShaderChunk.shadowmap_pars_vertex,
-    lit = ShaderChunk.lights_fragment_begin;
-  if (!struct.test(frag) || !struct.test(vert) || !lit.includes(call)) return false;
-  const field = "$1\n\t\t\tvec4 shadowPenumbra;\n\t\t\tvec4 shadowOuter;";
-  const args =
-    "sampler2D shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 penumbra, vec4 outer, vec4 shadowCoord";
-  const pass =
-    "{ return getShadow( shadowMap, shadowMapSize, shadowIntensity, shadowBias, shadowRadius, shadowCoord ); }";
-  ShaderChunk.shadowmap_pars_vertex = vert.replace(struct, field);
-  ShaderChunk.shadowmap_pars_fragment =
-    frag.replace(struct, field) +
-    `
-#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
-#if defined( SHADOWMAP_TYPE_BASIC )
-float penumbraNoise( vec2 p ) { return fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) ); }
-vec2 penumbraDisc( int i, int n, float phi ) {
-	float a = float( i ) * 2.399963229728653 + phi;
-	return vec2( cos( a ), sin( a ) ) * sqrt( ( float( i ) + 0.5 ) / float( n ) );
-}
-float penumbraTap( sampler2D map, vec2 uv, float z, vec2 size, bool smoothTap ) {
-	if ( smoothTap ) {
-		vec2 st = uv * size - 0.5, f = fract( st ), c = ( floor( st ) + 0.5 ) / size, t = 1.0 / size;
-		vec4 s = step( vec4( z ), vec4( textureLod( map, c, 0.0 ).r, textureLod( map, c + vec2( t.x, 0.0 ), 0.0 ).r,
-			textureLod( map, c + vec2( 0.0, t.y ), 0.0 ).r, textureLod( map, c + t, 0.0 ).r ) );
-		return mix( mix( s.x, s.y, f.x ), mix( s.z, s.w, f.x ), f.y );
-	}
-	return step( z, textureLod( map, uv, 0.0 ).r );
-}
-// penumbra.x: core radius (u) per unit depth = tan(sun radius) * depthRange / width
-// penumbra.y: width / height   penumbra.z: deepest occluder gap searched   penumbra.w: aureole / sun radius
-// outer: 0 = one box fills the map. Otherwise the left half holds the box around the near objects, the right
-// half the box around everything in view, and outer.xy, outer.zw scale and shift the first into the second.
-float getShadowPenumbra( ${args} ) {
-	shadowCoord.xyz /= shadowCoord.w;
-	shadowCoord.z += shadowBias;
-	vec3 sx = dFdx( shadowCoord.xyz ), sy = dFdy( shadowCoord.xyz );
-	float phi = penumbraNoise( gl_FragCoord.xy ) * PI2, share = 1.0, half0 = 0.0;
-	if ( outer.x > 0.0 ) {
-		share = 0.5;
-		vec2 rim = min( shadowCoord.xy, 1.0 - shadowCoord.xy );
-		if ( min( rim.x, rim.y ) < 0.03 + 0.05 * phi / PI2 ) {
-			shadowCoord.xy = shadowCoord.xy * outer.xy + outer.zw;
-			sx.xy *= outer.xy;
-			sy.xy *= outer.xy;
-			penumbra.x *= outer.x;
-			penumbra.y *= outer.y / outer.x;
-			shadowCoord.z += shadowBias * ( 2.2 / outer.x - 1.0 );
-			half0 = 0.5;
-			rim = min( shadowCoord.xy, 1.0 - shadowCoord.xy );
-			if ( min( rim.x, rim.y ) < 0.015 ) return 1.0;
-		}
-	}
-	float det = sx.x * sy.y - sx.y * sy.x;
-	vec2 tilt = abs( det ) > 1e-14 ? vec2( sy.y * sx.z - sx.y * sy.z, sx.x * sy.z - sy.x * sx.z ) / det : vec2( 0.0 );
-	if ( any( lessThan( shadowCoord.xy, vec2( 0.0 ) ) ) || any( greaterThan( shadowCoord.xyz, vec3( 1.0 ) ) ) ) return 1.0;
-	float z = shadowCoord.z;
-	float floor0 = max( shadowRadius, 1.0 ) / ( shadowMapSize.x * share );
-	float shadow = 0.0;
-	if ( penumbra.x <= 0.0 ) {
-		for ( int i = 0; i < 5; i ++ ) shadow += penumbraTap( shadowMap, shadowCoord.xy + penumbraDisc( i, 5, phi ) * floor0, z, shadowMapSize, true );
-		return mix( 1.0, shadow * 0.2, shadowIntensity );
-	}
-	vec2 aspect = vec2( share, penumbra.y );
-	tilt *= min( 1.0, 4.0 * ${Math.tan(PENUMBRA_SUN.radius).toFixed(7)} / penumbra.x / max( length( tilt ), 1e-6 ) );
-	tilt.x /= share;
-	shadowCoord.x = shadowCoord.x * share + half0;
-	float reach = penumbra.x * penumbra.w, search = max( reach * min( z, penumbra.z ), floor0 );
-	float found = 0.0, gap = 0.0;
-	for ( int i = 0; i < ${search}; i ++ ) {
-		float a = float( i ) * 2.399963229728653 + phi, r = float( i ) / ${search}.0 * search;
-		vec2 uv = vec2( cos( a ), sin( a ) ) * r * aspect;
-		float dz = z + dot( tilt, uv ) - textureLod( shadowMap, shadowCoord.xy + uv, 0.0 ).r;
-		if ( dz > 0.0 && r <= reach * dz + floor0 ) { found += 1.0; gap += dz; }
-	}
-	if ( found == 0.0 ) return 1.0;
-	gap /= found;
-	vec2 core = max( penumbra.x * gap, floor0 ) * aspect;
-	bool fine = ${bilinear} && core.x * shadowMapSize.x < 3.0;
-	for ( int i = 0; i < ${core}; i ++ ) {
-		vec2 uv = penumbraDisc( i, ${core}, phi ) * core;
-		shadow += penumbraTap( shadowMap, shadowCoord.xy + uv, z + dot( tilt, uv ), shadowMapSize, fine );
-	}
-	shadow /= ${core}.0;
-	vec2 halo = max( reach * gap, floor0 ) * aspect;
-	float aureole = 0.0;
-	for ( int i = 0; i < ${halo}; i ++ ) {
-		vec2 uv = penumbraDisc( i, ${halo}, phi + 1.7 ) * halo;
-		aureole += step( z + dot( tilt, uv ), textureLod( shadowMap, shadowCoord.xy + uv, 0.0 ).r );
-	}
-	shadow = mix( shadow, aureole / ${halo}.0, ${PENUMBRA_SUN.aureoleShare.toFixed(3)} );
-	return mix( 1.0, shadow, shadowIntensity );
-}
-#elif defined( SHADOWMAP_TYPE_PCF )
-float getShadowPenumbra( ${args.replace("sampler2D", "sampler2DShadow")} ) ${pass}
-#else
-float getShadowPenumbra( ${args} ) ${pass}
-#endif
-#endif`;
-  ShaderChunk.lights_fragment_begin = lit.replace(
-    call,
-    call
-      .replace("getShadow(", "getShadowPenumbra(")
-      .replace(
-        "directionalLightShadow.shadowRadius,",
-        "directionalLightShadow.shadowRadius, directionalLightShadow.shadowPenumbra, directionalLightShadow.shadowOuter,",
-      ),
-  );
-  return true;
-}
-// reach: largest occluder-to-ground distance (m, along the sunlight) the scene needs; 0 = old filter.
-function updatePenumbraShadow(light, reach) {
-  const shadow = light.shadow,
-    cam = shadow.camera;
-  const p = shadow.penumbra || (shadow.penumbra = new Vector4());
-  if (!(reach > 0)) {
-    p.set(0, 0, 0, 0);
-    return;
-  }
-  const box = shadow.box ?? cam,
-    width = (box.right - box.left) / box.zoom,
-    height = (box.top - box.bottom) / box.zoom,
-    depth = box.far - box.near;
-  p.set(
-    (Math.tan(PENUMBRA_SUN.radius) * depth) / width,
-    width / height,
-    Math.min(1, reach / depth),
-    Math.tan(PENUMBRA_SUN.aureole) / Math.tan(PENUMBRA_SUN.radius),
-  );
-}
-
 function createShadowBudget(renderer2, tier2) {
   let last = -Infinity,
     lastKey = null,
@@ -3702,7 +3650,8 @@ var FramePacer = class {
     this.samples.push(elapsed);
     if (this.samples.length >= this.fps * 3) {
       this.samples.sort((a, b) => a - b);
-      const mean = this.samples.reduce((sum, value) => sum + value, 0) / this.samples.length;
+      // One long stall (a shader build, a returning tab) is not a slow device: a frame counts for three at most.
+      const mean = this.samples.reduce((sum, value) => sum + Math.min(value, this.interval * 3), 0) / this.samples.length;
       this.p95 = this.samples[Math.floor(this.samples.length * 0.95)];
       if (now3 >= this.cooldown && mean > this.interval * 1.22 && this.dpr > this.minimum) {
         this.dpr = Math.max(this.minimum, Math.round((this.dpr - 0.1) * 100) / 100);
@@ -4196,8 +4145,8 @@ var words = [
   "W-R",
   "TAIL / 06",
   "HABITAT / SERVICE",
-  "TR-Q2",
   "TR-Q3",
+  "TR-Q4",
   "H-01",
 ];
 var ROW = 28;
@@ -8500,6 +8449,9 @@ function leafPipes(side, leaf, width, length, front, rear, tier) {
   g.setAttribute("uv", new Float32BufferAttribute(uv, 2));
   return g;
 }
+// Painted numbers by formation slot. The slots, timings and tables below keep the order in which the
+// ships were first built, so the slot index is not the number: 0 carrier, 1 crew, 2 supply, 3 habitats, 4 plant, 5 ring.
+const HULL_NUMBERS = ["TR-X04", "TR-X05", "TR-X03", "TR-X02", "TR-X01", "TR-X06"];
 function pairedRadiator({
   owner,
   side,
@@ -8613,7 +8565,7 @@ function pairedRadiator({
     const column = side * Math.min(labelAt, 2 + width * (front + rear) * 0.5 - 14);
     const line = (text, y, w, h) =>
       label.project(text, [panel], [column, 0, -leaf * y], [1, 0, 0], [0, 0, -leaf], w, h, false, 0.045);
-    line(`TR-X${String(index + 1).padStart(2, "0")}`, 2.1, 5.6, 1.5);
+    line(HULL_NUMBERS[index], 2.1, 5.6, 1.5);
     line(`W-${side < 0 ? "L" : "R"}${paired ? (leaf > 0 ? "/U" : "/L") : ""}`, 0, 3.9, 1.05);
     line("NO STEP", -1.75, 3.8, 0.84);
     label.finish();
@@ -9472,8 +9424,8 @@ function serviceHatch(
 
 // works/first_dawn/ships.js
 // works/first_dawn/spine-ships.js
-// TR-X03..X05 formation scale x1.2247 (spine formation area x1.5)
-// TR-X03..X05 shadow-shield spine ships.
+// TR-X01..X03 formation scale x1.2247 (spine formation area x1.5)
+// TR-X01..X03 shadow-shield spine ships.
 // Rule: every reactor carries its own frustum shield, and its umbra is the cone
 // R(z) = rc + K (z - zc) from the core rim through the shield rim. Crew, payload,
 // propellant and radiator leaves (over their whole swing) stay inside the
@@ -9533,7 +9485,7 @@ function spineLeafSpan(reactors, z, phi, root, alpha) {
   }
   return Math.max(0, s - 6);
 }
-// ── TR-X03…X05, the shadow-shield ships ─────────────────────────────────────
+// ── TR-X01…X03, the shadow-shield ships ─────────────────────────────────────
 // Each reactor carries its own small shield, and behind that shield the shadow opens
 // as a cone of 11.8 degrees. Nothing but bare structure stands outside the common
 // shadow of all reactors, so the shadow draws these ships: the tank that widens with
@@ -10447,7 +10399,7 @@ function createSupplyShip(tier, kit) {
   return root;
 }
 
-// ── TR-X04, habitats: a round cage ──────────────────────────────────────────
+// ── TR-X02, habitats: a round cage ──────────────────────────────────────────
 // The tank widens exactly as fast as the shadow does, until it is as wide as the cage it
 // pushes. Inside, both habitats hang at their true size: thin stays run from the two
 // lifting collars of each module to the hoops, the way the ring ship carries its hub.
@@ -10806,15 +10758,15 @@ function createHabitatShip(tier, kit) {
   for (const s of sides) {
     const along = [0, 0, -s],
       up = [0, 1, 0];
-    b.project("TR-X04", tank, [s * 60, 3, 62], along, up, 26, 7, true);
+    b.project("TR-X02", tank, [s * 60, 3, 62], along, up, 26, 7, true);
     b.project("TERRAFORMING_PROJECT", tank, [s * 60, -4, 62], along, up, 22.6, 2.4, true);
   }
-  Y.markBow(b, "TR-X04", "F2406");
+  Y.markBow(b, "TR-X02", "F2406");
   b.finish();
   return root;
 }
 
-// ── TR-X05, plant: a box and a cross ────────────────────────────────────────
+// ── TR-X01, plant: a box and a cross ────────────────────────────────────────
 // Four reactors in a square leave a square shadow. Its corners hold the frame of the
 // lander that will work on planet 4, carried at its true size with both plants on deck.
 // The frame is open below, so the lander can drop straight out. Ahead of it the ship
@@ -11369,10 +11321,10 @@ function createPlantShip(tier, kit) {
   for (const s of sides) {
     const along = [0, 0, -s],
       up = [0, 1, 0];
-    b.project("TR-X05", tank, [s * 60, 3, -20], along, up, 26, 7, true);
+    b.project("TR-X01", tank, [s * 60, 3, -20], along, up, 26, 7, true);
     b.project("TERRAFORMING_PROJECT", tank, [s * 60, -4, -20], along, up, 22.6, 2.4, true);
   }
-  Y.markBow(b, "TR-X05", "F3108");
+  Y.markBow(b, "TR-X01", "F3108");
   b.finish();
   return root;
 }
@@ -12052,7 +12004,7 @@ function formKit(tier) {
     count: (name) => (bins.get(name)?.p.length ?? 0) / 9,
   };
 }
-// ── TR-X01, heavy cargo ─────────────────────────────────────────────────────
+// ── TR-X04, heavy cargo ─────────────────────────────────────────────────────
 // A closed white wedge with two lines in it. Two beams start at the two engine groups,
 // run straight along the hold doors and bend once to meet at the bow; they lie in the only
 // two grooves of the hull. The hold hangs between them. The hydrogen stays out of sight in
@@ -12645,13 +12597,13 @@ function markCarrier(root, tier, section) {
   const forward = [0, 0, -1],
     port = [-1, 0, 0],
     up = [0, 1, 0];
-  b.project("TR-X01", skin, [9, 0, 150], forward, port, 16.2, 4.4, true);
+  b.project("TR-X04", skin, [9, 0, 150], forward, port, 16.2, 4.4, true);
   b.project("CARGO / SERVICE", skin, [14.2, 0, 150], forward, port, 12, 1.55, true);
   b.project("F3108", skin, [-45, 0, -503], [1, 0, 0], forward, 7.6, 2.45, true);
   for (const side of [-1, 1]) {
     const along = [0, 0, -side],
       line = (z, f) => -f * section(z).h;
-    b.project("TR-X01", skin, [0, line(178, 0.21), 178], along, up, 16.2, 4.4, true);
+    b.project("TR-X04", skin, [0, line(178, 0.21), 178], along, up, 16.2, 4.4, true);
     b.project("TERRAFORMING_PROJECT", skin, [0, line(178, 0.36), 178], along, up, 14, 1.45, true);
     b.project(
       "ACCESS / 01",
@@ -12765,7 +12717,7 @@ function carrierKeel(K, hull, section, end, girder) {
     a = b;
   }
 }
-// ── TR-X02, crew transfer ───────────────────────────────────────────────────
+// ── TR-X05, crew transfer ───────────────────────────────────────────────────
 // Seven equal tubes, because exactly six circles close round a seventh. The middle one
 // is the storm shelter and the way through the ship. Round it crew tubes (white) and
 // hydrogen (olive) alternate, so every crew tube has propellant on both sides; behind
@@ -13432,7 +13384,7 @@ function markCrewShip(root, tier, { frames, R, axisOf }) {
     const along = [0, 0, -side],
       up = [-out[1] * side, out[0] * side, 0];
     const p = (z, d) => [x + (R + 6) * out[0] + up[0] * d, y + (R + 6) * out[1] + up[1] * d, z];
-    b.project("TR-X02", skin, p(frames[3] + 57, 3.4), along, up, 26, 7, true);
+    b.project("TR-X05", skin, p(frames[3] + 57, 3.4), along, up, 26, 7, true);
     b.project("TERRAFORMING_PROJECT", skin, p(frames[3] + 57, -3.2), along, up, 22.6, 2.4, true);
     b.project("ACCESS / 01", skin, p(frames[2] + 13, -8), along, up, 12, 2.1, true);
     b.project("HABITAT / SERVICE", skin, p(frames[4] + 40, -8), along, up, 17, 2.2, true);
@@ -18011,7 +17963,7 @@ function placeArrivalFleet(fleet, seconds, surfaceHeightAt) {
   const anchorHeight = surfaceHeightAt(730, 1020) + 6;
   for (let i = 0; i < fleet.length; i++) {
     const ship = fleet[i], f = arrivalFormation[i], glide = arrivalGlides[i];
-    ship.visible = !!glide; // TR-X02 and TR-X06 stay in orbit.
+    ship.visible = !!glide; // TR-X05 and TR-X06 stay in orbit.
     if (!glide) continue;
     const ratio = arrivalSpeedRatio[i], depth = f[2] - travel * ratio;
     const remaining = Math.max(0, glide.level - travel);
@@ -19248,7 +19200,7 @@ roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`,
     cylinder2.position.set(x, y, z);
     cylinder2.castShadow = cylinder2.receiveShadow = true;
     group.add(cylinder2);
-    // The same restraint stations travel from X04 to the ground transporter.
+    // The same restraint stations travel from X02 to the ground transporter.
     const collarGeometry = new CylinderGeometry(4.12, 4.12, 0.56, 16);
     for (const station of [-8, 8]) {
       const collar = new Mesh(collarGeometry, dark);
@@ -20294,7 +20246,7 @@ function installVoyageEngineGlow(fleet, tier) {
   const engineClock = { value: 0 },
     banks = [];
   fleet.forEach((ship, shipIndex) => {
-    // TR-X02 and TR-X06 stay in orbit and are never drawn here.
+    // TR-X05 and TR-X06 stay in orbit and are never drawn here.
     if (!arrivalGlides[shipIndex]) return;
     const outlets = ship.userData.engineOutlets;
     const drive = Object.fromEntries(
@@ -20934,9 +20886,9 @@ function installContextRecovery(renderer2, pause2) {
   };
 }
 
-// works/first_dawn/../shared/q3-mobility.js
-// TR-Q3 driving on its landing legs: one wheel unit per foot, lowered beside the pad.
-function createQ3Mobility(units, hull, rig, sink = 0) {
+// works/first_dawn/../shared/q4-mobility.js
+// TR-Q4 driving on its landing legs: one wheel unit per foot, lowered beside the pad.
+function createQ4Mobility(units, hull, rig, sink = 0) {
   const drive = units.drive(hull),
     { wheelRadius, reach } = drive;
   const feet = rig.landingSnapshot().map((leg) => leg.target);
@@ -21069,9 +21021,9 @@ const { MAINTENANCE_SHOT, createHabitatMaintenance } = (() => {
 
   // The crew brings two service vehicles. Both reverse up to the western wall of
   // the installed HAB-01 on parallel lanes: TR-W01 to the southern service port,
-  // TR-W02 to the northern one, clear of the process main that leaves the hull. TR-Q3 stands
+  // TR-W02 to the northern one, clear of the process main that leaves the hull. TR-Q4 stands
   // parked behind the northern lane, so TR-W02 came round it in a bend and the last run is short.
-  // This inspection takes place after Q3 has connected and tested the unmanned plant.
+  // This inspection takes place after Q4 has connected and tested the unmanned plant.
   const SERVICE_CREWS = [
     {
       vehicle: "TR-W01",
@@ -21253,7 +21205,7 @@ const { MAINTENANCE_SHOT, createHabitatMaintenance } = (() => {
 })();
 
 // works/first_dawn/mobile-surveyor.js
-const { createQ3ServiceRun } = (() => {
+const { createQ4ServiceRun } = (() => {
   // Each steerable wheel follows its own offset curve. A stationary lookup
   // table preserves mileage and steering on a direct seek as well as during playback.
   function createWheelTracks(lane, wheels, heightAt) {
@@ -21316,9 +21268,71 @@ const { createQ3ServiceRun } = (() => {
     };
   }
 
+  // The process-line coupling of REC-01 on the axis of TR-Q4's arm. The arm comes to rest
+  // reaching 29 degrees down, so the fitting leans by the same angle out of the upright wall and
+  // the two faces meet square. Along the axis, z = 0 at the socket face, z rising into the wall.
+  // The collar waits 30 cm back while the arm swings in, then slides out over the locating pins.
+  const COUPLING = { travel: 0.3, from: 7.5, to: 9 };
+  function createArmCoupling(tier, lean, wall) {
+    const around = { low: 14, mid: 20, high: 28 }[tier];
+    // Every step of the outline keeps its own normals, so edges stay crisp.
+    const turned = (outline, material) => {
+      const position = [], normal = [], index = [];
+      for (let i = 1; i < outline.length; i++) {
+        const strip = new LatheGeometry([outline[i - 1], outline[i]].map(([x, y]) => new Vector2(x, y)), around);
+        strip.rotateX(Math.PI / 2);
+        const base = position.length / 3;
+        position.push(...strip.attributes.position.array);
+        normal.push(...strip.attributes.normal.array);
+        for (const k of strip.index.array) index.push(base + k);
+        strip.dispose();
+      }
+      const geometry = new BufferGeometry();
+      geometry.setAttribute("position", new Float32BufferAttribute(position, 3));
+      geometry.setAttribute("normal", new Float32BufferAttribute(normal, 3));
+      geometry.setIndex(index);
+      return dress(new Mesh(geometry, material));
+    };
+    const dress = (mesh) => {
+      mesh.castShadow = tier !== "low";
+      mesh.receiveShadow = true;
+      return mesh;
+    };
+    // Pale and matt: this wall stands in shade, where bare metal would read as black.
+    const pale = new MeshStandardMaterial({ color: 0xc3c4bd, metalness: 0.12, roughness: 0.62 });
+    const steel = new MeshStandardMaterial({ color: 0x8b9292, metalness: 0.3, roughness: 0.6 });
+    const dark = new MeshStandardMaterial({ color: 0x15181a, metalness: 0.2, roughness: 0.85 });
+    const group = new Group();
+    group.name = "recovery-north-service-coupling";
+    const axis = new Group();
+    axis.rotation.x = lean;
+    group.add(axis);
+    // Fixed: a boss leaning out of the wall, its flange and the guide sleeve.
+    const reach = wall / Math.cos(lean);
+    axis.add(turned([[0, 0.66], [0.17, 0.66], [0.19, 0.68], [0.19, 0.82], [0.27, 0.82], [0.3, 0.85], [0.3, reach + 0.3]], pale));
+    const plate = dress(new Mesh(new BoxGeometry(0.8, 0.9, 0.07), steel));
+    plate.position.set(0, -reach * Math.sin(lean), wall - 0.02);
+    group.add(plate);
+    // Sliding: the collar that takes the pins, on its tube. It rests against the front of the arm.
+    const collar = new Group();
+    collar.name = "recovery-north-service-collar";
+    collar.add(
+      turned([[0.125, 0], [0.125, -0.033], [0.225, -0.033], [0.25, -0.008], [0.25, 0.25], [0.2, 0.3], [0.125, 0.33], [0.125, 0.8]], pale),
+      turned([[0, 0], [0.125, 0]], dark),
+    );
+    for (const x of [-0.17, 0.17]) {
+      const bore = new Mesh(new CylinderGeometry(0.042, 0.042, 0.004, 12), dark);
+      bore.rotation.x = Math.PI / 2;
+      bore.position.set(x, 0, -0.034);
+      collar.add(bore);
+    }
+    axis.add(collar);
+    return { group, slide: (seated) => (collar.position.z = COUPLING.travel * (1 - seated)) };
+  }
+
   // After the recovery module has been unloaded and the heavy carrier has cleared
   // its north face, the surveyor takes the outer lane around the parked TR-Q1.
-  function createQ3ServiceRun(probe, recovery, heightAt, start, tier, pads = null) {
+  function createQ4ServiceRun(probe, recovery, heightAt, start, tier, pads = null) {
     const home = recovery.home,
       finalZ = home.z - 10;
     // A broad turn keeps the centre of rotation outside every wheel and gets
@@ -21352,11 +21366,11 @@ const { createQ3ServiceRun } = (() => {
       ahead = new Vector3(),
       tip = new Vector3();
     let wheelMotion;
-    const face = new Vector3();
+    const face = new Vector3(),
+      reach = new Vector3();
     let unit = null,
       socket = null,
-      lug = null,
-      bracket = null,
+      coupling = null,
       lastTime,
       yaw = 0;
     let distance = 0,
@@ -21390,24 +21404,19 @@ const { createQ3ServiceRun } = (() => {
     }
     function prepareSocket() {
       // A replaceable process-line coupling on the opposite face from the mobile
-      // cart's electrical inlet. It does not move when the manipulator reaches it.
+      // cart's electrical inlet.
       socket = probe.bay.contact;
       spot(1);
       probe.bay.pose(1, 1);
       // The socket face, not the decorative pair of longer locating pins.
       socket.getWorldPosition(face);
-      const mat = new MeshStandardMaterial({ color: 0x7b8484, metalness: 0.57, roughness: 0.65 });
-      const wallZ = home.z - 2.75;
-      lug = new Mesh(new CylinderGeometry(0.165, 0.165, wallZ - face.z, 12), mat);
-      lug.name = "recovery-north-service-coupling";
-      lug.rotation.x = Math.PI / 2;
-      lug.position.set(face.x - home.x, face.y - home.y, (wallZ + face.z) / 2 - home.z);
-      recovery.group.add(lug);
-      bracket = new Mesh(new BoxGeometry(0.57, 0.6, 0.43), mat);
-      bracket.position.set(face.x - home.x, face.y - home.y, -2.99);
-      recovery.group.add(bracket);
+      // The arm decides the angle: the fitting on the upright wall (3 m north of the centre) leans to it.
+      socket.getWorldDirection(reach);
+      coupling = createArmCoupling(tier, Math.atan2(Math.abs(reach.y), Math.abs(reach.z)), home.z - 3 - face.z);
+      coupling.group.position.copy(face).sub(home);
+      recovery.group.add(coupling.group);
     }
-    // TR-Q3 on its four drive wheels, 18 t assumed. The lanes follow the offset curve of each wheel.
+    // TR-Q4 on its four drive wheels, 18 t assumed. The lanes follow the offset curve of each wheel.
     const trackClock = { value: 0 };
     let tracks = null;
     function layTracks() {
@@ -21444,7 +21453,7 @@ const { createQ3ServiceRun } = (() => {
       if (t < start) {
         if (unit && lastTime !== undefined) {
           unit.rotation.y = 0;
-          if (lug) lug.visible = bracket.visible = false;
+          if (coupling) coupling.group.visible = false;
           lastTime = undefined;
         }
         return false;
@@ -21456,9 +21465,10 @@ const { createQ3ServiceRun } = (() => {
         prepareSocket();
         layTracks();
       }
-      t = Math.min(t, stop + 8);
+      t = Math.min(t, stop + COUPLING.to);
       if (t === lastTime) return true;
-      if (lug) lug.visible = bracket.visible = true;
+      coupling.group.visible = true;
+      coupling.slide(MathUtils.smootherstep(t, stop + COUPLING.from, stop + COUPLING.to));
       unit.visible = true;
       const u = MathUtils.smootherstep(t, depart, stop);
       spot(u);
@@ -21491,10 +21501,10 @@ const { createQ3ServiceRun } = (() => {
       stop,
       caption(t) {
         return t < depart
-          ? "TR-Q3 · 착륙 다리를 주행 모드로 전환"
+          ? "TR-Q4 · 착륙 다리를 주행 모드로 전환"
           : t < stop
-            ? "TR-Q3 · 회수 설비로 이동"
-            : "TR-Q3 · 차체 고정 및 설비 연결";
+            ? "TR-Q4 · 회수 설비로 이동"
+            : "TR-Q4 · 차체 고정 및 설비 연결";
       },
       snapshot(t) {
         if (!unit || t < start) return null;
@@ -21511,7 +21521,7 @@ const { createQ3ServiceRun } = (() => {
       },
     };
   }
-  return { createQ3ServiceRun };
+  return { createQ4ServiceRun };
 })();
 
 // works/first_dawn/main.js
@@ -21553,7 +21563,7 @@ var canyonLighting = loadCanyonLighting(tier);
 var quality = {
   high: { dpr: 1.65, shadow: 2048 },
   mid: { dpr: 1.25, shadow: 1024 },
-  low: { dpr: 0.9, shadow: 512 },
+  low: { dpr: 0.9, shadow: 1024 },
 }[tier];
 var smooth6 = (x) => {
   x = MathUtils.clamp(x, 0, 1);
@@ -22065,7 +22075,7 @@ function render2(t) {
     const caption = phase === "terraform"
       ? installation.caption
       : orbitalCue
-        ? "이주선 TR-X02·TR-X06은 궤도에서 대기합니다."
+        ? "이주선 TR-X05·TR-X06은 궤도에서 대기합니다."
         : "";
     if (title.textContent !== caption) title.textContent = caption;
     const captionOpacity = orbitalCue
@@ -22186,7 +22196,8 @@ function render2(t) {
       });
     else for (const i of [1, 5]) fleet[i].visible = false;
   }
-  updatePenumbraShadow(keyLight, phase === "migration" ? 0 : settledLighting ? 450 : 2000);
+  // Overhead the fleet throws its shadow from up to 2 km; later the craft in view set the reach.
+  BTKSunShadow.setPenumbra(keyLight, phase === "migration" ? 0 : settledLighting ? sunShadow.reach : 2000);
   if (!prepared) return;
   renderer.render(scene, camera);
   vehicleRecorder.sample({
@@ -22253,7 +22264,7 @@ function resume() {
   audio.resume();
 }
 try {
-  const penumbraReady = installPenumbraShadows(tier);
+  const penumbraReady = BTKSunShadow.installPenumbra(ShaderChunk, tier);
   renderer = new WebGLRenderer({
     antialias: true,
     powerPreference: tier === "low" ? "low-power" : "high-performance",
@@ -22343,6 +22354,8 @@ try {
       survey: state.evidence?.settlementSurvey,
       decision: state.evidence?.settlementDecision,
     });
+    // The snow of planet 4, with the same relief (assets/runtime/ground-relief-*.js).
+    globalThis.BTKGroundRelief?.snow({ DataTexture, RepeatWrapping, LinearFilter, LinearMipmapLinearFilter }, environment.surface.material, tier);
     // Cut into the ground before the first frame, so that nothing is built during the scene.
     const pads = createPadSite(environment.surface, surveyor, tier);
     installation = stageInstallation(

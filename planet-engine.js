@@ -305,7 +305,8 @@
         this.samples.length >= this.fps * 3)
       ) {
         this.samples.sort((a, b) => a - b);
-        let mean = this.samples.reduce((sum, value) => sum + value, 0) / this.samples.length;
+        // One long stall (a shader build, a returning tab) is not a slow device: a frame counts for three at most.
+        let mean = this.samples.reduce((sum, value) => sum + Math.min(value, this.interval * 3), 0) / this.samples.length;
         ((this.p95 = this.samples[Math.floor(this.samples.length * 0.95)]),
           now2 >= this.cooldown &&
             mean > this.interval * 1.22 &&
@@ -51201,8 +51202,11 @@ var<${access}> ${name} : ${structName};`;
   // Each vehicle is a set of plates and discs. update() projects them along the sunlight onto a
   // plane; a point of the ground is dark where its own projection falls on one of them, sunward
   // of it. No extra pass over the scene, and nothing but a box test outside the shadow.
+  // The vehicles read the same shapes (vehicleSunlight): the feet and the bay lie in the shadow of the
+  // hull, and a rover beside the lander stands in its shadow.
   //   Physics: direction, length, and only sunlight is taken away (skylight stays).
-  //   Approximation: plates and discs in place of the real parts; vehicles do not shade each other.
+  //   Approximation: plates and discs in place of the real parts. A vehicle takes no shadow from its own
+  //   shapes nearer than the skin (SKIN), because the real surface bulges past the plates there.
   //   Artistic: spread, half the width of the sun as drawn in the sky. The dust of planet 2
   //   scatters part of the sunlight: wider edge, and only part of the light is lost.
   const SUN_SHADOW = {
@@ -51210,23 +51214,43 @@ var<${access}> ${name} : ${structName};`;
     desert: { spread: 0.045, depth: 0.75 },
     granite: { spread: 0.0165, depth: 1 },
   };
+  const SKIN = { none: [0, 0.06], rover: [0.12, 0.3], lander: [0.45, 0.75] }; // m
   var SunShadow = class {
+    // One set of shapes for the ground, the fibres and both vehicles.
+    static get shared() {
+      return (this.only ??= new SunShadow());
+    }
     constructor() {
       const S = (this.toSun = new Vector3(...cfg().sun).normalize());
       this.across = new Vector3(S.z, 0, -S.x).normalize();
       this.over = new Vector3().crossVectors(S, this.across);
       if (this.over.y < 0) (this.over.negate(), this.across.negate());
       this.look = SUN_SHADOW[entryPlanet];
-      const group = (first, size) => ({
+      // Lots: runs of shapes with a box of their own. A point on a vehicle passes over a lot whose
+      // shadow it cannot reach: the wheels do not shade the deck, nor the legs the upper hull.
+      const lot = (first, size) => ({
         first,
         size,
+        box: uniform2(new Vector4()),
+        reach: uniform2(0),
+        extent: null,
+      });
+      const group = (first, size, lots) => ({
+        first,
+        size,
+        // The shapes past the lots (mast, head, feet, crown, dish) shade the ground only.
+        lots: lots.map((count, k) => lot(first + lots.slice(0, k).reduce((a, b) => a + b, 0), count)),
         used: 0,
         centre: uniform2(new Vector4()), // xyz, w: strength
         box: uniform2(new Vector4()), // least and greatest across, over
         reach: uniform2(0), // farthest part towards the sun
       });
-      this.rover = group(0, 14);
-      this.lander = group(14, 14);
+      this.rover = group(0, 14, [5, 6]); // body and lids, wheels
+      this.lander = group(14, 14, [1, 6]); // hull, ramp and legs
+      // The ground below the middle of each, and the height of the lander above it (sandLight).
+      this.rover.origin3 = uniform2(new Vector3());
+      this.lander.origin3 = uniform2(new Vector3());
+      this.lander.lift = uniform2(0);
       // Three vectors per shape. The place on it (s, t; both -1 to 1) from the projected point:
       // s = dot(a.xy, p) + a.z and the same for t with b; a.w, b.w: half widths, m.
       // c: distance towards the sun = c.x + s c.y + t c.z; c.w = 1 for a disc.
@@ -51239,52 +51263,81 @@ var<${access}> ${name} : ${structName};`;
         over = vec32(...this.over.toArray()),
         toSun = vec32(...S.toArray()),
         { spread, depth } = this.look;
-      // Share of sunlight that reaches a point. soft: least width of the edge, m.
+      this.sun = toSun;
+      const beam = (position, centre) => {
+        const q = position.sub(centre.xyz).toVar();
+        return { p: vec22(dot2(q, across), dot2(q, over)).toVar(), far: dot2(q, toSun).toVar() };
+      };
+      // Whether the shadow of a run of shapes can touch the point. soft: least width of the edge, m.
+      const touches = ({ box, reach }, { p, far }, soft) => {
+        const room = reach.sub(far).mul(spread).add(soft).toVar();
+        return far
+          .lessThan(reach)
+          .and(p.x.greaterThan(box.x.sub(room)))
+          .and(p.x.lessThan(box.z.add(room)))
+          .and(p.y.greaterThan(box.y.sub(room)))
+          .and(p.y.lessThan(box.w.add(room)));
+      };
+      // Share of the sun that shape i hides. skin: how far in front of the point it has to stand, m.
+      const hidden = (i, { p, far }, soft, skin) => {
+        const a = this.nodes.element(i.mul(3)),
+          b = this.nodes.element(i.mul(3).add(1)),
+          c = this.nodes.element(i.mul(3).add(2));
+        const st = vec22(dot2(a.xy, p).add(a.z), dot2(b.xy, p).add(b.z)).toVar(),
+          ahead = c.x.add(st.x.clamp(-1, 1).mul(c.y)).add(st.y.clamp(-1, 1).mul(c.z)).sub(far).toVar(),
+          edge = max2(ahead, 0).mul(spread).add(soft).toVar(),
+          // A strip seen through an edge of this width: thin parts fade with distance.
+          cover = (x, half) => {
+            const k = half.div(edge),
+              side = (v) => smoothstep3(-1, 1, v);
+            return side(float2(1).sub(x).mul(k)).add(side(float2(1).add(x).mul(k))).sub(1);
+          };
+        const plate = cover(abs2(st.x), a.w).mul(cover(abs2(st.y), b.w)),
+          disc = cover(length2(st), min2(a.w, b.w));
+        return mix2(plate, disc, c.w).mul(smoothstep3(skin[0], skin[1], ahead));
+      };
+      const hiddenBy = ({ first, size }, ray, soft, skin) => {
+        const sum = float2(0).toVar();
+        Loop2({ start: first, end: first + size, type: "int" }, ({ i }) => {
+          sum.addAssign(hidden(i, ray, soft, skin));
+        });
+        return min2(sum, 1);
+      };
+      // Share of sunlight that reaches a point of the ground.
       this.sunlit = Fn2(([position, soft]) => {
         const dark = float2(0).toVar();
-        for (const { first, size, centre, box, reach } of [this.rover, this.lander]) {
-          const q = position.sub(centre.xyz).toVar(),
-            p = vec22(dot2(q, across), dot2(q, over)).toVar(),
-            far = dot2(q, toSun).toVar(),
-            room = reach.sub(far).mul(spread).add(soft).toVar();
-          If2(
-            centre.w
-              .greaterThan(0)
-              .and(far.lessThan(reach))
-              .and(p.x.greaterThan(box.x.sub(room)))
-              .and(p.x.lessThan(box.z.add(room)))
-              .and(p.y.greaterThan(box.y.sub(room)))
-              .and(p.y.lessThan(box.w.add(room))),
-            () => {
-              const sum = float2(0).toVar();
-              Loop2({ start: first, end: first + size, type: "int" }, ({ i }) => {
-                const a = this.nodes.element(i.mul(3)),
-                  b = this.nodes.element(i.mul(3).add(1)),
-                  c = this.nodes.element(i.mul(3).add(2));
-                const st = vec22(dot2(a.xy, p).add(a.z), dot2(b.xy, p).add(b.z)).toVar(),
-                  ahead = c.x.add(st.x.clamp(-1, 1).mul(c.y)).add(st.y.clamp(-1, 1).mul(c.z)).sub(far).toVar(),
-                  edge = max2(ahead, 0).mul(spread).add(soft).toVar(),
-                  // A strip seen through an edge of this width: thin parts fade with distance.
-                  cover = (x, half) => {
-                    const k = half.div(edge),
-                      side = (v) => smoothstep3(-1, 1, v);
-                    return side(float2(1).sub(x).mul(k)).add(side(float2(1).add(x).mul(k))).sub(1);
-                  };
-                const plate = cover(abs2(st.x), a.w).mul(cover(abs2(st.y), b.w)),
-                  disc = cover(length2(st), min2(a.w, b.w));
-                sum.addAssign(mix2(plate, disc, c.w).mul(smoothstep3(0, 0.06, ahead)));
-              });
-              dark.assign(max2(dark, min2(sum, 1).mul(centre.w)));
-            },
-          );
+        for (const group of [this.rover, this.lander]) {
+          const ray = beam(position, group.centre);
+          If2(group.centre.w.greaterThan(0).and(touches(group, ray, soft)), () => {
+            dark.assign(max2(dark, hiddenBy(group, ray, soft, SKIN.none).mul(group.centre.w)));
+          });
         }
         return float2(1).sub(dark.mul(depth));
       });
+      // Share of sunlight that reaches a point on the rover or on the lander (self).
+      this.sunlitVehicle = (self) =>
+        Fn2(([position, soft]) => {
+          const dark = float2(0).toVar();
+          for (const name of ["rover", "lander"]) {
+            const group = this[name],
+              skin = name === self ? SKIN[name] : SKIN.none,
+              ray = beam(position, group.centre);
+            If2(group.centre.w.greaterThan(0).and(touches(group, ray, soft)), () => {
+              // Phones and tablets: the hull, the body and the lids only.
+              for (const lot of cfg().tier === "low" ? group.lots.slice(0, 1) : group.lots)
+                If2(dark.lessThan(1).and(touches(lot, ray, soft)), () => {
+                  dark.assign(max2(dark, hiddenBy(lot, ray, soft, skin)));
+                });
+            });
+          }
+          return float2(1).sub(dark.mul(depth));
+        });
     }
     // One plate or disc: centre and two half axes in the scene.
     shape(group, centre, a, b, disc = 0) {
       if (group.used >= group.size) return;
-      const at = (group.first + group.used++) * 3,
+      const index = group.first + group.used++,
+        at = index * 3,
         { across: U, over: V, toSun: S } = this;
       const q = this.point.copy(centre).sub(group.origin);
       const cu = q.dot(U),
@@ -51305,13 +51358,16 @@ var<${access}> ${name} : ${structName};`;
         db = b.dot(S);
       this.shapes[at + 2].set(depth, da, db, disc);
       const ru = disc ? Math.hypot(au, bu) : Math.abs(au) + Math.abs(bu),
-        rv = disc ? Math.hypot(av, bv) : Math.abs(av) + Math.abs(bv),
-        m = group.extent;
-      m[0] = Math.min(m[0], cu - ru);
-      m[1] = Math.min(m[1], cv - rv);
-      m[2] = Math.max(m[2], cu + ru);
-      m[3] = Math.max(m[3], cv + rv);
-      m[4] = Math.max(m[4], depth + Math.abs(da) + Math.abs(db));
+        rv = disc ? Math.hypot(av, bv) : Math.abs(av) + Math.abs(bv);
+      for (const run of [group, ...group.lots]) {
+        if (index < run.first || index >= run.first + run.size) continue;
+        const m = run.extent;
+        m[0] = Math.min(m[0], cu - ru);
+        m[1] = Math.min(m[1], cv - rv);
+        m[2] = Math.max(m[2], cu + ru);
+        m[3] = Math.max(m[3], cv + rv);
+        m[4] = Math.max(m[4], depth + Math.abs(da) + Math.abs(db));
+      }
     }
     // A box as its largest faces towards the sun: together they are its outline.
     box(group, mesh, faces) {
@@ -51348,10 +51404,9 @@ var<${access}> ${name} : ${structName};`;
     begin(group, origin) {
       group.used = 0;
       group.origin = origin;
-      group.extent = [1e9, 1e9, -1e9, -1e9, -1e9];
+      for (const run of [group, ...group.lots]) run.extent = [1e9, 1e9, -1e9, -1e9, -1e9];
     }
     end(group) {
-      const [u0, v0, u1, v1, reach] = group.extent;
       // Shapes that are not in use lie behind everything.
       for (let i = group.used; i < group.size; i++) {
         const at = (group.first + i) * 3;
@@ -51360,14 +51415,26 @@ var<${access}> ${name} : ${structName};`;
         this.shapes[at + 2].set(-1e6, 0, 0, 0);
       }
       group.centre.value.set(group.origin.x, group.origin.y, group.origin.z, group.used ? 1 : 0);
-      group.box.value.set(u0, v0, u1, v1);
-      group.reach.value = reach;
+      for (const run of [group, ...group.lots]) {
+        const [u0, v0, u1, v1, reach] = run.extent;
+        run.box.value.set(u0, v0, u1, v1);
+        run.reach.value = reach;
+      }
     }
     update(rover, lander, camera, inSpace) {
       const { rover: R, lander: L } = this;
       R.centre.value.w = L.centre.value.w = 0;
       if (inSpace) return;
       const up = new Vector3(0, 1, 0);
+      if (entryPlanet === "desert") {
+        const { x, y, z } = lander.group.position,
+          base = Math.min(lander.site?.y ?? y, y);
+        L.origin3.value.set(x, base, z);
+        L.lift.value = y - base;
+        const chassis = cfg().vehicle.chassis,
+          deck = rover.group.position;
+        R.origin3.value.set(deck.x, deck.y - chassis.wheelR - chassis.clearance, deck.z);
+      }
       if (!rover.stowedIn && camera.position.distanceToSquared(rover.group.position) < 40000) {
         rover.group.updateMatrixWorld(true);
         const part = (this.roverParts ??= (() => {
@@ -51386,8 +51453,6 @@ var<${access}> ${name} : ${structName};`;
         this.begin(R, rover.group.position);
         this.box(R, part.hull, 2);
         for (const plate of part.lid) this.box(R, plate, 1);
-        this.box(R, part.mast, 1);
-        this.box(R, part.head, 2);
         const radius = cfg().vehicle.chassis.wheelR,
           axle = new Vector3().setFromMatrixColumn((part.hull ?? rover.group).matrixWorld, 0).normalize();
         // A wheel is a drum: an ellipse as tall as the tyre, as wide as it is turned to the sun.
@@ -51399,6 +51464,8 @@ var<${access}> ${name} : ${structName};`;
         flat.multiplyScalar(radius * Math.abs(axle.dot(this.toSun)) + 0.15 * turned);
         const hub = new Vector3();
         for (const wheel of rover.wheels) this.shape(R, wheel.getWorldPosition(hub), flat, tall, 1);
+        this.box(R, part.mast, 1);
+        this.box(R, part.head, 2);
         this.end(R);
       }
       const at = lander.group.position;
@@ -51421,22 +51488,23 @@ var<${access}> ${name} : ${structName};`;
         this.begin(L, at);
         // Hull: 8.1 m wide, from the engine bell to the shoulder.
         this.shape(L, own(0, 3.4, 0), wide.clone().multiplyScalar(4.05), high.clone().multiplyScalar(2.55), 1);
+        for (const plate of part.ramp) this.box(L, plate, 1);
+        const feet = lander.legs
+          .filter((leg) => leg?.padMesh?.visible)
+          .map((leg) => leg.pad.getWorldPosition(new Vector3()));
+        for (const foot of feet) {
+          const inward = new Vector3(at.x - foot.x, 0, at.z - foot.z).normalize();
+          const hip = foot.clone().addScaledVector(inward, 2.3).addScaledVector(up, 2.7);
+          this.bar(L, foot, hip, 0.17);
+        }
+        for (const foot of feet)
+          this.shape(L, foot, wide.clone().multiplyScalar(0.88), high.clone().multiplyScalar(0.2), 1);
         this.box(L, part.crown, 1);
         if (part.dish) {
           part.dish.geometry.boundingSphere || part.dish.geometry.computeBoundingSphere();
           const { center, radius } = part.dish.geometry.boundingSphere;
           this.shape(L, center.clone().applyMatrix4(part.dish.matrixWorld),
             wide.clone().multiplyScalar(radius * 0.8), high.clone().multiplyScalar(radius * 0.8), 1);
-        }
-        for (const plate of part.ramp) this.box(L, plate, 1);
-        const foot = new Vector3();
-        for (const leg of lander.legs) {
-          if (!leg?.padMesh?.visible) continue;
-          leg.pad.getWorldPosition(foot);
-          const inward = new Vector3(at.x - foot.x, 0, at.z - foot.z).normalize();
-          const hip = foot.clone().addScaledVector(inward, 2.3).addScaledVector(up, 2.7);
-          this.bar(L, foot, hip, 0.17);
-          this.shape(L, foot, wide.clone().multiplyScalar(0.88), high.clone().multiplyScalar(0.2), 1);
         }
         this.end(L);
       }
@@ -51664,8 +51732,9 @@ var<${access}> ${name} : ${structName};`;
                       pB.addAssign(th.mul(nB)),
                       rock ||
                         (pC.addAssign(th.mul(nC)),
-                        bX.addAssign(tx.mul(nB)),
-                        bZ.addAssign(tz.mul(nB))));
+                        // Under a bell the jet stands still: no groove starts there.
+                        bX.addAssign(tx.mul(nB).mul(rr.div(rr.add(0.09)))),
+                        bZ.addAssign(tz.mul(nB).mul(rr.div(rr.add(0.09))))));
                   }
                   // Sand: a bowl under each bell, h = -D (1 - (r/R)^2)^2.
                   rock || If2(sand, () => {
@@ -51707,7 +51776,9 @@ var<${access}> ${name} : ${structName};`;
                     smoothstep3(0.5, 1.3, pix.mul(151).div(max2(r0, float2(0.4)))),
                   ),
                   phA = pA.add(r0.mul(0.8)).toVar(),
-                  phB = pB.sub(r0.mul(1.3)).add(1.7).toVar(),
+                  // Sand gives way unevenly: the grooves wander, merge and stop.
+                  loosened = entryPlanet === "desert" ? vnoise(q.mul(0.85).add(11.3)).sub(0.5).toVar() : float2(0),
+                  phB = pB.sub(r0.mul(1.3)).add(1.7).add(loosened.mul(9)).toVar(),
                   // Ray strength varies by sector (periodic in angle, so no seam): strong
                   // clusters and quiet gaps instead of an even sunburst.
                   sector = sin2(th0.mul(3).add(1.3))
@@ -51742,10 +51813,11 @@ var<${access}> ${name} : ${structName};`;
                   tone = float2(1).toVar();
                 // P2 sand: stripped, darker unsorted grains in grooves; settled fines downwind.
                 rock || If2(sand, () => {
-                  let strip = smoothstep3(0.12, 0.4, zeta.mul(reach)).mul(I),
+                  let strip = smoothstep3(0.12, 0.4, zeta.mul(reach)).mul(I).toVar(),
                     // Shallow grooves along the coarse streamlines, between crater and halo edge.
                     groove = strip
-                      .mul(0.008)
+                      .mul(0.0075)
+                      .mul(entryPlanet === "desert" ? smoothstep3(0.3, 0.72, vnoise(q.mul(vec22(1.3, 1.1)).add(3.7))) : 1)
                       .mul(smoothstep3(0.9, 1.6, r0))
                       .mul(float2(1).sub(smoothstep3(3.5, 6, r0))),
                     cb = cos2(phB).mul(aaB),
@@ -51756,6 +51828,7 @@ var<${access}> ${name} : ${structName};`;
                     apron = exp3(u.mul(u).add(v.mul(v)).negate())
                       .mul(float2(1).sub(strip))
                       .mul(I);
+                  this.swept?.assign(max2(this.swept, vec22(strip.mul(0.75), strip.mul(0.92))));
                   (gx.addAssign(groove.mul(cb).mul(bX.sub(er.x.mul(1.3)))),
                     gz.addAssign(groove.mul(cb).mul(bZ.sub(er.y.mul(1.3)))),
                     tone.mulAssign(float2(1).sub(strip.mul(float2(0.15).add(rays.mul(0.06))))),
@@ -51785,6 +51858,8 @@ var<${access}> ${name} : ${structName};`;
                     gz.addAssign(fx.mul(comb).mul(laid).mul(0.1)));
                 });
                 // P3 granite: grit skin swept to bare rock; piled pale at the edge and in seams.
+                // In 0.1 g the engines throttle low and rock leads the heat away: some 50 to 110 K
+                // warmer for a few seconds, far below what cracks, melts or colours it.
                 If2(this.soilRock.greaterThan(0.5), () => {
                   let z = zeta.mul(reachRock),
                     bare = smoothstep3(0.42, 0.56, z)
@@ -51792,14 +51867,13 @@ var<${access}> ${name} : ${structName};`;
                       .mul(float2(1).sub(seam.mul(0.85))),
                     piled = smoothstep3(0.26, 0.4, z)
                       .sub(smoothstep3(0.42, 0.56, z))
-                      .mul(I),
-                    heat = exp3(r0.mul(r0).mul(-1 / 0.81)).mul(I);
+                      .mul(I);
+                  this.swept?.assign(vec22(bare.sub(piled.mul(0.6)), 0));
                   tone.mulAssign(
                     float2(1)
                       .sub(bare.mul(float2(0.3).add(rays.mul(0.1))))
                       .add(piled.mul(0.15))
-                      .add(seam.mul(0.1))
-                      .sub(heat.mul(0.1)),
+                      .add(seam.mul(0.1)),
                   );
                 });
                 // Back to world: lander-local gradient rotated by the lander's yaw.
@@ -51814,6 +51888,34 @@ var<${access}> ${name} : ${structName};`;
               },
             );
           }),
+          // P2 sand: dry sand hardly leads heat, so its top millimetres reach some hundred kelvin
+          // under the bells while the jets last. The water bound in the hydrated dust goes and the
+          // yellow iron oxide turns red (from about 570 K). It does not melt.
+          (this.scourBake = Fn2(([position]) => {
+            let tint = vec32(1, 1, 1).toVar(),
+              site = this.scourSite,
+              d = position.xz.sub(site.xy).toVar();
+            return (
+              If2(this.scourI.greaterThan(0.01).and(d.dot(d).lessThan(16)), () => {
+                let c = site.z,
+                  s = site.w,
+                  q = vec22(d.x.mul(c).sub(d.y.mul(s)), d.x.mul(s).add(d.y.mul(c))).toVar(),
+                  hot = float2(0).toVar();
+                for (let i = 0; i < LANDER_NOZZLES.length; i++) {
+                  let [nx, nz] = LANDER_NOZZLES[i],
+                    e = q.sub(vec22(nx, nz));
+                  hot.addAssign(exp3(e.dot(e).mul(i === 0 ? -1 / 2.6 : -1 / 0.4)).mul(i === 0 ? 1 : 0.6));
+                }
+                let baked = smoothstep3(
+                  0.12,
+                  0.95,
+                  hot.mul(vnoise(position.xz.mul(1.3)).add(vnoise(position.xz.mul(5.3)).mul(0.8)).mul(0.9).add(0.2)),
+                ).mul(this.scourI);
+                tint.assign(mix2(vec32(1, 1, 1), vec32(1.0, 0.82, 0.71), baked));
+              }),
+              tint
+            );
+          })),
           // P1 fibre: heat left in the mat under the five bells, glowing while it cools.
           (this.scourGlow = Fn2(([position]) => {
             let out = vec32(0, 0, 0).toVar(),
@@ -51945,6 +52047,7 @@ var<${access}> ${name} : ${structName};`;
                       light.assign(float2(1).sub(smoothstep3(0, 0.028, cover).mul(far).mul(0.42)));
                     }
                     if (entryPlanet === "desert") {
+                      this.swept?.assign(max2(this.swept, vec22(float2(1).sub(smoothstep3(1.15, 1.9, r)))));
                       // Turned-up grains are unsorted and a little darker; the rim is lumpy.
                       let rim = saturate2(h.div(max2(this.sinkRim, 1e-4))).toVar(),
                         lump = vnoise(p.mul(5).sub(s)).sub(0.5).toVar(),
@@ -52459,6 +52562,7 @@ var<${access}> ${name} : ${structName};`;
     ((roverExposure.value = exposure.rover), (landerExposure.value = exposure.surveyor));
   }
   function copyFrame(source, width = 480, maxHeight = 640) {
+    source.wholeFrame?.(); // a record also keeps what the black bars cover
     if (!source.width || !source.height) throw new Error("Empty capture source");
     let scale2 = Math.min(width / source.width, maxHeight / source.height, 1),
       canvas = document.createElement("canvas");
@@ -53254,6 +53358,86 @@ var<${access}> ${name} : ${structName};`;
     }
     return { place, index };
   }
+  // Fine relief of the ground of planets 2 and 3: two tiles of heights from
+  // assets/runtime/ground-relief-*.js, one for the forms between half a metre and thirty metres,
+  // one for ripples, grit and stones. A tile stores the slope, how high the ground rises towards
+  // the sun and what covers it, so the relief is lit and throws its shadow by the same low sun as
+  // the terrain below. Only the light sees it: the rover and every measurement keep the height field.
+  //   Physics: angle of incidence, a point lies in shadow where the ground towards the sun stands
+  //   higher than the sun. Approximation: the shadow is looked up along one line, the relief does not
+  //   move the outline of the ground. Artistic: the forms themselves, after the planet seen on the way.
+  var GroundSkin = class {
+    constructor() {
+      const C = cfg(),
+        rock = (this.rock = entryPlanet === "granite"),
+        [sx, sy, sz] = C.sun,
+        flat = Math.hypot(sx, sz),
+        // The sand lies along the wind, the rock along its joints.
+        [c, s] = (this.axis = rock ? [1, 0] : [D2.windCos, D2.windSin]);
+      this.toSun = [sx / flat, sz / flat];
+      this.sunRise = sy / flat;
+      const size = { high: [1024, 1024], mid: [512, 1024], low: [512, 512] }[C.tier],
+        sun = [this.toSun[0] * c + this.toSun[1] * s, this.toSun[1] * c - this.toSun[0] * s];
+      const tiles = globalThis.BTKGroundRelief.open(rock ? "rock" : "sand", size, sun);
+      [this.relief, this.skin] = tiles.map(({ data, size, period, slope, horizon }) => {
+        const map = new DataTexture(data, size, size);
+        map.wrapS = map.wrapT = RepeatWrapping;
+        map.magFilter = LinearFilter;
+        map.minFilter = LinearMipmapLinearFilter;
+        map.generateMipmaps = true;
+        map.anisotropy = C.tier === "high" ? 4 : 1;
+        map.needsUpdate = true;
+        return { map, period, slope, horizon };
+      });
+      this.ready = tiles.ready.then(() => {
+        this.relief.map.needsUpdate = this.skin.map.needsUpdate = true;
+      });
+    }
+    // The tiles under one pixel. To be read before any branch: the picture's own derivatives choose
+    // the mip level. MID and HIGH read the relief twice, at two sizes, so that it does not repeat.
+    read(p) {
+      const [c, s] = this.axis,
+        place = this.rock
+          ? p
+          : vec22(p.x.mul(c).add(p.y.mul(s)), p.y.mul(c).sub(p.x.mul(s))).toVar(),
+        look = ({ map, period }, shift) => vec42(texture2(map, place.div(period).add(shift))).toVar();
+      return {
+        form: look(this.relief, vec22(0)),
+        other: cfg().tier === "low" ? null : look({ map: this.relief.map, period: this.relief.period * 1.37 }, vec22(0.31, 0.47)),
+        grain: look(this.skin, vec22(0)),
+      };
+    }
+    // rise: slope of the terrain towards the sun, horizon: how high the terrain stands towards the
+    // sun, vary: a broad noise that moves from one reading of the relief to the other, kept: share of
+    // the relief left (tile, skin).
+    at({ form, other, grain }, { rise, horizon, vary, kept, range }) {
+      const [c, s] = this.axis,
+        [ux, uz] = this.toSun,
+        { relief, skin, rock } = this,
+        back = (q) => (rock ? q : vec22(q.x.mul(c).sub(q.y.mul(s)), q.x.mul(s).add(q.y.mul(c)))),
+        slopeOf = (t, { slope }) => back(t.xy.mul(2).sub(1).mul(slope)),
+        towards = (q) => q.x.mul(ux).add(q.y.mul(uz)),
+        lift = (t, { horizon }) => t.z.mul(2).sub(1).mul(horizon);
+      if (other) form.assign(mix2(form, other, smoothstep3(0.4, 0.6, vary)));
+      const broad = slopeOf(form, relief).mul(kept.x).toVar(),
+        left = kept.y.mul(float2(1).sub(smoothstep3(9, 45, range).mul(0.75))).toVar(),
+        fine = slopeOf(grain, skin).mul(left).toVar(),
+        above = rise.add(lift(form, relief).mul(kept.x)),
+        near = rise.add(towards(broad)).add(lift(grain, skin).mul(left)),
+        soft = rock ? 0.03 : 0.05;
+      const open = smoothstep3(-soft, soft, float2(this.sunRise).sub(max2(horizon, above))).mul(
+        smoothstep3(-0.07, 0.07, float2(this.sunRise).sub(near)),
+      );
+      return {
+        slope: broad.add(fine).toVar(),
+        steep: length2(broad).toVar(),
+        // Dust in the air of planet 2 still scatters some sunlight into the shade.
+        open: (rock ? open : open.mul(0.82).add(0.18)).toVar(),
+        cover: form.w.toVar(),
+        tone: grain.w.sub(0.5).mul(float2(1).sub(smoothstep3(20, 90, range).mul(0.7))).toVar(),
+      };
+    }
+  };
   var Clipmap = class {
     constructor({
       height,
@@ -53276,6 +53460,8 @@ var<${access}> ${name} : ${structName};`;
           : index.div(N2 - 1).sub(0.5).mul(SPAN),
         spanOf = (lo, hi) => basin ? axis(hi).sub(axis(lo)) : float2(hi.sub(lo)).mul(CELL);
       this.uPatchShift = entryPlanet === "terra" ? uniform2(new Vector2(63.4, 63.4)) : null;
+      this.skin = basin ? new GroundSkin() : null;
+      this.axisHalf = basin ? basinAxis(N2 - 1, N2, CELL) : 0;
       ((this.uOrigin = uniform2(vec22(0, 0))),
         (this.origin = new Vector2(0, 0)),
         (this.recentres = 0),
@@ -53307,7 +53493,26 @@ var<${access}> ${name} : ${structName};`;
             dhdx = hR.sub(hL).div(spanOf(cm, cp)),
             dhdz = hU.sub(hD).div(spanOf(rm, rp)),
             n = normalize3(vec32(dhdx.negate(), 1, dhdz.negate()));
-          this.bufN.element(i).assign(vec42(n.x, n.z, float2(1).sub(n.y), h));
+          if (!basin) {
+            this.bufN.element(i).assign(vec42(n.x, n.z, float2(1).sub(n.y), h));
+            return;
+          }
+          // Planets 2 and 3: the third value is how high the terrain stands towards the sun, as a
+          // slope. A dune shades the ground behind it. The slope of the ground itself is in n.
+          const [sx, sz] = this.skin.toSun,
+            half = this.axisHalf,
+            x = axis(float2(c)).toVar(),
+            z = axis(float2(r)).toVar(),
+            stands = float2(-1).toVar();
+          for (const reach of [4, 7, 12, 19, 29, 43, 62, 88, 120]) {
+            const q = vec22(x.add(sx * reach), z.add(sz * reach)).clamp(-half, half),
+              qc = floor2(basinIndexGPU(q.x, N2, CELL).add(0.5)).toVar(),
+              qr = floor2(basinIndexGPU(q.y, N2, CELL).add(0.5)).toVar(),
+              away = length2(vec22(axis(qc).sub(x), axis(qr).sub(z))),
+              there = this.bufH.element(uint2(int2(qr).mul(int2(N2)).add(int2(qc))));
+            stands.assign(max2(stands, there.sub(h).div(max2(away, 1))));
+          }
+          this.bufN.element(i).assign(vec42(n.x, n.z, stands, h));
         })().compute(COUNT)),
         (this.sample = Fn2(([lx, lz]) => {
           const indexAt = (x) => basin ? basinIndexGPU(x, N2, CELL)
@@ -53344,6 +53549,7 @@ var<${access}> ${name} : ${structName};`;
         (this.pads = surfaceTraces && entryPlanet !== "granite" ? padPatches(C.tier) : null),
         (this.mesh = new Mesh(buildGrid(N2, SPAN, this.pads), this.buildMaterial(shade, albedo))),
         (this.mesh.frustumCulled = !1),
+        this.splitGround(),
         (this.stats = { vertices: COUNT, triangles: (N2 - 1) * (N2 - 1) * 2, cell: CELL }));
     }
     buildMaterial(shade, albedoFn) {
@@ -53417,6 +53623,9 @@ var<${access}> ${name} : ${structName};`;
         vEdge = varying2(max2(abs2(place.x), abs2(place.y)).div(SPAN * 0.5));
       return (
         (mat.colorNode = Fn2(() => {
+          // Share of the sand ripples, or of the grit on the rock, that jets and pads have taken away.
+          const swept = this.skin ? vec22(0).toVar() : null;
+          if (this.surfaceTraces) this.surfaceTraces.swept = swept;
           let nx = vT.x,
             nz = vT.y,
             ny = sqrt2(max2(float2(0), float2(1).sub(nx.mul(nx)).sub(nz.mul(nz)))),
@@ -53425,16 +53634,44 @@ var<${access}> ${name} : ${structName};`;
               : vec42(0, 0, 1, 1),
             n = normalize3(vec32(nx.sub(imprint.x.mul(ny)), ny, nz.sub(imprint.y.mul(ny)))),
             sun = normalize3(vec32(...C.sun)),
-            footprint = entryPlanet === "terra" ? null : fwidth2(positionWorld2).toVar();
+            footprint = entryPlanet === "terra" ? null : fwidth2(positionWorld2).toVar(),
+            tiles = this.skin ? this.skin.read(positionWorld2.xz) : null;
           // Derivatives and footprint-dependent imprints must be evaluated
           // before the per-pixel distance branch, including in WebGPU.
           const surface = () => {
-            const sunlit = this.sunShadow
+            let sunlit = this.sunShadow
               ? this.sunShadow.sunlit(positionWorld2, positionView2.length().mul(0.0011).add(0.01))
               : float2(1);
-            const ctx = { normal: n, slope: vT.z, worldPos: positionWorld2, sun, shear, footprint, sunlit };
+            let relief = null,
+              slope = vT.z;
+            if (this.skin) {
+              const p = positionWorld2.xz,
+                [ux, uz] = this.skin.toSun,
+                // Broad provinces of the ground, tens of metres across.
+                vary = geologyNoise2(p.mul(.018).add(19.7), cfg().tier === "low" ? 1 : 2).toVar(),
+                // The landing site is the most level ground of its surroundings.
+                site = this.surfaceTraces.site.xz,
+                calm = smoothstep3(5, 16, length2(p.sub(site))).mul(.65).add(.35);
+              relief = this.skin.at(tiles, {
+                vary,
+                rise: nx.mul(ux).add(nz.mul(uz)).div(max2(ny, .2)).negate().toVar(),
+                horizon: vT.z,
+                kept: (entryPlanet === "granite" ? vec22(calm, 1) : vec22(1).sub(swept).mul(vec22(calm, 1))).toVar(),
+                range: positionView2.length(),
+              });
+              relief.vary = vary;
+              relief.swept = swept;
+              n = normalize3(vec32(
+                nx.sub(imprint.x.add(relief.slope.x).mul(ny)), ny,
+                nz.sub(imprint.y.add(relief.slope.y).mul(ny)))).toVar();
+              sunlit = sunlit.mul(relief.open);
+              slope = float2(1).sub(ny);
+            }
+            const ctx = { normal: n, slope, worldPos: positionWorld2, sun, shear, footprint, sunlit, relief };
             const trace = this.surfaceTraces ? this.surfaceTraces.factor(positionWorld2) : float2(1);
             const mineral = (albedoFn ? albedoFn(ctx) : vec32(...C.color.dust)).toVar();
+            if (entryPlanet === "desert" && this.surfaceTraces)
+              mineral.mulAssign(this.surfaceTraces.scourBake(positionWorld2));
             const alb = mineral.mul(trace).mul(imprint.w);
             const lit = shade(ctx, mineral).mul(trace).mul(imprint.w).mul(imprint.z);
             let reflected = redshift(lit, nuRatio(length2(positionWorld2.xz), uObserverR));
@@ -53484,6 +53721,92 @@ var<${access}> ${name} : ${structName};`;
           this.recentres++,
           !0);
     }
+    // LOW: the ground mesh draws the first run of tiles, its children the other runs and the pad patches.
+    splitGround() {
+      const whole = this.mesh.geometry,
+        { tiles, ground } = whole.userData;
+      if (!tiles) return;
+      this.tiles = tiles;
+      const share = (first, count) => {
+        const part = new BufferGeometry();
+        for (const name in whole.attributes) part.setAttribute(name, whole.attributes[name]);
+        part.setIndex(whole.index);
+        part.boundingSphere = whole.boundingSphere;
+        part.setDrawRange(first, count);
+        const mesh = new Mesh(part, this.mesh.material);
+        mesh.frustumCulled = false;
+        this.mesh.add(mesh);
+        return mesh;
+      };
+      this.runs = [this.mesh];
+      for (let k = 1; k < STRAND_RUNS; k++) {
+        const mesh = share(0, 0);
+        mesh.visible = false;
+        this.runs.push(mesh);
+      }
+      if (whole.index.count > ground) share(ground, whole.index.count - ground);
+      whole.setDrawRange(0, ground);
+    }
+    // Leaves out the tiles beside, above and below the picture. A tile counts as in view as soon as its
+    // box touches it; the box has a quarter of the tile's width to spare over nine measured heights.
+    showInView(camera, heightAt) {
+      if (!this.tiles) return;
+      const { x, y: z } = this.origin;
+      if (this.measuredAt?.x !== x || this.measuredAt.z !== z) {
+        for (const tile of this.tiles) {
+          let low = Infinity,
+            high = -Infinity;
+          for (let i = 0; i < 9; i++) {
+            const h = heightAt(
+              x + tile.x0 + ((tile.x1 - tile.x0) * (i % 3)) / 2,
+              z + tile.z0 + ((tile.z1 - tile.z0) * Math.floor(i / 3)) / 2,
+            );
+            low = Math.min(low, h);
+            high = Math.max(high, h);
+          }
+          const spare = 1 + 0.25 * (tile.x1 - tile.x0);
+          tile.low = low - spare;
+          tile.high = high + spare;
+        }
+        this.measuredAt = { x, z };
+      }
+      camera.updateMatrixWorld();
+      const m = (this.view ??= new Matrix4()).multiplyMatrices(
+          camera.projectionMatrix,
+          camera.matrixWorldInverse,
+        ).elements,
+        sides = [];
+      for (let axis = 0; axis < 2; axis++)
+        for (const sign of [1, -1])
+          sides.push([0, 1, 2, 3].map((c) => m[c * 4 + 3] + sign * m[c * 4 + axis]));
+      const runs = [];
+      for (const tile of this.tiles) {
+        const outside = sides.some(
+          ([a, b, c, d]) =>
+            a * (x + (a > 0 ? tile.x1 : tile.x0)) +
+              b * (b > 0 ? tile.high : tile.low) +
+              c * (z + (c > 0 ? tile.z1 : tile.z0)) +
+              d < 0,
+        );
+        if (outside) continue;
+        const last = runs[runs.length - 1];
+        if (last && last[1] === tile.first) last[1] = tile.end;
+        else runs.push([tile.first, tile.end]);
+      }
+      // Too many runs: close the smallest gaps, drawing a few tiles more.
+      while (runs.length > STRAND_RUNS) {
+        let k = 1;
+        for (let i = 2; i < runs.length; i++)
+          if (runs[i][0] - runs[i - 1][1] < runs[k][0] - runs[k - 1][1]) k = i;
+        runs[k - 1][1] = runs[k][1];
+        runs.splice(k, 1);
+      }
+      this.runs.forEach((mesh, k) => {
+        const [first, end] = runs[k] ?? [0, 0];
+        if (k) mesh.visible = end > first;
+        mesh.geometry.setDrawRange(first, end - first);
+      });
+    }
     // The patches need the fine middle of the grid under the lander; far off, shading is enough.
     seatPads(x = this.origin.x, z = this.origin.y) {
       const traces = this.surfaceTraces;
@@ -53494,6 +53817,7 @@ var<${access}> ${name} : ${structName};`;
         traces.stamped && Math.max(Math.abs(px - x), Math.abs(pz - z)) < fine ? 1 : 0;
     }
     async recompute(renderer) {
+      await this.skin?.ready;
       await renderer.computeAsync(this.passHeight);
       await renderer.computeAsync(this.passNormal);
     }
@@ -53513,6 +53837,38 @@ var<${access}> ${name} : ${structName};`;
       };
     }
   };
+  // Puts the triangles of the ground grid in tile order along the Hilbert curve (like the strands),
+  // so that the tiles in view form a few runs. The triangles themselves do not change.
+  function groundTiles(idx, N2, axis) {
+    const cells = N2 - 1,
+      wide = Math.ceil(cells / STRAND_TILES),
+      source = idx.slice(0, cells * cells * 6),
+      tiles = [];
+    for (let z = 0; z < STRAND_TILES; z++)
+      for (let x = 0; x < STRAND_TILES; x++) {
+        const c0 = x * wide,
+          r0 = z * wide,
+          c1 = Math.min(cells, c0 + wide),
+          r1 = Math.min(cells, r0 + wide);
+        if (c0 < c1 && r0 < r1)
+          tiles.push({
+            at: hilbertIndex(x, z), c0, c1, r0, r1,
+            x0: axis[c0], x1: axis[c1], z0: axis[r0], z1: axis[r1],
+          });
+      }
+    tiles.sort((a, b) => a.at - b.at);
+    let k = 0;
+    for (const tile of tiles) {
+      tile.first = k;
+      for (let row = tile.r0; row < tile.r1; row++) {
+        const cut = source.subarray((row * cells + tile.c0) * 6, (row * cells + tile.c1) * 6);
+        idx.set(cut, k);
+        k += cut.length;
+      }
+      tile.end = k;
+    }
+    return tiles;
+  }
   function buildGrid(N2, SPAN, pads = null) {
     let COUNT = N2 * N2,
       ALL = COUNT + (pads ? pads.place.length / 3 : 0),
@@ -53545,11 +53901,15 @@ var<${access}> ${name} : ${structName};`;
           (idx[k++] = c),
           (idx[k++] = d));
       }
+    // LOW draws the grid in tiles, see showInView. The pad patches stay at the end of the index.
+    const tiles = cfg().tier === "low" ? groundTiles(idx, N2, axis) : null,
+      ground = k;
     if (pads) {
       pos.set(pads.place, COUNT * 3);
       for (const i of pads.index) idx[k++] = COUNT + i;
     }
     let geo = new BufferGeometry();
+    if (tiles) geo.userData = { tiles, ground };
     return (
       geo.setAttribute("position", new BufferAttribute(pos, 3)),
       geo.setAttribute("uv", new BufferAttribute(uv3, 2)),
@@ -59808,6 +60168,72 @@ var<${access}> ${name} : ${structName};`;
       this.scenePass.dispose();
     }
   };
+  // Phones and tablets: the plain draw without the part behind the black bars, finished on an 8-bit
+  // sheet, then a light sharpening on its way to the canvas (after AMD FSR 1, RCAS).
+  var FieldView = class {
+    constructor(renderer, scene, camera) {
+      Object.assign(this, { renderer, scene, camera });
+      this.area = globalThis.BTKClearView.createArea(renderer.domElement);
+      renderer.domElement.wholeFrame = () => this.drawn && this.draw(false);
+      const { backend } = renderer;
+      if (!backend.isWebGPUBackend)
+        globalThis.BTKClearView.clearWhole(
+          backend, (on) => backend.setScissorTest(on), () => renderer.getScissorTest(),
+        );
+      this.sheet = new RenderTarget(1, 1, { depthBuffer: false });
+      this.post = new RenderPipeline(renderer);
+      this.post.outputColorTransform = false; // the sheet already holds screen colours
+      const colour = texture2(this.sheet.texture);
+      this.post.outputNode = Fn2(() => {
+        const step = vec22(1).div(screenSize2);
+        const tap = (x, y) => colour.sample(screenUV2.add(step.mul(vec22(x, y)))).level(0).rgb.toVar();
+        const here = tap(0, 0), up = tap(0, -1), left = tap(-1, 0), right = tap(1, 0), down = tap(0, 1);
+        const low = min2(min2(up, left), min2(right, down)).toVar();
+        const high = max2(max2(up, left), max2(right, down)).toVar();
+        // The most each colour can be pushed without leaving the range of its neighbours.
+        const dark = min2(low, here).div(high.mul(4).add(1e-4));
+        const light = float2(1).sub(max2(high, here)).div(low.mul(4).sub(4.0001));
+        const limit = max2(dark.negate(), light).toVar();
+        const push = max2(-.1875, min2(max2(limit.r, max2(limit.g, limit.b)), 0)).mul(.8).toVar();
+        return vec42(up.add(left).add(right).add(down).mul(push).add(here).div(push.mul(4).add(1)), 1);
+      })();
+    }
+    /*
+     * Density of the picture. base is the pixel ratio the plain draw used (0.58, at worst 0.5).
+     * The pixels behind the bars move into the picture. The ground tiles out of view and 4 % of the
+     * pixels pay for the sharpening. Set to equal GPU time on an M4 Pro at 390x844 and 820x1180.
+     */
+    ratio(base) {
+      return Math.min(devicePixelRatio, 0.98 * base * this.area.gain);
+    }
+    render() {
+      this.drawn = true;
+      this.draw(this.area.top + this.area.bottom > 0);
+    }
+    // crop: only the part between the bars. A record asks for the whole frame of the same moment.
+    draw(crop) {
+      const { renderer, sheet } = this,
+        { top, bottom, width, height } = this.area,
+        { width: w, height: h } = renderer.domElement;
+      if (sheet.width !== w || sheet.height !== h) sheet.setSize(w, h);
+      if (crop) {
+        const seen = height - top - bottom, scale = h / height;
+        sheet.scissor.set(0, Math.floor(top * scale), w, Math.ceil(seen * scale));
+        renderer.setScissor(0, top, width, seen);
+      } else sheet.scissor.set(0, 0, w, h);
+      sheet.scissorTest = crop;
+      renderer.setScissorTest(crop); // r185: the scissor of a target, too, only counts while this is on
+      renderer.setOutputRenderTarget(sheet);
+      try {
+        renderer.render(this.scene, this.camera);
+      } finally {
+        renderer.setOutputRenderTarget(null);
+        renderer.setRenderTarget(null); // the draw leaves its output target selected
+      }
+      this.post.render();
+      renderer.setScissorTest(false);
+    }
+  };
   var LADDER = [0.5, 0.65, 0.8, 1, 1.25, 1.5],
     Adaptive = class {
       constructor(renderer, ceiling) {
@@ -59825,8 +60251,8 @@ var<${access}> ${name} : ${structName};`;
       get dpr() {
         return this.locked ?? Math.min(this.max, LADDER[this.index]);
       }
-      lockAt(dpr) {
-        ((this.locked = Math.min(this.max, dpr)), this.renderer.setPixelRatio(this.dpr));
+      lockAt(dpr, most = this.max) {
+        ((this.locked = Math.min(most, dpr)), this.renderer.setPixelRatio(this.dpr));
       }
       skip() {
         this.dirty = !0;
@@ -65759,7 +66185,78 @@ body.ti-voyage #ti-transfer-trigger {
       resolution: maps.size,
     };
   }
-  function aerospaceLighting(surface, normal2, view, light, finish, dust = float2(0)) {
+  // Planet 2: light on the sand, and the part of it that the sand and the dusty sky send on to the
+  // lander and the rover. shadeGround() lights the ground with the same numbers, so the shaded sides
+  // of the vehicles take the colour of the land around them. The finishes keep their own colour.
+  //   Physics: a surface under an even sky above an even plain receives (1 + n.y) / 2 of the sky and
+  //   (1 - n.y) / 2 of the plain. On an open plain that share does not change with height. What changes
+  //   is the vehicle's own shadow: close to the ground the belly looks at sand it shades itself.
+  //   Approximation: one mean colour for the sand, no second bounce between the parts, and the shade
+  //   under the hull, behind it and in the bay from its distance to the ground and to the axis.
+  //   Artistic: the brightness of the dusty sky, which was set by eye for the ground, and the last two
+  //   numbers before `vehicle`, which make the warm light easier to see.
+  const SAND_LIGHT = {
+    sun: [1, .98, .94], // colour of the sunlight on the sand
+    sunGain: 1.9,
+    sky: [.30, .235, .185],
+    sand: [.25, .158, .088], // mean of the colours in albedoGround()
+    // On the vehicles: the sky in the colour it is drawn in, the sand a little stronger.
+    skyOnVehicle: [.32, .232, .160],
+    sandGain: 1.4,
+    vehicle: 4.24 / Math.PI / 1.9, // the vehicles are lit on a darker scale than the ground
+  };
+  // Light that reaches a point of the lander or of the rover from the ground and the sky.
+  function sandLight(self, normal2) {
+    const { sun, sunGain, sky, sand, skyOnVehicle, sandGain, vehicle } = SAND_LIGHT,
+      S = SunShadow.shared,
+      rise = S.toSun.y,
+      flat = Math.hypot(S.toSun.x, S.toSun.z),
+      scaled = (a, k) => vec32(...a.map((v, i) => (Array.isArray(k) ? v * k[i] : v) * vehicle)),
+      rover = self === "rover",
+      at = positionWorld2.sub(rover ? S.rover.origin3 : S.lander.origin3).toVar(), // from the middle, at the ground
+      wide = length2(at.xz).toVar(),
+      // How far the point lies under the body, and how much of the sand it sees is shaded by it.
+      [middle, edge, half, belly] = rover ? [0.45, 1.05, 0.6, 1.1] : [2.2, 4.7, 3.4, 3.2],
+      near = float2(1).div(pow5(max2(at.y, 0).div(half), 2).add(1)),
+      under = float2(1)
+        .sub(smoothstep3(middle, edge, wide))
+        .mul(float2(1).sub(smoothstep3(belly * 0.7, belly, rover ? at.y : at.y.sub(S.lander.lift))))
+        .mul(near)
+        .mul(0.68),
+      // The shadow lies behind the vehicle: the lee side looks at sand without sunlight.
+      lee = saturate2(dot2(normal2.xz, vec22(-S.toSun.x / flat, -S.toSun.z / flat))),
+      lift = rover ? float2(1) : float2(1).div(pow5(S.lander.lift.div(3), 2).add(1)),
+      sunny = float2(1).sub(lee.mul(lift).mul(S.look.depth * 0.8)),
+      ground = scaled(sand, sky.map((v) => v * sandGain)).add(
+        scaled(sand, sun.map((v) => v * sunGain * rise * sandGain)).mul(sunny),
+      ),
+      open = float2(1).sub(under).toVar();
+    // The bay: daylight comes in by the hatch only.
+    const hall = rover ? positionWorld2.sub(S.lander.origin3) : at,
+      y = hall.y.sub(S.lander.lift),
+      reach = rover ? length2(hall.xz) : wide,
+      inside = smoothstep3(1.75, 1.95, y)
+        .mul(float2(1).sub(smoothstep3(4.96, 5.15, y)))
+        .mul(float2(1).sub(smoothstep3(2.2, 3.62, reach)));
+    open.mulAssign(float2(1).sub(inside.mul(S.lander.centre.w).mul(0.85)));
+    return mix2(ground, scaled(skyOnVehicle, 1), clamp3(normal2.y.mul(0.5).add(0.5), 0, 1)).mul(open);
+  }
+  // Sky or sand mirrored at a grazing angle: blue on planets 1 and 3, dust on planet 2.
+  const mirrored = (blue, dust) => vec32(...(entryPlanet === "desert" ? dust : blue));
+  // Share of sunlight on the rover ("rover") or the lander ("lander"): the shadows they throw on
+  // each other and on themselves. Sides that face away from the sun are not worked out. The plain normal
+  // is meant here: asking for the one with relief would have the coating read again for every pixel.
+  function vehicleSunlight(self) {
+    const share = float2(1).toVar();
+    If2(dot2(normalWorld2, SunShadow.shared.sun).greaterThan(0), () => {
+      const soft = positionView2.length().mul(0.0011).add(0.01);
+      share.assign(SunShadow.shared.sunlitVehicle(self)(positionWorld2, soft));
+    });
+    return share;
+  }
+  function aerospaceLighting(
+    surface, normal2, view, light, finish, dust = float2(0), sunlight = float2(1), around = null,
+  ) {
     let nl = max2(dot2(normal2, light), 0),
       nv = max2(dot2(normal2, view), 0.001),
       half = normalize3(light.add(view)),
@@ -65789,9 +66286,10 @@ body.ti-voyage #ti-transfer-trigger {
         .div(Math.PI)
         .add(specular)
         .mul(nl)
+        .mul(sunlight)
         .mul(vec32(4.24, 4.11, 3.86)),
       hemi = clamp3(normal2.y.mul(0.5).add(0.5), 0, 1),
-      fill = mix2(vec32(0.032, 0.03, 0.027), vec32(0.068, 0.078, 0.094), hemi),
+      fill = around ?? mix2(vec32(0.032, 0.03, 0.027), vec32(0.068, 0.078, 0.094), hemi),
       grazing = pow5(float2(1).sub(nv), 5).mul(float2(1).sub(rough).mul(0.25)),
       reflection = f0.add(vec32(1).sub(f0).mul(grazing)).mul(fill).mul(1.6);
     return direct.add(surface.mul(fill).mul(float2(1).sub(metal))).add(reflection);
@@ -66443,7 +66941,9 @@ body.ti-voyage #ti-transfer-trigger {
           (mat.colorNode = Fn2(() => {
             let n = normalize3(finish ? finish.normal : normalWorld2),
               v = normalize3(cameraPosition2.sub(positionWorld2)),
-              ndl = max2(dot2(n, L), float2(0)),
+              sunlight = vehicleSunlight("rover"),
+              around = entryPlanet === "desert" ? sandLight("rover", n).toVar() : null,
+              ndl = max2(dot2(n, L), float2(0)).mul(sunlight),
               halfVector = normalize3(L.add(v)),
               grainHash = fract2(
                 sin2(dot2(positionLocal2, vec32(91.17, 47.31, 113.53))).mul(43758.5453),
@@ -66485,16 +66985,17 @@ body.ti-voyage #ti-transfer-trigger {
                 finish ? finish.roughness.mul(-gloss * 0.5).add(gloss) : float2(gloss),
               )
                 .mul(sheen3)
+                .mul(sunlight)
                 .mul(ndl.add(0.12))
                 .mul(grainHash.mul(0.28).add(0.82)),
               rim = pow5(float2(1).sub(abs2(dot2(n, v))), float2(3)).mul(sheen3 * 0.16),
               lit = (
                 finish
-                  ? aerospaceLighting(coated, n, v, L, wheelFinish, coverage)
+                  ? aerospaceLighting(coated, n, v, L, wheelFinish, coverage, sunlight, around)
                   : coated
-                      .mul(ndl.mul(1.35).add(0.085))
+                      .mul(ndl.mul(1.35).add(around ?? 0.085))
                       .add(vec32(1, 0.97, 0.91).mul(specular))
-                      .add(vec32(0.34, 0.4, 0.46).mul(rim))
+                      .add(mirrored([0.34, 0.4, 0.46], [0.51, 0.37, 0.25]).mul(rim))
               ).add(vec32(...C.color.crimson).mul(emissive3)),
               fog3 = float2(1).sub(exp3(positionView2.length().mul(-C.atmosphere.fogDensity)));
             return vec42(mix2(lit, vec32(...C.color.horizon), smoothstep3(0, 1, fog3)), 1);
@@ -66600,7 +67101,7 @@ body.ti-voyage #ti-transfer-trigger {
           lit = base
             .mul(ndl.mul(0.62).add(0.38))
             .add(vec32(0.72, 0.87, 1).mul(glint))
-            .add(vec32(0.08, 0.18, 0.28).mul(edge)),
+            .add(mirrored([0.08, 0.18, 0.28], [0.27, 0.17, 0.10]).mul(edge)),
           fog3 = float2(1).sub(exp3(positionView2.length().mul(-C.atmosphere.fogDensity)));
         return vec42(mix2(lit, vec32(...C.color.horizon), smoothstep3(0, 1, fog3)), 1);
       })()));
@@ -66645,7 +67146,7 @@ body.ti-voyage #ti-transfer-trigger {
           edge = pow5(float2(1).sub(abs2(dot2(n, v))), float2(5));
         return vec42(
           vec32(0.002, 0.006, 0.009)
-            .add(vec32(0.055, 0.075, 0.09).mul(edge))
+            .add(mirrored([0.055, 0.075, 0.09], [0.107, 0.07, 0.043]).mul(edge))
             .add(vec32(0.82, 0.93, 0.9).mul(glint)),
           1,
         );
@@ -67142,12 +67643,16 @@ body.ti-voyage #ti-transfer-trigger {
       (mat.colorNode = Fn2(() => {
         let n = normalize3(finish ? finish.normal : normalWorld2),
           v = normalize3(cameraPosition2.sub(positionWorld2)),
-          ndl = max2(dot2(n, L), float2(0)),
+          sunlight = vehicleSunlight("lander"),
+          around = entryPlanet === "desert" ? sandLight("lander", n).toVar() : null,
+          ndl = max2(dot2(n, L), float2(0)).mul(sunlight),
           halfVector = normalize3(L.add(v)),
           spec = pow5(
             max2(dot2(n, halfVector), float2(0)),
             finish ? finish.roughness.mul(-gloss * 0.5).add(gloss) : float2(gloss),
-          ).mul(sheen3),
+          )
+            .mul(sheen3)
+            .mul(sunlight),
           rim = pow5(float2(1).sub(abs2(dot2(n, v))), float2(3)).mul(sheen3 * 0.14),
           rawSurface = vec32(...rgb).mul(finish ? finish.color : float2(1)),
           deposit = profile
@@ -67170,16 +67675,16 @@ body.ti-voyage #ti-transfer-trigger {
             .mul(0.96)
             .add(0.04),
           lit = finish
-            ? aerospaceLighting(surface, n, v, L, finish)
+            ? aerospaceLighting(surface, n, v, L, finish, float2(0), sunlight, around)
             : optical
               ? surface
                   .mul(0.16)
-                  .add(vec32(0.12, 0.16, 0.19).mul(fresnel))
+                  .add(mirrored([0.12, 0.16, 0.19], [0.23, 0.15, 0.09]).mul(fresnel))
                   .add(vec32(1, 0.97, 0.91).mul(spec))
               : surface
-                  .mul(ndl.mul(1.36).add(0.052))
+                  .mul(ndl.mul(1.36).add(around ?? 0.052))
                   .add(vec32(1, 0.97, 0.91).mul(spec))
-                  .add(vec32(0.28, 0.34, 0.4).mul(rim)),
+                  .add(mirrored([0.28, 0.34, 0.4], [0.45, 0.32, 0.21]).mul(rim)),
           fog3 = float2(1).sub(exp3(positionView2.length().mul(-C.atmosphere.fogDensity))),
           landingFill = surface
             .mul(landingContactLight(positionWorld2, n))
@@ -69308,15 +69813,13 @@ body.ti-voyage #ti-transfer-trigger {
     },
     albedoGround =
       () =>
-      ({ slope, worldPos: worldPos2, normal: normal2, sun, shear, footprint }) => {
+      ({ slope, worldPos: worldPos2, normal: normal2, sun, shear, footprint, relief }) => {
         // Build only the current page's material. Each TSL .toVar() can emit work
         // even when the result of a different material is returned at the end.
         const detail = float2(1).sub(smoothstep3(14, 95, positionView2.length())).toVar(),
           p = worldPos2.xz,
           loose = float2(1).sub(smoothstep3(.025, .22, slope)),
-          sediment = entryPlanet === "terra"
-            ? shear.x
-            : geologyNoise2(p.mul(.018).add(19.7), 2).toVar(),
+          sediment = entryPlanet === "terra" ? shear.x : relief.vary,
           high = smoothstep3(-2, 18, worldPos2.y.add(sediment.sub(.5).mul(12)));
         if (entryPlanet === "terra") {
           const sheltered = float2(1).sub(saturate2(dot2(normal2, sun)));
@@ -69347,96 +69850,46 @@ body.ti-voyage #ti-transfer-trigger {
             );
           return terra;
         }
-        // Evaluate derivatives before branching. Both surface types fade subpixel
-        // detail continuously, with no fine mineral samples at or beyond 95 m.
-        const pix = length2(footprint.xz).toVar();
-        const fine = detail.mul(float2(1).sub(smoothstep3(.045, .22, pix))).toVar();
+        // The colours are those of the planets as seen on the way to them
+        // (assets/runtime/planet-surface-*.js). `relief` says where sand or grit covers the rock.
+        const { cover, tone, steep } = relief;
         if (entryPlanet === "desert") {
-          const wind = vec22(D2.windCos, D2.windSin),
-            u = dot2(p, wind),
+          const pix = length2(footprint.xz).toVar(),
+            u = p.x.mul(D2.windCos).add(p.y.mul(D2.windSin)),
             v = p.y.mul(D2.windCos).sub(p.x.mul(D2.windSin)),
             flow = vec22(u, v).add(vec22(9.2, -11.6).mul(sediment.sub(.5))).toVar(),
-            strata = geologyNoise2(flow.mul(vec22(D2.yardangU, D2.yardangV)).add(63.4), 2, true).toVar(),
-            lee = smoothstep3(.022, .28, dot2(normal2.xz, wind)),
-            exposure = max2(smoothstep3(.65, .89, strata.add(slope.mul(.17))),
-              smoothstep3(.048, .225, slope)).mul(float2(1).sub(loose.mul(.27))).toVar(),
-            windBand = geologyNoise2(flow.mul(vec22(.029, .091)).add(76.41), 2).toVar(),
-            sand = mix2(vec32(.139, .086, .052), vec32(.297, .185, .105),
-              saturate2(slope.mul(1.05).add(sediment.mul(.52)))),
-            // Cross-bedding is restricted to exposed rock faces. Fines darken the lee.
-            bedding = worldPos2.y.mul(5.7).add(strata.mul(9)).add(windBand.mul(2)).toVar(),
+            strata = geologyNoise2(flow.mul(vec22(D2.yardangU, D2.yardangV)).add(63.4), cfg().tier === "low" ? 1 : 2, true).toVar(),
+            // Streaks of pale dust and dark sand, drawn out by the wind.
+            streak = geologyNoise2(flow.mul(vec22(.013, .083)).add(76.41), cfg().tier === "low" ? 1 : 2).sub(.5).toVar(),
+            // Steep faces of the terrain itself are bare rock too, with its beds in sight.
+            face = max2(smoothstep3(.65, .89, strata.add(slope.mul(.17))), smoothstep3(.048, .225, slope))
+              .mul(float2(1).sub(loose.mul(.27))).toVar(),
+            bedding = worldPos2.y.mul(5.7).add(strata.mul(9)).add(streak.mul(2)),
             resolved = float2(1).sub(smoothstep3(.56, 2.2, footprint.y.mul(5.7).add(pix.mul(.96)))),
-            lip = smoothstep3(.32, .98, sin2(bedding)).mul(resolved),
-            rock = mix2(vec32(.081, .051, .033), vec32(.222, .153, .096), strata)
-              .mul(float2(1).add(lip.mul(.31)).sub(lee.mul(.16))),
+            lip = smoothstep3(.32, .98, sin2(bedding)).mul(resolved).mul(face),
+            sandy = cover.mul(float2(1).sub(face.mul(.8))).toVar(),
+            dust = saturate2(sediment.sub(.5).mul(1.1).add(streak.mul(1.5)).add(tone.mul(.35)).add(.52)).toVar(),
+            rock = mix2(vec32(.105, .066, .043), vec32(.300, .184, .102), dust).mul(lip.mul(.31).add(1)),
+            sand = mix2(vec32(.165, .100, .056), vec32(.385, .250, .138), dust),
             bed = float2(1).sub(smoothstep3(-.8, 1, worldPos2.y))
               .mul(float2(1).sub(smoothstep3(.03, .12, slope))),
-            pale = mix2(vec32(.177, .124, .078), vec32(.285, .218, .146), sediment),
-            leeFines = lee.mul(float2(1).sub(exposure)).mul(float2(1).sub(high)),
-            base = mix2(mix2(sand, rock, exposure), pale, bed)
-              .mul(float2(1).sub(leeFines.mul(.26)).add(windBand.sub(.5).mul(.47))),
-            hydrated = NATURAL.wetFines(base, p, detail, slope, pix).toVar(),
-            driftUV = flow.add(vec22(2.72, 2.18).mul(windBand)).toVar(),
-            trail = float2(1).sub(smoothstep3(.36, 2.25, pix)).mul(float2(1).sub(exposure.mul(.82))),
-            ripples = vnoise(driftUV.mul(vec22(.16, .91))).sub(.5);
-          const desert = hydrated.mul(float2(1).add(ripples.mul(.26).mul(trail))).toVar();
-          If2(fine.greaterThan(0), () => {
-            const grainTone = vnoise(driftUV.mul(vec22(3.8, 12.5)).add(16.7)).sub(.5);
-            desert.mulAssign(float2(1).add(grainTone.mul(.23).mul(fine)));
-          });
-          return desert;
+            pale = mix2(vec32(.207, .145, .091), vec32(.363, .272, .177), dust),
+            base = mix2(mix2(rock, sand, sandy.mul(.92)), pale, bed.mul(.7))
+              // Steep ground sheds its dust.
+              .mul(float2(1).sub(smoothstep3(.10, .42, steep).mul(.28)))
+              .mul(tone.mul(.55).add(1));
+          return NATURAL.wetFines(base, p, detail, slope, pix);
         }
-        // JOINTED GRANITE. The same fracture field dents the simulated bedrock.
-        // Its inside edge is shadowed, its lip is weathered, and grus obscures
-        // individual runs. Longer joints survive the loss of close mineral grain.
-        const pattern = geologyNoise2(p.mul(.033).add(122.6), 3).toVar(),
-          quartz = smoothstep3(.69, .9, pattern),
-          base = mix2(vec32(.036, .049, .073), vec32(.213, .244, .278),
-            saturate2(slope.mul(1.31).add(pattern.mul(.83)))),
-          quartzFace = mix2(base, vec32(.305, .331, .352), quartz.mul(.47)),
-          fines = loose.mul(float2(1).sub(high)).mul(sediment),
-          joint = graniteFracture(p).toVar(),
-          seamUV = vec22(p.x.mul(.13).add(p.y.mul(.052)), p.y.mul(.031).sub(p.x.mul(.01)))
-            .add(pattern.mul(.7)),
-          parting = geologyNoise2(seamUV, 2, true).toVar(),
-          fabric = geologyNoise2(p.mul(.245).add(pattern.mul(.8)).add(44.1), 1).toVar(),
-          relief = float2(1).sub(smoothstep3(.41, 2.8, pix)),
-          infill = smoothstep3(.43, .8, fabric.add(fines.mul(.34))).mul(relief),
-          opening = smoothstep3(.14, .362, joint).mul(float2(1).sub(infill.mul(.88))),
-          rim = smoothstep3(.035, .13, joint).mul(float2(1).sub(smoothstep3(.13, .24, joint))),
-          wash = mix2(quartzFace, vec32(.124, .134, .144), fines.mul(.32)),
-          face = wash.mul(float2(1).add(rim.mul(.21)).add(fabric.sub(.5).mul(.47).mul(relief))
-            .add(smoothstep3(.61, .77, parting).mul(.145))
-            .sub(smoothstep3(.75, .94, parting).mul(.52))),
-          granite = mix2(face, vec32(.012, .016, .021), opening.mul(.84)).toVar();
-        If2(fine.greaterThan(0), () => {
-          const feldspar = smoothstep3(.58, .84, grain(p.mul(.48).add(17.2)));
-          const grit = grain(p.mul(7.75)).sub(.5);
-          // Thin joints unresolved by the height grid. Two oblique families
-          // share the bedrock's displacement and disappear where grus collects.
-          // This relief belongs to the material; it cannot steer the rover.
-          const shift = pattern.mul(.53).add(sediment.mul(.39)).add(fabric.mul(.043))
-            .add(feldspar.mul(.005)).add(grit.mul(.0017));
-          const planes = vec22(p.x.mul(.074).sub(p.y.mul(.032)), p.x.mul(.018).add(p.y.mul(.049)))
-            .add(vec22(shift, shift.mul(-.7).add(parting.mul(.023))));
-          const cut = fract2(planes).sub(.5).toVar();
-          const sd = min2(abs2(cut.x).mul(12.4), abs2(cut.y).mul(19.1)
-            .add(smoothstep3(.47, .61, pattern).mul(.24))).toVar();
-          const open = float2(1).sub(infill.mul(.91));
-          const width = open.mul(.051).add(.008);
-          const aa = pix.mul(.42).add(.009);
-          const core = float2(1).sub(smoothstep3(width.sub(aa), width.add(aa), sd));
-          const lip = float2(1).sub(smoothstep3(width, width.add(aa).add(.055), sd));
-          const jointTone = float2(1).add(lip.mul(.38).sub(core.mul(1.11)).mul(open));
-          const rock = mix2(granite, vec32(.19, .16, .135), feldspar.mul(.14))
-            .mul(grit.mul(.35).add(1)).mul(jointTone);
-          const mica = cfg().tier === "low" ? float2(0)
-            : pow5(grain(p.mul(1.74).add(63.9)), 9).mul(float2(1).sub(smoothstep3(.2, .56, slope)))
-              .mul(float2(1).sub(smoothstep3(.035, .14, pix)));
-          granite.assign(mix2(granite, rock.add(vec32(.059, .071, .086).mul(mica)),
-            fine.mul(float2(1).sub(opening))));
-        });
-        return granite;
+        // JOINTED GRANITE, from slate to pale feldspar. Its grit gathers in the lows.
+        const pattern = geologyNoise2(p.mul(.033).add(122.6), cfg().tier === "low" ? 1 : 2).toVar(),
+          pale = saturate2(pattern.sub(.5).mul(1.7).add(slope.mul(1.3)).add(tone.mul(.5)).add(.5)).toVar(),
+          grit = cover.mul(float2(1).sub(relief.swept.x.mul(.85))).add(min2(relief.swept.x, 0).mul(-.8)).clamp(0, 1),
+          rock = mix2(vec32(.066, .072, .084), vec32(.246, .238, .226), pale),
+          grus = mix2(vec32(.054, .058, .068), vec32(.158, .150, .142),
+            saturate2(sediment.sub(.5).mul(1.6).add(tone.mul(.8)).add(.55)));
+        // Fresh faces show the clean stone.
+        return mix2(mix2(rock, grus, grit.mul(.8)), vec32(.172, .170, .170), smoothstep3(.10, .40, steep).mul(.35))
+          .mul(tone.mul(.6).add(1));
       },
     shadeGround = () => (ctx, albedo) => {
       const { normal: n, sun, worldPos: p, sunlit } = ctx;
@@ -69444,8 +69897,12 @@ body.ti-voyage #ti-transfer-trigger {
       const sky = n.y.mul(.5).add(.5);
       // A page never switches surface type. Keep its diffuse law constant
       // during approach, driving, observation, recovery and liftoff.
-      if (entryPlanet === "desert") return albedo.mul(ndl.mul(1.26).add(sky.mul(.167)));
-      if (entryPlanet === "granite") return albedo.mul(ndl.mul(1.79).add(sky.mul(.16)));
+      if (entryPlanet === "desert")
+        return albedo.mul(
+          vec32(...SAND_LIGHT.sun).mul(ndl.mul(SAND_LIGHT.sunGain)).add(vec32(...SAND_LIGHT.sky).mul(sky)),
+        );
+      if (entryPlanet === "granite")
+        return albedo.mul(vec32(1, .985, .95).mul(ndl.mul(3.3)).add(vec32(.215, .24, .285).mul(sky)));
       const outer = smoothstep3(700, 800, length2(p.xz));
       return albedo.mul(ndl.mul(1.42).mul(float2(1).sub(outer.mul(.94)))
         .add(sky.mul(.209).mul(float2(1).sub(outer.mul(.72)))));
@@ -71288,6 +71745,7 @@ body.ti-voyage #ti-transfer-trigger {
       sky,
       landmark,
       lens,
+      fieldView = null,
       adaptive,
       rover,
       lander,
@@ -71324,7 +71782,7 @@ body.ti-voyage #ti-transfer-trigger {
       let saved = JSON.parse((globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).getItem(DISPLAY_KEY) || "null");
       ((greenMonitorManual = saved?.green ?? scopeFirst), (rawMonitorManual = saved?.raw ?? !scopeFirst));
     } catch {}
-    let archivePacer = new FramePacer("low", 0.58, (value) => adaptive.lockAt(value), {
+    let archivePacer = new FramePacer("low", 0.58, () => lockArchive(), {
         minimum: 0.5,
       }),
       archiveCueTimer = 0,
@@ -71401,7 +71859,7 @@ body.ti-voyage #ti-transfer-trigger {
           heightCPU,
           () => lander,
         )),
-        (sunShadow = new SunShadow()),
+        (sunShadow = SunShadow.shared),
         (ground = new Clipmap({
           contactOcclusion,
           sunShadow,
@@ -71597,6 +72055,8 @@ body.ti-voyage #ti-transfer-trigger {
           matterPassage.group,
         ),
         (lens = off("lens") || ARCHIVE_AT_BOOT ? null : new Lens(renderer, scene, camera)),
+        ARCHIVE_AT_BOOT && scopeFirst && globalThis.BTKClearView &&
+          (fieldView = new FieldView(renderer, scene, camera)),
         (adaptive = new Adaptive(renderer, CFG.dprCeiling())),
         ARCHIVE_AT_BOOT && activateArchive("device", !1));
     } catch (e) {
@@ -72793,7 +73253,7 @@ body.ti-voyage #ti-transfer-trigger {
         }
         (archiveMode &&
           (document.body.classList.add("ti-terminal"),
-          adaptive.lockAt(archivePacer.dpr),
+          lockArchive(),
           archivePacer.reset()),
           archivePacer.reset(),
           document.body.classList.remove("ti-paused"),
@@ -73402,13 +73862,19 @@ body.ti-voyage #ti-transfer-trigger {
         TEST && window.TI_PAD_VIEW?.(camera, lander, shotDirector, surfaceTraces),
         sky.position.copy(camera.position),
         scatter.update(camera, heightCPU),
+        ground.showInView(camera, heightCPU),
         lens && !mapCovers)
       ) {
         let focusTarget = shotDirector.focus;
         (lens.focusAt(camera.position.distanceTo(focusTarget)),
           lens.setProfile(shotDirector.rendered, dt),
           lens.render());
-      } else if (!mapCovers) renderer.render(scene, camera);
+      } else if (!mapCovers) {
+        if (fieldView) {
+          if (fieldView.area.measure()) lockArchive();
+          fieldView.render();
+        } else renderer.render(scene, camera);
+      }
       if (switchingRenderer || faultReported) return;
       if (firstDraw) {
         firstDraw = false;
@@ -73711,11 +74177,15 @@ body.ti-voyage #ti-transfer-trigger {
               : "CINEMATIC · FULL COLOUR",
         ));
     }
+    function lockArchive() {
+      if (fieldView) adaptive?.lockAt(fieldView.ratio(archivePacer.dpr), Infinity);
+      else adaptive?.lockAt(archivePacer.dpr);
+    }
     function activateArchive(reason = "device", announce = !0) {
       archiveMode ||
         ((archiveMode = !0),
         document.body.classList.add("ti-terminal"),
-        adaptive?.lockAt(archivePacer.dpr),
+        lockArchive(),
         archivePacer.reset(),
         lens?.dispose?.(),
         (lens = null),
@@ -73837,6 +74307,7 @@ body.ti-voyage #ti-transfer-trigger {
         resizeArchiveCanvas(archiveFrameCanvas, width, height);
         let context3 = archiveFrameCanvas.getContext("2d", { alpha: !1 });
         if (!context3) return null;
+        canvas.wholeFrame?.(); // a record also keeps what the black bars cover
         ((context3.fillStyle = "#040607"), context3.fillRect(0, 0, width, height));
         let rendered = !0;
         return (

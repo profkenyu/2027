@@ -1739,15 +1739,15 @@ body[data-return-base] .topbar {
           "compress-out": "로버 복귀 시작",
           "compress-in": "로버가 격납실 앞에 도착",
           arrival: "이주선 함대 접근",
-          hull: "수송 모선 TR-X01 선체",
-          "lead-underpass": "수송 모선 TR-X01 하부 통과",
+          hull: "수송 모선 TR-X04 선체",
+          "lead-underpass": "수송 모선 TR-X04 하부 통과",
           "ring-passage": "환형 이주선 TR-X06 근접 통과",
           "ring-rear": "환형 이주선 TR-X06 후면",
           "escort-closeup": "이주선 함대 정면",
-          "spine-flank": "거주 모듈 수송선 TR-X04 측면",
-          "module-pass": "TR-X04 거주 모듈 근접 통과",
-          "support-reveal": "TR-X04 너머로 드러나는 TR-X03",
-          "carrier-deck": "수송 모선 TR-X01의 갑판",
+          "spine-flank": "거주 모듈 수송선 TR-X02 측면",
+          "module-pass": "TR-X02 거주 모듈 근접 통과",
+          "support-reveal": "TR-X02 너머로 드러나는 TR-X03",
+          "carrier-deck": "수송 모선 TR-X04의 갑판",
           "fleet-descent": "지원 함선의 하강 · 궤도에 남은 이주선",
           "opening-underpass": "선체 하부 통과",
         };
@@ -1757,7 +1757,7 @@ body[data-return-base] .topbar {
             // This shot spans 72–95 s now. Legacy records used 102–125 s.
             const elapsed = sceneSeconds >= 102 ? sceneSeconds - 30 : sceneSeconds;
             if (elapsed >= 87.5) return "이주선 함대 전경 · 지원 함선 네 척의 하강";
-            if (elapsed >= 82) return "TR-X04에서 함대 전경으로";
+            if (elapsed >= 82) return "TR-X02에서 함대 전경으로";
           }
           if (key === "mission") return vehicleContexts[value] || String(value);
           if (key === "position") {
@@ -4991,7 +4991,7 @@ body[data-return-base] .topbar {
         })();
       })();
     </script>
-    <script src="assets/runtime/seen-ground-f3ca154b095b3f50.js"></script>
+    <script src="assets/runtime/seen-ground-84fe3122ddfdf751.js"></script>
     <script id="seen-ground-reader">
       // Map of the ground the rover camera has seen, one drawing for the chosen filter.
       (() => {

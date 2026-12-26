@@ -1146,6 +1146,17 @@ body.ti-prologue-out #ti-prologue .door-floor {
 #ti-prologue .door-floor .controls {
   margin: 0;
 }
+/* Planet 1 outside the open hatch: above the dimmed line drawing, below the text. */
+#ti-planet-one {
+  position: fixed;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0;
+}
+#ti-planet-one.ti-planet-lit {
+  opacity: 1;
+  transition: opacity 2.4s ease 0.3s;
+}
 /* M3: during the opening only SKIP remains; the links and the credit arrive with the START screen. */
 #opening-links,
 #ti-copyright {
@@ -1222,12 +1233,12 @@ html.ti-venue #opening-links {
           <span class="title-line title-sub">A Terraforming Project</span>
         </h1>
         <p class="ko" lang="ko">
-          로버를 실은 무인 탐사선 TR-Q1이 네 행성으로 향한다.<br />
-          그중 어디에 사람이 살 수 있을까?
+          무인 탐사선 TR-Q1은 로버를 싣고 네 행성으로 향한다.<br />
+          과연 인류는 어디에 정착할 수 있을까?
         </p>
         <p class="en" lang="en">
-          TR-Q1 carries a rover to four planets.<br />
-          Could we live on any of them?
+          The uncrewed probe TR-Q1 carries a rover to four planets.<br />
+          Where will humanity be able to settle?
         </p>
         <span class="mission"
           >Four-Planet Survey · Terrain / Hydration / Bedrock / Resources<span id="ti-terminal-state"
@@ -1293,12 +1304,13 @@ html.ti-venue #opening-links {
     </dialog>
     <div id="opening-error" role="alert" hidden></div>
 
+    <script src="assets/runtime/start-planet-356b794fec99d3a3.js"></script>
     <script type="module">
       /* ═══════════ 20회 개인전 《BEYOND THE KNOWN》 · index.html ═══════════
        *
        * 무엇   시작 화면 — 오프닝(격납고 시점 연출)과 START. 관객이 여정을 시작하는 문.
        * 순서   여정의 시작 (다음: planet-01)
-       * 함께   assets/opening/* (모델), venue.js, anime.js
+       * 함께   assets/opening/* (모델), assets/runtime/start-planet-* (행성 1), venue.js, anime.js
        *
        * 구성   이 스크립트에는 두 종류의 구역이 번갈아 나온다. 구역마다 앞에 표시 줄이 있다.
        *          // ────── [외부 라이브러리] …  원본 그대로 둔 구역. 정리·수정하지 않는다.
@@ -1613,33 +1625,14 @@ html.ti-venue #opening-links {
           let t = POV_DURATION,
             aspect = w / h,
             cam = this.view(t, aspect),
-            m = this._matrix(cam, aspect).slice(),
             A = this._alphas(t),
             d = this.seg,
-            lens = cam.lens,
             cell = 4,
             gw = Math.ceil(w / cell),
             gh = Math.ceil(h / cell),
             grid = new Uint8Array(gw * gh),
-            clip = (o) => {
-              let x = d[o],
-                y = d[o + 1],
-                z = d[o + 2],
-                px = m[0] * x + m[4] * y + m[8] * z + m[12],
-                py = m[1] * x + m[5] * y + m[9] * z + m[13],
-                pw = m[3] * x + m[7] * y + m[11] * z + m[15],
-                half = 0.5 / Math.max(pw, POV_NEAR),
-                base = ((px * aspect) ** 2 + py * py) * half * half,
-                f = 1;
-              for (let i = 0; i < 3; i++) {
-                let r2 = base * f * f,
-                  tail = Math.max(0, r2 - POV_LENS.shoulder);
-                r2 = Math.min(r2, POV_LENS.shoulder) + tail / (1 + tail);
-                f = 1 + r2 * (POV_LENS.k1 + r2 * POV_LENS.k2);
-              }
-              let scale = 1 + (f - 1) * lens;
-              return [px * scale, py * scale, pw];
-            },
+            point = this._heldPoint(cam, aspect),
+            clip = (o) => point(d[o], d[o + 1], d[o + 2]),
             screen = (p) => [
               (1 + p[0] / p[2]) * 0.5 * w,
               (1 - p[1] / p[2]) * 0.5 * h,
@@ -1718,6 +1711,38 @@ html.ti-venue #opening-links {
             }
           }
           return best;
+        }
+        // Clip coordinates (x, y, w) of a point of the bay, warped exactly as in the vertex shader.
+        _heldPoint(cam, aspect) {
+          let m = this._matrix(cam, aspect).slice();
+          return (x, y, z) => {
+            let px = m[0] * x + m[4] * y + m[8] * z + m[12],
+              py = m[1] * x + m[5] * y + m[9] * z + m[13],
+              pw = m[3] * x + m[7] * y + m[11] * z + m[15],
+              half = 0.5 / Math.max(pw, POV_NEAR),
+              base = ((px * aspect) ** 2 + py * py) * half * half,
+              f = 1;
+            for (let i = 0; i < 3; i++) {
+              let r2 = base * f * f,
+                tail = Math.max(0, r2 - POV_LENS.shoulder);
+              r2 = Math.min(r2, POV_LENS.shoulder) + tail / (1 + tail);
+              f = 1 + r2 * (POV_LENS.k1 + r2 * POV_LENS.k2);
+            }
+            let scale = 1 + (f - 1) * cam.lens;
+            return [px * scale, py * scale, pw];
+          };
+        }
+        // Screen pixels of points of the bay in the held frame. Null while the drawing is not shown.
+        project(points) {
+          let w = this.canvas.clientWidth,
+            h = this.canvas.clientHeight;
+          if (this.active || this.el.hidden || !w || !h) return null;
+          let point = this._heldPoint(this.view(POV_DURATION, w / h), w / h);
+          return points.map((p) => {
+            let [x, y, d] = point(...p),
+              k = 0.5 / Math.max(d, POV_NEAR);
+            return [(0.5 + x * k) * w, (0.5 - y * k) * h];
+          });
         }
         _matrix(cam, aspect) {
           let f = povNorm(cam.dir),
@@ -5282,6 +5307,8 @@ html.ti-venue #opening-links {
             (this.titleTimeline = createTimeline({
               autoplay: !1,
               onUpdate: () => this._renderTitle(),
+              // A long stall can jump straight to the end, where onUpdate no longer runs.
+              onComplete: () => this._renderTitle(),
             }).add(this.title, { heading: 1, duration: 640, ease: "out(3)" }, 0)),
             (this.receiverTimeline = createTimeline({
               autoplay: !1,
@@ -6176,6 +6203,8 @@ html.ti-venue #opening-links {
         tier = performanceTier(params),
         introLoad = new AbortController(),
         blueprints = null,
+        startPlanet = null,
+        openingFailed = false,
         modelInfo = null,
         touchPointer = matchMedia("(pointer: coarse)");
       function updateInputGuide() {
@@ -6225,17 +6254,39 @@ html.ti-venue #opening-links {
           rituals.beginTitleBinding(),
           buttons.forEach((button) => (button.disabled = !1)),
           syncResume(),
+          startPlanet?.show(),
           window.TIVenue?.projector && setTimeout(() => start(!0), window.TIVenue.startHold));
       }
+      // SKIP goes to the last frame of the opening, so START stands in the open doorway either way.
+      // The plain screen remains for a drawing that is late or cannot be shown.
+      const SKIP_WAIT_MS = 900;
+      let skipTimer = 0;
       function skipIntro() {
-        phase !== "blueprints" ||
-          leaving ||
-          (introLoad.abort(),
-          blueprints?.finish({ preserve: !1 }),
-          (document.getElementById("opening-error").hidden = !0),
-          document.body.classList.add("ti-intro-skipped"),
-          ready(),
-          buttons.find((button) => button.getClientRects().length)?.focus());
+        if (phase !== "blueprints" || leaving || skipTimer) return;
+        document.body.classList.add("ti-intro-skipped");
+        if (blueprints?.active) landOnStart();
+        else if (openingFailed) plainStart();
+        else {
+          skip.hidden = true;
+          skipTimer = setTimeout(plainStart, SKIP_WAIT_MS);
+        }
+      }
+      function focusStart() {
+        buttons.find((button) => button.getClientRects().length)?.focus();
+      }
+      function landOnStart() {
+        clearTimeout(skipTimer);
+        blueprints.seek(POV_DURATION);
+        focusStart();
+      }
+      function plainStart() {
+        clearTimeout(skipTimer);
+        if (phase !== "blueprints" || leaving) return;
+        introLoad.abort();
+        blueprints?.finish({ preserve: false });
+        document.getElementById("opening-error").hidden = true;
+        ready();
+        focusStart();
       }
       skip.addEventListener("click", skipIntro);
       skip.hidden = !1;
@@ -6283,7 +6334,7 @@ html.ti-venue #opening-links {
           !Object.values(PLANET_PAGES).includes(nextPage())
         ) return;
         engineRequested = true;
-        const url = journeyURL("planet-engine.js?v=0dc6fa183762d4e9");
+        const url = journeyURL("planet-engine.js?v=a16743daf7922668");
         const link = document.createElement("link");
         if (link.relList?.supports?.("prefetch")) {
           link.rel = "prefetch";
@@ -6339,7 +6390,8 @@ html.ti-venue #opening-links {
             (event.preventDefault(), start()));
       });
       function suspend(event) {
-        (event?.type === "pagehide" && (clearTimeout(departureTimer), (departureTimer = 0)),
+        (event?.type === "pagehide" &&
+          (clearTimeout(departureTimer), (departureTimer = 0), startPlanet?.release()),
           blueprints?.suspend(),
           rituals.suspend?.());
       }
@@ -6352,6 +6404,7 @@ html.ti-venue #opening-links {
             (document.getElementById("depart").style.opacity = "0"),
             buttons.forEach((button) => (button.disabled = phase !== "start"))),
           blueprints?.resume(),
+          event?.persisted && startPlanet?.prepare(),
           rituals.resume?.(),
           warmPlanetEngine().catch(() => {}));
       }
@@ -6371,12 +6424,23 @@ html.ti-venue #opening-links {
             let preparedModels = unpackBlueprints(asset.data);
             ((asset.data = null),
               (blueprints = new OpeningBlueprintSequence({ preparedModels, tier })),
+              (startPlanet = window.BTKStartPlanet?.create({
+                tier,
+                reduced: blueprints.reduced,
+                project: (points) => blueprints.project(points),
+                // Painted again right before it is read: the buffer is not kept between frames.
+                drawing: () => (blueprints.paint(POV_DURATION), blueprints.canvas),
+              })),
               blueprints.start(ready),
-              document.hidden ? blueprints.suspend() : warmPlanetEngine().catch(() => {}));
+              startPlanet?.prepare(),
+              document.hidden ? blueprints.suspend() : warmPlanetEngine().catch(() => {}),
+              skipTimer && landOnStart());
           }
         }
       } catch (error2) {
-        if (!introLoad.signal.aborted) {
+        openingFailed = true;
+        if (skipTimer) plainStart();
+        else if (!introLoad.signal.aborted) {
           let box2 = document.getElementById("opening-error");
           ((box2.hidden = !1),
             (box2.textContent =
@@ -6397,6 +6461,7 @@ html.ti-venue #opening-links {
           seek(ms) {
             return (blueprints?.seek(ms), window.TI_OPENING());
           },
+          planet: () => startPlanet,
         });
       window.TI_READY = !0;
       /*! Bundled license information:

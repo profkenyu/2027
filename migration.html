@@ -827,7 +827,8 @@ var FramePacer = class {
       this.samples.length >= this.fps * 3)
     ) {
       this.samples.sort((a, b) => a - b);
-      let mean = this.samples.reduce((sum, value) => sum + value, 0) / this.samples.length;
+      // One long stall (a shader build, a returning tab) is not a slow device: a frame counts for three at most.
+      let mean = this.samples.reduce((sum, value) => sum + Math.min(value, this.interval * 3), 0) / this.samples.length;
       ((this.p95 = this.samples[Math.floor(this.samples.length * 0.95)]),
         now3 >= this.cooldown &&
           mean > this.interval * 1.22 &&
@@ -3677,6 +3678,9 @@ function leafPipes(side, leaf, width, length, front, rear, tier) {
   g.setAttribute("uv", new Float32BufferAttribute(uv, 2));
   return g;
 }
+// Painted numbers by formation slot. The slots, timings and tables below keep the order in which the
+// ships were first built, so the slot index is not the number: 0 carrier, 1 crew, 2 supply, 3 habitats, 4 plant, 5 ring.
+const HULL_NUMBERS = ["TR-X04", "TR-X05", "TR-X03", "TR-X02", "TR-X01", "TR-X06"];
 function pairedRadiator({
   owner,
   side,
@@ -3795,7 +3799,7 @@ function pairedRadiator({
     const column = side * Math.min(labelAt, 2 + width * (front + rear) * 0.5 - 14);
     const line = (text, y, w, h) =>
       label.project(text, [panel], [column, 0, -leaf * y], [1, 0, 0], [0, 0, -leaf], w, h, false, 0.045);
-    line(`TR-X${String(index + 1).padStart(2, "0")}`, 2.1, 5.6, 1.5);
+    line(HULL_NUMBERS[index], 2.1, 5.6, 1.5);
     line(`W-${side < 0 ? "L" : "R"}${paired ? (leaf > 0 ? "/U" : "/L") : ""}`, 0, 3.9, 1.05);
     line("NO STEP", -1.75, 3.8, 0.84);
     label.finish();
@@ -4070,7 +4074,7 @@ function createAttitudeJets(ship, tier2, stations, kind = "carrier", cant = 20) 
         }`,
         };
   // Up and down nozzles lean out by 20 degrees, so that their gas clears the hull.
-  // On TR-X02 they sit in a groove between two rows of tubes and lean out further.
+  // On TR-X05 they sit in a groove between two rows of tubes and lean out further.
   const lean = (cant * Math.PI) / 180,
     canted = [1, -1].map((up) => ({ up, lean, base: 3, size: 0.8 }));
   let jets = [],
@@ -4208,18 +4212,18 @@ function migrationFormationTravel(t) {
 // edge of its dead band, where one pulse of the side thrusters sends it back.
 // Between pulses no force acts, so a leg is a straight line in time and the only
 // curvature is the pulse itself. Heavy ships have the narrow band and the slow
-// coast: an axis is corrected about every 30 s on TR-X06, 24 s on TR-X01 and
+// coast: an axis is corrected about every 30 s on TR-X06, 24 s on TR-X04 and
 // 18 s on the small ships.
 // The scheme is that of a real attitude and position hold. Bands and speeds are
 // authored, larger than a real fleet needs, so that the drift can be seen.
 var STATION_METRE = 2.8, // scene units per metre
   // slot: metres, m/s, seconds of thrust. turn: degrees, degrees/s, seconds of thrust
   STATION_HOLD = [
-    { slot: [8, 0.65, 3.4], turn: [0.35, 0.032, 0.7] }, // TR-X01  615 m
-    { slot: [26, 2.6, 1.9], turn: [0.9, 0.12, 0.3] }, // TR-X02  250 m
+    { slot: [8, 0.65, 3.4], turn: [0.35, 0.032, 0.7] }, // TR-X04  615 m
+    { slot: [26, 2.6, 1.9], turn: [0.9, 0.12, 0.3] }, // TR-X05  250 m
     { slot: [18, 1.7, 2.3], turn: [0.8, 0.1, 0.36] }, // TR-X03  336 m
-    { slot: [21, 2.1, 2.1], turn: [0.9, 0.11, 0.32] }, // TR-X04  275 m
-    { slot: [20, 1.9, 2.1], turn: [0.9, 0.11, 0.32] }, // TR-X05  281 m
+    { slot: [21, 2.1, 2.1], turn: [0.9, 0.11, 0.32] }, // TR-X02  275 m
+    { slot: [20, 1.9, 2.1], turn: [0.9, 0.11, 0.32] }, // TR-X01  281 m
     { slot: [3.5, 0.2, 5], turn: [0.15, 0.01, 1.2] }, // TR-X06  996 m
   ],
   // Where each ship stands in its band when a sequence opens, and which way it is
@@ -4628,7 +4632,9 @@ function createVoyageShadowFit(light, fleet2) {
       tile.bias.value = sleeve ? texel * 1.6
         : foreground ? texel * 1.1
         : main && index === 0 ? texel * .78
-        : main && index === 5 ? texel * .95
+        // The tube of the ring curves away from the sun: with the coarse map of
+        // tablets and phones it shaded itself in faint bands.
+        : main && index === 5 ? texel * (shadow.mapSize.x < 1024 ? 1.5 : .95)
         : Math.min(1.25, texel * .21);
     }
     lastSubject = subject;
@@ -4659,8 +4665,8 @@ function createRingEncounter() {
   };
 }
 // works/first_dawn/spine-ships.js
-// TR-X03..X05 formation scale x1.2247 (spine formation area x1.5)
-// TR-X03..X05 shadow-shield spine ships.
+// TR-X01..X03 formation scale x1.2247 (spine formation area x1.5)
+// TR-X01..X03 shadow-shield spine ships.
 // Rule: every reactor carries its own frustum shield, and its umbra is the cone
 // R(z) = rc + K (z - zc) from the core rim through the shield rim. Crew, payload,
 // propellant and radiator leaves (over their whole swing) stay inside the
@@ -4783,7 +4789,7 @@ function fitCargoStencil(parent, id, faces) {
   parent.add(plate);
 }
 
-// ── TR-X03…X05, the shadow-shield ships ─────────────────────────────────────
+// ── TR-X01…X03, the shadow-shield ships ─────────────────────────────────────
 // Each reactor carries its own small shield, and behind that shield the shadow opens
 // as a cone of 11.8 degrees. Nothing but bare structure stands outside the common
 // shadow of all reactors, so the shadow draws these ships: the tank that widens with
@@ -5697,7 +5703,7 @@ function createSupplyShip(tier, kit) {
   return root;
 }
 
-// ── TR-X04, habitats: a round cage ──────────────────────────────────────────
+// ── TR-X02, habitats: a round cage ──────────────────────────────────────────
 // The tank widens exactly as fast as the shadow does, until it is as wide as the cage it
 // pushes. Inside, both habitats hang at their true size: thin stays run from the two
 // lifting collars of each module to the hoops, the way the ring ship carries its hub.
@@ -6056,15 +6062,15 @@ function createHabitatShip(tier, kit) {
   for (const s of sides) {
     const along = [0, 0, -s],
       up = [0, 1, 0];
-    b.project("TR-X04", tank, [s * 60, 3, 62], along, up, 26, 7, true);
+    b.project("TR-X02", tank, [s * 60, 3, 62], along, up, 26, 7, true);
     b.project("TERRAFORMING_PROJECT", tank, [s * 60, -4, 62], along, up, 22.6, 2.4, true);
   }
-  Y.markBow(b, "TR-X04", "F2406");
+  Y.markBow(b, "TR-X02", "F2406");
   b.finish();
   return root;
 }
 
-// ── TR-X05, plant: a box and a cross ────────────────────────────────────────
+// ── TR-X01, plant: a box and a cross ────────────────────────────────────────
 // Four reactors in a square leave a square shadow. Its corners hold the frame of the
 // lander that will work on planet 4, carried at its true size with both plants on deck.
 // The frame is open below, so the lander can drop straight out. Ahead of it the ship
@@ -6619,10 +6625,10 @@ function createPlantShip(tier, kit) {
   for (const s of sides) {
     const along = [0, 0, -s],
       up = [0, 1, 0];
-    b.project("TR-X05", tank, [s * 60, 3, -20], along, up, 26, 7, true);
+    b.project("TR-X01", tank, [s * 60, 3, -20], along, up, 26, 7, true);
     b.project("TERRAFORMING_PROJECT", tank, [s * 60, -4, -20], along, up, 22.6, 2.4, true);
   }
-  Y.markBow(b, "TR-X05", "F3108");
+  Y.markBow(b, "TR-X01", "F3108");
   b.finish();
   return root;
 }
@@ -7302,7 +7308,7 @@ function formKit(tier) {
     count: (name) => (bins.get(name)?.p.length ?? 0) / 9,
   };
 }
-// ── TR-X01, heavy cargo ─────────────────────────────────────────────────────
+// ── TR-X04, heavy cargo ─────────────────────────────────────────────────────
 // A closed white wedge with two lines in it. Two beams start at the two engine groups,
 // run straight along the hold doors and bend once to meet at the bow; they lie in the only
 // two grooves of the hull. The hold hangs between them. The hydrogen stays out of sight in
@@ -7895,13 +7901,13 @@ function markCarrier(root, tier, section) {
   const forward = [0, 0, -1],
     port = [-1, 0, 0],
     up = [0, 1, 0];
-  b.project("TR-X01", skin, [9, 0, 150], forward, port, 16.2, 4.4, true);
+  b.project("TR-X04", skin, [9, 0, 150], forward, port, 16.2, 4.4, true);
   b.project("CARGO / SERVICE", skin, [14.2, 0, 150], forward, port, 12, 1.55, true);
   b.project("F3108", skin, [-45, 0, -503], [1, 0, 0], forward, 7.6, 2.45, true);
   for (const side of [-1, 1]) {
     const along = [0, 0, -side],
       line = (z, f) => -f * section(z).h;
-    b.project("TR-X01", skin, [0, line(178, 0.21), 178], along, up, 16.2, 4.4, true);
+    b.project("TR-X04", skin, [0, line(178, 0.21), 178], along, up, 16.2, 4.4, true);
     b.project("TERRAFORMING_PROJECT", skin, [0, line(178, 0.36), 178], along, up, 14, 1.45, true);
     b.project(
       "ACCESS / 01",
@@ -8015,7 +8021,7 @@ function carrierKeel(K, hull, section, end, girder) {
     a = b;
   }
 }
-// ── TR-X02, crew transfer ───────────────────────────────────────────────────
+// ── TR-X05, crew transfer ───────────────────────────────────────────────────
 // Seven equal tubes, because exactly six circles close round a seventh. The middle one
 // is the storm shelter and the way through the ship. Round it crew tubes (white) and
 // hydrogen (olive) alternate, so every crew tube has propellant on both sides; behind
@@ -8699,7 +8705,7 @@ function markCrewShip(root, tier, { frames, R, axisOf }) {
     const along = [0, 0, -side],
       up = [-out[1] * side, out[0] * side, 0];
     const p = (z, d) => [x + (R + 6) * out[0] + up[0] * d, y + (R + 6) * out[1] + up[1] * d, z];
-    b.project("TR-X02", skin, p(frames[3] + 57, 3.4), along, up, 26, 7, true);
+    b.project("TR-X05", skin, p(frames[3] + 57, 3.4), along, up, 26, 7, true);
     b.project("TERRAFORMING_PROJECT", skin, p(frames[3] + 57, -3.2), along, up, 22.6, 2.4, true);
     b.project("ACCESS / 01", skin, p(frames[2] + 13, -8), along, up, 12, 2.1, true);
     b.project("HABITAT / SERVICE", skin, p(frames[4] + 40, -8), along, up, 17, 2.2, true);
@@ -9081,7 +9087,7 @@ function markRingModules(ship, tier2) {
   }
   return meshes;
 }
-// ── Inhabited windows of TR-X02 and TR-X06 ──────────────────────────────────
+// ── Inhabited windows of TR-X05 and TR-X06 ──────────────────────────────────
 // Light belongs to rooms, not to panes: every pane of one room shares its lamp, and what a
 // room is used for decides whether it is lit. Both ships live in watches, so while one part
 // is awake another sleeps. The pattern is a fixed plan baked into small emissive maps. No
@@ -9164,7 +9170,7 @@ function ringRoofLight(night, panes) {
     });
   });
 }
-// Single windows of TR-X02 pick one of six rooms from a strip of cells.
+// Single windows of TR-X05 pick one of six rooms from a strip of cells.
 var CABIN = { home: 0, blind: 1, reading: 2, common: 3, corridor: 4, nightlamp: 5 };
 function cabinLight6() {
   return windowLight(36, 4, (set) => {
@@ -10350,7 +10356,7 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
       var arrivalStoryTime = (t) =>
           t < 82 ? 68 + (t - 68) * 1 : t < 102 ? 82 + (t - 82) * 1.3 : t + 108 - 102,
         arrivalShot = (t) => (t < 82 ? "surface-overhead" : t < 102 ? "surface-fleet" : "surface"),
-        // 2026-12-10: TR-X03..X05 fly a nearer, slower-closing line so they read at
+        // 2026-12-10: TR-X01..X03 fly a nearer, slower-closing line so they read at
         // planet 4 (they were 4.7-6.7 km out when the ground shot ended).
         arrivalSpeedRatio = [1.08, 0.1, 0.9, 0.75, 0.8, 0.36],
         arrivalFormation = [
@@ -10422,7 +10428,7 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
         return p < r ? edge(p) : p > 1 - r ? 1 - edge(1 - p) : (p - r * 0.5) / (1 - r);
       }
       // Stage the foreground pass at the 50 s cut. Both ships cruise on the
-      // same heading. The observer falls aft of X01, revealing X06 by parallax.
+      // same heading. The observer falls aft of X04, revealing X06 by parallax.
       const RING_REVEAL_DURATION = 8, RING_PASSAGE_JOIN = 22;
       // The pull out from between the rims to the stern, in seconds from the 50 s cut. It
       // spans 13 s so that its pace stays close to that of the slow dolly on either side.
@@ -10652,7 +10658,7 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
       function observationLift(progress, height) {
         return height * Math.sin(Math.PI * MathUtils.smootherstep(progress, 0, 1));
       }
-      // Glide along X04, overtake the carrier on its starboard quarter,
+      // Glide along X02, overtake the carrier on its starboard quarter,
       // then let the four support ships descend against the planet's limb.
       function directSpineFlank(camera2, elapsed, fleet2) {
         const tall = 1 - MathUtils.smootherstep(camera2.aspect, .50, 1.55);
@@ -11747,7 +11753,7 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
         }
         return 0;
       }
-      // Optical lag in seconds behind each ship's scheduled burn. X02's two
+      // Optical lag in seconds behind each ship's scheduled burn. X05's two
       // identical main nozzles stay paired. No changes to flight or steering.
       const assistLag = [0.24, 0, 0.18, 0.14, 0.20, 0.28];
       // Light, auxiliary channel. Mirror pairs share a single clock.
@@ -11932,7 +11938,7 @@ function createEnvironment(scene2, tier2, { terrain = !0, quietSpace = !1 } = {}
     }`;
 
       // ── Ice on the hydrogen tank ────────────────────────────────────────────────
-      // The girth straps of TR-X04 press on the blanket of its tank and let the cold through.
+      // The girth straps of TR-X02 press on the blanket of its tank and let the cold through.
       // Water vapour vented by the ships freezes there and stays where the sun does not reach.
       // When the main engine lights, the crust cracks and thin plates come away.
       // (A) Below about 160 K ice lasts for years in vacuum, at 200 K it loses close to a
@@ -13268,7 +13274,7 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
           if (!approaching) {
             ship.visible = migration && (index === 0 || index === 1 || index === 3);
           } else if (seconds < MIGRATION_CUTS[3]) {
-            // Both escorts have already cleared the lens at the rim crossing. X05 flies low:
+            // Both escorts have already cleared the lens at the rim crossing. X01 flies low:
             // only a portrait frame is tall enough to hold it, a wide one would show a cut stern.
             const crossing = seconds < MIGRATION_CUTS[1] + RING_PASSAGE_JOIN;
             const escort = index === 0 || (index === 4 && camera.aspect < 1);

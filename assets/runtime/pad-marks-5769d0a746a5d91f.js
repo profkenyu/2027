@@ -1,7 +1,7 @@
 /*
  * 착륙 발판이 눌린 자국 · 행성 4의 정착지
  *
- * TR-Q1, TR-Q2, TR-Q3, H-01, CRADLE의 발판이 눈 덮인 분지에 남기는 자국을 만듭니다.
+ * TR-Q1, TR-Q3, TR-Q4, H-01, CRADLE의 발판이 눈 덮인 분지에 남기는 자국을 만듭니다.
  * 발판 둘레의 지면을 네모나게 잘라 내고, 눌린 바닥과 깨져 기운 눈 껍질을 가진 둥근 조각을 끼웁니다.
  * 조각은 지면과 같은 재질을 쓰므로 이음매가 보이지 않습니다. planet-04.html의 착륙 자국과 같은 계산입니다.
  *
@@ -378,9 +378,10 @@
     return material;
   }
 
+  // material: what the ground round the feet looks like, if it differs from the rest.
   // crafts: { name: { feet: [[x, z], ...], radius, mass, pads, stop } }. The ground can be cut
   // only once, so every craft that will stand on it is named here, also those still to come.
-  function create(T, { ground, crafts, sun, tone, tier }) {
+  function create(T, { ground, material = ground.mesh.material, crafts, sun, tone, tier }) {
     const names = Object.keys(crafts),
       sink = {},
       feet = [];
@@ -407,7 +408,7 @@
       ground,
       feet,
       plates,
-      markMaterial(ground.mesh.material, uniforms, names.length, tier),
+      markMaterial(material, uniforms, names.length, tier),
       tier,
     );
     return {

@@ -17,17 +17,44 @@
   const ROW_LIMIT = 2.5;
   const RANGE = 50;
 
-  const CELL = 0.5;
-  const GRID = 1024;
-  const RAYS = 380;
+  // The recorder covers GRID × CELL = 512 m. Records written before 2026-12-26 have 0.5 m cells.
+  const CELL = 0.25;
+  const GRID = 2048;
+  // Neighbouring rays are 0.22 m apart at RANGE, so no cell is passed over.
+  const RAYS = 600;
   // Half of the fan of rays. A camera that looks down sees wider than its field of view.
   const FAN = Math.atan(TAN_H) + 0.35;
-  const STEP = 0.4;
+  const STEP = 0.25;
   const MOVE = 1.5;
   const TURN = 0.12;
   const STOP_SECONDS = 3;
+  const EVEN = 28; // of the 255 steps of fineness
   const MAX_VIEWS = 1600;
   const DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+  // Unseen cells come in long runs: "." and two digits stand for up to 4095 of them.
+  function pack(cells) {
+    let text = "";
+    for (let k = 0; k < cells.length; ) {
+      let run = 0;
+      while (run < 4095 && k + run < cells.length && !cells[k + run]) run++;
+      if (run > 3) {
+        text += "." + DIGITS[run >> 6] + DIGITS[run & 63];
+        k += run;
+      } else text += DIGITS[cells[k++]];
+    }
+    return text;
+  }
+  // Also reads the earlier form without runs. Returns null when the length does not match.
+  function unpack(text, length) {
+    const cells = new Uint8Array(length);
+    let k = 0;
+    for (let i = 0; i < text.length && k < length; i++) {
+      if (text[i] === ".") k += DIGITS.indexOf(text[++i]) * 64 + DIGITS.indexOf(text[++i]);
+      else cells[k++] = Math.max(0, DIGITS.indexOf(text[i]));
+    }
+    return k === length ? cells : null;
+  }
 
   const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
   const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -47,7 +74,7 @@
     const x0 = Math.round(centre[0]) - (GRID * CELL) / 2;
     const z0 = Math.round(centre[1]) - (GRID * CELL) / 2;
     let height, best, first, strip;
-    let views, stops, dwell, done, ray, seen, area, changed;
+    let views, stops, dwell, done, ray, seen, area, box, changed;
     let move = MOVE;
 
     function reset() {
@@ -56,13 +83,15 @@
       stops = [];
       dwell = null;
       done = ray = seen = area = 0;
+      box = { i0: GRID, j0: GRID, i1: 0, j1: 0 };
       move = MOVE;
       changed = false;
     }
     reset();
 
     function allocate() {
-      height = new Float32Array(GRID * GRID).fill(NaN);
+      // Left at zero, so that only the rows near the path take up memory.
+      height = new Float32Array(GRID * GRID);
       best = new Uint8Array(GRID * GRID);
       first = new Uint16Array(GRID * GRID);
       strip = new Uint8Array(GRID * GRID);
@@ -72,7 +101,7 @@
       j = clamp(j, 0, GRID - 1);
       const k = j * GRID + i;
       const h = height[k];
-      return h === h ? h : (height[k] = heightAt(x0 + i * CELL, z0 + j * CELL));
+      return h || (height[k] = heightAt(x0 + i * CELL, z0 + j * CELL) || 1e-6);
     }
     function groundAt(x, z) {
       const u = (x - x0) / CELL;
@@ -177,6 +206,10 @@
       const n = RANGE / CELL;
       const ci = Math.round((x - x0) / CELL);
       const cj = Math.round((z - z0) / CELL);
+      box.i0 = Math.max(0, Math.min(box.i0, ci - n));
+      box.i1 = Math.min(GRID - 1, Math.max(box.i1, ci + n));
+      box.j0 = Math.max(0, Math.min(box.j0, cj - n));
+      box.j1 = Math.min(GRID - 1, Math.max(box.j1, cj + n));
       for (let j = Math.max(0, cj - n); j <= Math.min(GRID - 1, cj + n); j++) {
         const w = Math.floor(Math.sqrt(n * n - (j - cj) ** 2));
         for (let i = Math.max(0, ci - w); i <= Math.min(GRID - 1, ci + w); i++) {
@@ -206,6 +239,30 @@
       return true;
     }
 
+    // The camera moves on without a break, but its poses are 1.5 m apart, which leaves faint stripes
+    // beside the path. Each cell takes the mean of the 1.75 m around it along one axis; values
+    // further away than EVEN belong to another view and keep their edge.
+    function even(from, w, h, next) {
+      const into = new Uint8Array(from.length);
+      for (let j = 0, k = 0; j < h; j++)
+        for (let i = 0; i < w; i++, k++) {
+          const here = from[k];
+          if (!here) continue;
+          const at = next === 1 ? i : j;
+          const end = next === 1 ? w : h;
+          let sum = here;
+          let count = 1;
+          for (let d = 1; d <= 3; d++) {
+            const a = at >= d ? from[k - d * next] : 0;
+            const b = at + d < end ? from[k + d * next] : 0;
+            if (a && Math.abs(a - here) <= EVEN) (sum += a), count++;
+            if (b && Math.abs(b - here) <= EVEN) (sum += b), count++;
+          }
+          into[k] = sum / count + 0.5;
+        }
+      return into;
+    }
+
     // Map values 0 (not seen) to 63: how finely the ground was seen, times its relief.
     function map() {
       if (!best || !area) return null;
@@ -219,8 +276,9 @@
         j0 = Math.min(j0, j);
         j1 = Math.max(j1, j);
       };
-      for (let j = 0; j < GRID; j++)
-        for (let i = 0; i < GRID; i++) if (best[j * GRID + i] && strip[j * GRID + i]) include(i, j);
+      for (let j = box.j0; j <= box.j1; j++)
+        for (let i = box.i0; i <= box.i1; i++)
+          if (best[j * GRID + i] && strip[j * GRID + i]) include(i, j);
       for (const [x, z] of views)
         include(
           clamp(Math.round((x - x0) / CELL), 0, GRID - 1),
@@ -229,6 +287,7 @@
       const w = i1 - i0 + 1;
       const h = j1 - j0 + 1;
       const relief = new Float32Array(w * h);
+      let level = new Uint8Array(w * h);
       let sum = 0;
       let count = 0;
       for (let j = 0; j < h; j++)
@@ -239,17 +298,19 @@
           const sz = heightOf(i + i0, j + j0 + 1) - heightOf(i + i0, j + j0 - 1);
           const s = (sx + sz) / Math.SQRT2;
           relief[j * w + i] = s;
+          level[j * w + i] = best[k];
           sum += s * s;
           count++;
         }
       const spread = Math.sqrt(sum / Math.max(1, count)) || 1;
+      level = even(even(level, w, h, 1), w, h, w);
       const cells = new Uint8Array(w * h);
       const order = new Uint16Array(w * h);
       for (let j = 0; j < h; j++)
         for (let i = 0; i < w; i++) {
           const k = (j + j0) * GRID + i + i0;
           if (!best[k] || !strip[k]) continue;
-          const fine = best[k] / 255;
+          const fine = level[j * w + i] / 255;
           const light = clamp(0.62 + 0.24 * (relief[j * w + i] / spread), 0.2, 1);
           cells[j * w + i] = clamp(Math.round(63 * (0.2 + 0.8 * fine) * light), 1, 63);
           order[j * w + i] = first[k];
@@ -274,8 +335,6 @@
       const grid = result();
       if (!grid) return;
       const all = readAll(storage);
-      let cells = "";
-      for (const value of grid.cells) cells += DIGITS[value];
       all.bodies[body] = {
         seed,
         x: grid.x,
@@ -292,7 +351,7 @@
           Number(pitch.toFixed(2)),
         ]),
         stops: grid.stops.map((row) => row.map((value) => Number(value.toFixed(1)))),
-        cells,
+        cells: pack(grid.cells),
       };
       try {
         storage?.setItem(KEY, JSON.stringify(all));
@@ -336,12 +395,13 @@
       if (
         !(w > 0 && h > 0 && w <= GRID && h <= GRID) ||
         typeof cells !== "string" ||
-        cells.length !== w * h ||
         !Array.isArray(views) ||
         views.length < 2 ||
         ![row.x, row.z, row.cell, row.share].every(Number.isFinite)
       )
         continue;
+      const values = unpack(cells, w * h);
+      if (!values) continue;
       const numbers = (list, n) =>
         (Array.isArray(list) ? list : []).filter(
           (item) => Array.isArray(item) && item.length === n && item.every(Number.isFinite),
@@ -354,7 +414,7 @@
         w,
         h,
         share: clamp(row.share, 0, 1),
-        cells: Uint8Array.from(cells, (c) => Math.max(0, DIGITS.indexOf(c))),
+        cells: values,
         path: numbers(views, 4).map(([x, z]) => [x, z]),
         stops: numbers(stops, 3),
       };
@@ -396,6 +456,50 @@
     return { time, grow, total: t || 1, rest };
   }
 
+  // The edge of the seen ground is rounded over neighbouring cells (weights 1 4 6 4 1), so that
+  // the enlarged map does not end in steps. Only the drawing changes: values 0..252 per cell.
+  function outline({ w, h, cells, order }) {
+    // Two empty cells on every side spare the loops their bounds.
+    const wide = w + 4;
+    const seen = new Uint8Array(wide * (h + 4));
+    const across = new Uint8Array(seen.length);
+    for (let j = 0, k = 0; j < h; j++)
+      for (let i = 0, p = (j + 2) * wide + 2; i < w; i++, k++, p++) seen[p] = cells[k] ? 1 : 0;
+    for (let p = 2; p < seen.length - 2; p++)
+      across[p] = seen[p - 2] + seen[p + 2] + 4 * (seen[p - 1] + seen[p + 1]) + 6 * seen[p];
+    const values = new Uint8Array(w * h);
+    const seenAt = order && order.slice();
+    for (let j = 0, k = 0; j < h; j++)
+      for (let i = 0, p = (j + 2) * wide + 2; i < w; i++, k++, p++) {
+        const cover =
+          across[p - 2 * wide] +
+          across[p + 2 * wide] +
+          4 * (across[p - wide] + across[p + wide]) +
+          6 * across[p];
+        const share = clamp(2.4 * (cover / 256 - 0.5) + 0.5, 0, 1);
+        if (!share) continue;
+        let value = cells[k];
+        if (!value) {
+          // A cell just outside the edge takes the light of the seen cells around it.
+          let sum = 0;
+          let count = 0;
+          let first = Infinity;
+          for (let b = -2; b <= 2; b++)
+            for (let a = -2; a <= 2; a++) {
+              if (!seen[p + b * wide + a]) continue;
+              const n = k + b * w + a;
+              sum += cells[n];
+              count++;
+              if (order && order[n] < first) first = order[n];
+            }
+          value = sum / count;
+          if (order) seenAt[k] = first;
+        }
+        values[k] = Math.round(4 * value * share);
+      }
+    return { values, order: seenAt };
+  }
+
   // One or more maps side by side on one canvas, all at the same scale. progress 0..1
   // follows the drive. pixel is the number of canvas pixels per CSS pixel; inset keeps
   // the top and bottom of the canvas free, in CSS pixels.
@@ -407,7 +511,17 @@
       ground.height = map.h;
       const groundCtx = ground.getContext("2d");
       const pixels = groundCtx.createImageData(map.w, map.h);
-      return { map, ground, groundCtx, pixels, steps: timeline(map), shown: -1 };
+      // An opaque black sheet; reveal() writes the seen cells into it.
+      const { values, order } = outline(map);
+      for (let k = 3; k < pixels.data.length; k += 4) pixels.data[k] = 255;
+      // The seen cells in the order in which the rover saw them.
+      const from = new Uint32Array(map.path.length + 2);
+      const at = (k) => (order ? Math.min(order[k], map.path.length - 1) : 0);
+      for (let k = 0; k < values.length; k++) if (values[k]) from[at(k) + 2]++;
+      for (let i = 2; i < from.length; i++) from[i] += from[i - 1];
+      const queue = new Uint32Array(from[from.length - 1]);
+      for (let k = 0; k < values.length; k++) if (values[k]) queue[from[at(k) + 1]++] = k;
+      return { map, ground, groundCtx, pixels, values, queue, from, steps: timeline(map), shown: -1 };
     });
     let frame = null;
 
@@ -461,17 +575,24 @@
       return turned ? [x - v, y + u] : [x + u, y + v];
     }
     function reveal(part, index) {
-      if (index === part.shown) return;
-      const { cells, order } = part.map;
+      if (index <= part.shown) return;
+      const { w } = part.map;
       const { data } = part.pixels;
-      for (let k = 0; k < cells.length; k++) {
-        const value = cells[k] && (!order || order[k] <= index) ? cells[k] / 63 : 0;
+      let top = part.map.h;
+      let bottom = -1;
+      for (let q = part.from[part.shown + 1]; q < part.from[index + 1]; q++) {
+        const k = part.queue[q];
+        const value = part.values[k] / 252;
         data[4 * k] = 214 * value;
         data[4 * k + 1] = 218 * value;
         data[4 * k + 2] = 216 * value;
-        data[4 * k + 3] = 255;
+        const row = Math.floor(k / w);
+        if (row < top) top = row;
+        if (row > bottom) bottom = row;
       }
-      part.groundCtx.putImageData(part.pixels, 0, 0);
+      if (part.shown < 0) part.groundCtx.putImageData(part.pixels, 0, 0);
+      else if (bottom >= top)
+        part.groundCtx.putImageData(part.pixels, 0, 0, 0, top, w, bottom - top + 1);
       part.shown = index;
     }
     function drawPart(part, progress) {
@@ -479,7 +600,7 @@
       const now = progress * steps.total;
       let index = 0;
       while (index < map.path.length - 1 && steps.time[index + 1] <= now) index++;
-      reveal(part, progress >= 1 ? Infinity : index);
+      reveal(part, progress >= 1 ? map.path.length - 1 : index);
       ctx.save();
       ctx.translate(part.x, part.y);
       if (part.turned) ctx.rotate(Math.PI / 2);
