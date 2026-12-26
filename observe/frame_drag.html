@@ -271,9 +271,6 @@
         color: #94a6b3;
         margin-top: 6px;
       }
-      .touch-help {
-        display: none !important;
-      }
       #contact {
         position: fixed;
         z-index: 4;
@@ -322,14 +319,6 @@
         }
         dialog {
           padding: 20px;
-        }
-      }
-      @media (pointer: coarse) {
-        .mouse-help {
-          display: none !important;
-        }
-        .touch-help {
-          display: block !important;
         }
       }
       @media (max-height: 500px) {
@@ -1832,7 +1821,16 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
         // one mesh per surface; the scene lights it, hull-light.js adds the shadow.
         function createVessel() {
           const { group: root, glass } = createPlanetaryUnits(
-            { Group, Mesh, BufferGeometry, BufferAttribute, Vector3, Quaternion, Matrix4, MeshStandardMaterial },
+            {
+              Group,
+              Mesh,
+              BufferGeometry,
+              BufferAttribute,
+              Vector3,
+              Quaternion,
+              Matrix4,
+              MeshStandardMaterial,
+            },
             { tier: "mid" },
           ).cruiser();
           root.name = "TR-Q1-cruise";

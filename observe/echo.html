@@ -64,9 +64,6 @@
         touch-action: none;
         outline: none;
       }
-      .matte {
-        display: none;
-      }
       header,
       #hint,
       #telemetry,
@@ -121,9 +118,6 @@
         font-size: inherit;
         color: #8e9da7;
       }
-      .touch-help {
-        display: none !important;
-      }
       #telemetry {
         top: var(--ui-top);
         right: var(--ui-right);
@@ -137,15 +131,13 @@
       #telemetry dl {
         margin: 0;
       }
-      #telemetry dl > div,
-      #telemetry > .data-row {
+      #telemetry dl > div {
         display: flex;
         align-items: baseline;
         justify-content: space-between;
         gap: 12px;
       }
-      #telemetry dt,
-      #telemetry .data-row > span {
+      #telemetry dt {
         color: #68adb5;
       }
       #telemetry dd,
@@ -161,14 +153,6 @@
         gap: 7px;
         margin-top: 8px;
         color: #68adb5;
-      }
-      #signal {
-        width: 3px;
-        height: 3px;
-        flex: 0 0 3px;
-        border-radius: 50%;
-        background: #c0b6a1;
-        opacity: 0;
       }
       #notice {
         margin: 10px 0 0;
@@ -268,8 +252,7 @@
         letter-spacing: 0.04em;
         white-space: nowrap;
       }
-      #loading,
-      #status {
+      #loading {
         position: fixed;
         inset: 0;
         z-index: 8;
@@ -293,8 +276,7 @@
         display: none !important;
       }
       #cursor,
-      #cursor-b,
-      #contact {
+      #cursor-b {
         position: fixed;
         left: 0;
         top: 0;
@@ -308,8 +290,7 @@
         pointer-events: none;
       }
       #cursor.active,
-      #cursor-b.active,
-      #contact.active {
+      #cursor-b.active {
         display: block;
       }
       .contact-mark span {
@@ -325,28 +306,6 @@
       body[data-artwork="delay"] #cursor {
         height: 8px;
         border-radius: 0;
-      }
-      #receiver {
-        position: relative;
-        width: 62px;
-        height: 12px;
-        margin: 12px 0 0 auto;
-        pointer-events: none;
-      }
-      #receiver i {
-        position: absolute;
-        left: 0;
-        width: 62px;
-        height: 1px;
-        background: #c8c9bd;
-        opacity: 0.04;
-        transform-origin: center;
-      }
-      #local-signal {
-        top: 0;
-      }
-      #return-signal {
-        bottom: 0;
       }
       dialog {
         width: min(560px, calc(100% - 36px));
@@ -409,13 +368,6 @@
         min-width: 44px;
         min-height: 44px;
         background: #080d11;
-      }
-      .sr-only {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
       }
       #experience-log {
         margin: 26px 0;
@@ -493,14 +445,6 @@
         #hint {
           width: calc(100% - var(--ui-left) - var(--ui-right));
           bottom: calc(var(--ui-bottom) + 108px);
-        }
-      }
-      @media (pointer: coarse) {
-        .mouse-help {
-          display: none !important;
-        }
-        .touch-help {
-          display: block !important;
         }
       }
       @media (prefers-reduced-motion: reduce) {
@@ -2851,7 +2795,6 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
             },
           };
         }
-        var up = new Vector3(0, 1, 0);
         function createPhaseEchoes(root) {
           const surfaces = root.children.filter(
             (o) => o.isMesh && o.material.isMeshStandardMaterial,
@@ -2886,8 +2829,21 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
         // TR-Q1 in cruise: legs folded, ramp closed. The shape comes from the shared unit script,
         // one mesh per surface; the scene lights it, hull-light.js adds the shadow.
         function createVessel() {
-          const { group: root, glass, beacon } = createPlanetaryUnits(
-            { Group, Mesh, BufferGeometry, BufferAttribute, Vector3, Quaternion, Matrix4, MeshStandardMaterial },
+          const {
+            group: root,
+            glass,
+            beacon,
+          } = createPlanetaryUnits(
+            {
+              Group,
+              Mesh,
+              BufferGeometry,
+              BufferAttribute,
+              Vector3,
+              Quaternion,
+              Matrix4,
+              MeshStandardMaterial,
+            },
             { tier: "mid" },
           ).cruiser();
           root.name = "TR-Q1-cruise";
@@ -3386,12 +3342,10 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
         var qualityChanges = 0;
         var hintHidden = false;
         var noticeUntil = 0;
-        var lastPointerMotion = -100;
         var lastIdleFrame = -1;
         var pointers = new Map();
         var keyArms = new Map();
         var keys = new Set();
-        var projected = new Vector3();
         var fieldOrigin = new Vector3();
         var pose = new Quaternion();
         var bodyEuler = new Euler();
@@ -3977,7 +3931,8 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
           dirty = true;
         }
         // One device-specific cue after A, never over an observation or after B was used.
-        let bHintDone = false, bHint = "";
+        let bHintDone = false,
+          bHint = "";
         function beginArm(arm) {
           if (arm === 1) {
             bHintDone = true;
@@ -3988,11 +3943,12 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
         function hintForB(device) {
           if (bHintDone || model.eventAt !== null || notice.textContent) return;
           bHintDone = true;
-          bHint = device === "mouse"
-            ? "Shift 키를 누른 채 드래그하면 관측점 B가 움직입니다."
-            : device === "keyboard"
-              ? "Shift 키와 방향키로 관측점 B를 옮겨 보세요."
-              : "첫 손가락을 댄 채 두 번째 손가락으로 관측점 B를 옮겨 보세요.";
+          bHint =
+            device === "mouse"
+              ? "Shift 키를 누른 채 드래그하면 관측점 B가 움직입니다."
+              : device === "keyboard"
+                ? "Shift 키와 방향키로 관측점 B를 옮겨 보세요."
+                : "첫 손가락을 댄 채 두 번째 손가락으로 관측점 B를 옮겨 보세요.";
           say(bHint, 5);
         }
         function pointerDown(e) {
@@ -4018,7 +3974,6 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
           beginArm(arm);
           setPosition(arm, e.clientX, e.clientY);
           marks[arm].classList.add("active");
-          lastPointerMotion = model.now;
           hideHint();
           audio.gesture();
         }
@@ -4042,7 +3997,6 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
           c.lastY = e.clientY;
           c.lastAt = t;
           setPosition(arm, e.clientX, e.clientY);
-          lastPointerMotion = model.now;
         }
         function releasePointer(id, final = true) {
           const arm = pointers.get(id);
@@ -4367,7 +4321,11 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
             if (e.key === "Shift") keys.delete("Shift");
             const arm = keyArms.get(e.code);
             keyArms.delete(e.code);
-            if (arm !== void 0 && ![...keyArms.values()].includes(arm) && contacts[arm].id === null) {
+            if (
+              arm !== void 0 &&
+              ![...keyArms.values()].includes(arm) &&
+              contacts[arm].id === null
+            ) {
               model.end(arm, true);
               if (arm === 0) hintForB("keyboard");
             }

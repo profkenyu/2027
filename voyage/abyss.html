@@ -56,14 +56,6 @@
         touch-action: none;
         outline: none;
       }
-      #view {
-        position: fixed;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-        touch-action: none;
-        outline: none;
-      }
       .matte {
         display: none;
       }
@@ -121,9 +113,6 @@
         font-size: inherit;
         color: #8e9da7;
       }
-      .touch-help {
-        display: none !important;
-      }
       #telemetry {
         top: var(--ui-top);
         right: var(--ui-right);
@@ -137,15 +126,13 @@
       #telemetry dl {
         margin: 0;
       }
-      #telemetry dl > div,
-      #telemetry > .data-row {
+      #telemetry dl > div {
         display: flex;
         align-items: baseline;
         justify-content: space-between;
         gap: 12px;
       }
-      #telemetry dt,
-      #telemetry .data-row > span {
+      #telemetry dt {
         color: #68adb5;
       }
       #telemetry dd,
@@ -161,14 +148,6 @@
         gap: 7px;
         margin-top: 8px;
         color: #68adb5;
-      }
-      #signal {
-        width: 3px;
-        height: 3px;
-        flex: 0 0 3px;
-        border-radius: 50%;
-        background: #c0b6a1;
-        opacity: 0;
       }
       #notice {
         margin: 10px 0 0;
@@ -268,7 +247,6 @@
         letter-spacing: 0.04em;
         white-space: nowrap;
       }
-      #loading,
       #status {
         position: fixed;
         inset: 0;
@@ -286,14 +264,9 @@
         pointer-events: none;
         transition: opacity 1s;
       }
-      #loading.done {
-        opacity: 0;
-      }
       [hidden] {
         display: none !important;
       }
-      #cursor,
-      #cursor-b,
       #contact {
         position: fixed;
         left: 0;
@@ -307,46 +280,8 @@
         transform: translate(-50%, -50%);
         pointer-events: none;
       }
-      #cursor.active,
-      #cursor-b.active,
       #contact.active {
         display: block;
-      }
-      .contact-mark span {
-        position: absolute;
-        left: 19px;
-        top: -2px;
-        color: #b1bfc7;
-        font-size: var(--ui-small);
-      }
-      #cursor-b {
-        border-color: #c1b5a06b;
-      }
-      body[data-artwork="delay"] #cursor {
-        height: 8px;
-        border-radius: 0;
-      }
-      #receiver {
-        position: relative;
-        width: 62px;
-        height: 12px;
-        margin: 12px 0 0 auto;
-        pointer-events: none;
-      }
-      #receiver i {
-        position: absolute;
-        left: 0;
-        width: 62px;
-        height: 1px;
-        background: #c8c9bd;
-        opacity: 0.04;
-        transform-origin: center;
-      }
-      #local-signal {
-        top: 0;
-      }
-      #return-signal {
-        bottom: 0;
       }
       dialog {
         width: min(560px, calc(100% - 36px));
@@ -409,13 +344,6 @@
         min-width: 44px;
         min-height: 44px;
         background: #080d11;
-      }
-      .sr-only {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
       }
       #experience-log {
         margin: 26px 0;
@@ -495,16 +423,7 @@
           bottom: calc(var(--ui-bottom) + 108px);
         }
       }
-      @media (pointer: coarse) {
-        .mouse-help {
-          display: none !important;
-        }
-        .touch-help {
-          display: block !important;
-        }
-      }
       @media (prefers-reduced-motion: reduce) {
-        #loading,
         #notice {
           transition: none;
         }
@@ -2867,7 +2786,16 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
         // one mesh per surface; the scene lights it, hull-light.js adds the shadow.
         function createVessel() {
           const { group: root, glass } = createPlanetaryUnits(
-            { Group, Mesh, BufferGeometry, BufferAttribute, Vector3, Quaternion, Matrix4, MeshStandardMaterial },
+            {
+              Group,
+              Mesh,
+              BufferGeometry,
+              BufferAttribute,
+              Vector3,
+              Quaternion,
+              Matrix4,
+              MeshStandardMaterial,
+            },
             { tier: "mid" },
           ).cruiser();
           root.name = "TR-Q1-cruise";
@@ -3279,8 +3207,6 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
         var viewX = 0;
         var viewY = 0;
         var hintUntil = 7;
-        var lastContactX = 0;
-        var lastContactY = 0;
         var contactNdc = new Vector2();
         var pairDistance = 0;
         var pairAngle = 0;
@@ -3894,8 +3820,6 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
           ];
         }
         function contactPoint(px, py) {
-          lastContactX = px;
-          lastContactY = py;
           contactNdc.set(
             ((px - viewport.left) / viewport.width) * 2 - 1,
             1 - ((py - viewport.top) / viewport.height) * 2,

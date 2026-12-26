@@ -673,18 +673,34 @@ body[data-return-base] .topbar {
       function restoreArchive(rawFrom, via, section) {
         const archiveFrom = rawFrom === "voyage/echo.html" ? "observe/echo.html" : rawFrom;
         const entries = [
-          "index.html", "guide.html", "planet-04.html", "observe/fold.html",
-          "observe/frame_drag.html", "observe/echo.html", "observe/occlusion.html",
-          "voyage/transfer.html", "voyage/delay.html", "voyage/abyss.html",
+          "index.html",
+          "guide.html",
+          "planet-04.html",
+          "observe/fold.html",
+          "observe/frame_drag.html",
+          "observe/echo.html",
+          "observe/occlusion.html",
+          "voyage/transfer.html",
+          "voyage/delay.html",
+          "voyage/abyss.html",
         ];
         destination.searchParams.delete("via");
         destination.searchParams.delete("from");
         if (entries.includes(archiveFrom)) {
           destination.searchParams.set("from", archiveFrom);
-          if (via === "guide" && archiveFrom.includes("/")) destination.searchParams.set("via", "guide");
+          if (via === "guide" && archiveFrom.includes("/"))
+            destination.searchParams.set("via", "guide");
         }
-        if (["coordinate-records", "vehicle-history", "place-history", "observation-conditions",
-          "voyage-conditions"].includes(section)) destination.hash = section;
+        if (
+          [
+            "coordinate-records",
+            "vehicle-history",
+            "place-history",
+            "observation-conditions",
+            "voyage-conditions",
+          ].includes(section)
+        )
+          destination.hash = section;
       }
       if (page === "field-archive.html") {
         restoreArchive(query.get("archiveFrom"), query.get("via"), query.get("archiveSection"));
@@ -718,9 +734,11 @@ body[data-return-base] .topbar {
           ref.pathname === destination.pathname;
         if (sameEntry) {
           if (page === "field-archive.html") {
-            restoreArchive(ref.searchParams.get("from") || query.get("archiveFrom"),
+            restoreArchive(
+              ref.searchParams.get("from") || query.get("archiveFrom"),
               ref.searchParams.get("via") || query.get("via"),
-              query.get("archiveSection") || ref.hash.slice(1));
+              query.get("archiveSection") || ref.hash.slice(1),
+            );
           }
           const quality = ref.searchParams.get("quality");
           if (["low", "mid", "high"].includes(quality))
@@ -747,7 +765,8 @@ body[data-return-base] .topbar {
             sameEntry &&
             !fromGuide &&
             history.length === entryDepth &&
-            (!location.hash || ["#scale-ground", "#scale-fleet", "#scale-all"].includes(location.hash)) &&
+            (!location.hash ||
+              ["#scale-ground", "#scale-fleet", "#scale-all"].includes(location.hash)) &&
             history.length > 1 &&
             !event.ctrlKey &&
             !event.metaKey &&
@@ -766,7 +785,8 @@ body[data-return-base] .topbar {
   const zoom = disclosure.querySelector("#scale-zoom");
   const all = document.getElementById("chart-all");
   const zoomLabel = disclosure.querySelector('label[for="scale-zoom"]');
-  let active = tabs[0], comparison;
+  let active = tabs[0],
+    comparison;
   const panelFor = (tab) => document.getElementById(tab.getAttribute("aria-controls"));
 
   function loadVisibleChart() {
@@ -805,9 +825,11 @@ body[data-return-base] .topbar {
       const entering = active !== tab && panelFor(tab) === all;
       select(tab);
       if (entering && all.getBoundingClientRect().bottom > window.innerHeight)
-        tab.scrollIntoView({block:"start"});
+        tab.scrollIntoView({ block: "start" });
       if (location.hash !== "#" + tab.id) {
-        try { history.replaceState(history.state, "", "#" + tab.id); } catch {}
+        try {
+          history.replaceState(history.state, "", "#" + tab.id);
+        } catch {}
       }
     });
     tab.addEventListener("keydown", (event) => {
@@ -826,10 +848,13 @@ body[data-return-base] .topbar {
   }
   // The same drawing unit is used in both groups. Only the inset has its own scale.
   function createFleetComparison(panel) {
-    const el = id => panel.querySelector("#" + id);
-    const svg = el("cmp-field"), controls = el("cmp-scrub"), play = el("cmp-play");
+    const el = (id) => panel.querySelector("#" + id);
+    const svg = el("cmp-field"),
+      controls = el("cmp-scrub"),
+      play = el("cmp-play");
     const jumps = [...panel.querySelectorAll("[data-at]")];
-    const duration = 9, reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    const duration = 9,
+      reduced = matchMedia("(prefers-reduced-motion: reduce)");
     const ns = "http://www.w3.org/2000/svg";
     function put(node, attrs) {
       for (const key in attrs) {
@@ -850,21 +875,31 @@ body[data-return-base] .topbar {
     // metre; the rover and maintenance vehicle symbols use the 4x detail drawings.
     // In migration.html TR-X06 is modelled at one metre per unit and is 996 m long,
     // 576 px in the fleet drawing. The other five keep their size beside it in the scene.
-    const ground = 254, fleet = 576 / 996 * ground / 8.7;
+    const ground = 254,
+      fleet = ((576 / 996) * ground) / 8.7;
     // Side length increases from left to right. On compact screens the
     // second line starts at X03, and the third line is reserved for X06.
     const entries = [
-      ["r01", "TR-R01", 0, ground * 4], ["w01", "TR-W01", .25, ground * 4],
-      ["q1", "TR-Q1", .56, ground], ["h01", "H-01", 1.075, ground],
-      ["t1", "TR-T1", 1.66, ground], ["porter", "PORTER", 2.9, ground],
-      ["cradle", "CRADLE", 4.2, ground], ["x05", "TR-X05", 7.2, fleet],
-      ["x02", "TR-X02", 17, fleet], ["x01", "TR-X01", 27.7, fleet],
-      ["x03", "TR-X03", 39, fleet], ["x04", "TR-X04", 52.1, fleet],
-      ["x06", "TR-X06", 75.2, fleet]
+      ["r01", "TR-R01", 0, ground * 4],
+      ["w01", "TR-W01", 0.25, ground * 4],
+      ["q1", "TR-Q1", 0.56, ground],
+      ["h01", "H-01", 1.075, ground],
+      ["t1", "TR-T1", 1.66, ground],
+      ["porter", "PORTER", 2.9, ground],
+      ["cradle", "CRADLE", 4.2, ground],
+      ["x05", "TR-X05", 7.2, fleet],
+      ["x02", "TR-X02", 17, fleet],
+      ["x01", "TR-X01", 27.7, fleet],
+      ["x03", "TR-X03", 39, fleet],
+      ["x04", "TR-X04", 52.1, fleet],
+      ["x06", "TR-X06", 75.2, fleet],
     ];
-    const sample = [0,2,4];
+    const sample = [0, 2, 4];
     const slots = entries.map(([id, label, start, unit], i) => {
-      const [, , w, h] = el("cmp-" + id).getAttribute("viewBox").split(/\s+/).map(Number);
+      const [, , w, h] = el("cmp-" + id)
+        .getAttribute("viewBox")
+        .split(/\s+/)
+        .map(Number);
       const shape = { href: "#cmp-" + id, width: w, height: h };
       const body = add(el("cmp-ships"), "g", {});
       add(body, "use", shape);
@@ -875,237 +910,387 @@ body[data-return-base] .topbar {
       return { id, label, start, unit, width: w / unit, height: h / unit, body, name, ref };
     });
     const stops = [
-      [2, "행성 탐사선"], [4, "원자로 전이단"], [6, "화물 착륙 플랫폼"],
-      [7, "이주 수송선"], [11, "수송 모선"], [12, "환형 이주선"]
+      [2, "행성 탐사선"],
+      [4, "원자로 전이단"],
+      [6, "화물 착륙 플랫폼"],
+      [7, "이주 수송선"],
+      [11, "수송 모선"],
+      [12, "환형 이주선"],
     ];
     const rule = add(el("cmp-rules"), "path", {});
     const secondRule = add(el("cmp-rules"), "path", {});
-    const accent = add(el("cmp-rules"), "path", {stroke:"#247d7b", "stroke-width":"1.4"});
-    const inset = el("cmp-inset"), box = el("cmp-box"), leader = el("cmp-leader"), factor = el("cmp-factor");
+    const accent = add(el("cmp-rules"), "path", { stroke: "#247d7b", "stroke-width": "1.4" });
+    const inset = el("cmp-inset"),
+      box = el("cmp-box"),
+      leader = el("cmp-leader"),
+      factor = el("cmp-factor");
     const refLabels = [...el("cmp-ids").children];
-    const clockText = el("cmp-time"), code = el("cmp-code"), title = el("cmp-name");
-    const ratio = el("cmp-ratio"), action = el("cmp-action"), icon = el("cmp-icon");
-    const lerp = (a,b,t) => a + (b-a)*t;
+    const clockText = el("cmp-time"),
+      code = el("cmp-code"),
+      title = el("cmp-name");
+    const ratio = el("cmp-ratio"),
+      action = el("cmp-action"),
+      icon = el("cmp-icon");
+    const lerp = (a, b, t) => a + (b - a) * t;
     function ease(x, lo, hi) {
-      const t = Math.max(0, Math.min(1, (x-lo)/(hi-lo)));
-      return t*t*(3-2*t);
+      const t = Math.max(0, Math.min(1, (x - lo) / (hi - lo)));
+      return t * t * (3 - 2 * t);
     }
     function ratioOf(index) {
       const r = slots[index].width / slots[0].width;
-      const step = r < 10 ? .1 : r < 100 ? 1 : r < 1000 ? 10 : 100;
-      return (Math.round(r / step) * step).toLocaleString("ko-KR", {maximumFractionDigits:1});
+      const step = r < 10 ? 0.1 : r < 100 ? 1 : r < 1000 ? 10 : 100;
+      return (Math.round(r / step) * step).toLocaleString("ko-KR", { maximumFractionDigits: 1 });
     }
     const ratios = stops.map(([index]) => ratioOf(index));
-    svg.querySelector("desc").textContent += " " + slots.map((item,i) =>
-      item.label + " " + ratioOf(i) + "배").join(", ") + " (로버 기준).";
-    let width = 0, height = 0, narrow, scales, positions, levels, glass;
-    let time = reduced.matches ? duration : 0, chapter = -1, active = false;
-    let playing = !reduced.matches, inView = true, raf = 0, last = null, shown = true;
+    svg.querySelector("desc").textContent +=
+      " " +
+      slots.map((item, i) => item.label + " " + ratioOf(i) + "배").join(", ") +
+      " (로버 기준).";
+    let width = 0,
+      height = 0,
+      narrow,
+      scales,
+      positions,
+      levels,
+      glass;
+    let time = reduced.matches ? duration : 0,
+      chapter = -1,
+      active = false;
+    let playing = !reduced.matches,
+      inView = true,
+      raf = 0,
+      last = null,
+      shown = true;
     function measure() {
       const w = Math.round(panel.getBoundingClientRect().width);
       if (!w || width === w) return;
       width = w;
       narrow = w < 690;
-      const span = i => slots[i].start + slots[i].width;
-      const p5 = narrow ? .84*w/slots[12].width : .936*w/span(12);
-      const z = 18*p5, pad = narrow ? 14 : 20;
-      const bw = Math.max(199, z*1.68+pad*2), bh = 54+slots[2].height*z;
-      glass = { x:narrow ? (w-bw)/2 : w*.04, y:14, w:bw, h:bh, p:z, pad };
-      const topRow = 14+bh+19+slots[8].height*p5;
-      const midRow = topRow+34+Math.max(slots[10].height, slots[11].height)*p5;
-      const lowRow = midRow+36+slots[12].height*p5;
-      height = Math.round(narrow ? lowRow+37 : Math.max(295, w*.25+60));
-      put(svg, { viewBox: "0 0 "+w+" "+height, width:w, height });
+      const span = (i) => slots[i].start + slots[i].width;
+      const p5 = narrow ? (0.84 * w) / slots[12].width : (0.936 * w) / span(12);
+      const z = 18 * p5,
+        pad = narrow ? 14 : 20;
+      const bw = Math.max(199, z * 1.68 + pad * 2),
+        bh = 54 + slots[2].height * z;
+      glass = { x: narrow ? (w - bw) / 2 : w * 0.04, y: 14, w: bw, h: bh, p: z, pad };
+      const topRow = 14 + bh + 19 + slots[8].height * p5;
+      const midRow = topRow + 34 + Math.max(slots[10].height, slots[11].height) * p5;
+      const lowRow = midRow + 36 + slots[12].height * p5;
+      height = Math.round(narrow ? lowRow + 37 : Math.max(295, w * 0.25 + 60));
+      put(svg, { viewBox: "0 0 " + w + " " + height, width: w, height });
       svg.style.height = "auto";
-      const p0 = Math.min(w*.825/span(2), (height-69)/slots[2].height);
-      scales = [p0, w*.874/span(4), w*.906/span(6), w*.89/span(7),
-        w*.90/(narrow ? Math.max(span(9), span(11)-slots[10].start) : span(11)), p5];
-      positions = [(w-span(2)*p0)/2, w*.063, w*.047, w*.055, w*.05,
-        narrow ? (w-span(9)*p5)/2 : w*.032];
-      levels = [
-        (height-15+slots[2].height*p0)*.5,
-        (height-20+slots[2].height*scales[1])*.5,
-        (height-38+slots[6].height*scales[2])*.5,
-        height*(narrow ? .66 : .73), height*(narrow ? .48 : .76), narrow ? topRow : height-39
+      const p0 = Math.min((w * 0.825) / span(2), (height - 69) / slots[2].height);
+      scales = [
+        p0,
+        (w * 0.874) / span(4),
+        (w * 0.906) / span(6),
+        (w * 0.89) / span(7),
+        (w * 0.9) / (narrow ? Math.max(span(9), span(11) - slots[10].start) : span(11)),
+        p5,
       ];
-      put(box, {x:glass.x,y:glass.y,width:bw,height:bh});
-      put(factor, {x:glass.x+pad, y:glass.y+18});
-      const refY = glass.y+bh-22;
-      sample.forEach((index,i) => {
+      positions = [
+        (w - span(2) * p0) / 2,
+        w * 0.063,
+        w * 0.047,
+        w * 0.055,
+        w * 0.05,
+        narrow ? (w - span(9) * p5) / 2 : w * 0.032,
+      ];
+      levels = [
+        (height - 15 + slots[2].height * p0) * 0.5,
+        (height - 20 + slots[2].height * scales[1]) * 0.5,
+        (height - 38 + slots[6].height * scales[2]) * 0.5,
+        height * (narrow ? 0.66 : 0.73),
+        height * (narrow ? 0.48 : 0.76),
+        narrow ? topRow : height - 39,
+      ];
+      put(box, { x: glass.x, y: glass.y, width: bw, height: bh });
+      put(factor, { x: glass.x + pad, y: glass.y + 18 });
+      const refY = glass.y + bh - 22;
+      sample.forEach((index, i) => {
         const item = slots[index];
-        const x = glass.x+pad+[0,.181,.68][i]*z;
+        const x = glass.x + pad + [0, 0.181, 0.68][i] * z;
         place(item, item.ref, x, refY, z);
-        const dx = i===0 ? .002 : i===1 ? .03 : 0;
-        put(refLabels[i], { x:Math.max(glass.x+[20,64,106][i], x+z*(item.width/2+dx)), y:refY+15, "font-size":w<345?9:10.5 });
+        const dx = i === 0 ? 0.002 : i === 1 ? 0.03 : 0;
+        put(refLabels[i], {
+          x: Math.max(glass.x + [20, 64, 106][i], x + z * (item.width / 2 + dx)),
+          y: refY + 15,
+          "font-size": w < 345 ? 9 : 10.5,
+        });
       });
       draw();
     }
     function place(item, node, x, base, p) {
-      const k = p/item.unit;
-      put(node,{transform:"translate("+x.toFixed(3)+" "+(base-item.height*p).toFixed(3)+") scale("+k.toFixed(7)+")"});
+      const k = p / item.unit;
+      put(node, {
+        transform:
+          "translate(" +
+          x.toFixed(3) +
+          " " +
+          (base - item.height * p).toFixed(3) +
+          ") scale(" +
+          k.toFixed(7) +
+          ")",
+      });
     }
     function display(node, opacity) {
-      put(node, {opacity:opacity, visibility:opacity < .002 ? "hidden" : "visible"});
+      put(node, { opacity: opacity, visibility: opacity < 0.002 ? "hidden" : "visible" });
     }
     function draw() {
       if (!width) return;
       // Interpolate log length. Shared camera motion preserves every length ratio.
-      const keys = [[1.25,2.94],[3.12,4],[4.10,5.08],[5.16,6.18],[6.26,8.54]];
+      const keys = [
+        [1.25, 2.94],
+        [3.12, 4],
+        [4.1, 5.08],
+        [5.16, 6.18],
+        [6.26, 8.54],
+      ];
       let step = 0;
       while (step < 4 && time > keys[step][1]) step++;
       const u = ease(time, ...keys[step]);
-      const p = Math.exp(lerp(Math.log(scales[step]),Math.log(scales[step+1]),u));
-      const left = lerp(positions[step],positions[step+1],u);
-      const base = lerp(levels[step],levels[step+1],u);
-      const end = ease(time,6.26,8.54);
-      const wrap = narrow ? ease(time,5.60,6.18) : 0;
-      const rowWidth = (slots[11].start + slots[11].width - slots[10].start)*p;
-      const rowOrigin = lerp(left+slots[10].start*p, (width-rowWidth)/2, wrap);
-      const secondBase = base+34+slots[11].height*p;
-      const bottom = narrow ? lerp(height+slots[12].height*p+8,height-37,end) : base;
-      const lastX = narrow ? (width-slots[12].width*p)/2 : left+slots[12].start*p;
-      const detail = ease(time,4.38,4.9);
-      const stage = step + (u > [.59,.55,.47,.80,.40][step] ? 1 : 0);
+      const p = Math.exp(lerp(Math.log(scales[step]), Math.log(scales[step + 1]), u));
+      const left = lerp(positions[step], positions[step + 1], u);
+      const base = lerp(levels[step], levels[step + 1], u);
+      const end = ease(time, 6.26, 8.54);
+      const wrap = narrow ? ease(time, 5.6, 6.18) : 0;
+      const rowWidth = (slots[11].start + slots[11].width - slots[10].start) * p;
+      const rowOrigin = lerp(left + slots[10].start * p, (width - rowWidth) / 2, wrap);
+      const secondBase = base + 34 + slots[11].height * p;
+      const bottom = narrow ? lerp(height + slots[12].height * p + 8, height - 37, end) : base;
+      const lastX = narrow ? (width - slots[12].width * p) / 2 : left + slots[12].start * p;
+      const detail = ease(time, 4.38, 4.9);
+      const stage = step + (u > [0.59, 0.55, 0.47, 0.8, 0.4][step] ? 1 : 0);
       const hero = stops[stage][0];
-      const font = width<420 ? 10 : width<820 ? 11.5 : 13;
-      const rows = [-1e3,-1e3];
-      let marks = "M10 "+base+"H"+(width-10);
-      put(secondRule, { d:"M10 "+secondBase+"H"+(width-10), opacity:wrap });
-      if (narrow && bottom<height) marks += "M10 "+bottom+"H"+(width-10);
+      const font = width < 420 ? 10 : width < 820 ? 11.5 : 13;
+      const rows = [-1e3, -1e3];
+      let marks = "M10 " + base + "H" + (width - 10);
+      put(secondRule, { d: "M10 " + secondBase + "H" + (width - 10), opacity: wrap });
+      if (narrow && bottom < height) marks += "M10 " + bottom + "H" + (width - 10);
       let bracket = "";
-      slots.forEach((item,i) => {
-        const wrapped = narrow && (i===10 || i===11);
-        const x = wrapped ? rowOrigin+(item.start-slots[10].start)*p :
-                  i===12 ? lastX : left+item.start*p;
-        const y = wrapped ? secondBase : i===12 ? bottom : base;
-        const w = item.width*p, middle = x+w/2;
-        let alpha = i===12 ? ease(time,6.3,7.15) : 1;
-        if (i===3 || i===4) alpha *= ease(time,1.25,1.85);
-        if (i===5 || i===6) alpha *= ease(time,3.12,3.44);
-        if (x>width || y-item.height*p>height || alpha<.002) {
-          display(item.body,0); display(item.name,0); return;
+      slots.forEach((item, i) => {
+        const wrapped = narrow && (i === 10 || i === 11);
+        const x = wrapped
+          ? rowOrigin + (item.start - slots[10].start) * p
+          : i === 12
+            ? lastX
+            : left + item.start * p;
+        const y = wrapped ? secondBase : i === 12 ? bottom : base;
+        const w = item.width * p,
+          middle = x + w / 2;
+        let alpha = i === 12 ? ease(time, 6.3, 7.15) : 1;
+        if (i === 3 || i === 4) alpha *= ease(time, 1.25, 1.85);
+        if (i === 5 || i === 6) alpha *= ease(time, 3.12, 3.44);
+        if (x > width || y - item.height * p > height || alpha < 0.002) {
+          display(item.body, 0);
+          display(item.name, 0);
+          return;
         }
-        place(item,item.body,x,y,p);
-        display(item.body,alpha);
-        const letterWidth = item.label.length*font*.62, margin = letterWidth/2+4;
-        let tx = Math.max(margin, Math.min(width-margin, middle));
-        let labelAlpha = alpha * (1-ease(x+w, width-2, width+18));
-        if (i<7) labelAlpha *= (1-ease(time,4.10,4.54));
+        place(item, item.body, x, y, p);
+        display(item.body, alpha);
+        const letterWidth = item.label.length * font * 0.62,
+          margin = letterWidth / 2 + 4;
+        let tx = Math.max(margin, Math.min(width - margin, middle));
+        let labelAlpha = alpha * (1 - ease(x + w, width - 2, width + 18));
+        if (i < 7) labelAlpha *= 1 - ease(time, 4.1, 4.54);
         let lane = 0;
         if (i < 7) {
-          if (tx-margin < rows[0]) lane = rows[0] <= rows[1] ? 0 : 1;
-          tx = Math.max(tx,rows[lane]+margin);
-          if (tx+margin>width || tx-middle>font*3) labelAlpha = 0;
-          if (labelAlpha>.05) rows[lane]=tx+margin;
+          if (tx - margin < rows[0]) lane = rows[0] <= rows[1] ? 0 : 1;
+          tx = Math.max(tx, rows[lane] + margin);
+          if (tx + margin > width || tx - middle > font * 3) labelAlpha = 0;
+          if (labelAlpha > 0.05) rows[lane] = tx + margin;
         }
-        if (labelAlpha>.01) {
-          put(item.name,{x:tx,y:y+font+8+lane*(font+5),"font-size":font,
-            fill:i===hero?"#126465":"#263638"});
-          if (i===hero) bracket="M"+x+" "+(y-4)+"v7h"+w+"v-7";
-          if (i<7 && (lane || Math.abs(tx-middle)>4)) {
-            marks+="M"+middle+" "+(y+2)+"L"+tx+" "+(y+6);
-            if (lane && tx>rows[0]-2) marks+="v"+(font+2);
+        if (labelAlpha > 0.01) {
+          put(item.name, {
+            x: tx,
+            y: y + font + 8 + lane * (font + 5),
+            "font-size": font,
+            fill: i === hero ? "#126465" : "#263638",
+          });
+          if (i === hero) bracket = "M" + x + " " + (y - 4) + "v7h" + w + "v-7";
+          if (i < 7 && (lane || Math.abs(tx - middle) > 4)) {
+            marks += "M" + middle + " " + (y + 2) + "L" + tx + " " + (y + 6);
+            if (lane && tx > rows[0] - 2) marks += "v" + (font + 2);
           }
         }
-        display(item.name,labelAlpha);
+        display(item.name, labelAlpha);
       });
-      put(rule,{d:marks});
-      put(accent,{d:bracket});
-      display(inset,detail);
-      if (detail>.001) {
-        const r = glass.p/p;
-        const tag = "대표 기체  ×"+(r<10 ? r.toFixed(1) : Math.round(r));
-        if (factor.textContent!==tag) factor.textContent=tag;
-        const ax=left-4, ay=base-4-slots[2].height*p, right=left+2.66*p+4;
-        const cx=glass.x+glass.pad, cy=glass.y+glass.h;
-        put(leader,{d:"M"+cx+" "+cy+"v9H"+ax+"V"+ay+"H"+right+"V"+(base+4)+"H"+ax+"V"+ay});
+      put(rule, { d: marks });
+      put(accent, { d: bracket });
+      display(inset, detail);
+      if (detail > 0.001) {
+        const r = glass.p / p;
+        const tag = "대표 기체  ×" + (r < 10 ? r.toFixed(1) : Math.round(r));
+        if (factor.textContent !== tag) factor.textContent = tag;
+        const ax = left - 4,
+          ay = base - 4 - slots[2].height * p,
+          right = left + 2.66 * p + 4;
+        const cx = glass.x + glass.pad,
+          cy = glass.y + glass.h;
+        put(leader, {
+          d:
+            "M" +
+            cx +
+            " " +
+            cy +
+            "v9H" +
+            ax +
+            "V" +
+            ay +
+            "H" +
+            right +
+            "V" +
+            (base + 4) +
+            "H" +
+            ax +
+            "V" +
+            ay,
+        });
       }
       const changed = stage !== chapter;
       if (changed) {
-        chapter=stage;
-        code.textContent=slots[hero].label;
-        title.textContent=stops[stage][1];
-        ratio.textContent=ratios[stage];
-        jumps.forEach((b,i) => i===stage ? b.setAttribute("aria-current","step") : b.removeAttribute("aria-current"));
+        chapter = stage;
+        code.textContent = slots[hero].label;
+        title.textContent = stops[stage][1];
+        ratio.textContent = ratios[stage];
+        jumps.forEach((b, i) =>
+          i === stage ? b.setAttribute("aria-current", "step") : b.removeAttribute("aria-current"),
+        );
       }
-      const value=time.toFixed(2);
-      controls.value=value;
-      controls.style.setProperty("--filled", (time/duration*100).toFixed(2)+"%");
-      const clock=time.toFixed(1)+" / 9 s";
-      if (changed || clockText.textContent!==clock) {
-        clockText.textContent=clock;
-        controls.setAttribute("aria-valuetext", time.toFixed(1)+"초, "+code.textContent+", 로버 길이의 약 "+ratios[stage]+"배");
+      const value = time.toFixed(2);
+      controls.value = value;
+      controls.style.setProperty("--filled", ((time / duration) * 100).toFixed(2) + "%");
+      const clock = time.toFixed(1) + " / 9 s";
+      if (changed || clockText.textContent !== clock) {
+        clockText.textContent = clock;
+        controls.setAttribute(
+          "aria-valuetext",
+          time.toFixed(1) + "초, " + code.textContent + ", 로버 길이의 약 " + ratios[stage] + "배",
+        );
       }
     }
     function syncButton() {
-      const ended = time>=duration;
+      const ended = time >= duration;
       action.textContent = ended ? "다시 보기" : playing ? "일시정지" : "재생";
-      put(icon,{d:ended?"M8 1a7 7 0 1 1-6.8 8H3a5.2 5.2 0 1 0 1.5-4.7L7 7H1V1l2.1 2.1A7 7 0 0 1 8 1Z":playing?"M3 2h3.5v12H3zM9.5 2H13v12H9.5z":"M3 2L14 8L3 14Z"});
+      put(icon, {
+        d: ended
+          ? "M8 1a7 7 0 1 1-6.8 8H3a5.2 5.2 0 1 0 1.5-4.7L7 7H1V1l2.1 2.1A7 7 0 0 1 8 1Z"
+          : playing
+            ? "M3 2h3.5v12H3zM9.5 2H13v12H9.5z"
+            : "M3 2L14 8L3 14Z",
+      });
     }
     function cancel() {
       if (raf) cancelAnimationFrame(raf);
-      raf=0; last=null;
+      raf = 0;
+      last = null;
     }
     function schedule() {
-      if (!active || !inView || !shown || document.hidden || !playing) { cancel(); return; }
-      if (!raf) raf=requestAnimationFrame(tick);
+      if (!active || !inView || !shown || document.hidden || !playing) {
+        cancel();
+        return;
+      }
+      if (!raf) raf = requestAnimationFrame(tick);
     }
     function tick(now) {
-      raf=0;
-      if (!active || !playing || !inView || document.hidden || !shown) { last=null; return; }
-      if (last!==null) time=Math.min(duration,time+Math.max(0,now-last)/1000);
-      last=now;
+      raf = 0;
+      if (!active || !playing || !inView || document.hidden || !shown) {
+        last = null;
+        return;
+      }
+      if (last !== null) time = Math.min(duration, time + Math.max(0, now - last) / 1000);
+      last = now;
       draw();
-      if (time===duration) {
-        playing=false;
+      if (time === duration) {
+        playing = false;
         syncButton();
-        el("cmp-status").textContent="비교가 끝났습니다. 환형 이주선은 로버 길이의 약 "+ratios[5]+"배입니다.";
+        el("cmp-status").textContent =
+          "비교가 끝났습니다. 환형 이주선은 로버 길이의 약 " + ratios[5] + "배입니다.";
       }
       schedule();
     }
     function seek(t) {
       cancel();
-      playing=false;
-      el("cmp-status").textContent="";
-      time=Math.max(0,Math.min(duration,t));
+      playing = false;
+      el("cmp-status").textContent = "";
+      time = Math.max(0, Math.min(duration, t));
       draw();
       syncButton();
     }
     function toggle() {
-      if (time>=duration) { time=0; draw(); }
-      playing=!playing;
-      syncButton(); schedule();
+      if (time >= duration) {
+        time = 0;
+        draw();
+      }
+      playing = !playing;
+      syncButton();
+      schedule();
     }
     play.addEventListener("click", toggle);
     controls.addEventListener("pointerdown", () => seek(time));
     controls.addEventListener("input", () => seek(Number(controls.value)));
-    controls.addEventListener("keydown", e => {
-      if (e.key===" " || e.key==="Enter") { e.preventDefault();toggle();return; }
-      const delta={ArrowLeft:-.1,ArrowDown:-.1,ArrowRight:.1,ArrowUp:.1,PageDown:-1,PageUp:1};
-      if (Object.hasOwn(delta,e.key)) { e.preventDefault(); seek(time+delta[e.key]); }
+    controls.addEventListener("keydown", (e) => {
+      if (e.key === " " || e.key === "Enter") {
+        e.preventDefault();
+        toggle();
+        return;
+      }
+      const delta = {
+        ArrowLeft: -0.1,
+        ArrowDown: -0.1,
+        ArrowRight: 0.1,
+        ArrowUp: 0.1,
+        PageDown: -1,
+        PageUp: 1,
+      };
+      if (Object.hasOwn(delta, e.key)) {
+        e.preventDefault();
+        seek(time + delta[e.key]);
+      }
     });
-    jumps.forEach(button=>button.addEventListener("click",()=>{
-      seek(Number(button.dataset.at));
-      el("cmp-status").textContent=code.textContent+" "+title.textContent+", 로버 길이의 약 "+ratio.textContent+"배";
-    }));
-    const resize = new ResizeObserver(()=>{ if(active) measure(); });
+    jumps.forEach((button) =>
+      button.addEventListener("click", () => {
+        seek(Number(button.dataset.at));
+        el("cmp-status").textContent =
+          code.textContent +
+          " " +
+          title.textContent +
+          ", 로버 길이의 약 " +
+          ratio.textContent +
+          "배";
+      }),
+    );
+    const resize = new ResizeObserver(() => {
+      if (active) measure();
+    });
     resize.observe(panel);
     if ("IntersectionObserver" in window) {
-      new IntersectionObserver(([entry])=>{
-        inView=entry.isIntersecting;
+      new IntersectionObserver(([entry]) => {
+        inView = entry.isIntersecting;
         schedule();
       }).observe(svg);
     }
-    document.addEventListener("visibilitychange",schedule);
-    window.addEventListener("pagehide",()=>{shown=false;cancel();});
-    window.addEventListener("pageshow",()=>{shown=true;schedule();});
-    reduced.addEventListener?.("change",e=>{if(e.matches) seek(duration);});
+    document.addEventListener("visibilitychange", schedule);
+    window.addEventListener("pagehide", () => {
+      shown = false;
+      cancel();
+    });
+    window.addEventListener("pageshow", () => {
+      shown = true;
+      schedule();
+    });
+    reduced.addEventListener?.("change", (e) => {
+      if (e.matches) seek(duration);
+    });
     return {
       setActive(value) {
-        active=value;
-        if (active) { measure(); syncButton(); }
+        active = value;
+        if (active) {
+          measure();
+          syncButton();
+        }
         schedule();
-      }
+      },
     };
   }
 

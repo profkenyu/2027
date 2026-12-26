@@ -338,7 +338,7 @@ body[data-return-base] .topbar {
   var TRANSFER_KEY = "beyond-known:transfer:v1";
   function storage() {
     try {
-      return (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage);
+      return globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage;
     } catch {
       return null;
     }
@@ -434,7 +434,9 @@ body[data-return-base] .topbar {
         saveTransfer(transfer);
       }
       entry.onLeave?.();
-      (globalThis.BTKScenePreview?.active ? globalThis.BTKScenePreview.exit() : location.assign(destination.href));
+      globalThis.BTKScenePreview?.active
+        ? globalThis.BTKScenePreview.exit()
+        : location.assign(destination.href);
     }
     function markViewed() {
       if (button) {
@@ -494,7 +496,10 @@ body[data-return-base] .topbar {
       },
     };
     addEventListener("pageshow", (event) => {
-      if (leaving && event.persisted) (globalThis.BTKScenePreview?.active ? globalThis.BTKScenePreview.exit() : location.replace(destination.href));
+      if (leaving && event.persisted)
+        globalThis.BTKScenePreview?.active
+          ? globalThis.BTKScenePreview.exit()
+          : location.replace(destination.href);
     });
     return entry;
   }
@@ -547,7 +552,6 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     BufferGeometry,
     Mesh,
     DataTexture,
-    InstancedMesh,
     PointsMaterial,
     Points,
     CanvasTexture,
@@ -555,7 +559,6 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     CylinderGeometry,
     PlaneGeometry,
     SphereGeometry,
-    TorusGeometry,
     ShaderMaterial,
     MeshStandardMaterial,
     MeshPhysicalMaterial,
@@ -565,20 +568,8 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     Raycaster,
     PMREMGenerator,
     WebGLRenderer,
-    getContext,
     start,
-    Gain,
-    Noise,
-    Oscillator,
-    Filter,
-    Panner,
-    FeedbackDelay,
-    Reverb,
-    Analyser,
-    Compressor,
     now,
-    getDestination,
-    events,
   } = window.BTKTransitLibraries;
 
   // 2026-11-12: coupled attitude and planetary bounce.
@@ -664,7 +655,9 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       ) {
         this.samples.sort((a, b) => a - b);
         // One long stall (a shader build, a returning tab) is not a slow device: a frame counts for three at most.
-        let mean = this.samples.reduce((sum, value) => sum + Math.min(value, this.interval * 3), 0) / this.samples.length;
+        let mean =
+          this.samples.reduce((sum, value) => sum + Math.min(value, this.interval * 3), 0) /
+          this.samples.length;
         ((this.p95 = this.samples[Math.floor(this.samples.length * 0.95)]),
           now2 >= this.cooldown &&
             mean > this.interval * 1.22 &&
@@ -691,7 +684,9 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     if (window.TIJourneyAudio?.manual) return window.TIJourneyAudio.bindButton(audio2, button);
     let chosen = () => {
       try {
-        return (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).getItem("ti_audio_muted");
+        return (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).getItem(
+          "ti_audio_muted",
+        );
       } catch {
         return null;
       }
@@ -1457,8 +1452,7 @@ vHullPosition=position;`,
         );
         let solar = Math.exp((direction.dot(sun) - 1) * 1800) * 12,
           i = (y * width + x) * 4;
-        for (let c = 0; c < 3; c++)
-          data[i + c] = 15e-4 + solar * sunColor[c];
+        for (let c = 0; c < 3; c++) data[i + c] = 15e-4 + solar * sunColor[c];
         data[i + 3] = 1;
       }
     let texture = new DataTexture(data, width, height, RGBAFormat, FloatType);
@@ -1604,7 +1598,12 @@ vHullPosition=position;`,
   // T denotes uncut scene time. The page and the saved route use elapsed time t.
   const DOCK_IN = 12.4;
   const STACK = Object.freeze({
-    cut: 32.4, flight: 64, hold: 1.2, post: 14, axisY: 3.6, face: 4.4,
+    cut: 32.4,
+    flight: 64,
+    hold: 1.2,
+    post: 14,
+    axisY: 3.6,
+    face: 4.4,
   });
   const STOP_AT = STACK.cut + STACK.flight;
   const RELEASE_AT = STOP_AT + STACK.hold;
@@ -1617,7 +1616,7 @@ vHullPosition=position;`,
     align: [21, 24],
     retract: [24.2, 27.2],
     lock: [27.3, 29.1],
-    unlock: [STOP_AT + 0.10, RELEASE_AT - 0.26],
+    unlock: [STOP_AT + 0.1, RELEASE_AT - 0.26],
     vent: RELEASE_AT - 0.55,
     ports: [1, 2, 4, 5],
   });
@@ -1636,7 +1635,6 @@ vHullPosition=position;`,
       (1 - MathUtils.smootherstep(T, STACK_FADE.back, STACK_FADE.clear))
     );
   }
-  const STACK_PIVOT = new Vector3(0, 3.3, 9.7);
   const StackQuaternion = window.BTKTransitLibraries.Quaternion;
   // Free response of a damped oscillator from x0 with rate v0 (t from release).
   function stackDamped(t, x0, v0, hz, zeta) {
@@ -1771,22 +1769,34 @@ vHullPosition=position;`,
   // One batch of expanding density samples covers both pairs of vents and
   // uses scene time directly, so scrubbing never leaves a trail behind.
   function stackVent(steps) {
-    const positions = [], corners = [], streams = [], indices = [];
+    const positions = [],
+      corners = [],
+      streams = [],
+      indices = [];
     const count = steps * 3;
     for (const k of STACK_DOCK.ports) {
-      const a = k * Math.PI / 3;
+      const a = (k * Math.PI) / 3;
       for (let i = 0; i < count; i++) {
         const u = (i + 0.5) / count;
         const theta = a + 0.12 * Math.sin(i * 2.4 + k);
         const speed = 4.9 - 1.6 * u + 0.37 * Math.cos(i * 1.7 + k);
         const base = positions.length / 3;
-        for (const [x, y] of [[-1,-1], [1,-1], [1,1], [-1,1]]) {
+        for (const [x, y] of [
+          [-1, -1],
+          [1, -1],
+          [1, 1],
+          [-1, 1],
+        ]) {
           positions.push(1.084 * Math.cos(a), 1.084 * Math.sin(a), -0.28);
           corners.push(x, y);
-          streams.push(speed * Math.cos(theta), speed * Math.sin(theta),
-            0.52 * Math.cos(i * 2.1 + k), u);
+          streams.push(
+            speed * Math.cos(theta),
+            speed * Math.sin(theta),
+            0.52 * Math.cos(i * 2.1 + k),
+            u,
+          );
         }
-        indices.push(base, base+1, base+2, base, base+2, base+3);
+        indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
       }
     }
     const geometry = new BufferGeometry();
@@ -1794,11 +1804,13 @@ vHullPosition=position;`,
     geometry.setAttribute("uv", new Float32BufferAttribute(corners, 2));
     geometry.setAttribute("stream", new Float32BufferAttribute(streams, 4));
     geometry.setIndex(indices);
-    const mist = new Mesh(geometry, new ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      uniforms: { age: { value: 0 }, strength: { value: 1.30 / count } },
-      vertexShader: `
+    const mist = new Mesh(
+      geometry,
+      new ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        uniforms: { age: { value: 0 }, strength: { value: 1.3 / count } },
+        vertexShader: `
         attribute vec4 stream;
         uniform float age, strength;
         varying vec2 offset;
@@ -1816,7 +1828,7 @@ vHullPosition=position;`,
             / (1. + 1.45 * t + 3.0 * t * t);
           gl_Position = projectionMatrix * eye;
         }`,
-      fragmentShader: `
+        fragmentShader: `
         varying vec2 offset;
         varying float density;
         void main() {
@@ -1825,7 +1837,8 @@ vHullPosition=position;`,
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
-    }));
+      }),
+    );
     mist.name = "q1-joint-vent";
     mist.visible = false;
     mist.frustumCulled = false;
@@ -1902,19 +1915,43 @@ vHullPosition=position;`,
     sleeve.name = "t1-bayonet-sleeve";
     capture.add(sleeve);
     const ochre = new MeshStandardMaterial({ color: 0xe3a44d, roughness: 0.56, metalness: 0.22 });
-    const keepers = [], dogs = [], fixedMarks = [], movingMarks = [];
-    const rim = stackRevolve([
-      [0.961, -0.381], [1.046, -0.381], [1.082, -0.35],
-      [1.082, -0.228], [1.062, -0.211], [0.961, -0.211],
-    ], segments);
-    const drum = stackRevolve([
-      [0.947, 0.008], [1.049, 0.008], [1.077, 0.029],
-      [1.077, 0.233], [1.052, 0.264], [0.947, 0.264], [0.947, 0.008],
-    ], segments);
-    const bearing = stackRevolve([
-      [0.868, 0.055], [0.946, 0.055], [0.946, 0.308],
-      [0.868, 0.308], [0.868, 0.055],
-    ], segments);
+    const keepers = [],
+      dogs = [],
+      fixedMarks = [],
+      movingMarks = [];
+    const rim = stackRevolve(
+      [
+        [0.961, -0.381],
+        [1.046, -0.381],
+        [1.082, -0.35],
+        [1.082, -0.228],
+        [1.062, -0.211],
+        [0.961, -0.211],
+      ],
+      segments,
+    );
+    const drum = stackRevolve(
+      [
+        [0.947, 0.008],
+        [1.049, 0.008],
+        [1.077, 0.029],
+        [1.077, 0.233],
+        [1.052, 0.264],
+        [0.947, 0.264],
+        [0.947, 0.008],
+      ],
+      segments,
+    );
+    const bearing = stackRevolve(
+      [
+        [0.868, 0.055],
+        [0.946, 0.055],
+        [0.946, 0.308],
+        [0.868, 0.308],
+        [0.868, 0.055],
+      ],
+      segments,
+    );
     const drumParts = [drum];
     const tab = (r, z, height, width, depth, angle) =>
       stackBox(height, width, depth, r, 0, z).rotateZ(angle);
@@ -1924,7 +1961,7 @@ vHullPosition=position;`,
       const a = i * 2 * turn;
       keepers.push(
         tab(0.975, -0.062, 0.15, 0.302, 0.074, a + turn),
-        tab(1.057, -0.286, 0.118, 0.30, 0.14, a + turn),
+        tab(1.057, -0.286, 0.118, 0.3, 0.14, a + turn),
       );
       dogs.push(
         tab(1.111, 0.017, 0.086, 0.26, 0.403, a),
@@ -1934,7 +1971,12 @@ vHullPosition=position;`,
       if (tier !== "low") {
         for (const side of [-1, 1]) {
           const bolt = new CylinderGeometry(0.019, 0.019, 0.012, 6);
-          drumParts.push(bolt.rotateZ(-Math.PI / 2).translate(1.154, side * 0.084, 0.144).rotateZ(a));
+          drumParts.push(
+            bolt
+              .rotateZ(-Math.PI / 2)
+              .translate(1.154, side * 0.084, 0.144)
+              .rotateZ(a),
+          );
         }
       }
       fixedMarks.push(tab(1.122, -0.281, 0.016, 0.092, 0.119, a + turn));
@@ -2125,7 +2167,8 @@ vHullPosition=position;`,
       // Retain heat in the throat after the long exhaust has died away.
       // Evaluate from the flight clock so seeking never leaves a ghost plume.
       if (T < STACK.cut) return 0;
-      const residual = 0.26 * MathUtils.smootherstep(f, 0, 1.2) * Math.exp(-Math.max(0, T - STOP_AT) / 3.5);
+      const residual =
+        0.26 * MathUtils.smootherstep(f, 0, 1.2) * Math.exp(-Math.max(0, T - STOP_AT) / 3.5);
       return Math.sqrt(MathUtils.lerp(residual * residual, 1, thrust));
     }
     return {
@@ -2166,8 +2209,14 @@ vHullPosition=position;`,
             rock.z = -d.travel + SHARE.shift * d.stroke;
             // Invert the stage's XYZ attitude in reverse order. Express
             // the seated ring centre in stage coordinates as the mount flexes.
-            capture.rotation.set(-d.pitch * d.conform, -d.yaw * d.conform, -d.roll * d.conform, "ZYX");
-            capture.position.set(-d.x * d.conform, -d.y * d.conform, -ringOut + d.stroke)
+            capture.rotation.set(
+              -d.pitch * d.conform,
+              -d.yaw * d.conform,
+              -d.roll * d.conform,
+              "ZYX",
+            );
+            capture.position
+              .set(-d.x * d.conform, -d.y * d.conform, -ringOut + d.stroke)
               .applyQuaternion(capture.quaternion);
           }
         } else if (e > 0) {
@@ -2180,7 +2229,8 @@ vHullPosition=position;`,
         // Seat the claws through the gaps at zero angle. The last part
         // of the turn takes up 18 mm of clearance behind each keeper.
         const locked = ease(T, ...STACK_DOCK.lock) * (1 - ease(T, ...STACK_DOCK.unlock));
-        const insertion = ease(T, 26.3, STACK_DOCK.lock[0]) *
+        const insertion =
+          ease(T, 26.3, STACK_DOCK.lock[0]) *
           (1 - ease(T, STACK_DOCK.unlock[1], RELEASE_AT - 0.01));
         sleeve.rotation.z = turn * locked;
         sleeve.position.z = 0.213 * (1 - insertion) + 0.018 * ease(locked, 0.68, 1);
@@ -2204,20 +2254,24 @@ vHullPosition=position;`,
         // Clock-based response: nozzle first, expanding flow next, hot metal last.
         // Bring the delayed flow to the exact cutoff before the latch opens.
         const pulse = stackPlumePulse(f);
-        const tailF = Math.max(0, f - .55 * (1 - MathUtils.smootherstep(f, STACK.flight - 3, STACK.flight)));
-        const tail = stackPlumePulse(tailF);
-        const flow = MathUtils.lerp(thrust, stackThrust(T, tailF), .82);
-        const wallT = T - .95, wallF = stackFlight(wallT);
-        const wallHeat = reactorHeat(wallT, wallF, stackThrust(wallT, wallF));
-        wall.material.uniforms.heat.value = wallHeat * (1 + .12 * stackPlumePulse(wallF));
-        throat.material.uniforms.heat.value = heat * (1 + 0.10 * pulse);
-        // The silhouette affects only the diffuse tail, never the self-lit exit.
-        const exhaustGain = .55 + .45 * MathUtils.smootherstep(
-          Math.abs(tailF - ECLIPSE_MID), .8, ECLIPSE_HALF,
+        const tailF = Math.max(
+          0,
+          f - 0.55 * (1 - MathUtils.smootherstep(f, STACK.flight - 3, STACK.flight)),
         );
+        const tail = stackPlumePulse(tailF);
+        const flow = MathUtils.lerp(thrust, stackThrust(T, tailF), 0.82);
+        const wallT = T - 0.95,
+          wallF = stackFlight(wallT);
+        const wallHeat = reactorHeat(wallT, wallF, stackThrust(wallT, wallF));
+        wall.material.uniforms.heat.value = wallHeat * (1 + 0.12 * stackPlumePulse(wallF));
+        throat.material.uniforms.heat.value = heat * (1 + 0.1 * pulse);
+        // The silhouette affects only the diffuse tail, never the self-lit exit.
+        const exhaustGain =
+          0.55 + 0.45 * MathUtils.smootherstep(Math.abs(tailF - ECLIPSE_MID), 0.8, ECLIPSE_HALF);
         plume.material.uniforms.heat.value = thrust * (1 + pulse);
         const speed = cruiseSpeed(tailF);
-        plume.material.uniforms.tailHeat.value = flow * (1 + tail) * (0.42 + 0.58 * speed) * exhaustGain;
+        plume.material.uniforms.tailHeat.value =
+          flow * (1 + tail) * (0.42 + 0.58 * speed) * exhaustGain;
         plume.visible = thrust > 0;
         const reach = Math.sqrt(flow);
         const width = 0.75 + 0.25 * reach;
@@ -2316,10 +2370,18 @@ vHullPosition=position;`,
   const VAPOUR = Object.freeze({ lead: 0.25, burst: 1.9, life: 6, amount: 190, light: 1.55 });
   function createSeparationVapour() {
     // Same count on every tier: with fewer parcels the cloud breaks up into dots.
-    const rays = 40, depth = 16;
-    const positions = [], corners = [], streams = [], births = [], indices = [];
+    const rays = 40,
+      depth = 16;
+    const positions = [],
+      corners = [],
+      streams = [],
+      births = [],
+      indices = [];
     let seed = 7321;
-    const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0), seed / 4294967296);
+    const random = () => (
+      (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0),
+      seed / 4294967296
+    );
     for (let i = 0; i < rays; i++) {
       const a = ((i + 0.8 * random()) / rays) * 2 * Math.PI;
       // Two broad lobes where the seal lets go first.
@@ -2330,7 +2392,12 @@ vHullPosition=position;`,
         const theta = a + 0.22 * (random() - 0.5);
         const speed = lobe * (4.2 - 3 * u) * (0.85 + 0.3 * random());
         const base = positions.length / 3;
-        for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        for (const [x, y] of [
+          [-1, -1],
+          [1, -1],
+          [1, 1],
+          [-1, 1],
+        ]) {
           positions.push(1.15 * Math.cos(a), 1.15 * Math.sin(a), 0);
           corners.push(x, y);
           streams.push(speed * Math.cos(theta), speed * Math.sin(theta), speed * lift);
@@ -2350,11 +2417,13 @@ vHullPosition=position;`,
       strength: { value: VAPOUR.amount / (rays * depth) },
       light: { value: VAPOUR.light },
     };
-    const vapour = new Mesh(geometry, new ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      uniforms,
-      vertexShader: `
+    const vapour = new Mesh(
+      geometry,
+      new ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        uniforms,
+        vertexShader: `
         attribute vec3 stream;
         attribute vec2 birth;
         uniform float age, strength;
@@ -2374,7 +2443,7 @@ vHullPosition=position;`,
           offset = uv * seen;
           gl_Position = projectionMatrix * eye;
         }`,
-      fragmentShader: `
+        fragmentShader: `
         uniform float light;
         varying vec2 offset;
         varying float density;
@@ -2386,7 +2455,8 @@ vHullPosition=position;`,
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
-    }));
+      }),
+    );
     vapour.name = "separation-vapour";
     vapour.visible = false;
     vapour.frustumCulled = false;
@@ -2400,7 +2470,9 @@ vHullPosition=position;`,
         if (!vapour.visible) return;
         uniforms.age.value = age;
         vapour.quaternion.copy(stackAttitude);
-        vapour.position.copy(ring.set(0, STACK.axisY, STACK.face - 0.1)).applyQuaternion(stackAttitude)
+        vapour.position
+          .copy(ring.set(0, STACK.axisY, STACK.face - 0.1))
+          .applyQuaternion(stackAttitude)
           .add(anchor.position);
       },
     };
@@ -2469,7 +2541,11 @@ vHullPosition=position;`,
     stackRestAt = new Vector3(),
     stackUnit = new Vector3(1, 1, 1);
   function stackLook(camera, eye, aim, q1, portrait, frame = q1.matrixWorld) {
-    if (portrait) eye.sub(aim).multiplyScalar(1 + portrait).add(aim);
+    if (portrait)
+      eye
+        .sub(aim)
+        .multiplyScalar(1 + portrait)
+        .add(aim);
     eye.applyMatrix4(frame);
     aim.applyMatrix4(frame);
     camera.position.copy(eye);
@@ -2496,12 +2572,15 @@ vHullPosition=position;`,
     camera.fov = (360 / Math.PI) * Math.atan(halfHeight);
     // After the shadow clears, the observer falls away below the craft.
     // Its flank crosses the upper third before the planet enters at left.
-    const coast = MathUtils.smootherstep(f, 35.5, 50) * (1 - MathUtils.smootherstep(f, 50, STACK.flight));
+    const coast =
+      MathUtils.smootherstep(f, 35.5, 50) * (1 - MathUtils.smootherstep(f, 50, STACK.flight));
     if (coast > 0) {
-      camera.position.sub(stackAim).multiplyScalar(1 + .94 * coast);
+      camera.position.sub(stackAim).multiplyScalar(1 + 0.94 * coast);
       const range = camera.position.length();
-      stackFocus.set(-.20 * halfField, -.29 * halfHeight, 0)
-        .multiplyScalar(range * coast).applyQuaternion(camera.quaternion);
+      stackFocus
+        .set(-0.2 * halfField, -0.29 * halfHeight, 0)
+        .multiplyScalar(range * coast)
+        .applyQuaternion(camera.quaternion);
       stackAim.add(stackFocus);
       camera.position.add(stackAim);
     }
@@ -2531,13 +2610,16 @@ vHullPosition=position;`,
     const pass =
       MathUtils.smootherstep(echoU, 1.6, 7) * (1 - MathUtils.smootherstep(echoU, 10.6, 15.6));
     if (pass > 0) {
-      stackAim.lerp(stackFocus.set(-4.16, 3.56, .17), 0.5 * pass);
-      const narrow = 1 - MathUtils.smootherstep(camera.aspect, .55, 1.45);
-      const approach = (0.4 * (1 - Math.pow(.31, pass))) / 0.69;
-      stackEye.lerp(stackFocus.set(-4.16, 3.56, .17), approach);
+      stackAim.lerp(stackFocus.set(-4.16, 3.56, 0.17), 0.5 * pass);
+      const narrow = 1 - MathUtils.smootherstep(camera.aspect, 0.55, 1.45);
+      const approach = (0.4 * (1 - Math.pow(0.31, pass))) / 0.69;
+      stackEye.lerp(stackFocus.set(-4.16, 3.56, 0.17), approach);
       stackEye.y += 0.65 * pass;
       stackEye.z -= 0.74 * pass;
-      stackEye.sub(stackAim).multiplyScalar(1 + .37 * narrow * pass).add(stackAim);
+      stackEye
+        .sub(stackAim)
+        .multiplyScalar(1 + 0.37 * narrow * pass)
+        .add(stackAim);
     }
     // Ease out the portrait dolly as the view leans toward the service panel.
     stackLook(camera, stackEye, stackAim, q1, portrait * (1 - pass));
@@ -2545,9 +2627,9 @@ vHullPosition=position;`,
     camera.fov = MathUtils.lerp(jointFov, MathUtils.lerp(34, 52, portrait), pass);
     // Preserve the horizontal field through the whole docking shot, even
     // on a split screen. The extra field stays constant through both turns.
-    if (camera.aspect < .42) {
-      const width = Math.tan(camera.fov * Math.PI / 360) * .42;
-      camera.fov = 360 / Math.PI * Math.atan(width / camera.aspect);
+    if (camera.aspect < 0.42) {
+      const width = Math.tan((camera.fov * Math.PI) / 360) * 0.42;
+      camera.fov = (360 / Math.PI) * Math.atan(width / camera.aspect);
     }
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
@@ -2607,7 +2689,11 @@ vHullPosition=position;`,
   // visible) and is cut over the last 1.6 flight units before rest. A real stack
   // would coast, or turn its nozzle forward to brake: a rear-facing plume while
   // slowing is a reading aid for "under power until it stops", not physics.
-  const STACK_BURN = Object.freeze({ ignite: [0, 1.2], low: 0.09, cut: [STACK.flight - 1.6, STACK.flight] });
+  const STACK_BURN = Object.freeze({
+    ignite: [0, 1.2],
+    low: 0.09,
+    cut: [STACK.flight - 1.6, STACK.flight],
+  });
   function cruiseSpeed(f) {
     return 1 - MathUtils.smootherstep(f, STACK_ARRIVAL.brake, STACK_ARRIVAL.end);
   }
@@ -2625,8 +2711,13 @@ vHullPosition=position;`,
   // and reactor temperature. Three unequal rises, with two quieter intervals.
   // Each segment has zero first and second derivative at its ends.
   const PLUME_KEYS = [
-    [3.2, 0], [7.8, 0.36], [15.6, -0.16], [23.5, 0.51],
-    [33.4, -0.11], [41.8, 0.40], [47.4, 0],
+    [3.2, 0],
+    [7.8, 0.36],
+    [15.6, -0.16],
+    [23.5, 0.51],
+    [33.4, -0.11],
+    [41.8, 0.4],
+    [47.4, 0],
   ];
   function stackPlumePulse(f) {
     if (f <= PLUME_KEYS[0][0]) return 0;
@@ -2666,38 +2757,53 @@ vHullPosition=position;`,
   function createReceiver(root, tier) {
     const panel = new Group();
     panel.name = "survey-ranging-receiver";
-    panel.position.set(-4.155, 3.56, .165);
-    panel.rotation.y = -Math.PI / 2 + .079;
-    const metal = new MeshStandardMaterial({ color: 0x485462, roughness:.43, metalness:.68 });
-    const frame = [stackBox(1.65, .536, .15, 0, 0, 0)];
-    for (const s of [-1,1]) {
-      frame.push(stackBox(1.64, .034, .053, 0, .236*s, .09),
-        stackBox(.034, .443, .053, .786*s, 0, .09));
+    panel.position.set(-4.155, 3.56, 0.165);
+    panel.rotation.y = -Math.PI / 2 + 0.079;
+    const metal = new MeshStandardMaterial({ color: 0x485462, roughness: 0.43, metalness: 0.68 });
+    const frame = [stackBox(1.65, 0.536, 0.15, 0, 0, 0)];
+    for (const s of [-1, 1]) {
+      frame.push(
+        stackBox(1.64, 0.034, 0.053, 0, 0.236 * s, 0.09),
+        stackBox(0.034, 0.443, 0.053, 0.786 * s, 0, 0.09),
+      );
     }
     const shelf = new Mesh(stackMerge(frame), metal);
     shelf.receiveShadow = true;
     panel.add(shelf);
     const n = tier === "low" ? 16 : 24;
-    const v = [], cell = 1.36/n;
-    const face = new MeshStandardMaterial({ color: 0x101820, roughness:.52, metalness:.47 });
+    const v = [],
+      cell = 1.36 / n;
+    const face = new MeshStandardMaterial({ color: 0x101820, roughness: 0.52, metalness: 0.47 });
     const clock = { value: 0 };
     // Solid fins occlude each other at grazing angles. No transparent surface.
-    for (let j=0; j<n; j++) v.push(stackBox(.21 * cell, .432, .055, -.74 + (j+.5)*cell, 0, .114));
-    v.push(stackBox(1.54,.446,.01,0,0,.081),stackBox(.051,.113,.024,.691,.052,.1));
+    for (let j = 0; j < n; j++)
+      v.push(stackBox(0.21 * cell, 0.432, 0.055, -0.74 + (j + 0.5) * cell, 0, 0.114));
+    v.push(
+      stackBox(1.54, 0.446, 0.01, 0, 0, 0.081),
+      stackBox(0.051, 0.113, 0.024, 0.691, 0.052, 0.1),
+    );
     const vanes = new Mesh(stackMerge(v), face);
     vanes.name = "echo-channel";
     vanes.receiveShadow = true;
     face.customProgramCacheKey = () => "return-delay-v1";
     face.onBeforeCompile = (s) => {
       s.uniforms.echoTime = clock;
-      s.vertexShader = "varying vec3 localEcho;\n" + s.vertexShader.replace(
-        "#include <begin_vertex>", "#include <begin_vertex>\nlocalEcho = position;");
-      s.fragmentShader = `uniform float echoTime;
+      s.vertexShader =
+        "varying vec3 localEcho;\n" +
+        s.vertexShader.replace(
+          "#include <begin_vertex>",
+          "#include <begin_vertex>\nlocalEcho = position;",
+        );
+      s.fragmentShader =
+        `uniform float echoTime;
         varying vec3 localEcho;
         float packet(float phase, float width) {
           float d = phase/width;
           return exp(-d*d);
-        }\n` + s.fragmentShader.replace("#include <emissivemap_fragment>", `
+        }\n` +
+        s.fragmentShader.replace(
+          "#include <emissivemap_fragment>",
+          `
           #include <emissivemap_fragment>
           float delay = clamp((.61 - localEcho.x)/1.36,0.,1.);
           float t = echoTime;
@@ -2714,7 +2820,8 @@ vHullPosition=position;`,
           totalEmissiveRadiance += trough * (.034 + .026*clamp(localEcho.y+.5,0.,1.)) +
             (.10+.90*trough)*flash +
             tap*(ice*2.1*packet(t-6.88,.29) + reply*1.8*packet(t-9.56,.30));
-        `);
+        `,
+        );
     };
     panel.add(vanes);
     root.add(panel);
@@ -2726,39 +2833,51 @@ vHullPosition=position;`,
   // A great-circle sweep controls star clearance. The transit is scaled
   // to the six-second shot rather than computed from actual orbital elements.
   function createConjunction(scene) {
-    const starDir = new Vector3(.932,.373,.012).normalize();
-    const vertical = new Vector3(0,1,0);
-    const x = new Vector3().crossVectors(starDir,vertical).normalize();
-    const y = new Vector3().crossVectors(x,starDir).normalize();
-    const radial = x.clone().multiplyScalar(.73).addScaledVector(y,-.68345).normalize();
-    const tangent = new Vector3().crossVectors(radial,starDir).normalize();
-    const radius = .296, sunRadius = .0061, minimum = radius - .0074;
-    const closest = starDir.clone().multiplyScalar(Math.cos(minimum)).addScaledVector(radial,Math.sin(minimum));
+    const starDir = new Vector3(0.932, 0.373, 0.012).normalize();
+    const vertical = new Vector3(0, 1, 0);
+    const x = new Vector3().crossVectors(starDir, vertical).normalize();
+    const y = new Vector3().crossVectors(x, starDir).normalize();
+    const radial = x.clone().multiplyScalar(0.73).addScaledVector(y, -0.68345).normalize();
+    const tangent = new Vector3().crossVectors(radial, starDir).normalize();
+    const radius = 0.296,
+      sunRadius = 0.0061,
+      minimum = radius - 0.0074;
+    const closest = starDir
+      .clone()
+      .multiplyScalar(Math.cos(minimum))
+      .addScaledVector(radial, Math.sin(minimum));
     const axis = new Vector3();
     // Lit sliver is resolved by depth against an opaque disc; no halo.
-    const star = new Mesh(new PlaneGeometry(2,2),new ShaderMaterial({
-      transparent:true, depthWrite:false, toneMapped:false,
-      vertexShader:`varying vec2 point;
+    const star = new Mesh(
+      new PlaneGeometry(2, 2),
+      new ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        toneMapped: false,
+        vertexShader: `varying vec2 point;
         void main(){ point=position.xy*1.25;
           gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-      fragmentShader:`varying vec2 point;
+        fragmentShader: `varying vec2 point;
         void main(){
           float r=length(point), px=max(.0001,.60*fwidth(r));
           gl_FragColor=vec4(vec3(1.,.977,.92),1.-smoothstep(1.-px,1.+px,r));
           #include <colorspace_fragment>
-        }`
-    }));
+        }`,
+      }),
+    );
     star.name = "occulted-photosphere";
-    star.scale.setScalar(1.25*15000*Math.tan(sunRadius));
+    star.scale.setScalar(1.25 * 15000 * Math.tan(sunRadius));
     // Only the unlit face of the foreground body is seen. A restrained
     // directional return on the rock is strongest along the sunward rim.
     const light = { value: starDir };
-    const body = new Mesh(new SphereGeometry(1, tier === "low" ? 80 : 128, tier === "low" ? 52 : 80),
+    const body = new Mesh(
+      new SphereGeometry(1, tier === "low" ? 80 : 128, tier === "low" ? 52 : 80),
       new ShaderMaterial({
-        uniforms:{direction:light}, toneMapped:false,
-        vertexShader:`varying vec3 n;
+        uniforms: { direction: light },
+        toneMapped: false,
+        vertexShader: `varying vec3 n;
           void main(){ n=normal; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-        fragmentShader:`varying vec3 n; uniform vec3 direction;
+        fragmentShader: `varying vec3 n; uniform vec3 direction;
           float relief(vec3 p) {
             vec3 a=fract(p*.1031); a+=dot(a,a.yzx+33.33);
             return fract((a.x+a.y)*a.z);
@@ -2773,57 +2892,76 @@ vHullPosition=position;`,
             rock+=vec3(.092,.106,.132)*edge*edge*salt;
             gl_FragColor=vec4(rock,1.);
             #include <colorspace_fragment>
-          }`
-      }));
+          }`,
+      }),
+    );
     body.scale.setScalar(9000 * Math.sin(radius));
     body.name = "transit-dark-limb";
-    scene.add(body,star);
+    scene.add(body, star);
     let clearance = 0;
     return {
-      update(camera,f,cruising) {
+      update(camera, f, cruising) {
         star.visible = body.visible = cruising;
-        if (!cruising) { clearance = null; return; }
-        const theta = .049*(f-ECLIPSE_MID);
-        axis.copy(closest).multiplyScalar(Math.cos(theta)).addScaledVector(tangent,Math.sin(theta));
-        clearance = Math.acos(MathUtils.clamp(starDir.dot(axis),-1,1)) - radius;
-        body.position.copy(camera.position).addScaledVector(axis,9000);
-        star.position.copy(camera.position).addScaledVector(starDir,15000);
+        if (!cruising) {
+          clearance = null;
+          return;
+        }
+        const theta = 0.049 * (f - ECLIPSE_MID);
+        axis
+          .copy(closest)
+          .multiplyScalar(Math.cos(theta))
+          .addScaledVector(tangent, Math.sin(theta));
+        clearance = Math.acos(MathUtils.clamp(starDir.dot(axis), -1, 1)) - radius;
+        body.position.copy(camera.position).addScaledVector(axis, 9000);
+        star.position.copy(camera.position).addScaledVector(starDir, 15000);
         star.lookAt(camera.position);
       },
-      snapshot: () => ({clearance, sunRadius}),
+      snapshot: () => ({ clearance, sunRadius }),
     };
   }
 
   // Approximate each distant limb of the passing shadow by a plane
   // parallel to the solar rays. The chord length and transit time are staged
   // for this shot, not derived from the destination's apparent angular size.
-  const ECLIPSE_MID = 32.5, ECLIPSE_HALF = 3;
+  const ECLIPSE_MID = 32.5,
+    ECLIPSE_HALF = 3;
   function createEclipse(root, sun) {
     const solar = sun.clone().normalize();
     const along = new Vector3(0, 0, 1).applyQuaternion(stackAttitude);
     const normal = along.clone().addScaledVector(solar, -solar.dot(along)).normalize();
-    const viewNormal = { value: new Vector3() }, offset = { value: 0 };
-    const span = 21, penumbra = 1.05;
+    const viewNormal = { value: new Vector3() },
+      offset = { value: 0 };
+    const span = 21,
+      penumbra = 1.05;
     const materials = new Set();
     root.traverse((part) => {
       if (!part.isMesh) return;
       for (const m of Array.isArray(part.material) ? part.material : [part.material]) {
         if (!m?.isMeshStandardMaterial || materials.has(m)) continue;
         materials.add(m);
-        const compile = m.onBeforeCompile.bind(m), key = m.customProgramCacheKey();
+        const compile = m.onBeforeCompile.bind(m),
+          key = m.customProgramCacheKey();
         m.customProgramCacheKey = () => key + "-eclipse";
         m.onBeforeCompile = (shader, renderer2) => {
           compile(shader, renderer2);
           shader.uniforms.eclipseNormal = viewNormal;
           shader.uniforms.eclipseOffset = offset;
-          shader.fragmentShader = "uniform vec3 eclipseNormal; uniform float eclipseOffset;\n" +
-            shader.fragmentShader.replace("#include <lights_fragment_end>", `
+          shader.fragmentShader =
+            "uniform vec3 eclipseNormal; uniform float eclipseOffset;\n" +
+            shader.fragmentShader
+              .replace(
+                "#include <lights_fragment_end>",
+                `
               #include <lights_fragment_end>
               float edge = abs(dot(-vViewPosition, eclipseNormal) - eclipseOffset);
               float solarDisk = smoothstep(${span - penumbra}, ${span + penumbra}, edge);
               reflectedLight.directDiffuse *= solarDisk;
               reflectedLight.directSpecular *= solarDisk;
-            `).replace("#include <aomap_fragment>", `
+            `,
+              )
+              .replace(
+                "#include <aomap_fragment>",
+                `
               #include <aomap_fragment>
               // Preserve the hemisphere's upper/lower distinction in the shadow.
               float skyFacing = clamp(.50 + .50 * dot(normal, viewMatrix[1].xyz), 0., 1.);
@@ -2831,23 +2969,33 @@ vHullPosition=position;`,
                 + vec3(.024, .034, .049) * skyFacing * sqrt(clamp(diffuseColor.rgb, 0., 1.));
               reflectedLight.indirectDiffuse = mix(coolFill, reflectedLight.indirectDiffuse, solarDisk);
               reflectedLight.indirectSpecular *= mix(.10, 1., solarDisk);
-            `);
+            `,
+              );
         };
       }
     });
     // Fixed to the probe's service skirt, lock drum and T1's aft control pod.
     // One depth-tested draw, pixel-sized so each lamp reads on mobile too.
     const geometry = new BufferGeometry();
-    geometry.setAttribute("position", new Float32BufferAttribute([
-      -4.06, 3.63, -1.18, -1.10, 3.61, 4.38, -2.86, 3.70, 25.95,
-    ], 3));
-    geometry.setAttribute("color", new Float32BufferAttribute([
-      .16, .55, .68, 1, .47, .12, .38, .57, .70,
-    ], 3));
-    const lamps = new Points(geometry, new PointsMaterial({
-      vertexColors: true, transparent: true, size: 2.65, sizeAttenuation: false,
-      depthWrite: false, toneMapped: false,
-    }));
+    geometry.setAttribute(
+      "position",
+      new Float32BufferAttribute([-4.06, 3.63, -1.18, -1.1, 3.61, 4.38, -2.86, 3.7, 25.95], 3),
+    );
+    geometry.setAttribute(
+      "color",
+      new Float32BufferAttribute([0.16, 0.55, 0.68, 1, 0.47, 0.12, 0.38, 0.57, 0.7], 3),
+    );
+    const lamps = new Points(
+      geometry,
+      new PointsMaterial({
+        vertexColors: true,
+        transparent: true,
+        size: 2.65,
+        sizeAttenuation: false,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
     lamps.name = "transit-status-lamps";
     root.add(lamps);
     const delta = new Vector3();
@@ -2862,7 +3010,7 @@ vHullPosition=position;`,
       }
       viewNormal.value.copy(normal).transformDirection(camera2.matrixWorldInverse);
       offset.value = delta.subVectors(centre, camera2.position).dot(normal) + 38 * progress;
-      lamps.material.opacity = .90 * (1 - MathUtils.smootherstep(Math.abs(progress), .25, .92));
+      lamps.material.opacity = 0.9 * (1 - MathUtils.smootherstep(Math.abs(progress), 0.25, 0.92));
       lamps.visible = lamps.material.opacity > 0;
     };
   }
@@ -2935,24 +3083,31 @@ vHullPosition=position;`,
   // sphere, so the rest of the frame costs nothing. (B) one exponential layer.
   // (C) its scale height is several times too deep, so that it survives on a small screen.
   function createLimbAir(planet, sun) {
-    const inner = 0.994, outer = 1.0132, segments = 200;
-    const position = [], index = [];
+    const inner = 0.994,
+      outer = 1.0132,
+      segments = 200;
+    const position = [],
+      index = [];
     for (let i = 0; i <= segments; i++) {
-      const angle = (i / segments) * Math.PI * 2, x = Math.cos(angle), y = Math.sin(angle);
+      const angle = (i / segments) * Math.PI * 2,
+        x = Math.cos(angle),
+        y = Math.sin(angle);
       position.push(inner * x, inner * y, 0, outer * x, outer * y, 0);
       if (i) index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2 - 1, i * 2 + 1, i * 2);
     }
     const geometry = new BufferGeometry();
     geometry.setAttribute("position", new Float32BufferAttribute(position, 3));
     geometry.setIndex(index);
-    const air = new Mesh(geometry, new ShaderMaterial({
-      name: "limb-air",
-      transparent: true,
-      depthWrite: false,
-      blending: 2, // AdditiveBlending
-      side: DoubleSide,
-      uniforms: { sun: { value: sun } },
-      vertexShader: `
+    const air = new Mesh(
+      geometry,
+      new ShaderMaterial({
+        name: "limb-air",
+        transparent: true,
+        depthWrite: false,
+        blending: 2, // AdditiveBlending
+        side: DoubleSide,
+        uniforms: { sun: { value: sun } },
+        vertexShader: `
         varying vec2 at;
         varying vec3 outward;
         void main(){
@@ -2960,7 +3115,7 @@ vHullPosition=position;`,
           outward=normalize(mat3(modelMatrix)*vec3(position.xy,0.));
           gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
         }`,
-      fragmentShader: `
+        fragmentShader: `
         varying vec2 at;
         varying vec3 outward;
         uniform vec3 sun;
@@ -2972,12 +3127,16 @@ vHullPosition=position;`,
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
-    }));
+      }),
+    );
     air.name = "limb-air";
     air.frustumCulled = false;
     air.renderOrder = 2;
-    const right = new Vector3(), above = new Vector3(), toward = new Vector3();
-    const up = new Vector3(0, 1, 0), basis = new Matrix4();
+    const right = new Vector3(),
+      above = new Vector3(),
+      toward = new Vector3();
+    const up = new Vector3(0, 1, 0),
+      basis = new Matrix4();
     // Follow the apparent disc, whatever its scale is this frame.
     function update(camera2) {
       air.visible = planet.visible;
@@ -3052,18 +3211,6 @@ vHullPosition=position;`,
     return { stars, planet, air };
   }
 
-  var ARRIVAL_HANDOFF = Object.freeze({
-      settleAt: 100,
-      stillAt: 104,
-      traceAt: 108,
-      recoverAt: 114,
-    });
-  var TIERS = {
-      high: { decay: 12, echo: !0 },
-      mid: { decay: 9, echo: !0 },
-      low: { decay: 6, echo: !1 },
-    },
-    BANDS = ["body", "sub", "resonance", "tension", "horizon", "third", "crown", "air"];
   // Authored onboard sound: engine and machinery vibration.
   // A listening envelope for the second transfer, timed to its 64-second flight.
   // Sound remains opt-in; this only mixes signals already inside the cabin.
@@ -3098,7 +3245,10 @@ vHullPosition=position;`,
     const preference = (muted) => {
       if (mobileGate) return;
       try {
-        (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).setItem("ti_audio_muted", muted ? "1" : "0");
+        (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).setItem(
+          "ti_audio_muted",
+          muted ? "1" : "0",
+        );
       } catch {}
     };
     const snapshot = () => {
@@ -3449,7 +3599,9 @@ vHullPosition=position;`,
       inspect: test,
     }),
     lightOffset = flightSun(passage),
-    updateEclipse, echoClock, conjunction,
+    updateEclipse,
+    echoClock,
+    conjunction,
     renderer,
     scene,
     camera,
@@ -3463,7 +3615,8 @@ vHullPosition=position;`,
     TOTAL = RELEASE_AT + STACK.post - DOCK_IN,
     anchor = new Group(),
     flightEnd = new Vector3(0, 0, -displacement(DURATION)),
-    stage, separationVapour,
+    stage,
+    separationVapour,
     t = test
       ? 0
       : transfer?.stage === "flight"
@@ -3509,31 +3662,49 @@ vHullPosition=position;`,
     shadowAcross.set(shadowSun.z, 0, -shadowSun.x).normalize();
     shadowUp.crossVectors(shadowSun, shadowAcross);
     // Points through the hull, 1.2 m apart: rings of 0, 2.6 and 5.2 m round the axis of the stack.
-    let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity;
+    let left = Infinity,
+      right = -Infinity,
+      bottom = Infinity,
+      top = -Infinity;
     for (let z = -5; z < STACK.face + 29.6 + gap; z += 1.2)
       for (let i = 0; i < 25; i++) {
-        const r = i === 0 ? 0 : i < 9 ? 2.6 : 5.2, a = i < 9 ? (i * Math.PI) / 4 : (i * Math.PI) / 8;
+        const r = i === 0 ? 0 : i < 9 ? 2.6 : 5.2,
+          a = i < 9 ? (i * Math.PI) / 4 : (i * Math.PI) / 8;
         shadowPoint.set(r * Math.cos(a), 3.3 + r * Math.sin(a), z).applyMatrix4(ship.matrixWorld);
-        const e = shadowSeen.elements, { x, y, z: d } = shadowPoint;
+        const e = shadowSeen.elements,
+          { x, y, z: d } = shadowPoint;
         const w = 1.12 * (e[3] * x + e[7] * y + e[11] * d + e[15]);
         if (Math.abs(e[0] * x + e[4] * y + e[8] * d + e[12]) > w) continue;
         if (Math.abs(e[1] * x + e[5] * y + e[9] * d + e[13]) > w) continue;
         shadowPoint.sub(centre);
-        const u = shadowPoint.dot(shadowAcross), v = shadowPoint.dot(shadowUp);
+        const u = shadowPoint.dot(shadowAcross),
+          v = shadowPoint.dot(shadowUp);
         left = Math.min(left, u);
         right = Math.max(right, u);
         bottom = Math.min(bottom, v);
         top = Math.max(top, v);
       }
     if (left > right) return;
-    const shadow = keyLight.shadow, ortho = shadow.camera, step = 1.2;
+    const shadow = keyLight.shadow,
+      ortho = shadow.camera,
+      step = 1.2;
     const size = (length) => step ** Math.ceil(Math.log(length + 1.4) / Math.log(step));
-    const w = size(right - left), h = size(top - bottom);
+    const w = size(right - left),
+      h = size(top - bottom);
     const fits =
-      left - 0.6 >= ortho.left && right + 0.6 <= ortho.right && bottom - 0.6 >= ortho.bottom && top + 0.6 <= ortho.top;
-    if (fits && ortho.right - ortho.left < 1.01 * step * w && ortho.top - ortho.bottom < 1.01 * step * h) return;
+      left - 0.6 >= ortho.left &&
+      right + 0.6 <= ortho.right &&
+      bottom - 0.6 >= ortho.bottom &&
+      top + 0.6 <= ortho.top;
+    if (
+      fits &&
+      ortho.right - ortho.left < 1.01 * step * w &&
+      ortho.top - ortho.bottom < 1.01 * step * h
+    )
+      return;
     const texel = Math.max(w, h) / shadow.mapSize.x;
-    const x = Math.round((left + right) / 2 / texel) * texel, y = Math.round((bottom + top) / 2 / texel) * texel;
+    const x = Math.round((left + right) / 2 / texel) * texel,
+      y = Math.round((bottom + top) / 2 / texel) * texel;
     Object.assign(ortho, { left: x - w / 2, right: x + w / 2, bottom: y - h / 2, top: y + h / 2 });
     ortho.updateProjectionMatrix();
     // Scale the contact offset with the coarser axis, including low-tier maps.
@@ -3561,8 +3732,10 @@ vHullPosition=position;`,
     const remaining = stackArrivalDistance(f);
     const progress = (startDistance - remaining) / (startDistance - 1);
     // Traverse the fixed stack axis. The stop point stays in world space.
-    anchor.position.set(0, 0, 40 * (remaining - 1))
-      .applyQuaternion(stackAttitude).add(flightEnd);
+    anchor.position
+      .set(0, 0, 40 * (remaining - 1))
+      .applyQuaternion(stackAttitude)
+      .add(flightEnd);
     poseStack(anchor, surveyor.group, f, e);
     const docking = stage.update(T, f, e);
     separationVapour.update(T, anchor);
@@ -3582,8 +3755,12 @@ vHullPosition=position;`,
       fillLight.target.position.copy(centre));
     const planet = voidScene.planet;
     voidScene.air.update(camera);
-    window.TRHullLight.planetshine(fillLight, keyLight, lightOffset,
-      planet.visible ? planet.geometry.parameters.radius * planet.scale.x : 0);
+    window.TRHullLight.planetshine(
+      fillLight,
+      keyLight,
+      lightOffset,
+      planet.visible ? planet.geometry.parameters.radius * planet.scale.x : 0,
+    );
     const lensResponse = spaceLensResponse(camera, surveyor.group, f);
     voidScene.stars.children[0].material.opacity = lensResponse.stars;
     renderer.toneMappingExposure = lensResponse.exposure;
@@ -3843,7 +4020,12 @@ vHullPosition=position;`,
         scene.add(separationVapour.vapour),
         (voidScene = createVoid(scene, tier, passage)),
         // The one render target at hand lends its class, which the library bundle does not export.
-        await window.BTKPlanetSurface.bake(renderer, voidScene.planet.material, tier, environment.constructor),
+        await window.BTKPlanetSurface.bake(
+          renderer,
+          voidScene.planet.material,
+          tier,
+          environment.constructor,
+        ),
         finishPlainParts(scene),
         window.TRHullLight.recoverHull(surveyor.group, renderer),
         (echoClock = createReceiver(surveyor.group, tier)),
@@ -3864,7 +4046,8 @@ vHullPosition=position;`,
             cruiseAt: STACK.cut - DOCK_IN,
             fadeAt: TOTAL - STACK_ARRIVAL.fade[0],
             flight: stackFlight(t + DOCK_IN),
-            cruiseSpeedFraction: t + DOCK_IN < STACK.cut ? 0 : cruiseSpeed(stackFlight(t + DOCK_IN)),
+            cruiseSpeedFraction:
+              t + DOCK_IN < STACK.cut ? 0 : cruiseSpeed(stackFlight(t + DOCK_IN)),
             phase: stage.snapshot().phase,
             stack: stage.snapshot(),
             echoPass: echoWindow(t),

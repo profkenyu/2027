@@ -64,9 +64,6 @@
         touch-action: none;
         outline: none;
       }
-      .matte {
-        display: none;
-      }
       header,
       #hint,
       #telemetry,
@@ -120,9 +117,6 @@
         display: block;
         font-size: inherit;
         color: #8e9da7;
-      }
-      .touch-help {
-        display: none !important;
       }
       #telemetry {
         top: var(--ui-top);
@@ -268,8 +262,7 @@
         letter-spacing: 0.04em;
         white-space: nowrap;
       }
-      #loading,
-      #status {
+      #loading {
         position: fixed;
         inset: 0;
         z-index: 8;
@@ -292,9 +285,7 @@
       [hidden] {
         display: none !important;
       }
-      #cursor,
-      #cursor-b,
-      #contact {
+      #cursor {
         position: fixed;
         left: 0;
         top: 0;
@@ -307,20 +298,8 @@
         transform: translate(-50%, -50%);
         pointer-events: none;
       }
-      #cursor.active,
-      #cursor-b.active,
-      #contact.active {
+      #cursor.active {
         display: block;
-      }
-      .contact-mark span {
-        position: absolute;
-        left: 19px;
-        top: -2px;
-        color: #b1bfc7;
-        font-size: var(--ui-small);
-      }
-      #cursor-b {
-        border-color: #c1b5a06b;
       }
       body[data-artwork="delay"] #cursor {
         height: 8px;
@@ -410,13 +389,6 @@
         min-height: 44px;
         background: #080d11;
       }
-      .sr-only {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-      }
       #experience-log {
         margin: 26px 0;
       }
@@ -493,14 +465,6 @@
         #hint {
           width: calc(100% - var(--ui-left) - var(--ui-right));
           bottom: calc(var(--ui-bottom) + 108px);
-        }
-      }
-      @media (pointer: coarse) {
-        .mouse-help {
-          display: none !important;
-        }
-        .touch-help {
-          display: block !important;
         }
       }
       @media (prefers-reduced-motion: reduce) {
@@ -2848,12 +2812,24 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
             }),
           };
         }
-        var up = new Vector3(0, 1, 0);
         // TR-Q1 in cruise: legs folded, ramp closed. The shape comes from the shared unit script,
         // one mesh per surface; the scene lights it, hull-light.js adds the shadow.
         function createVessel() {
-          const { group: root, glass, beacon } = createPlanetaryUnits(
-            { Group, Mesh, BufferGeometry, BufferAttribute, Vector3, Quaternion, Matrix4, MeshStandardMaterial },
+          const {
+            group: root,
+            glass,
+            beacon,
+          } = createPlanetaryUnits(
+            {
+              Group,
+              Mesh,
+              BufferGeometry,
+              BufferAttribute,
+              Vector3,
+              Quaternion,
+              Matrix4,
+              MeshStandardMaterial,
+            },
             { tier: "mid" },
           ).cruiser();
           root.name = "TR-Q1-cruise";

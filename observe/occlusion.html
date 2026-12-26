@@ -1779,7 +1779,16 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
         // one mesh per surface; the scene lights it, hull-light.js adds the shadow.
         function createVessel() {
           const { group: root, glass } = createPlanetaryUnits(
-            { Group, Mesh, BufferGeometry, BufferAttribute, Vector3, Quaternion, Matrix4, MeshStandardMaterial },
+            {
+              Group,
+              Mesh,
+              BufferGeometry,
+              BufferAttribute,
+              Vector3,
+              Quaternion,
+              Matrix4,
+              MeshStandardMaterial,
+            },
             { tier: "mid" },
           ).cruiser();
           root.name = "TR-Q1-cruise";
@@ -2456,9 +2465,12 @@ void main(){
           }
           if (sim.signature && mode !== lastGateMode) {
             lastGateMode = mode;
-            notice.textContent = mode === "long"
-              ? "짧은 경로의 빛이 사라지고, 길게 휘어 돌아온 빛이 남습니다."
-              : mode === "open" ? "짧은 경로의 빛이 다시 도착합니다." : "";
+            notice.textContent =
+              mode === "long"
+                ? "짧은 경로의 빛이 사라지고, 길게 휘어 돌아온 빛이 남습니다."
+                : mode === "open"
+                  ? "짧은 경로의 빛이 다시 도착합니다."
+                  : "";
           }
           audio.contact();
         }
@@ -2482,7 +2494,11 @@ void main(){
           $("lapse").textContent = Math.sqrt(1 - 1 / sim.distance).toFixed(3);
           const mode = gateMode();
           $("gate").textContent =
-            mode === "open" ? "열림" : mode === "long" ? "긴 경로" : Math.round(sim.gate * 100) + "%";
+            mode === "open"
+              ? "열림"
+              : mode === "long"
+                ? "긴 경로"
+                : Math.round(sim.gate * 100) + "%";
         }
         function adaptQuality(interval) {
           if (query.has("quality") || (!level && resolutionScale < 1)) return;

@@ -105,9 +105,6 @@
         display: block;
         color: #8e9da7;
       }
-      .touch-help {
-        display: none;
-      }
       #telemetry {
         top: var(--top);
         right: var(--right);
@@ -361,14 +358,6 @@
         }
         header p {
           display: none;
-        }
-      }
-      @media (pointer: coarse) {
-        .mouse-help {
-          display: none;
-        }
-        .touch-help {
-          display: block;
         }
       }
       @media (prefers-reduced-motion: reduce) {
@@ -1729,10 +1718,6 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
     N = 4096,
     RANGE = 1 / Math.E - 1e-5;
   const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
-  const smooth = (a, b, v) => {
-    const t = clamp((v - a) / (b - a));
-    return t * t * (3 - 2 * t);
-  };
   function solve(x, lower) {
     if (x <= EDGE + 1e-14) return -1;
     let a = lower ? -32 : -1,
@@ -1839,7 +1824,6 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
     pairAngle = 0,
     lastAudioCell = -1,
     lastAudio = 0,
-    lastInput = 0,
     recordImage = null,
     recordLabel = "아직 화면을 조작하지 않았습니다.";
   const uniforms = {
@@ -1930,7 +1914,16 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
   // one mesh per surface; the scene lights it, hull-light.js adds the shadow.
   function createVessel() {
     const { group: root, glass } = createPlanetaryUnits(
-      { Group, Mesh, BufferGeometry, BufferAttribute, Vector3, Quaternion, Matrix4, MeshStandardMaterial },
+      {
+        Group,
+        Mesh,
+        BufferGeometry,
+        BufferAttribute,
+        Vector3,
+        Quaternion,
+        Matrix4,
+        MeshStandardMaterial,
+      },
       { tier: "mid" },
     ).cruiser();
     root.name = "TR-Q1-cruise";
@@ -1947,11 +1940,6 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
   }
 
   // RENDERING: the original cylindrical helix remains a single central field.
-  let randomState = 902614;
-  function random() {
-    randomState = (Math.imul(randomState, 1664525) + 1013904223) >>> 0;
-    return randomState / 4294967296;
-  }
   function radical(n) {
     let r = 0,
       f = 0.5;
@@ -2088,7 +2076,6 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
     state.targetCompression = clamp(state.targetCompression + amount);
     state.twist += twist;
     state.interaction++;
-    lastInput = state.time;
     audio.gesture();
   }
   function contact(x, y) {
@@ -2117,7 +2104,6 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
     contact(e.clientX, e.clientY);
     pair();
     state.interaction++;
-    lastInput = state.time;
   }
   function move(e) {
     state.x = (e.clientX / innerWidth - 0.5) * 2;

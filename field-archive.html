@@ -1105,9 +1105,6 @@
       .filters {
         align-items: start;
       }
-      .site-header.is-beyond-coordinates {
-        height: calc(56px + env(safe-area-inset-top));
-      }
       .site-header .filters[hidden] {
         display: none;
       }
@@ -1161,21 +1158,6 @@
         display: flow-root;
         height: 0;
         pointer-events: none;
-      }
-      .vehicle-archive.is-empty {
-        padding: 20px var(--pad) 24px;
-      }
-      .place-archive.is-empty {
-        margin-bottom: 24px;
-        padding: 20px 0 24px;
-      }
-      .vehicle-archive.is-empty h2,
-      .place-archive.is-empty h2 {
-        margin: 0 0 8px;
-      }
-      .vehicle-archive.is-empty p,
-      .place-archive.is-empty p {
-        margin: 0;
       }
       .preview {
         z-index: 12;
@@ -1252,9 +1234,6 @@
         }
         .filter {
           min-width: 0;
-        }
-        .site-header.is-beyond-coordinates {
-          height: calc(max(14px, env(safe-area-inset-top)) + 34px);
         }
         .preview-actions {
           gap: 12px;
@@ -1784,22 +1763,6 @@ body[data-return-base] .topbar {
           }
           return names[value] || (Array.isArray(value) ? value.join(" / ") : String(value));
         }
-        var CANDIDATE_SITE = Object.freeze({
-          x: -1400,
-          z: 3300,
-          size: 640,
-          planet: "candidate",
-        });
-        var CANDIDATE_NAVIGATION = Object.freeze({
-          frame: "TF-NAV-01",
-          units: "AU",
-          origin: "작품 내 항성 중심",
-          x: 1.2846,
-          y: -0.0821,
-          z: 0.4368,
-          fictional: true,
-        });
-        var LIFE_ELEMENTS = Object.freeze(["H", "O", "C", "N", "P", "S"]);
         var PRESERVE_X = -1310;
         var INTERVENTION = Object.freeze({
           minX: -1475,
@@ -2082,9 +2045,14 @@ body[data-return-base] .topbar {
             const world = tx.objectStore("world").get("basin");
             return complete(tx, () => {
               const basin = world.result?.basin;
-              const ready = world.result?.version === 1 && basin?.version === 1 &&
-                basin.equipment === true && Number.isFinite(basin.state?.eventAt) &&
-                basin.state.eventAt >= 0 && Number.isFinite(basin.state.time) && basin.state.time >= basin.state.eventAt;
+              const ready =
+                world.result?.version === 1 &&
+                basin?.version === 1 &&
+                basin.equipment === true &&
+                Number.isFinite(basin.state?.eventAt) &&
+                basin.state.eventAt >= 0 &&
+                Number.isFinite(basin.state.time) &&
+                basin.state.time >= basin.state.eventAt;
               const index = { frames: [], vehicles: [], ready, operation: basin?.operation };
               for (const row of all.result) index[row.collection].push(row.data);
               return index;
@@ -2626,7 +2594,10 @@ body[data-return-base] .topbar {
             const params = new URLSearchParams({ compare: "without" });
             const query = new URLSearchParams(location.search);
             const from = query.get("from");
-            const work = /^(?:observe\/(?:fold|frame_drag|echo|occlusion)|voyage\/(?:transfer|delay|abyss))\.html$/.test(from);
+            const work =
+              /^(?:observe\/(?:fold|frame_drag|echo|occlusion)|voyage\/(?:transfer|delay|abyss))\.html$/.test(
+                from,
+              );
             if (work || ["guide.html", "index.html", "planet-04.html"].includes(from)) {
               params.set("archiveFrom", from);
               if (work && query.get("via") === "guide") params.set("via", "guide");
@@ -2637,40 +2608,72 @@ body[data-return-base] .topbar {
             section.append(compare);
           }
           function appendOperationRecord(section, operation) {
-            if (!operation || !["mission-record", "baseline"].includes(operation.source) ||
-                ![operation.heatCost, operation.pumpCost, operation.recoveryRate, operation.stableSeconds]
-                 .every(Number.isFinite)) return;
+            if (
+              !operation ||
+              !["mission-record", "baseline"].includes(operation.source) ||
+              ![
+                operation.heatCost,
+                operation.pumpCost,
+                operation.recoveryRate,
+                operation.stableSeconds,
+              ].every(Number.isFinite)
+            )
+              return;
             const detail = el("details");
             const plan = operation.testPlan;
-            const site = { grade: "경사", shade: "일조", seam: "지표 단차", pad: "부지 높이 차", cross: "전반" };
+            const site = {
+              grade: "경사",
+              shade: "일조",
+              seam: "지표 단차",
+              pad: "부지 높이 차",
+              cross: "전반",
+            };
             const foundation = { along: "종단", across: "횡단", cross: "교차" };
             const flow = { standard: 100, repeat: 95, unknown: 90 };
             detail.append(el("summary", "탐사 기록과 설비 운전"));
             if (operation.source === "baseline") {
               detail.append(el("p", "이 기록에서는 설비를 기본 조건으로 운전했습니다."));
-            } else if (plan?.version === 1 && Object.hasOwn(site, plan.site) &&
-                Object.hasOwn(foundation, plan.foundation) && Object.hasOwn(flow, plan.water) &&
-                plan.flow === flow[plan.water] && plan.flow / 100 === operation.recoveryRate &&
-                plan.stableSeconds === operation.stableSeconds) {
-              const water = plan.water === "repeat"
-                ? "수화 신호의 편차를 고려해"
-                : "수화 신호를 비교할 자료가 부족해";
+            } else if (
+              plan?.version === 1 &&
+              Object.hasOwn(site, plan.site) &&
+              Object.hasOwn(foundation, plan.foundation) &&
+              Object.hasOwn(flow, plan.water) &&
+              plan.flow === flow[plan.water] &&
+              plan.flow / 100 === operation.recoveryRate &&
+              plan.stableSeconds === operation.stableSeconds
+            ) {
+              const water =
+                plan.water === "repeat"
+                  ? "수화 신호의 편차를 고려해"
+                  : "수화 신호를 비교할 자료가 부족해";
               detail.append(
                 el("p", "앞선 행성의 관측 기록을 참고해 네 번째 행성의 점검 절차를 정했습니다."),
-                el("p", `부지 ${site[plan.site]} 점검 · 거주 모듈 기초 ${foundation[plan.foundation]} 측량`),
-                el("p", plan.flow === 100
-                  ? "회수 펌프는 기준 유량의 100%로 시험합니다."
-                  : `${water} 회수 펌프의 시험 유량을 기준 유량의 ${plan.flow}%로 제한합니다.`),
+                el(
+                  "p",
+                  `부지 ${site[plan.site]} 점검 · 거주 모듈 기초 ${foundation[plan.foundation]} 측량`,
+                ),
+                el(
+                  "p",
+                  plan.flow === 100
+                    ? "회수 펌프는 기준 유량의 100%로 시험합니다."
+                    : `${water} 회수 펌프의 시험 유량을 기준 유량의 ${plan.flow}%로 제한합니다.`,
+                ),
               );
             } else {
               // Older records retain their original settings without inferring a test plan.
-              detail.append(el("p",
-                `기준 운전 대비 가열기 소비 전력 ${Math.round(operation.heatCost * 100)}% · 회수 펌프 소비 전력 ${Math.round(operation.pumpCost * 100)}% · 최대 회수 유량 ${Math.round(operation.recoveryRate * 100)}%`,
-              ));
+              detail.append(
+                el(
+                  "p",
+                  `기준 운전 대비 가열기 소비 전력 ${Math.round(operation.heatCost * 100)}% · 회수 펌프 소비 전력 ${Math.round(operation.pumpCost * 100)}% · 최대 회수 유량 ${Math.round(operation.recoveryRate * 100)}%`,
+                ),
+              );
             }
-            detail.append(el("p",
-              `물 저장량과 축전지 충전율, 가열 구역의 평균 온도가 ${operation.stableSeconds.toFixed(1)}초 이상 기준을 충족하면 유인 착륙선 H-01이 하강합니다.`,
-            ));
+            detail.append(
+              el(
+                "p",
+                `물 저장량과 축전지 충전율, 가열 구역의 평균 온도가 ${operation.stableSeconds.toFixed(1)}초 이상 기준을 충족하면 유인 착륙선 H-01이 하강합니다.`,
+              ),
+            );
             section.append(detail);
           }
           async function mountPlaceArchive(parent, { scrollToPlace = true } = {}) {
@@ -2697,14 +2700,19 @@ body[data-return-base] .topbar {
                   r.stage === "before" || r.stage === "intervention" || r.stage === "aftermath",
               );
               const surface = surfaceObservation(records, readFrame);
-              if (frames.length || surface || data.ready) document.body.classList.add("has-place-history");
+              if (frames.length || surface || data.ready)
+                document.body.classList.add("has-place-history");
               if (data.ready && !window.TIVenue) appendBasinComparison(section);
               if (!frames.length) {
                 if (data.operation) appendOperationRecord(section, data.operation);
                 section.append(
                   surface ||
-                    el("p", data.ready ? "이 기기에 남아 있는 분지 사진이 없습니다." :
-                      "아직 장소의 변화 기록이 없습니다. 도착 이후 실제 상태를 촬영합니다."),
+                    el(
+                      "p",
+                      data.ready
+                        ? "이 기기에 남아 있는 분지 사진이 없습니다."
+                        : "아직 장소의 변화 기록이 없습니다. 도착 이후 실제 상태를 촬영합니다.",
+                    ),
                 );
                 appendVehicleRecords(section, data.vehicles);
                 section.dataset.records = "0";
@@ -2795,8 +2803,11 @@ body[data-return-base] .topbar {
                 : "이 브라우저의 장소 기록 목록을 열 수 없습니다. 저장소 접근을 확인한 뒤 이 화면을 다시 열어 주세요.";
               section.dataset.storage = "unavailable";
             } finally {
-              if (scrollToPlace && location.hash === "#place-history" &&
-                  !document.documentElement.dataset.visitorNavigation) {
+              if (
+                scrollToPlace &&
+                location.hash === "#place-history" &&
+                !document.documentElement.dataset.visitorNavigation
+              ) {
                 requestAnimationFrame(() => {
                   const header = document.querySelector(".site-header"),
                     navigation = document.querySelector(".archive-index");
@@ -2814,156 +2825,10 @@ body[data-return-base] .topbar {
           }
 
           // engine/core/field-archive.js
-          var ARCHIVE_TRANSLATIONS = Object.freeze([
-            ["철-니켈 합금 시료", "IRON–NICKEL ALLOY SAMPLE"],
-            ["규산염 세라믹 시료", "SILICATE CERAMIC SAMPLE"],
-            ["탄소 복합재 시료", "CARBON COMPOSITE SAMPLE"],
-            ["전도성 격자 시료", "CONDUCTIVE LATTICE SAMPLE"],
-            ["분자 질소(N₂) 서리층", "MOLECULAR NITROGEN (N₂) FROST"],
-            ["에탄올 결정상", "ETHANOL CRYSTALLINE PHASE"],
-            ["조사 지점", "SITE"],
-            ["관측 증거", "SAMPLE RECORD"],
-            ["후보 지점", "MODEL CANDIDATE"],
-          ]);
-          var CAPTURE_SCHEDULE = Object.freeze({
-            terra: Object.freeze(["fisheye", "wide", "tele", "macro", "rear", "panorama"]),
-            desert: Object.freeze([
-              "wide",
-              "tele",
-              "fisheye",
-              "portrait",
-              "rear",
-              "macro",
-              "panorama",
-            ]),
-            granite: Object.freeze(["panorama", "macro", "portrait", "tele", "fisheye"]),
-          });
-          var ARCHIVE_CAPTURE_PROFILES = Object.freeze({
-            fisheye: Object.freeze({
-              lens: "FISHEYE 8MM",
-              viewpoint: "MAST / FORWARD",
-              aspect: 1,
-              zoom: 1.04,
-              focusX: 0.5,
-              focusY: 0.52,
-              projection: "fisheye",
-            }),
-            wide: Object.freeze({
-              lens: "ULTRAWIDE 18MM",
-              viewpoint: "LOW FRONT",
-              aspect: 16 / 9,
-              zoom: 1.08,
-              focusX: 0.5,
-              focusY: 0.56,
-              projection: "rectilinear",
-            }),
-            rear: Object.freeze({
-              lens: "STANDARD 35MM",
-              viewpoint: "REAR FOLLOW",
-              aspect: 3 / 2,
-              zoom: 1.28,
-              focusX: 0.5,
-              focusY: 0.53,
-              projection: "rectilinear",
-            }),
-            tele: Object.freeze({
-              lens: "TELEPHOTO 120MM",
-              viewpoint: "MATERIAL FACE",
-              aspect: 4 / 3,
-              zoom: 2.24,
-              focusX: 0.53,
-              focusY: 0.5,
-              projection: "rectilinear",
-            }),
-            macro: Object.freeze({
-              lens: "MACRO 90MM",
-              viewpoint: "GROUND CLOSE",
-              aspect: 4 / 5,
-              zoom: 2.82,
-              focusX: 0.5,
-              focusY: 0.68,
-              projection: "rectilinear",
-            }),
-            portrait: Object.freeze({
-              lens: "WIDE 24MM",
-              viewpoint: "LATERAL RISE",
-              aspect: 3 / 4,
-              zoom: 1.6,
-              focusX: 0.64,
-              focusY: 0.5,
-              projection: "rectilinear",
-            }),
-            panorama: Object.freeze({
-              lens: "PANORAMA 24MM",
-              viewpoint: "HORIZON SWEEP",
-              aspect: 2.39,
-              zoom: 1.04,
-              focusX: 0.46,
-              focusY: 0.5,
-              projection: "rectilinear",
-            }),
-          });
 
           // engine/core/archive-export.js
-          function csvCell(value) {
-            let text = String(value ?? "");
-            if (typeof value === "string" && /^[\s]*[=+@-]/.test(text)) text = "'" + text;
-            return '"' + text.replaceAll('"', '""') + '"';
-          }
-          function archiveCSV(data) {
-            const rows = [
-              [
-                "ID",
-                "PLANET",
-                "WORLD",
-                "LABEL",
-                "X",
-                "Z",
-                "STATUS",
-                "LENS",
-                "VIEWPOINT",
-                "FRAME",
-                "PAGE_ELAPSED_MS",
-                "HAS_IMAGE",
-                "OBSERVATION_DATA",
-              ],
-            ];
-            for (const field of data.stations)
-              rows.push([
-                field.id,
-                field.planet,
-                field.world,
-                field.label,
-                field.x,
-                field.z,
-                field.status,
-                field.capture?.lens,
-                field.capture?.viewpoint,
-                field.capture?.frame,
-                field.capture?.pageElapsedMs,
-                field.capture?.image ? "YES" : "NO",
-                field.data ? JSON.stringify(field.data) : "",
-              ]);
-            return "\uFEFF" + rows.map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
-          }
 
           // works/shared/candidate-survey.js
-          var CANDIDATE_SITE = Object.freeze({
-            x: -1400,
-            z: 3300,
-            size: 640,
-            planet: "candidate",
-          });
-          var CANDIDATE_NAVIGATION = Object.freeze({
-            frame: "TF-NAV-01",
-            units: "AU",
-            origin: "작품 내 항성 중심",
-            x: 1.2846,
-            y: -0.0821,
-            z: 0.4368,
-            fictional: true,
-          });
-          var LIFE_ELEMENTS = Object.freeze(["H", "O", "C", "N", "P", "S"]);
           var PRESERVE_X = -1310;
           var INTERVENTION = Object.freeze({
             minX: -1475,
@@ -4331,11 +4196,6 @@ body[data-return-base] .topbar {
         }
         var MIGRATION_OPENING_SPEED = 0.7;
         var OPENING_PATH_DURATION = 28 / MIGRATION_OPENING_SPEED;
-        var OPENING_PASS_SPEED = 8960 / OPENING_PATH_DURATION;
-        var APPROACH_DURATION = 16;
-        var APPROACH_INITIAL_SPEED = 24;
-        var OPENING_START_OFFSET =
-          8960 - (OPENING_PASS_SPEED - APPROACH_INITIAL_SPEED) * APPROACH_DURATION * 0.5;
         var MIGRATION_OPENING = OPENING_PATH_DURATION - 10;
         var MIGRATION_EXTENSION = MIGRATION_OPENING - 3;
         var RING_PASSAGE_DURATION = 52;
@@ -4364,15 +4224,6 @@ body[data-return-base] .topbar {
             ].every((k) => Number.isFinite(s[k]) && s[k] >= 0 && s[k] <= 1)
           );
         }
-        var BASE_OPERATION = Object.freeze({
-          version: 1,
-          source: "baseline",
-          heatCost: 1,
-          pumpCost: 1,
-          heatTransfer: 1,
-          recoveryRate: 1,
-          stableSeconds: 10,
-        });
         var POST_KEY = "beyond-known:post-mission:v1";
         var POST_PHASES = Object.freeze({
           "migration": {
@@ -4409,7 +4260,8 @@ body[data-return-base] .topbar {
               const start = POST_PHASES.migration.start;
               if (s.migrationStart === void 0) {
                 // Older saves include the retired first shot in their elapsed time.
-                if (!Number.isFinite(s.elapsed) || s.elapsed < 0 || s.elapsed > MIGRATION_DURATION) return null;
+                if (!Number.isFinite(s.elapsed) || s.elapsed < 0 || s.elapsed > MIGRATION_DURATION)
+                  return null;
                 s.elapsed = Math.max(0, s.elapsed - start);
                 s.migrationStart = start;
               } else if (s.migrationStart !== start) return null;
@@ -4605,9 +4457,10 @@ body[data-return-base] .topbar {
               world: observation?.world ?? station.world,
               x: earlierSite ? record.x : station.x,
               z: earlierSite ? record.z : station.z,
-              label: fallback?.body === "candidate"
-                ? observation.label
-                : archiveEnglish(station.label, fallback?.label ?? "HISTORICAL SURVEY SITE"),
+              label:
+                fallback?.body === "candidate"
+                  ? observation.label
+                  : archiveEnglish(station.label, fallback?.label ?? "HISTORICAL SURVEY SITE"),
               order:
                 fallback?.order ?? (historical ? 10 + station.order : 2 + Number(id.slice(-3))),
             });
@@ -4623,8 +4476,11 @@ body[data-return-base] .topbar {
           };
           function followUpLabel(station) {
             const mode = source.missions?.[station.body]?.selectionMode;
-            return mode === "auto" ? "후속 조사 · 자동 추천" :
-              mode === "visitor" ? "후속 조사 · 직접 선택" : "후속 조사 지점";
+            return mode === "auto"
+              ? "후속 조사 · 자동 추천"
+              : mode === "visitor"
+                ? "후속 조사 · 직접 선택"
+                : "후속 조사 지점";
           }
           const stations = [...byId([...FALLBACK, ...storedStations]).values()].sort(
             (a, b) => bodyOrder.indexOf(a.body) - bodyOrder.indexOf(b.body) || a.order - b.order,
@@ -4720,7 +4576,10 @@ body[data-return-base] .topbar {
             if (innerWidth > 700) {
               const inset = topEdge + 12;
               const available = Math.max(inset, innerHeight - preview.offsetHeight - 24);
-              const top = Math.max(inset, Math.min(rect.top - preview.offsetHeight * 0.36, available));
+              const top = Math.max(
+                inset,
+                Math.min(rect.top - preview.offsetHeight * 0.36, available),
+              );
               preview.style.setProperty("--preview-top", `${top}px`);
             }
           }
@@ -4853,10 +4712,11 @@ body[data-return-base] .topbar {
                             : "frame not captured";
                   // Keep the list legible in the narrow site column. The full
                   // finding remains available in the preview, accessible name and export.
-                  const site = station.body === "candidate" &&
+                  const site =
+                    station.body === "candidate" &&
                     station.label === fallbackById.get(station.id)?.label
-                    ? station.label.split(" · ").pop()
-                    : station.label;
+                      ? station.label.split(" · ").pop()
+                      : station.label;
                   return `<button class="record" type="button" data-id="${escape(station.id)}" data-role="${role}" aria-label="${escape(`${number2} ${station.planet} ${station.label} ${coord(station)} ${spoken}`)}" aria-pressed="false"><span class="record-number">${number2}</span><span class="record-planet">${escape(station.planet)}</span><span class="record-label">${escape(site)}</span><span class="status ${role}">${status}</span></button>`;
                 })
                 .join("") || `<p class="empty-ledger">NO COORDINATE RECORDS</p>`;
@@ -4907,7 +4767,8 @@ body[data-return-base] .topbar {
               render();
               const heading = document.getElementById("coordinate-records");
               if (heading.getBoundingClientRect().top < archiveTop()) {
-                if (location.hash === "#coordinate-records") heading.scrollIntoView({ block: "start" });
+                if (location.hash === "#coordinate-records")
+                  heading.scrollIntoView({ block: "start" });
                 else location.hash = "coordinate-records";
               }
             }),
@@ -4974,7 +4835,8 @@ body[data-return-base] .topbar {
             if (
               destination.searchParams.get("from") === "guide.html" &&
               source.searchParams.get("from") !== "guide.html"
-            ) return;
+            )
+              return;
             if (source.pathname !== destination.pathname) {
               const localScene =
                 new URL(".", source).pathname === new URL(".", location.href).pathname &&
@@ -4991,7 +4853,7 @@ body[data-return-base] .topbar {
         })();
       })();
     </script>
-    <script src="assets/runtime/seen-ground-84fe3122ddfdf751.js"></script>
+    <script src="assets/runtime/seen-ground-e49118c9df085952.js"></script>
     <script id="seen-ground-reader">
       // Map of the ground the rover camera has seen, one drawing for the chosen filter.
       (() => {
@@ -5243,16 +5105,23 @@ body[data-return-base] .topbar {
               home.textContent = "시작 화면";
               back.before(home);
             }
-            const target = from === "guide.html" ? "guide.html#resources" :
-              viaGuide ? from + "?from=guide.html" : from;
+            const target =
+              from === "guide.html"
+                ? "guide.html#resources"
+                : viaGuide
+                  ? from + "?from=guide.html"
+                  : from;
             back.setAttribute("href", target);
             back.querySelector("span").textContent = names[from];
-            const particle = from === "index.html" || from.endsWith("/occlusion.html") ? "으로" : "로";
+            const particle =
+              from === "index.html" || from.endsWith("/occlusion.html") ? "으로" : "로";
             back.title = names[from] + particle + " 돌아가기";
             back.setAttribute("aria-label", back.title);
           }
           if (from === "guide.html" || viaGuide) {
-            for (const link of document.querySelectorAll(".voyage-list a[href], .frame-records a[href]")) {
+            for (const link of document.querySelectorAll(
+              ".voyage-list a[href], .frame-records a[href]",
+            )) {
               const [page, search] = link.getAttribute("href").split("?");
               if (!Object.hasOwn(names, page)) continue;
               const params = new URLSearchParams(search);
@@ -5372,7 +5241,8 @@ body .visitor-vehicle-index a{flex:none;white-space:nowrap}
                   for (const type of inputs) removeEventListener(type, cancel, true);
                 };
                 const inputs = ["pointerdown", "keydown", "wheel", "hashchange"];
-                for (const type of inputs) addEventListener(type, cancel, { passive: true, capture: true });
+                for (const type of inputs)
+                  addEventListener(type, cancel, { passive: true, capture: true });
               }
             }
             trackCurrentLink(links, () => {
@@ -5389,11 +5259,16 @@ body .visitor-vehicle-index a{flex:none;white-space:nowrap}
                 }
               }
               // The final heading may never reach the upper edge in a tall window.
-              if (scrollY > 0 && scrollY + innerHeight >= document.documentElement.scrollHeight - 2) {
+              if (
+                scrollY > 0 &&
+                scrollY + innerHeight >= document.documentElement.scrollHeight - 2
+              ) {
                 const requested = links.find((link) => link.hash === location.hash);
                 const section = requested && document.getElementById(requested.hash.slice(1));
-                active = section && section.getBoundingClientRect().top >= edge - 24
-                  ? requested : links.at(-1);
+                active =
+                  section && section.getBoundingClientRect().top >= edge - 24
+                    ? requested
+                    : links.at(-1);
               }
               const entry = initial || (scrollY > 0 ? active : null);
               updatePreview(entry ? entry.hash.slice(1) : "");

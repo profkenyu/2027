@@ -337,7 +337,7 @@ body[data-return-base] .topbar {
   var TRANSFER_KEY = "beyond-known:transfer:v1";
   function storage() {
     try {
-      return (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage);
+      return globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage;
     } catch {
       return null;
     }
@@ -431,7 +431,9 @@ body[data-return-base] .topbar {
         saveTransfer(transfer);
       }
       entry.onLeave?.();
-      (globalThis.BTKScenePreview?.active ? globalThis.BTKScenePreview.exit() : location.assign(destination.href));
+      globalThis.BTKScenePreview?.active
+        ? globalThis.BTKScenePreview.exit()
+        : location.assign(destination.href);
     }
     function markViewed() {
       if (button) {
@@ -491,7 +493,10 @@ body[data-return-base] .topbar {
       },
     };
     addEventListener("pageshow", (event) => {
-      if (leaving && event.persisted) (globalThis.BTKScenePreview?.active ? globalThis.BTKScenePreview.exit() : location.replace(destination.href));
+      if (leaving && event.persisted)
+        globalThis.BTKScenePreview?.active
+          ? globalThis.BTKScenePreview.exit()
+          : location.replace(destination.href);
     });
     return entry;
   }
@@ -543,7 +548,6 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     BufferGeometry,
     Mesh,
     DataTexture,
-    InstancedMesh,
     PointsMaterial,
     Points,
     CanvasTexture,
@@ -551,7 +555,6 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     CylinderGeometry,
     PlaneGeometry,
     SphereGeometry,
-    TorusGeometry,
     ShaderMaterial,
     MeshStandardMaterial,
     MeshPhysicalMaterial,
@@ -561,20 +564,8 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     Raycaster,
     PMREMGenerator,
     WebGLRenderer,
-    getContext,
     start,
-    Gain,
-    Noise,
-    Oscillator,
-    Filter,
-    Panner,
-    FeedbackDelay,
-    Reverb,
-    Analyser,
-    Compressor,
     now,
-    getDestination,
-    events,
   } = window.BTKTransitLibraries;
 
   // 2026-11-12: coupled attitude and planetary bounce.
@@ -660,7 +651,9 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       ) {
         this.samples.sort((a, b) => a - b);
         // One long stall (a shader build, a returning tab) is not a slow device: a frame counts for three at most.
-        let mean = this.samples.reduce((sum, value) => sum + Math.min(value, this.interval * 3), 0) / this.samples.length;
+        let mean =
+          this.samples.reduce((sum, value) => sum + Math.min(value, this.interval * 3), 0) /
+          this.samples.length;
         ((this.p95 = this.samples[Math.floor(this.samples.length * 0.95)]),
           now2 >= this.cooldown &&
             mean > this.interval * 1.22 &&
@@ -687,7 +680,9 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     if (window.TIJourneyAudio?.manual) return window.TIJourneyAudio.bindButton(audio2, button);
     let chosen = () => {
       try {
-        return (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).getItem("ti_audio_muted");
+        return (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).getItem(
+          "ti_audio_muted",
+        );
       } catch {
         return null;
       }
@@ -1453,8 +1448,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
         );
         let solar = Math.exp((direction.dot(sun) - 1) * 1800) * 12,
           i = (y * width + x) * 4;
-        for (let c = 0; c < 3; c++)
-          data[i + c] = 15e-4 + solar * sunColor[c];
+        for (let c = 0; c < 3; c++) data[i + c] = 15e-4 + solar * sunColor[c];
         data[i + 3] = 1;
       }
     let texture = new DataTexture(data, width, height, RGBAFormat, FloatType);
@@ -1600,7 +1594,12 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
   // T denotes uncut scene time. The page and the saved route use elapsed time t.
   const DOCK_IN = 22.4;
   const STACK = Object.freeze({
-    cut: 32.4, flight: 64, hold: 1.2, post: 14, axisY: 3.6, face: 4.4,
+    cut: 32.4,
+    flight: 64,
+    hold: 1.2,
+    post: 14,
+    axisY: 3.6,
+    face: 4.4,
   });
   const STOP_AT = STACK.cut + STACK.flight;
   const RELEASE_AT = STOP_AT + STACK.hold;
@@ -1613,7 +1612,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     align: [21, 24],
     retract: [24.2, 27.2],
     lock: [27.3, 29.1],
-    unlock: [STOP_AT + 0.10, RELEASE_AT - 0.26],
+    unlock: [STOP_AT + 0.1, RELEASE_AT - 0.26],
     vent: RELEASE_AT - 0.55,
     ports: [1, 2, 4, 5],
   });
@@ -1632,7 +1631,6 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       (1 - MathUtils.smootherstep(T, STACK_FADE.back, STACK_FADE.clear))
     );
   }
-  const STACK_PIVOT = new Vector3(0, 3.3, 9.7);
   const StackQuaternion = window.BTKTransitLibraries.Quaternion;
   // Free response of a damped oscillator from x0 with rate v0 (t from release).
   function stackDamped(t, x0, v0, hz, zeta) {
@@ -1767,22 +1765,34 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
   // One batch of expanding density samples covers both pairs of vents and
   // uses scene time directly, so scrubbing never leaves a trail behind.
   function stackVent(steps) {
-    const positions = [], corners = [], streams = [], indices = [];
+    const positions = [],
+      corners = [],
+      streams = [],
+      indices = [];
     const count = steps * 3;
     for (const k of STACK_DOCK.ports) {
-      const a = k * Math.PI / 3;
+      const a = (k * Math.PI) / 3;
       for (let i = 0; i < count; i++) {
         const u = (i + 0.5) / count;
         const theta = a + 0.12 * Math.sin(i * 2.4 + k);
         const speed = 4.9 - 1.6 * u + 0.37 * Math.cos(i * 1.7 + k);
         const base = positions.length / 3;
-        for (const [x, y] of [[-1,-1], [1,-1], [1,1], [-1,1]]) {
+        for (const [x, y] of [
+          [-1, -1],
+          [1, -1],
+          [1, 1],
+          [-1, 1],
+        ]) {
           positions.push(1.084 * Math.cos(a), 1.084 * Math.sin(a), -0.28);
           corners.push(x, y);
-          streams.push(speed * Math.cos(theta), speed * Math.sin(theta),
-            0.52 * Math.cos(i * 2.1 + k), u);
+          streams.push(
+            speed * Math.cos(theta),
+            speed * Math.sin(theta),
+            0.52 * Math.cos(i * 2.1 + k),
+            u,
+          );
         }
-        indices.push(base, base+1, base+2, base, base+2, base+3);
+        indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
       }
     }
     const geometry = new BufferGeometry();
@@ -1790,11 +1800,13 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     geometry.setAttribute("uv", new Float32BufferAttribute(corners, 2));
     geometry.setAttribute("stream", new Float32BufferAttribute(streams, 4));
     geometry.setIndex(indices);
-    const mist = new Mesh(geometry, new ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      uniforms: { age: { value: 0 }, strength: { value: 1.30 / count } },
-      vertexShader: `
+    const mist = new Mesh(
+      geometry,
+      new ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        uniforms: { age: { value: 0 }, strength: { value: 1.3 / count } },
+        vertexShader: `
         attribute vec4 stream;
         uniform float age, strength;
         varying vec2 offset;
@@ -1812,7 +1824,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
             / (1. + 1.45 * t + 3.0 * t * t);
           gl_Position = projectionMatrix * eye;
         }`,
-      fragmentShader: `
+        fragmentShader: `
         varying vec2 offset;
         varying float density;
         void main() {
@@ -1821,7 +1833,8 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
-    }));
+      }),
+    );
     mist.name = "q1-joint-vent";
     mist.visible = false;
     mist.frustumCulled = false;
@@ -1898,19 +1911,43 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     sleeve.name = "t1-bayonet-sleeve";
     capture.add(sleeve);
     const ochre = new MeshStandardMaterial({ color: 0xe3a44d, roughness: 0.56, metalness: 0.22 });
-    const keepers = [], dogs = [], fixedMarks = [], movingMarks = [];
-    const rim = stackRevolve([
-      [0.961, -0.381], [1.046, -0.381], [1.082, -0.35],
-      [1.082, -0.228], [1.062, -0.211], [0.961, -0.211],
-    ], segments);
-    const drum = stackRevolve([
-      [0.947, 0.008], [1.049, 0.008], [1.077, 0.029],
-      [1.077, 0.233], [1.052, 0.264], [0.947, 0.264], [0.947, 0.008],
-    ], segments);
-    const bearing = stackRevolve([
-      [0.868, 0.055], [0.946, 0.055], [0.946, 0.308],
-      [0.868, 0.308], [0.868, 0.055],
-    ], segments);
+    const keepers = [],
+      dogs = [],
+      fixedMarks = [],
+      movingMarks = [];
+    const rim = stackRevolve(
+      [
+        [0.961, -0.381],
+        [1.046, -0.381],
+        [1.082, -0.35],
+        [1.082, -0.228],
+        [1.062, -0.211],
+        [0.961, -0.211],
+      ],
+      segments,
+    );
+    const drum = stackRevolve(
+      [
+        [0.947, 0.008],
+        [1.049, 0.008],
+        [1.077, 0.029],
+        [1.077, 0.233],
+        [1.052, 0.264],
+        [0.947, 0.264],
+        [0.947, 0.008],
+      ],
+      segments,
+    );
+    const bearing = stackRevolve(
+      [
+        [0.868, 0.055],
+        [0.946, 0.055],
+        [0.946, 0.308],
+        [0.868, 0.308],
+        [0.868, 0.055],
+      ],
+      segments,
+    );
     const drumParts = [drum];
     const tab = (r, z, height, width, depth, angle) =>
       stackBox(height, width, depth, r, 0, z).rotateZ(angle);
@@ -1920,7 +1957,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       const a = i * 2 * turn;
       keepers.push(
         tab(0.975, -0.062, 0.15, 0.302, 0.074, a + turn),
-        tab(1.057, -0.286, 0.118, 0.30, 0.14, a + turn),
+        tab(1.057, -0.286, 0.118, 0.3, 0.14, a + turn),
       );
       dogs.push(
         tab(1.111, 0.017, 0.086, 0.26, 0.403, a),
@@ -1930,7 +1967,12 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       if (tier !== "low") {
         for (const side of [-1, 1]) {
           const bolt = new CylinderGeometry(0.019, 0.019, 0.012, 6);
-          drumParts.push(bolt.rotateZ(-Math.PI / 2).translate(1.154, side * 0.084, 0.144).rotateZ(a));
+          drumParts.push(
+            bolt
+              .rotateZ(-Math.PI / 2)
+              .translate(1.154, side * 0.084, 0.144)
+              .rotateZ(a),
+          );
         }
       }
       fixedMarks.push(tab(1.122, -0.281, 0.016, 0.092, 0.119, a + turn));
@@ -2121,7 +2163,8 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       // Retain heat in the throat after the long exhaust has died away.
       // Evaluate from the flight clock so seeking never leaves a ghost plume.
       if (T < STACK.cut) return 0;
-      const residual = 0.26 * MathUtils.smootherstep(f, 0, 1.2) * Math.exp(-Math.max(0, T - STOP_AT) / 3.5);
+      const residual =
+        0.26 * MathUtils.smootherstep(f, 0, 1.2) * Math.exp(-Math.max(0, T - STOP_AT) / 3.5);
       return Math.sqrt(MathUtils.lerp(residual * residual, 1, thrust));
     }
     return {
@@ -2162,8 +2205,14 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
             rock.z = -d.travel + SHARE.shift * d.stroke;
             // Invert the stage's XYZ attitude in reverse order. Express
             // the seated ring centre in stage coordinates as the mount flexes.
-            capture.rotation.set(-d.pitch * d.conform, -d.yaw * d.conform, -d.roll * d.conform, "ZYX");
-            capture.position.set(-d.x * d.conform, -d.y * d.conform, -ringOut + d.stroke)
+            capture.rotation.set(
+              -d.pitch * d.conform,
+              -d.yaw * d.conform,
+              -d.roll * d.conform,
+              "ZYX",
+            );
+            capture.position
+              .set(-d.x * d.conform, -d.y * d.conform, -ringOut + d.stroke)
               .applyQuaternion(capture.quaternion);
           }
         } else if (e > 0) {
@@ -2176,7 +2225,8 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
         // Seat the claws through the gaps at zero angle. The last part
         // of the turn takes up 18 mm of clearance behind each keeper.
         const locked = ease(T, ...STACK_DOCK.lock) * (1 - ease(T, ...STACK_DOCK.unlock));
-        const insertion = ease(T, 26.3, STACK_DOCK.lock[0]) *
+        const insertion =
+          ease(T, 26.3, STACK_DOCK.lock[0]) *
           (1 - ease(T, STACK_DOCK.unlock[1], RELEASE_AT - 0.01));
         sleeve.rotation.z = turn * locked;
         sleeve.position.z = 0.213 * (1 - insertion) + 0.018 * ease(locked, 0.68, 1);
@@ -2200,13 +2250,17 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
         // Clock-based response: nozzle first, expanding flow next, hot metal last.
         // Bring the delayed flow to the exact cutoff before the latch opens.
         const pulse = stackPlumePulse(f);
-        const tailF = Math.max(0, f - .55 * (1 - MathUtils.smootherstep(f, STACK.flight - 3, STACK.flight)));
+        const tailF = Math.max(
+          0,
+          f - 0.55 * (1 - MathUtils.smootherstep(f, STACK.flight - 3, STACK.flight)),
+        );
         const tail = stackPlumePulse(tailF);
-        const flow = MathUtils.lerp(thrust, stackThrust(T, tailF), .82);
-        const wallT = T - .95, wallF = stackFlight(wallT);
+        const flow = MathUtils.lerp(thrust, stackThrust(T, tailF), 0.82);
+        const wallT = T - 0.95,
+          wallF = stackFlight(wallT);
         const wallHeat = reactorHeat(wallT, wallF, stackThrust(wallT, wallF));
-        wall.material.uniforms.heat.value = wallHeat * (1 + .12 * stackPlumePulse(wallF));
-        throat.material.uniforms.heat.value = heat * (1 + 0.10 * pulse);
+        wall.material.uniforms.heat.value = wallHeat * (1 + 0.12 * stackPlumePulse(wallF));
+        throat.material.uniforms.heat.value = heat * (1 + 0.1 * pulse);
         plume.material.uniforms.heat.value = thrust * (1 + pulse);
         const speed = cruiseSpeed(tailF);
         plume.material.uniforms.tailHeat.value = flow * (1 + tail) * (0.42 + 0.58 * speed);
@@ -2306,10 +2360,18 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
   const VAPOUR = Object.freeze({ lead: 0.25, burst: 1.9, life: 6 });
   function createSeparationVapour() {
     // Same count on every tier: with fewer parcels the cloud breaks up into dots.
-    const rays = 40, depth = 16;
-    const positions = [], corners = [], streams = [], births = [], indices = [];
+    const rays = 40,
+      depth = 16;
+    const positions = [],
+      corners = [],
+      streams = [],
+      births = [],
+      indices = [];
     let seed = 7321;
-    const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0), seed / 4294967296);
+    const random = () => (
+      (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0),
+      seed / 4294967296
+    );
     for (let i = 0; i < rays; i++) {
       const a = ((i + 0.8 * random()) / rays) * 2 * Math.PI;
       // Two broad lobes where the seal lets go first.
@@ -2320,7 +2382,12 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
         const theta = a + 0.22 * (random() - 0.5);
         const speed = lobe * (4.2 - 3 * u) * (0.85 + 0.3 * random());
         const base = positions.length / 3;
-        for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        for (const [x, y] of [
+          [-1, -1],
+          [1, -1],
+          [1, 1],
+          [-1, 1],
+        ]) {
           positions.push(1.15 * Math.cos(a), 1.15 * Math.sin(a), 0);
           corners.push(x, y);
           streams.push(speed * Math.cos(theta), speed * Math.sin(theta), speed * lift);
@@ -2340,11 +2407,13 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       strength: { value: 190 / (rays * depth) },
       light: { value: 1 },
     };
-    const vapour = new Mesh(geometry, new ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      uniforms,
-      vertexShader: `
+    const vapour = new Mesh(
+      geometry,
+      new ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        uniforms,
+        vertexShader: `
         attribute vec3 stream;
         attribute vec2 birth;
         uniform float age, strength;
@@ -2362,7 +2431,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
             * (1. - smoothstep(1.2, ${(VAPOUR.life - VAPOUR.burst).toFixed(1)}, t)) * pow(.34 / width, 1.15);
           gl_Position = projectionMatrix * eye;
         }`,
-      fragmentShader: `
+        fragmentShader: `
         uniform float light;
         varying vec2 offset;
         varying float density;
@@ -2374,7 +2443,8 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
-    }));
+      }),
+    );
     vapour.name = "separation-vapour";
     vapour.visible = false;
     vapour.frustumCulled = false;
@@ -2390,7 +2460,9 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
         // Fine ice scatters sunlight forward: it brightens as the sun behind it clears the limb.
         uniforms.light.value = 1.9 + 1.1 * sunlight;
         vapour.quaternion.copy(stackAttitude);
-        vapour.position.copy(ring.set(0, STACK.axisY, STACK.face - 0.1)).applyQuaternion(stackAttitude)
+        vapour.position
+          .copy(ring.set(0, STACK.axisY, STACK.face - 0.1))
+          .applyQuaternion(stackAttitude)
           .add(anchor.position);
       },
     };
@@ -2459,7 +2531,11 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     stackRestAt = new Vector3(),
     stackUnit = new Vector3(1, 1, 1);
   function stackLook(camera, eye, aim, q1, portrait, frame = q1.matrixWorld) {
-    if (portrait) eye.sub(aim).multiplyScalar(1 + portrait).add(aim);
+    if (portrait)
+      eye
+        .sub(aim)
+        .multiplyScalar(1 + portrait)
+        .add(aim);
     eye.applyMatrix4(frame);
     aim.applyMatrix4(frame);
     camera.position.copy(eye);
@@ -2502,20 +2578,24 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     // The eye remains at the destination. Let the coupled pair cross
     // the field while it passes abeam. Recover the reference bearing
     // and lens before the illuminated limb rises.
-    const lens = MathUtils.lerp(watch.portraitFov, watch.fov,
-      MathUtils.smootherstep(camera.aspect, 0.62, 1.33));
-    camera.fov = Math.max(lens, (360 / Math.PI) * Math.atan(.146 / camera.aspect));
+    const lens = MathUtils.lerp(
+      watch.portraitFov,
+      watch.fov,
+      MathUtils.smootherstep(camera.aspect, 0.62, 1.33),
+    );
+    camera.fov = Math.max(lens, (360 / Math.PI) * Math.atan(0.146 / camera.aspect));
     const transit = 1 - MathUtils.smootherstep(f, 27, 47);
     if (transit > 0) {
-      const halfHeight = Math.tan(camera.fov * Math.PI / 360) * (1 + .34 * transit);
+      const halfHeight = Math.tan((camera.fov * Math.PI) / 360) * (1 + 0.34 * transit);
       camera.fov = (360 / Math.PI) * Math.atan(halfHeight);
       const abeam = MathUtils.smootherstep(f, 2, 29);
       stackRestAt.subVectors(stackEye, stackAim);
       const height = stackRestAt.length() * halfHeight;
       stackFocus.set(stackRestAt.z, 0, -stackRestAt.x).normalize();
       stackRestAt.cross(stackFocus).normalize();
-      stackAim.addScaledVector(stackFocus, (.467 * abeam - .12) * height * camera.aspect * transit)
-        .addScaledVector(stackRestAt, (.12 - .46 * abeam) * height * transit);
+      stackAim
+        .addScaledVector(stackFocus, (0.467 * abeam - 0.12) * height * camera.aspect * transit)
+        .addScaledVector(stackRestAt, (0.12 - 0.46 * abeam) * height * transit);
     }
     camera.lookAt(stackAim);
     camera.updateProjectionMatrix();
@@ -2596,7 +2676,11 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
   // visible) and is cut over the last 1.6 flight units before rest. A real stack
   // would coast, or turn its nozzle forward to brake: a rear-facing plume while
   // slowing is a reading aid for "under power until it stops", not physics.
-  const STACK_BURN = Object.freeze({ ignite: [0, 1.2], low: 0.09, cut: [STACK.flight - 1.6, STACK.flight] });
+  const STACK_BURN = Object.freeze({
+    ignite: [0, 1.2],
+    low: 0.09,
+    cut: [STACK.flight - 1.6, STACK.flight],
+  });
   function cruiseSpeed(f) {
     return 1 - MathUtils.smootherstep(f, STACK_ARRIVAL.brake, STACK_ARRIVAL.end);
   }
@@ -2614,8 +2698,13 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
   // and reactor temperature. Three unequal rises, with two quieter intervals.
   // Each segment has zero first and second derivative at its ends.
   const PLUME_KEYS = [
-    [3.2, 0], [7.8, 0.31], [15.6, -0.16], [23.5, 0.45],
-    [33.4, -0.11], [41.8, 0.28], [47.4, 0],
+    [3.2, 0],
+    [7.8, 0.31],
+    [15.6, -0.16],
+    [23.5, 0.45],
+    [33.4, -0.11],
+    [41.8, 0.28],
+    [47.4, 0],
   ];
   function stackPlumePulse(f) {
     if (f <= PLUME_KEYS[0][0]) return 0;
@@ -2738,9 +2827,12 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
   // Where the sun meets the limb, turned from the horizontal of the frame.
   const SUN_BEARING = 0.395;
   function limbStrip(inner, outer, segments) {
-    const position = [], index = [];
+    const position = [],
+      index = [];
     for (let i = 0; i <= segments; i++) {
-      const angle = (i / segments) * Math.PI * 2, x = Math.cos(angle), y = Math.sin(angle);
+      const angle = (i / segments) * Math.PI * 2,
+        x = Math.cos(angle),
+        y = Math.sin(angle);
       position.push(inner * x, inner * y, 0, outer * x, outer * y, 0);
       if (i) index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2 - 1, i * 2 + 1, i * 2);
     }
@@ -2750,22 +2842,27 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     return geometry;
   }
   function createFirstLight(scene, planet) {
-    const angularRadius = 0.0046, range = 16000;
-    const axis = new Vector3(), radial = new Vector3(), up = new Vector3(0, 1, 0);
+    const angularRadius = 0.0046,
+      range = 16000;
+    const axis = new Vector3(),
+      radial = new Vector3(),
+      up = new Vector3(0, 1, 0);
     const ray = new Vector3();
     // Depth testing against the actual sphere exposes only the part of the
     // photosphere above the horizon. One small quad.
-    const disc = new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      toneMapped: false,
-      vertexShader: `
+    const disc = new Mesh(
+      new PlaneGeometry(2, 2),
+      new ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        toneMapped: false,
+        vertexShader: `
         varying vec2 at;
         void main(){
           at=position.xy*1.25;
           gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
         }`,
-      fragmentShader: `
+        fragmentShader: `
         varying vec2 at;
         void main(){
           float r=length(at);
@@ -2775,27 +2872,30 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
           gl_FragColor=vec4(colour,coverage);
           #include <colorspace_fragment>
         }`,
-    }));
+      }),
+    );
     disc.name = "first-light-disc";
     disc.scale.setScalar(1.25 * range * Math.tan(angularRadius));
     // Twilight: air lit from behind, seen edge-on. A flat strip on the horizon circle,
     // only as wide as the air is deep, so the rest of the frame costs nothing.
     // (B) two exponential layers, dust below and clear air above. (C) their scale
     // heights are several times too deep, so that the arc survives on a small screen.
-    const arc = new Mesh(limbStrip(0.9965, 1.028, 220), new ShaderMaterial({
-      name: "first-light-arc",
-      transparent: true,
-      depthWrite: false,
-      blending: 2, // AdditiveBlending
-      side: DoubleSide,
-      uniforms: { sunAngle: { value: 0 }, power: { value: 0 } },
-      vertexShader: `
+    const arc = new Mesh(
+      limbStrip(0.9965, 1.028, 220),
+      new ShaderMaterial({
+        name: "first-light-arc",
+        transparent: true,
+        depthWrite: false,
+        blending: 2, // AdditiveBlending
+        side: DoubleSide,
+        uniforms: { sunAngle: { value: 0 }, power: { value: 0 } },
+        vertexShader: `
         varying vec2 at;
         void main(){
           at=position.xy;
           gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
         }`,
-      fragmentShader: `
+        fragmentShader: `
         varying vec2 at;
         uniform float sunAngle;
         uniform float power;
@@ -2815,11 +2915,14 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
-    }));
+      }),
+    );
     arc.name = "first-light-arc";
     arc.frustumCulled = false;
     scene.add(disc, arc);
-    const arcX = new Vector3(), arcY = new Vector3(), arcBasis = new Matrix4();
+    const arcX = new Vector3(),
+      arcY = new Vector3(),
+      arcBasis = new Matrix4();
     // Keep the strip on the circle where sight lines graze the sphere.
     function placeArc(camera, cruise) {
       arc.visible = planet.visible && cruise > 0;
@@ -2859,7 +2962,9 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       radial.crossVectors(axis, up).normalize().applyAxisAngle(axis, SUN_BEARING);
       const rate = Math.sqrt(SUNRISE.gravity / SUNRISE.radius) * Math.sin(horizon) ** 1.5;
       const altitude = rate * (cruise - SUNRISE.contact) - angularRadius;
-      ray.copy(axis).multiplyScalar(Math.cos(horizon + altitude))
+      ray
+        .copy(axis)
+        .multiplyScalar(Math.cos(horizon + altitude))
         .addScaledVector(radial, Math.sin(horizon + altitude));
       disc.position.copy(camera.position).addScaledVector(ray, range);
       disc.lookAt(camera.position);
@@ -2869,7 +2974,7 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
       // sight line would be off by whole disc widths. The limb crosses the small disc
       // as a straight chord.
       const x = MathUtils.clamp(altitude / angularRadius, -1, 1);
-      const visible = .5 + (Math.asin(x) + x * Math.sqrt(1 - x * x)) / Math.PI;
+      const visible = 0.5 + (Math.asin(x) + x * Math.sqrt(1 - x * x)) / Math.PI;
       // The backlight on the ship grows with this uncovered part of the disc.
       surface.risingSun.value.copy(ray);
       state.visible = altitude > -angularRadius;
@@ -2954,18 +3059,6 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     return { stars, planet, firstLight: createFirstLight(scene2, planet) };
   }
 
-  var ARRIVAL_HANDOFF = Object.freeze({
-      settleAt: 100,
-      stillAt: 104,
-      traceAt: 108,
-      recoverAt: 114,
-    });
-  var TIERS = {
-      high: { decay: 12, echo: !0 },
-      mid: { decay: 9, echo: !0 },
-      low: { decay: 6, echo: !1 },
-    },
-    BANDS = ["body", "sub", "resonance", "tension", "horizon", "third", "crown", "air"];
   // Authored onboard sound: engine and machinery vibration.
   function createVesselAudio({ phase, duration, onState = () => {}, inspect = false }) {
     let context = null,
@@ -2986,7 +3079,10 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     const preference = (muted) => {
       if (mobileGate) return;
       try {
-        (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).setItem("ti_audio_muted", muted ? "1" : "0");
+        (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).setItem(
+          "ti_audio_muted",
+          muted ? "1" : "0",
+        );
       } catch {}
     };
     const snapshot = () => {
@@ -3353,7 +3449,8 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     TOTAL = RELEASE_AT + STACK.post - DOCK_IN,
     anchor = new Group(),
     flightEnd = new Vector3(0, 0, -displacement(DURATION)),
-    stage, separationVapour,
+    stage,
+    separationVapour,
     t = test
       ? 0
       : transfer?.stage === "flight"
@@ -3399,31 +3496,49 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     shadowAcross.set(shadowSun.z, 0, -shadowSun.x).normalize();
     shadowUp.crossVectors(shadowSun, shadowAcross);
     // Points through the hull, 1.2 m apart: rings of 0, 2.6 and 5.2 m round the axis of the stack.
-    let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity;
+    let left = Infinity,
+      right = -Infinity,
+      bottom = Infinity,
+      top = -Infinity;
     for (let z = -5; z < STACK.face + 29.6 + gap; z += 1.2)
       for (let i = 0; i < 25; i++) {
-        const r = i === 0 ? 0 : i < 9 ? 2.6 : 5.2, a = i < 9 ? (i * Math.PI) / 4 : (i * Math.PI) / 8;
+        const r = i === 0 ? 0 : i < 9 ? 2.6 : 5.2,
+          a = i < 9 ? (i * Math.PI) / 4 : (i * Math.PI) / 8;
         shadowPoint.set(r * Math.cos(a), 3.3 + r * Math.sin(a), z).applyMatrix4(ship.matrixWorld);
-        const e = shadowSeen.elements, { x, y, z: d } = shadowPoint;
+        const e = shadowSeen.elements,
+          { x, y, z: d } = shadowPoint;
         const w = 1.12 * (e[3] * x + e[7] * y + e[11] * d + e[15]);
         if (Math.abs(e[0] * x + e[4] * y + e[8] * d + e[12]) > w) continue;
         if (Math.abs(e[1] * x + e[5] * y + e[9] * d + e[13]) > w) continue;
         shadowPoint.sub(centre);
-        const u = shadowPoint.dot(shadowAcross), v = shadowPoint.dot(shadowUp);
+        const u = shadowPoint.dot(shadowAcross),
+          v = shadowPoint.dot(shadowUp);
         left = Math.min(left, u);
         right = Math.max(right, u);
         bottom = Math.min(bottom, v);
         top = Math.max(top, v);
       }
     if (left > right) return;
-    const shadow = keyLight.shadow, ortho = shadow.camera, step = 1.2;
+    const shadow = keyLight.shadow,
+      ortho = shadow.camera,
+      step = 1.2;
     const size = (length) => step ** Math.ceil(Math.log(length + 1.4) / Math.log(step));
-    const w = size(right - left), h = size(top - bottom);
+    const w = size(right - left),
+      h = size(top - bottom);
     const fits =
-      left - 0.6 >= ortho.left && right + 0.6 <= ortho.right && bottom - 0.6 >= ortho.bottom && top + 0.6 <= ortho.top;
-    if (fits && ortho.right - ortho.left < 1.01 * step * w && ortho.top - ortho.bottom < 1.01 * step * h) return;
+      left - 0.6 >= ortho.left &&
+      right + 0.6 <= ortho.right &&
+      bottom - 0.6 >= ortho.bottom &&
+      top + 0.6 <= ortho.top;
+    if (
+      fits &&
+      ortho.right - ortho.left < 1.01 * step * w &&
+      ortho.top - ortho.bottom < 1.01 * step * h
+    )
+      return;
     const texel = Math.max(w, h) / shadow.mapSize.x;
-    const x = Math.round((left + right) / 2 / texel) * texel, y = Math.round((bottom + top) / 2 / texel) * texel;
+    const x = Math.round((left + right) / 2 / texel) * texel,
+      y = Math.round((bottom + top) / 2 / texel) * texel;
     Object.assign(ortho, { left: x - w / 2, right: x + w / 2, bottom: y - h / 2, top: y + h / 2 });
     ortho.updateProjectionMatrix();
     // Scale the contact offset with the coarser axis, including low-tier maps.
@@ -3451,8 +3566,10 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     const remaining = stackArrivalDistance(f);
     const progress = (startDistance - remaining) / (startDistance - 1);
     // Traverse the fixed stack axis. The stop point stays in world space.
-    anchor.position.set(0, 0, STACK_WATCH.scale * (remaining - 1))
-      .applyQuaternion(stackAttitude).add(flightEnd);
+    anchor.position
+      .set(0, 0, STACK_WATCH.scale * (remaining - 1))
+      .applyQuaternion(stackAttitude)
+      .add(flightEnd);
     poseStack(anchor, surveyor.group, f, e);
     const docking = stage.update(T, f, e);
     frameStack(camera, surveyor.group, T, e, passage, progress);
@@ -3470,8 +3587,12 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
     voidScene.firstLight.update(camera, cruise);
     const sunrise = voidScene.firstLight.snapshot().directFraction;
     separationVapour.update(T, anchor, sunrise);
-    lightShip(centre, cruise, sunrise,
-      planet.visible ? planet.geometry.parameters.radius * planet.scale.x : 0);
+    lightShip(
+      centre,
+      cruise,
+      sunrise,
+      planet.visible ? planet.geometry.parameters.radius * planet.scale.x : 0,
+    );
     const lensResponse = spaceLensResponse(camera, surveyor.group, f);
     voidScene.stars.children[0].material.opacity = lensResponse.stars;
     renderer.toneMappingExposure = lensResponse.exposure;
@@ -3762,7 +3883,8 @@ if ((await window.BTKPassage.ready) && !window.BTKPassage.leaving) {
             cruiseAt: STACK.cut - DOCK_IN,
             fadeAt: TOTAL - STACK_ARRIVAL.fade[0],
             flight: stackFlight(t + DOCK_IN),
-            cruiseSpeedFraction: t + DOCK_IN < STACK.cut ? 0 : cruiseSpeed(stackFlight(t + DOCK_IN)),
+            cruiseSpeedFraction:
+              t + DOCK_IN < STACK.cut ? 0 : cruiseSpeed(stackFlight(t + DOCK_IN)),
             phase: stage.snapshot().phase,
             stack: stage.snapshot(),
             turnover: stackTurnover(stackFlight(t + DOCK_IN)),

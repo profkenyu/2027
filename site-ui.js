@@ -376,7 +376,8 @@ html.ti-venue.ti-ui footer .ti-ui-away { display: none !important; }
   };
   const seen = new Set([
     new URL("venue.js?v=ddb06b171a840a88", location.href).href,
-    (document.querySelector('script[src*="site-ui.js"]')?.src || new URL("site-ui.js", location.href).href),
+    document.querySelector('script[src*="site-ui.js"]')?.src ||
+      new URL("site-ui.js", location.href).href,
   ]);
   const hint = (href) => {
     const url = new URL(href, new URL(next, location.href)).href;

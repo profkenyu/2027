@@ -4,28 +4,38 @@
   "use strict";
   if (new URLSearchParams(location.search).get("scene") !== "guide") return;
   const page = location.pathname.split("/").pop();
-  if (!/^(index|planet-0[1-4]|space-0[1-3]|migration|arrival|terraform|end)\.html$/.test(page)) return;
+  if (!/^(index|planet-0[1-4]|space-0[1-3]|migration|arrival|terraform|end)\.html$/.test(page))
+    return;
   const chapter = page.slice(0, -5);
   const returnURL = new URL("guide.html#scene-" + chapter, document.baseURI).href;
   function memory() {
     const items = new Map();
     return {
-      get length() { return items.size; },
-      key: i => Array.from(items.keys())[i] ?? null,
-      getItem: key => items.get(String(key)) ?? null,
+      get length() {
+        return items.size;
+      },
+      key: (i) => Array.from(items.keys())[i] ?? null,
+      getItem: (key) => items.get(String(key)) ?? null,
       setItem: (key, value) => items.set(String(key), String(value)),
-      removeItem: key => items.delete(String(key)),
+      removeItem: (key) => items.delete(String(key)),
       clear: () => items.clear(),
     };
   }
   const silentRecorder = Object.freeze({
-    sample: () => false, captureBefore: async () => false,
-    flush: async () => {}, update: () => {}, persist: async () => true,
+    sample: () => false,
+    captureBefore: async () => false,
+    flush: async () => {},
+    update: () => {},
+    persist: async () => true,
     snapshot: () => ({ mode: "guide" }),
   });
   window.BTKScenePreview = Object.freeze({
-    active: true, session: memory(), local: memory(), recorder: silentRecorder,
-    returnURL, exit: () => location.replace(returnURL),
+    active: true,
+    session: memory(),
+    local: memory(),
+    recorder: silentRecorder,
+    returnURL,
+    exit: () => location.replace(returnURL),
   });
   document.documentElement.dataset.scenePreview = "guide";
   const style = document.createElement("style");
@@ -51,27 +61,31 @@
     }
   `;
   document.head.append(style);
-  document.addEventListener("DOMContentLoaded", () => {
-    const exit = document.createElement("a");
-    exit.href = returnURL;
-    exit.id = "btk-guide-exit";
-    exit.setAttribute("aria-label", "장면만 보기 종료 · 관람 가이드로 돌아가기");
-    exit.innerHTML = "<span>장면만 보기</span>가이드로 돌아가기";
-    exit.addEventListener("click", e => {
-      if (e.button || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-      e.preventDefault();
-      window.BTKScenePreview.exit();
-    });
-    const slot = document.getElementById("vehicle-preview-link");
-    if (slot && chapter !== "index") {
-      exit.className = "guide-in-nav";
-      slot.after(exit);
-      slot.closest("nav")?.setAttribute("aria-label", "장면 조작과 관람 가이드");
-    } else {
-      exit.className = "guide-on-intro";
-      document.body.append(exit);
-    }
-  }, {once:true});
+  document.addEventListener(
+    "DOMContentLoaded",
+    () => {
+      const exit = document.createElement("a");
+      exit.href = returnURL;
+      exit.id = "btk-guide-exit";
+      exit.setAttribute("aria-label", "장면만 보기 종료 · 관람 가이드로 돌아가기");
+      exit.innerHTML = "<span>장면만 보기</span>가이드로 돌아가기";
+      exit.addEventListener("click", (e) => {
+        if (e.button || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+        e.preventDefault();
+        window.BTKScenePreview.exit();
+      });
+      const slot = document.getElementById("vehicle-preview-link");
+      if (slot && chapter !== "index") {
+        exit.className = "guide-in-nav";
+        slot.after(exit);
+        slot.closest("nav")?.setAttribute("aria-label", "장면 조작과 관람 가이드");
+      } else {
+        exit.className = "guide-on-intro";
+        document.body.append(exit);
+      }
+    },
+    { once: true },
+  );
 })();
 
 /* BEYOND THE KNOWN · venue mode (unattended operation)

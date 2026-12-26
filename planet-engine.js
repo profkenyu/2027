@@ -30,7 +30,16 @@
   window.addEventListener("pageshow", () => active?.resume());
   document.addEventListener("visibilitychange", () => active?.sync());
 
-  function choose({ title, detail, options, onSelect, autoId, autoHint, autoDelay = 9000, revealAfter = 0 }) {
+  function choose({
+    title,
+    detail,
+    options,
+    onSelect,
+    autoId,
+    autoHint,
+    autoDelay = 9000,
+    revealAfter = 0,
+  }) {
     if (active || !options?.length || typeof onSelect !== "function") return false;
     if (!document.getElementById("btk-survey-review-style")) {
       const style = document.createElement("style");
@@ -91,8 +100,9 @@
       const back = document.createElement("a");
       back.href = window.BTKScenePreview.returnURL;
       back.textContent = "가이드로 돌아가기";
-      back.style.cssText = "display:inline-flex;align-items:center;min-height:44px;color:#a9e7e5;text-underline-offset:4px";
-      back.addEventListener("click", event => {
+      back.style.cssText =
+        "display:inline-flex;align-items:center;min-height:44px;color:#a9e7e5;text-underline-offset:4px";
+      back.addEventListener("click", (event) => {
         event.preventDefault();
         window.BTKScenePreview.exit();
       });
@@ -108,9 +118,13 @@
     const choices = document.createElement("div");
     choices.className = "survey-options";
     const auto = autoId != null && options.some((option) => option.id === autoId);
-    let timer = null, due = null, remaining = autoDelay;
-    let suspended = false, comparing = false;
-    let suggested = null, hint = null;
+    let timer = null,
+      due = null,
+      remaining = autoDelay;
+    let suspended = false,
+      comparing = false;
+    let suggested = null,
+      hint = null;
     const readout = document.createElement("span");
     const toggle = document.createElement("button");
     function select(id, mode = "visitor") {
@@ -160,7 +174,10 @@
     }
     const review = {
       sync,
-      suspend() { suspended = true; freeze(); },
+      suspend() {
+        suspended = true;
+        freeze();
+      },
       resume() {
         suspended = false;
         if (!dialog.isConnected) document.body.append(dialog);
@@ -237,9 +254,13 @@
       // does not stop unattended playback. Only an explicit resume restarts it.
       choices.addEventListener("focusin", compare);
       choices.addEventListener("pointerdown", compare, { passive: true });
-      choices.addEventListener("pointermove", (event) => {
-        if (event.movementX || event.movementY) compare();
-      }, { passive: true });
+      choices.addEventListener(
+        "pointermove",
+        (event) => {
+          if (event.movementX || event.movementY) compare();
+        },
+        { passive: true },
+      );
       dialog.addEventListener("wheel", compare, { passive: true });
       dialog.addEventListener("scroll", compare, { passive: true });
       sync();
@@ -306,7 +327,9 @@
       ) {
         this.samples.sort((a, b) => a - b);
         // One long stall (a shader build, a returning tab) is not a slow device: a frame counts for three at most.
-        let mean = this.samples.reduce((sum, value) => sum + Math.min(value, this.interval * 3), 0) / this.samples.length;
+        let mean =
+          this.samples.reduce((sum, value) => sum + Math.min(value, this.interval * 3), 0) /
+          this.samples.length;
         ((this.p95 = this.samples[Math.floor(this.samples.length * 0.95)]),
           now2 >= this.cooldown &&
             mean > this.interval * 1.22 &&
@@ -50705,8 +50728,7 @@ var<${access}> ${name} : ${structName};`;
     PAD_WORLD = "terra";
   // Loose grains fall at the current planet's gravity.
   // Ballistic arcs lengthen as 1/g; life stretches so they land, not vanish.
-  var dustGravity = () => (PAD_SOILS[PAD_WORLD] ?? PAD_SOILS.terra).gravity * 9.81,
-    dustLife = (life) => Math.min(4.5, life * Math.max(1, 3.71 / dustGravity()));
+  var dustGravity = () => (PAD_SOILS[PAD_WORLD] ?? PAD_SOILS.terra).gravity * 9.81;
   // kN on one pad, standing or at touchdown.
   function padForce(world, touchdown = false) {
     let { gravity } = PAD_SOILS[world] ?? PAD_SOILS.terra,
@@ -50976,8 +50998,6 @@ var<${access}> ${name} : ${structName};`;
       vehicle: {
         eye: 1.72,
         cruise: 4.4,
-        boost: 15,
-        lookSpeed: 0.0028,
         chassis: {
           axles: ROVER_AXLES,
           wheelBase: 0.98,
@@ -50989,8 +51009,6 @@ var<${access}> ${name} : ${structName};`;
           travel: 0.24,
           camY: 0.92,
           camZ: -0.7,
-          lidLen: 1.42,
-          lidWidth: 1,
           lidMax: 1.2,
           lidRate: 0.85,
         },
@@ -51239,7 +51257,9 @@ var<${access}> ${name} : ${structName};`;
         first,
         size,
         // The shapes past the lots (mast, head, feet, crown, dish) shade the ground only.
-        lots: lots.map((count, k) => lot(first + lots.slice(0, k).reduce((a, b) => a + b, 0), count)),
+        lots: lots.map((count, k) =>
+          lot(first + lots.slice(0, k).reduce((a, b) => a + b, 0), count),
+        ),
         used: 0,
         centre: uniform2(new Vector4()), // xyz, w: strength
         box: uniform2(new Vector4()), // least and greatest across, over
@@ -51288,13 +51308,19 @@ var<${access}> ${name} : ${structName};`;
           b = this.nodes.element(i.mul(3).add(1)),
           c = this.nodes.element(i.mul(3).add(2));
         const st = vec22(dot2(a.xy, p).add(a.z), dot2(b.xy, p).add(b.z)).toVar(),
-          ahead = c.x.add(st.x.clamp(-1, 1).mul(c.y)).add(st.y.clamp(-1, 1).mul(c.z)).sub(far).toVar(),
+          ahead = c.x
+            .add(st.x.clamp(-1, 1).mul(c.y))
+            .add(st.y.clamp(-1, 1).mul(c.z))
+            .sub(far)
+            .toVar(),
           edge = max2(ahead, 0).mul(spread).add(soft).toVar(),
           // A strip seen through an edge of this width: thin parts fade with distance.
           cover = (x, half) => {
             const k = half.div(edge),
               side = (v) => smoothstep3(-1, 1, v);
-            return side(float2(1).sub(x).mul(k)).add(side(float2(1).add(x).mul(k))).sub(1);
+            return side(float2(1).sub(x).mul(k))
+              .add(side(float2(1).add(x).mul(k)))
+              .sub(1);
           };
         const plate = cover(abs2(st.x), a.w).mul(cover(abs2(st.y), b.w)),
           disc = cover(length2(st), min2(a.w, b.w));
@@ -51382,7 +51408,10 @@ var<${access}> ${name} : ${structName};`;
         e = mesh.matrixWorld.elements,
         axes = this.axis,
         half = [max.x - min.x, max.y - min.y, max.z - min.z].map((v) => v / 2);
-      const middle = new Vector3().addVectors(min, max).multiplyScalar(0.5).applyMatrix4(mesh.matrixWorld);
+      const middle = new Vector3()
+        .addVectors(min, max)
+        .multiplyScalar(0.5)
+        .applyMatrix4(mesh.matrixWorld);
       axes.forEach((v, k) => v.set(e[k * 4], e[k * 4 + 1], e[k * 4 + 2]).multiplyScalar(half[k]));
       const seen = [0, 1, 2]
         .map((k) => {
@@ -51442,7 +51471,11 @@ var<${access}> ${name} : ${structName};`;
         const shift = this.colonyShift;
         if (shift) {
           const fibre = (px, pz) =>
-            MathUtils.smoothstep(fbm2(px * 0.0075 + shift.x, pz * 0.0075 + shift.y, 2), 0.604, 0.742);
+            MathUtils.smoothstep(
+              fbm2(px * 0.0075 + shift.x, pz * 0.0075 + shift.y, 2),
+              0.604,
+              0.742,
+            );
           // High up a vehicle looks at many colonies: their mean cover is about 0.15.
           L.fibre.value = MathUtils.lerp(0.15, fibre(x, z), 1 / (1 + (L.lift.value / 60) ** 2));
           R.fibre.value = fibre(deck.x, deck.z);
@@ -51467,13 +51500,18 @@ var<${access}> ${name} : ${structName};`;
         this.box(R, part.hull, 2);
         for (const plate of part.lid) this.box(R, plate, 1);
         const radius = cfg().vehicle.chassis.wheelR,
-          axle = new Vector3().setFromMatrixColumn((part.hull ?? rover.group).matrixWorld, 0).normalize();
+          axle = new Vector3()
+            .setFromMatrixColumn((part.hull ?? rover.group).matrixWorld, 0)
+            .normalize();
         // A wheel is a drum: an ellipse as tall as the tyre, as wide as it is turned to the sun.
         const flat = axle.clone().addScaledVector(this.toSun, -axle.dot(this.toSun)),
           turned = flat.length();
         if (turned > 1e-3) flat.divideScalar(turned);
         else flat.copy(this.across);
-        const tall = new Vector3().crossVectors(flat, this.toSun).normalize().multiplyScalar(radius);
+        const tall = new Vector3()
+          .crossVectors(flat, this.toSun)
+          .normalize()
+          .multiplyScalar(radius);
         flat.multiplyScalar(radius * Math.abs(axle.dot(this.toSun)) + 0.15 * turned);
         const hub = new Vector3();
         for (const wheel of rover.wheels) this.shape(R, wheel.getWorldPosition(hub), flat, tall, 1);
@@ -51500,7 +51538,13 @@ var<${access}> ${name} : ${structName};`;
           high = this.over;
         this.begin(L, at);
         // Hull: 8.1 m wide, from the engine bell to the shoulder.
-        this.shape(L, own(0, 3.4, 0), wide.clone().multiplyScalar(4.05), high.clone().multiplyScalar(2.55), 1);
+        this.shape(
+          L,
+          own(0, 3.4, 0),
+          wide.clone().multiplyScalar(4.05),
+          high.clone().multiplyScalar(2.55),
+          1,
+        );
         for (const plate of part.ramp) this.box(L, plate, 1);
         const feet = lander.legs
           .filter((leg) => leg?.padMesh?.visible)
@@ -51511,13 +51555,24 @@ var<${access}> ${name} : ${structName};`;
           this.bar(L, foot, hip, 0.17);
         }
         for (const foot of feet)
-          this.shape(L, foot, wide.clone().multiplyScalar(0.88), high.clone().multiplyScalar(0.2), 1);
+          this.shape(
+            L,
+            foot,
+            wide.clone().multiplyScalar(0.88),
+            high.clone().multiplyScalar(0.2),
+            1,
+          );
         this.box(L, part.crown, 1);
         if (part.dish) {
           part.dish.geometry.boundingSphere || part.dish.geometry.computeBoundingSphere();
           const { center, radius } = part.dish.geometry.boundingSphere;
-          this.shape(L, center.clone().applyMatrix4(part.dish.matrixWorld),
-            wide.clone().multiplyScalar(radius * 0.8), high.clone().multiplyScalar(radius * 0.8), 1);
+          this.shape(
+            L,
+            center.clone().applyMatrix4(part.dish.matrixWorld),
+            wide.clone().multiplyScalar(radius * 0.8),
+            high.clone().multiplyScalar(radius * 0.8),
+            1,
+          );
         }
         this.end(L);
       }
@@ -51534,12 +51589,28 @@ var<${access}> ${name} : ${structName};`;
   // Artistic: berm, crumb, print and tone.
   var WHEEL_MARKS = {
       terra: {
-        depth: 0.024, keep: 0.42, spring: 2.5, wall: [0.5, 1.2], berm: 0, print: 0.1, crumb: 0,
-        tone: [0.8, 0.81, 0.83], sun: 1.42, sky: 0.209,
+        depth: 0.024,
+        keep: 0.42,
+        spring: 2.5,
+        wall: [0.5, 1.2],
+        berm: 0,
+        print: 0.1,
+        crumb: 0,
+        tone: [0.8, 0.81, 0.83],
+        sun: 1.42,
+        sky: 0.209,
       },
       desert: {
-        depth: 0.048, keep: 1, spring: 1, wall: [0.08, 1.1], berm: 0.24, print: 0.22, crumb: 0.6,
-        tone: [0.86, 0.84, 0.82], sun: 1.26, sky: 0.167,
+        depth: 0.048,
+        keep: 1,
+        spring: 1,
+        wall: [0.08, 1.1],
+        berm: 0.24,
+        print: 0.22,
+        crumb: 0.6,
+        tone: [0.86, 0.84, 0.82],
+        sun: 1.26,
+        sky: 0.167,
       },
     },
     // gain, tau: how far and how long a wheel lays the fibres of planet 1 flat (class Wake).
@@ -51615,7 +51686,15 @@ var<${access}> ${name} : ${structName};`;
           (this.reliefTurn = Fn2(([a, k]) => {
             let s = k.mul(2.4);
             if (entryPlanet === "terra")
-              return vec22(sin2(a.mul(13).add(sin2(a.mul(3).add(s)).mul(2.2)).add(s)), 0);
+              return vec22(
+                sin2(
+                  a
+                    .mul(13)
+                    .add(sin2(a.mul(3).add(s)).mul(2.2))
+                    .add(s),
+                ),
+                0,
+              );
             let outer = cos2(a).toVar(),
               lobe = sin2(a.mul(3).add(s.mul(1.7)))
                 .mul(0.5)
@@ -51647,8 +51726,15 @@ var<${access}> ${name} : ${structName};`;
             }
             let H = m.y.mul(turn.x).toVar(),
               x = r.sub(turn.y).toVar(),
-              flank = exp3(x.mul(x).div(-0.03)).mul(0.78).add(exp3(max2(x, 0).div(-0.34)).mul(0.22)).toVar(),
-              banked = mix2(float2(1).sub(smoothstep3(0, 0.3, x.negate()).mul(0.3)), flank, step2(0, x)),
+              flank = exp3(x.mul(x).div(-0.03))
+                .mul(0.78)
+                .add(exp3(max2(x, 0).div(-0.34)).mul(0.22))
+                .toVar(),
+              banked = mix2(
+                float2(1).sub(smoothstep3(0, 0.3, x.negate()).mul(0.3)),
+                flank,
+                step2(0, x),
+              ),
               // Slope at the angle of repose, rounded where it leaves the rim and meets the floor.
               side = H.sub(sqrt2(x.mul(x).add(0.0009)).sub(x).mul(0.31)),
               floor = m.x.negate(),
@@ -51680,7 +51766,11 @@ var<${access}> ${name} : ${structName};`;
               If2(this.sinkDepth.greaterThan(1e-4).and(d.dot(d).lessThan(100)), () => {
                 for (let i = 0; i < LANDING_MOUNTS.length; i++) {
                   let q = p.sub(this.footNodes.element(i).xz),
-                    f = clamp3(log3(float2(6.25).div(q.dot(q).add(1e-3))).div(2 * Math.log(2.5 / 0.9)), 0, 1);
+                    f = clamp3(
+                      log3(float2(6.25).div(q.dot(q).add(1e-3))).div(2 * Math.log(2.5 / 0.9)),
+                      0,
+                      1,
+                    );
                   low.assign(max2(low, f.mul(this.sinkDepth)));
                 }
               }),
@@ -51733,7 +51823,9 @@ var<${access}> ${name} : ${structName};`;
                     tsum.addAssign(U2),
                     stag.addAssign(exp3(rr.mul(-1 / (b * b))).mul((a / 0.88) ** 2)),
                     rock ||
-                      burn.addAssign(exp3(rr.mul(main ? -1 / 1.56 : -1 / 0.3)).mul(main ? 1 : 0.6)));
+                      burn.addAssign(
+                        exp3(rr.mul(main ? -1 / 1.56 : -1 / 0.3)).mul(main ? 1 : 0.6),
+                      ));
                   if (main || full) {
                     // theta_i and its gradient (-e.z, e.x) / r^2, weighted by the streak count.
                     let th = atan2(e.y, e.x),
@@ -51750,28 +51842,29 @@ var<${access}> ${name} : ${structName};`;
                         bZ.addAssign(tz.mul(nB).mul(rr.div(rr.add(0.09))))));
                   }
                   // Sand: a bowl under each bell, h = -D (1 - (r/R)^2)^2.
-                  rock || If2(sand, () => {
-                    let D = main ? 0.12 : 0.05,
-                      R = main ? 1.9 : 0.75,
-                      u = r.div(R),
-                      inside = float2(1).sub(step2(1, u)),
-                      dh = u
-                        .mul(float2(1).sub(u.mul(u)))
-                        .mul((4 * D) / R)
-                        .mul(inside)
-                        .mul(I);
-                    (hX.addAssign(dh.mul(ex)), hZ.addAssign(dh.mul(ez)));
-                    if (main) {
-                      // Low rim of thrown sand, h = H exp(-((r - Rr)/w)^2).
-                      let w = 0.45,
-                        t = r.sub(2.35).div(w),
-                        dr = exp3(t.mul(t).negate())
-                          .mul(t)
-                          .mul((-2 * 0.035) / w)
+                  rock ||
+                    If2(sand, () => {
+                      let D = main ? 0.12 : 0.05,
+                        R = main ? 1.9 : 0.75,
+                        u = r.div(R),
+                        inside = float2(1).sub(step2(1, u)),
+                        dh = u
+                          .mul(float2(1).sub(u.mul(u)))
+                          .mul((4 * D) / R)
+                          .mul(inside)
                           .mul(I);
-                      (hX.addAssign(dr.mul(ex)), hZ.addAssign(dr.mul(ez)));
-                    }
-                  });
+                      (hX.addAssign(dh.mul(ex)), hZ.addAssign(dh.mul(ez)));
+                      if (main) {
+                        // Low rim of thrown sand, h = H exp(-((r - Rr)/w)^2).
+                        let w = 0.45,
+                          t = r.sub(2.35).div(w),
+                          dr = exp3(t.mul(t).negate())
+                            .mul(t)
+                            .mul((-2 * 0.035) / w)
+                            .mul(I);
+                        (hX.addAssign(dr.mul(ex)), hZ.addAssign(dr.mul(ez)));
+                      }
+                    });
                 }
                 let tau = sqrt2(mx.mul(mx).add(mz.mul(mz))).toVar(),
                   kap = tau.div(tsum.add(1e-4)),
@@ -51790,7 +51883,10 @@ var<${access}> ${name} : ${structName};`;
                   ),
                   phA = pA.add(r0.mul(0.8)).toVar(),
                   // Sand gives way unevenly: the grooves wander, merge and stop.
-                  loosened = entryPlanet === "desert" ? vnoise(q.mul(0.85).add(11.3)).sub(0.5).toVar() : float2(0),
+                  loosened =
+                    entryPlanet === "desert"
+                      ? vnoise(q.mul(0.85).add(11.3)).sub(0.5).toVar()
+                      : float2(0),
                   phB = pB.sub(r0.mul(1.3)).add(1.7).add(loosened.mul(9)).toVar(),
                   // Ray strength varies by sector (periodic in angle, so no seam): strong
                   // clusters and quiet gaps instead of an even sunburst.
@@ -51825,51 +51921,59 @@ var<${access}> ${name} : ${structName};`;
                   gz = hZ.toVar(),
                   tone = float2(1).toVar();
                 // P2 sand: stripped, darker unsorted grains in grooves; settled fines downwind.
-                rock || If2(sand, () => {
-                  let strip = smoothstep3(0.12, 0.4, zeta.mul(reach)).mul(I).toVar(),
-                    // Shallow grooves along the coarse streamlines, between crater and halo edge.
-                    groove = strip
-                      .mul(0.0075)
-                      .mul(entryPlanet === "desert" ? smoothstep3(0.3, 0.72, vnoise(q.mul(vec22(1.3, 1.1)).add(3.7))) : 1)
-                      .mul(smoothstep3(0.9, 1.6, r0))
-                      .mul(float2(1).sub(smoothstep3(3.5, 6, r0))),
-                    cb = cos2(phB).mul(aaB),
-                    wx = D2.windCos,
-                    wz = D2.windSin,
-                    u = d.x.mul(wx).add(d.y.mul(wz)).sub(4.5).div(5),
-                    v = d.y.mul(wx).sub(d.x.mul(wz)).div(3.4),
-                    apron = exp3(u.mul(u).add(v.mul(v)).negate())
-                      .mul(float2(1).sub(strip))
-                      .mul(I);
-                  this.swept?.assign(max2(this.swept, vec22(strip.mul(0.75), strip.mul(0.92))));
-                  (gx.addAssign(groove.mul(cb).mul(bX.sub(er.x.mul(1.3)))),
-                    gz.addAssign(groove.mul(cb).mul(bZ.sub(er.y.mul(1.3)))),
-                    tone.mulAssign(float2(1).sub(strip.mul(float2(0.15).add(rays.mul(0.06))))),
-                    tone.mulAssign(float2(1).add(apron.mul(0.07)).add(seam.mul(0.05))));
-                });
+                rock ||
+                  If2(sand, () => {
+                    let strip = smoothstep3(0.12, 0.4, zeta.mul(reach)).mul(I).toVar(),
+                      // Shallow grooves along the coarse streamlines, between crater and halo edge.
+                      groove = strip
+                        .mul(0.0075)
+                        .mul(
+                          entryPlanet === "desert"
+                            ? smoothstep3(0.3, 0.72, vnoise(q.mul(vec22(1.3, 1.1)).add(3.7)))
+                            : 1,
+                        )
+                        .mul(smoothstep3(0.9, 1.6, r0))
+                        .mul(float2(1).sub(smoothstep3(3.5, 6, r0))),
+                      cb = cos2(phB).mul(aaB),
+                      wx = D2.windCos,
+                      wz = D2.windSin,
+                      u = d.x.mul(wx).add(d.y.mul(wz)).sub(4.5).div(5),
+                      v = d.y.mul(wx).sub(d.x.mul(wz)).div(3.4),
+                      apron = exp3(u.mul(u).add(v.mul(v)).negate())
+                        .mul(float2(1).sub(strip))
+                        .mul(I);
+                    this.swept?.assign(max2(this.swept, vec22(strip.mul(0.75), strip.mul(0.92))));
+                    (gx.addAssign(groove.mul(cb).mul(bX.sub(er.x.mul(1.3)))),
+                      gz.addAssign(groove.mul(cb).mul(bZ.sub(er.y.mul(1.3)))),
+                      tone.mulAssign(float2(1).sub(strip.mul(float2(0.15).add(rays.mul(0.06))))),
+                      tone.mulAssign(float2(1).add(apron.mul(0.07)).add(seam.mul(0.05))));
+                  });
                 // P1 fibre: strands laid along the streamlines, charred under the bells;
                 // along the seams the opposed jets stand them up instead.
-                rock || If2(this.soilFibre.greaterThan(0.5), () => {
-                  let laid = smoothstep3(0.2, 0.5, zeta.mul(reach)).mul(I).mul(float2(1).sub(seam)),
-                    comb = sin2(pC.add(sin2(r0.mul(7)).mul(1.4))).mul(aaC),
-                    fl = max2(tau, float2(1e-4)),
-                    fx = mx.div(fl),
-                    fz = mz.div(fl),
-                    burnt = min2(burn, float2(1)).mul(I),
-                    // Laid strands show their flanks when they point away from the viewer
-                    // and their cut ends when they point toward it (mown-lawn striping).
-                    look = normalize3(position.xz.sub(cameraPosition2.xz).add(vec22(1e-4, 0))),
-                    sheen = fx
-                      .mul(c)
-                      .add(fz.mul(s))
-                      .mul(look.x)
-                      .add(fz.mul(c).sub(fx.mul(s)).mul(look.y));
-                  (tone.mulAssign(float2(1).add(laid.mul(sheen).mul(0.24))),
-                    tone.mulAssign(float2(1).sub(laid.mul(float2(0.06).add(comb.mul(0.08))))),
-                    tone.mulAssign(float2(1).sub(burnt.mul(0.7))),
-                    gx.addAssign(fz.negate().mul(comb).mul(laid).mul(0.1)),
-                    gz.addAssign(fx.mul(comb).mul(laid).mul(0.1)));
-                });
+                rock ||
+                  If2(this.soilFibre.greaterThan(0.5), () => {
+                    let laid = smoothstep3(0.2, 0.5, zeta.mul(reach))
+                        .mul(I)
+                        .mul(float2(1).sub(seam)),
+                      comb = sin2(pC.add(sin2(r0.mul(7)).mul(1.4))).mul(aaC),
+                      fl = max2(tau, float2(1e-4)),
+                      fx = mx.div(fl),
+                      fz = mz.div(fl),
+                      burnt = min2(burn, float2(1)).mul(I),
+                      // Laid strands show their flanks when they point away from the viewer
+                      // and their cut ends when they point toward it (mown-lawn striping).
+                      look = normalize3(position.xz.sub(cameraPosition2.xz).add(vec22(1e-4, 0))),
+                      sheen = fx
+                        .mul(c)
+                        .add(fz.mul(s))
+                        .mul(look.x)
+                        .add(fz.mul(c).sub(fx.mul(s)).mul(look.y));
+                    (tone.mulAssign(float2(1).add(laid.mul(sheen).mul(0.24))),
+                      tone.mulAssign(float2(1).sub(laid.mul(float2(0.06).add(comb.mul(0.08))))),
+                      tone.mulAssign(float2(1).sub(burnt.mul(0.7))),
+                      gx.addAssign(fz.negate().mul(comb).mul(laid).mul(0.1)),
+                      gz.addAssign(fx.mul(comb).mul(laid).mul(0.1)));
+                  });
                 // P3 granite: grit skin swept to bare rock; piled pale at the edge and in seams.
                 // In 0.1 g the engines throttle low and rock leads the heat away: some 50 to 110 K
                 // warmer for a few seconds, far below what cracks, melts or colours it.
@@ -51917,12 +52021,19 @@ var<${access}> ${name} : ${structName};`;
                 for (let i = 0; i < LANDER_NOZZLES.length; i++) {
                   let [nx, nz] = LANDER_NOZZLES[i],
                     e = q.sub(vec22(nx, nz));
-                  hot.addAssign(exp3(e.dot(e).mul(i === 0 ? -1 / 2.6 : -1 / 0.4)).mul(i === 0 ? 1 : 0.6));
+                  hot.addAssign(
+                    exp3(e.dot(e).mul(i === 0 ? -1 / 2.6 : -1 / 0.4)).mul(i === 0 ? 1 : 0.6),
+                  );
                 }
                 let baked = smoothstep3(
                   0.12,
                   0.95,
-                  hot.mul(vnoise(position.xz.mul(1.3)).add(vnoise(position.xz.mul(5.3)).mul(0.8)).mul(0.9).add(0.2)),
+                  hot.mul(
+                    vnoise(position.xz.mul(1.3))
+                      .add(vnoise(position.xz.mul(5.3)).mul(0.8))
+                      .mul(0.9)
+                      .add(0.2),
+                  ),
                 ).mul(this.scourI);
                 tint.assign(mix2(vec32(1, 1, 1), vec32(1.0, 0.82, 0.71), baked));
               }),
@@ -51981,142 +52092,179 @@ var<${access}> ${name} : ${structName};`;
                     (near.assign(rr), which.assign(i), foot.assign(f.xyz));
                   });
                 }
-                If2(near.lessThan(entryPlanet === "granite" ? 3 : entryPlanet === "desert" ? 4.4 : 5.8), () => {
-                  let C = cfg(),
-                    sl = Math.hypot(C.sun[0], C.sun[2]) || 1,
-                    tanE = C.sun[1] / sl,
-                    { p: turned, out: axis } = this.footFrame(position.xz.sub(foot.xz), foot),
-                    p = turned.toVar(),
-                    sun = vec22(
-                      axis.x.mul(C.sun[0] / sl).add(axis.y.mul(C.sun[2] / sl)),
-                      axis.x.mul(C.sun[2] / sl).sub(axis.y.mul(C.sun[0] / sl)),
-                    ).toVar(),
-                    r = sqrt2(near.add(1e-6)).toVar(),
-                    a = atan2(p.y, p.x).toVar(),
-                    s = which.mul(2.4),
-                    D = this.sinkDepth,
-                    slope = vec22(0).toVar(),
-                    light = float2(1).toVar(),
-                    tone = float2(1).toVar(),
-                    // The pad is a twelve-sided plate, one flat side facing outward.
-                    side = 0.9 * Math.cos(Math.PI / 12),
-                    edge = float2(side).div(cos2(a.add(Math.PI / 12).mod(Math.PI / 6).sub(Math.PI / 12))),
-                    grain = entryPlanet === "desert" ? null : vnoise(p.mul(34).add(s)).sub(0.5).toVar(),
-                    fine = float2(1).sub(smoothstep3(0.02, 0.09, pix)).toVar();
-                  if (entryPlanet === "granite") {
-                    // Bedrock does not give. The plate has crushed the grit under it, most at
-                    // its edge, where a stiff plate presses hardest (1 / sqrt(1 - r2/a2)), and
-                    // has driven the powder out through the gap in short, uneven spurts.
-                    let rel = clamp3(r.div(edge), 0, 0.985),
-                      punch = min2(float2(1).div(sqrt2(float2(1).sub(rel.mul(rel)))), 3.2).div(3.2),
-                      under = float2(1).sub(smoothstep3(-0.012, 0.012, r.sub(edge))),
-                      gap = r.sub(edge),
-                      burst = vnoise(vec22(a.mul(7), s)).mul(0.65).add(vnoise(vec22(a.mul(19), s.add(9))).mul(0.35)),
-                      squeezed = smoothstep3(0.36, 0.82, burst),
-                      reach = squeezed.mul(0.6).add(0.05),
-                      spurt = float2(1)
-                        .sub(smoothstep3(0, 1, gap.div(reach)))
-                        .mul(step2(0, gap))
-                        .mul(squeezed.mul(0.75).add(0.25)),
-                      ledge = exp3(gap.sub(0.02).div(0.018).pow(2).negate()).mul(fine);
-                    tone.assign(
-                      float2(1)
-                        .add(under.mul(punch.mul(0.5).add(0.06)))
-                        .add(spurt.mul(0.95))
-                        .add(grain.mul(spurt.add(under)).mul(0.22).mul(fine)),
-                    );
-                    slope.assign(p.div(r).mul(ledge.mul(this.lifted).mul(-0.08)));
-                    // The plate shuts out the sky where it meets the rock.
-                    light.assign(
-                      float2(1).sub(
-                        exp3(max2(gap, 0).div(-0.05))
-                          .mul(step2(0, gap))
-                          .mul(float2(1).sub(this.lifted))
-                          .mul(0.55),
+                If2(
+                  near.lessThan(
+                    entryPlanet === "granite" ? 3 : entryPlanet === "desert" ? 4.4 : 5.8,
+                  ),
+                  () => {
+                    let C = cfg(),
+                      sl = Math.hypot(C.sun[0], C.sun[2]) || 1,
+                      tanE = C.sun[1] / sl,
+                      { p: turned, out: axis } = this.footFrame(position.xz.sub(foot.xz), foot),
+                      p = turned.toVar(),
+                      sun = vec22(
+                        axis.x.mul(C.sun[0] / sl).add(axis.y.mul(C.sun[2] / sl)),
+                        axis.x.mul(C.sun[2] / sl).sub(axis.y.mul(C.sun[0] / sl)),
+                      ).toVar(),
+                      r = sqrt2(near.add(1e-6)).toVar(),
+                      a = atan2(p.y, p.x).toVar(),
+                      s = which.mul(2.4),
+                      D = this.sinkDepth,
+                      slope = vec22(0).toVar(),
+                      light = float2(1).toVar(),
+                      tone = float2(1).toVar(),
+                      // The pad is a twelve-sided plate, one flat side facing outward.
+                      side = 0.9 * Math.cos(Math.PI / 12),
+                      edge = float2(side).div(
+                        cos2(
+                          a
+                            .add(Math.PI / 12)
+                            .mod(Math.PI / 6)
+                            .sub(Math.PI / 12),
+                        ),
                       ),
-                    );
-                  } else {
-                    let m = this.reliefState().toVar(),
-                      e = max2(pix.mul(0.75), 0.012).toVar(),
-                      turn = this.reliefTurn(a, which).toVar(),
-                      h = this.reliefAt(r, turn, m).toVar(),
-                      out_ = p.div(r).toVar(),
-                      along = this.reliefAt(r.add(e), turn, m).sub(h),
-                      round = this.reliefAt(r, this.reliefTurn(a.add(e.div(r)), which), m).sub(h),
-                      far = float2(1).sub(
-                        entryPlanet === "desert" ? smoothstep3(1.75, 2.08, r) : smoothstep3(1.9, 2.4, r),
-                      );
-                    slope.assign(out_.mul(along).add(vec22(out_.y.negate(), out_.x).mul(round)).div(e));
-                    if (entryPlanet === "desert") {
-                      // Shade cast by the rim and by the wall of the pit.
-                      const steps = C.tier === "low" ? 2 : 4;
-                      let cover = float2(0).toVar();
-                      for (let i = 1; i <= steps; i++) {
-                        const t = 0.42 * (i / steps) ** 1.6;
-                        cover.assign(
-                          max2(cover, this.reliefAt(length2(p.add(sun.mul(t))), turn, m).sub(h).sub(t * tanE)),
-                        );
-                      }
-                      light.assign(float2(1).sub(smoothstep3(0, 0.028, cover).mul(far).mul(0.42)));
-                    }
-                    if (entryPlanet === "desert") {
-                      this.swept?.assign(max2(this.swept, vec22(float2(1).sub(smoothstep3(1.15, 1.9, r)))));
-                      // Turned-up grains are unsorted and a little darker; the rim is lumpy.
-                      let rim = saturate2(h.div(max2(this.sinkRim, 1e-4))).toVar(),
-                        lump = vnoise(p.mul(5).sub(s)).sub(0.5).toVar(),
-                        fleck = vnoise(p.mul(17).add(3)).sub(0.5).mul(fine).toVar();
+                      grain =
+                        entryPlanet === "desert" ? null : vnoise(p.mul(34).add(s)).sub(0.5).toVar(),
+                      fine = float2(1)
+                        .sub(smoothstep3(0.02, 0.09, pix))
+                        .toVar();
+                    if (entryPlanet === "granite") {
+                      // Bedrock does not give. The plate has crushed the grit under it, most at
+                      // its edge, where a stiff plate presses hardest (1 / sqrt(1 - r2/a2)), and
+                      // has driven the powder out through the gap in short, uneven spurts.
+                      let rel = clamp3(r.div(edge), 0, 0.985),
+                        punch = min2(float2(1).div(sqrt2(float2(1).sub(rel.mul(rel)))), 3.2).div(
+                          3.2,
+                        ),
+                        under = float2(1).sub(smoothstep3(-0.012, 0.012, r.sub(edge))),
+                        gap = r.sub(edge),
+                        burst = vnoise(vec22(a.mul(7), s))
+                          .mul(0.65)
+                          .add(vnoise(vec22(a.mul(19), s.add(9))).mul(0.35)),
+                        squeezed = smoothstep3(0.36, 0.82, burst),
+                        reach = squeezed.mul(0.6).add(0.05),
+                        spurt = float2(1)
+                          .sub(smoothstep3(0, 1, gap.div(reach)))
+                          .mul(step2(0, gap))
+                          .mul(squeezed.mul(0.75).add(0.25)),
+                        ledge = exp3(gap.sub(0.02).div(0.018).pow(2).negate()).mul(fine);
                       tone.assign(
                         float2(1)
-                          .sub(rim.mul(0.1))
-                          .add(
-                            lump
-                              .mul(0.1)
-                              .add(fleck.mul(0.06))
-                              .mul(rim.add(this.lifted.mul(step2(r, 1)).mul(0.5))),
-                          ),
+                          .add(under.mul(punch.mul(0.5).add(0.06)))
+                          .add(spurt.mul(0.95))
+                          .add(grain.mul(spurt.add(under)).mul(0.22).mul(fine)),
                       );
-                      slope.addAssign(vec22(fleck, lump.sub(fleck)).mul(rim).mul(0.12));
-                      // Pressed flat and dense where the plate stood.
-                      tone.mulAssign(
+                      slope.assign(p.div(r).mul(ledge.mul(this.lifted).mul(-0.08)));
+                      // The plate shuts out the sky where it meets the rock.
+                      light.assign(
                         float2(1).sub(
-                          this.lifted
-                            .mul(float2(1).sub(smoothstep3(-0.02, 0.02, r.sub(edge.sub(0.12)))))
-                            .mul(0.12),
+                          exp3(max2(gap, 0).div(-0.05))
+                            .mul(step2(0, gap))
+                            .mul(float2(1).sub(this.lifted))
+                            .mul(0.55),
                         ),
                       );
                     } else {
-                      // Strands lie flat and close together on the way down to the pad.
-                      let lying = float2(1).sub(smoothstep3(0.95, 1.9, r)),
-                        beside = smoothstep3(0.74, 0.96, r),
-                        streak = vnoise(vec22(a.mul(46), r.mul(3).add(s))).sub(0.5).mul(fine).mul(beside);
-                      // Under the pad the mat is pressed smooth; its outline stays as a crease.
-                      tone.assign(
-                        float2(1)
-                          .sub(lying.mul(0.2))
-                          .add(streak.mul(lying).mul(0.34))
-                          .add(float2(1).sub(beside).mul(grain.mul(0.1).add(0.1)))
-                          .sub(exp3(r.sub(edge).div(0.022).pow(2).negate()).mul(0.3).mul(fine)),
+                      let m = this.reliefState().toVar(),
+                        e = max2(pix.mul(0.75), 0.012).toVar(),
+                        turn = this.reliefTurn(a, which).toVar(),
+                        h = this.reliefAt(r, turn, m).toVar(),
+                        out_ = p.div(r).toVar(),
+                        along = this.reliefAt(r.add(e), turn, m).sub(h),
+                        round = this.reliefAt(r, this.reliefTurn(a.add(e.div(r)), which), m).sub(h),
+                        far = float2(1).sub(
+                          entryPlanet === "desert"
+                            ? smoothstep3(1.75, 2.08, r)
+                            : smoothstep3(1.9, 2.4, r),
+                        );
+                      slope.assign(
+                        out_.mul(along).add(vec22(out_.y.negate(), out_.x).mul(round)).div(e),
                       );
-                      slope.addAssign(
-                        vec22(p.y.negate(), p.x).div(r).mul(streak.mul(lying).mul(0.34)),
+                      if (entryPlanet === "desert") {
+                        // Shade cast by the rim and by the wall of the pit.
+                        const steps = C.tier === "low" ? 2 : 4;
+                        let cover = float2(0).toVar();
+                        for (let i = 1; i <= steps; i++) {
+                          const t = 0.42 * (i / steps) ** 1.6;
+                          cover.assign(
+                            max2(
+                              cover,
+                              this.reliefAt(length2(p.add(sun.mul(t))), turn, m)
+                                .sub(h)
+                                .sub(t * tanE),
+                            ),
+                          );
+                        }
+                        light.assign(
+                          float2(1).sub(smoothstep3(0, 0.028, cover).mul(far).mul(0.42)),
+                        );
+                      }
+                      if (entryPlanet === "desert") {
+                        this.swept?.assign(
+                          max2(this.swept, vec22(float2(1).sub(smoothstep3(1.15, 1.9, r)))),
+                        );
+                        // Turned-up grains are unsorted and a little darker; the rim is lumpy.
+                        let rim = saturate2(h.div(max2(this.sinkRim, 1e-4))).toVar(),
+                          lump = vnoise(p.mul(5).sub(s)).sub(0.5).toVar(),
+                          fleck = vnoise(p.mul(17).add(3)).sub(0.5).mul(fine).toVar();
+                        tone.assign(
+                          float2(1)
+                            .sub(rim.mul(0.1))
+                            .add(
+                              lump
+                                .mul(0.1)
+                                .add(fleck.mul(0.06))
+                                .mul(rim.add(this.lifted.mul(step2(r, 1)).mul(0.5))),
+                            ),
+                        );
+                        slope.addAssign(vec22(fleck, lump.sub(fleck)).mul(rim).mul(0.12));
+                        // Pressed flat and dense where the plate stood.
+                        tone.mulAssign(
+                          float2(1).sub(
+                            this.lifted
+                              .mul(float2(1).sub(smoothstep3(-0.02, 0.02, r.sub(edge.sub(0.12)))))
+                              .mul(0.12),
+                          ),
+                        );
+                      } else {
+                        // Strands lie flat and close together on the way down to the pad.
+                        let lying = float2(1).sub(smoothstep3(0.95, 1.9, r)),
+                          beside = smoothstep3(0.74, 0.96, r),
+                          streak = vnoise(vec22(a.mul(46), r.mul(3).add(s)))
+                            .sub(0.5)
+                            .mul(fine)
+                            .mul(beside);
+                        // Under the pad the mat is pressed smooth; its outline stays as a crease.
+                        tone.assign(
+                          float2(1)
+                            .sub(lying.mul(0.2))
+                            .add(streak.mul(lying).mul(0.34))
+                            .add(float2(1).sub(beside).mul(grain.mul(0.1).add(0.1)))
+                            .sub(exp3(r.sub(edge).div(0.022).pow(2).negate()).mul(0.3).mul(fine)),
+                        );
+                        slope.addAssign(
+                          vec22(p.y.negate(), p.x).div(r).mul(streak.mul(lying).mul(0.34)),
+                        );
+                      }
+                      slope.mulAssign(far);
+                      // The crease between pad and ground gets little of the sky.
+                      let contact = float2(0.9).sub(D.add(h).mul(0.33 / 0.16)),
+                        crease = exp3(max2(r.sub(contact), 0).div(-0.045)).mul(step2(contact, r));
+                      light.mulAssign(
+                        float2(1).sub(crease.mul(float2(1).sub(this.lifted)).mul(0.5)),
                       );
                     }
-                    slope.mulAssign(far);
-                    // The crease between pad and ground gets little of the sky.
-                    let contact = float2(0.9).sub(D.add(h).mul(0.33 / 0.16)),
-                      crease = exp3(max2(r.sub(contact), 0).div(-0.045)).mul(step2(contact, r));
-                    light.mulAssign(float2(1).sub(crease.mul(float2(1).sub(this.lifted)).mul(0.5)));
-                  }
-                  // Back from the foot's frame to the world.
-                  out.assign(
-                    vec42(
-                      slope.x.mul(axis.x).sub(slope.y.mul(axis.y)),
-                      slope.x.mul(axis.y).add(slope.y.mul(axis.x)),
-                      light,
-                      tone,
-                    ),
-                  );
-                });
+                    // Back from the foot's frame to the world.
+                    out.assign(
+                      vec42(
+                        slope.x.mul(axis.x).sub(slope.y.mul(axis.y)),
+                        slope.x.mul(axis.y).add(slope.y.mul(axis.x)),
+                        light,
+                        tone,
+                      ),
+                    );
+                  },
+                );
               }),
               this.scourInto(out, position, pix),
               out
@@ -52205,7 +52353,8 @@ var<${access}> ${name} : ${structName};`;
           // Rim: 40 % of the sand the pad displaces is heaped round it (0.21 m of full height).
           (this.rimFinal =
             soil === "desert"
-              ? (0.4 * PAD_LOAD.radius ** 2 * this.pressFinal) / (2 * (PAD_LOAD.radius + 0.17) * 0.21)
+              ? (0.4 * PAD_LOAD.radius ** 2 * this.pressFinal) /
+                (2 * (PAD_LOAD.radius + 0.17) * 0.21)
               : 0),
           (this.sinkRim.value = 0));
         ((this.profile = TRACE_PROFILES[world] ?? TRACE_PROFILES.terra),
@@ -52262,7 +52411,8 @@ var<${access}> ${name} : ${structName};`;
             (this.pressRatio.value = gearMotion(this.soilWorld).at(this.pressClock / 1e3).press),
             (this.sinkDepth.value = this.pressFinal * this.pressRatio.value),
             (this.sinkRim.value = this.rimFinal * Math.min(1, this.pressRatio.value)),
-            this.pressClock >= gearMotion(this.soilWorld).seconds * 1e3 && (this.pressClock = null)));
+            this.pressClock >= gearMotion(this.soilWorld).seconds * 1e3 &&
+              (this.pressClock = null)));
         // After lift-off sand slides into the pit; the mat comes back to less than half.
         // The pads leave once the legs are out at full length.
         if (
@@ -52276,7 +52426,8 @@ var<${access}> ${name} : ${structName};`;
         }
         if (this.lifted.value > 0 && this.soilWorld === "terra") {
           let rest = 0.42 * this.pressFinal;
-          this.sinkDepth.value = rest + (this.sinkDepth.value - rest) * Math.exp(-Math.max(0, dt) / 0.9);
+          this.sinkDepth.value =
+            rest + (this.sinkDepth.value - rest) * Math.exp(-Math.max(0, dt) / 0.9);
           this.pressRatio.value = this.sinkDepth.value / this.pressFinal;
         }
         // Smouldering fibre cools once the jets leave it (time constant 3 s).
@@ -52717,7 +52868,8 @@ var<${access}> ${name} : ${structName};`;
       };
     }
     function openExhibition() {
-      if (globalThis.BTKScenePreview?.active) return Promise.reject(new Error("Archive disabled in chapter view"));
+      if (globalThis.BTKScenePreview?.active)
+        return Promise.reject(new Error("Archive disabled in chapter view"));
       if (blocked)
         return Promise.reject(new Error("Installation storage is blocked by an older tab"));
       if (connection) return connection;
@@ -52905,7 +53057,8 @@ var<${access}> ${name} : ${structName};`;
       pending = Promise.resolve(),
       low = performanceTier() === "low";
     try {
-      ((storage4 = (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage)), (records = null));
+      ((storage4 = globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage),
+        (records = null));
     } catch {
       ((disabled = !0), (records = []));
     }
@@ -53306,14 +53459,16 @@ var<${access}> ${name} : ${structName};`;
   // on successive grids coincide instead of crawling over the ground.
   const basinBands = [56, 40, 28];
   function basinAxis(index, size, cell) {
-    const half = (size - 1) * .5, offset = index - half;
+    const half = (size - 1) * 0.5,
+      offset = index - half;
     let distance = Math.abs(offset);
     for (let i = 0; i < basinBands.length; i++)
       distance += (1 << i) * Math.max(0, Math.abs(offset) - (half - basinBands[i]));
     return Math.sign(offset) * distance * cell;
   }
   function basinAxisGPU(index, size, cell) {
-    const half = (size - 1) * .5, offset = float2(index).sub(half);
+    const half = (size - 1) * 0.5,
+      offset = float2(index).sub(half);
     const radius = abs2(offset);
     let distance = radius;
     for (let i = 0; i < basinBands.length; i++)
@@ -53321,15 +53476,15 @@ var<${access}> ${name} : ${structName};`;
     return sign3(offset).mul(distance).mul(cell);
   }
   function basinIndex(local, size, cell) {
-    const half = (size - 1) * .5;
+    const half = (size - 1) * 0.5;
     let d = Math.abs(local) / cell;
-    for (const width of basinBands) d -= .5 * Math.max(0, d - (half - width));
+    for (const width of basinBands) d -= 0.5 * Math.max(0, d - (half - width));
     return half + Math.sign(local) * d;
   }
   function basinIndexGPU(local, size, cell) {
-    const half = (size - 1) * .5;
+    const half = (size - 1) * 0.5;
     let d = abs2(local).div(cell);
-    for (const width of basinBands) d = d.sub(max2(d.sub(half - width), 0).mul(.5));
+    for (const width of basinBands) d = d.sub(max2(d.sub(half - width), 0).mul(0.5));
     return sign3(local).mul(d).add(half);
   }
   // Planet 2 only. Lowers the drawn ground beyond 160 m from the camera; the height
@@ -53413,10 +53568,14 @@ var<${access}> ${name} : ${structName};`;
         place = this.rock
           ? p
           : vec22(p.x.mul(c).add(p.y.mul(s)), p.y.mul(c).sub(p.x.mul(s))).toVar(),
-        look = ({ map, period }, shift) => vec42(texture2(map, place.div(period).add(shift))).toVar();
+        look = ({ map, period }, shift) =>
+          vec42(texture2(map, place.div(period).add(shift))).toVar();
       return {
         form: look(this.relief, vec22(0)),
-        other: cfg().tier === "low" ? null : look({ map: this.relief.map, period: this.relief.period * 1.37 }, vec22(0.31, 0.47)),
+        other:
+          cfg().tier === "low"
+            ? null
+            : look({ map: this.relief.map, period: this.relief.period * 1.37 }, vec22(0.31, 0.47)),
         grain: look(this.skin, vec22(0)),
       };
     }
@@ -53447,7 +53606,10 @@ var<${access}> ${name} : ${structName};`;
         // Dust in the air of planet 2 still scatters some sunlight into the shade.
         open: (rock ? open : open.mul(0.82).add(0.18)).toVar(),
         cover: form.w.toVar(),
-        tone: grain.w.sub(0.5).mul(float2(1).sub(smoothstep3(20, 90, range).mul(0.7))).toVar(),
+        tone: grain.w
+          .sub(0.5)
+          .mul(float2(1).sub(smoothstep3(20, 90, range).mul(0.7)))
+          .toVar(),
       };
     }
   };
@@ -53469,9 +53631,14 @@ var<${access}> ${name} : ${structName};`;
         CELL = (this.cell = C.clipmap.cell),
         COUNT = (this.count = C.clipmap.count),
         basin = entryPlanet !== "terra",
-        axis = (index) => basin ? basinAxisGPU(index, N2, CELL)
-          : index.div(N2 - 1).sub(0.5).mul(SPAN),
-        spanOf = (lo, hi) => basin ? axis(hi).sub(axis(lo)) : float2(hi.sub(lo)).mul(CELL);
+        axis = (index) =>
+          basin
+            ? basinAxisGPU(index, N2, CELL)
+            : index
+                .div(N2 - 1)
+                .sub(0.5)
+                .mul(SPAN),
+        spanOf = (lo, hi) => (basin ? axis(hi).sub(axis(lo)) : float2(hi.sub(lo)).mul(CELL));
       this.uPatchShift = entryPlanet === "terra" ? uniform2(new Vector2(63.4, 63.4)) : null;
       SunShadow.shared.colonyShift = this.uPatchShift?.value; // tells the vehicles where the fibre grows
       this.skin = basin ? new GroundSkin() : null;
@@ -53529,8 +53696,13 @@ var<${access}> ${name} : ${structName};`;
           this.bufN.element(i).assign(vec42(n.x, n.z, stands, h));
         })().compute(COUNT)),
         (this.sample = Fn2(([lx, lz]) => {
-          const indexAt = (x) => basin ? basinIndexGPU(x, N2, CELL)
-            : x.div(SPAN).add(.5).mul(N2 - 1);
+          const indexAt = (x) =>
+            basin
+              ? basinIndexGPU(x, N2, CELL)
+              : x
+                  .div(SPAN)
+                  .add(0.5)
+                  .mul(N2 - 1);
           let gx = clamp3(indexAt(lx), 0, N2 - 1.002).toVar(),
             gz = clamp3(indexAt(lz), 0, N2 - 1.002).toVar(),
             c0 = int2(floor2(gx)),
@@ -53549,11 +53721,20 @@ var<${access}> ${name} : ${structName};`;
         })),
         // Height and normal between the grid points, as `sample` above gives height and slope.
         (this.surfaceAt = Fn2(([local]) => {
-          const indexAt = (x) => basin ? basinIndexGPU(x, N2, CELL)
-            : x.div(SPAN).add(.5).mul(N2 - 1);
+          const indexAt = (x) =>
+            basin
+              ? basinIndexGPU(x, N2, CELL)
+              : x
+                  .div(SPAN)
+                  .add(0.5)
+                  .mul(N2 - 1);
           let gx = clamp3(indexAt(local.x), 0, N2 - 1.002).toVar(),
             gz = clamp3(indexAt(local.y), 0, N2 - 1.002).toVar(),
-            i00 = uint2(int2(floor2(gz)).mul(int2(N2)).add(int2(floor2(gx)))).toVar(),
+            i00 = uint2(
+              int2(floor2(gz))
+                .mul(int2(N2))
+                .add(int2(floor2(gx))),
+            ).toVar(),
             fx = gx.sub(floor2(gx)),
             fz = gz.sub(floor2(gz)),
             at = (k) => this.bufN.element(i00.add(uint2(k)));
@@ -53598,9 +53779,9 @@ var<${access}> ${name} : ${structName};`;
           : this.bufN.element(vertexIndex2);
       mat.positionNode = Fn2(() => {
         let t = ground.toVar(),
-          y = (entryPlanet === "desert"
-            ? t.w.sub(basinDrop(positionLocal2.xz.add(this.uOrigin)))
-            : t.w).toVar();
+          y = (
+            entryPlanet === "desert" ? t.w.sub(basinDrop(positionLocal2.xz.add(this.uOrigin))) : t.w
+          ).toVar();
         if (!this.pads) return vec32(positionLocal2.x, y, positionLocal2.z);
         const at = place.toVar();
         If2(patch, () => {
@@ -53619,7 +53800,11 @@ var<${access}> ${name} : ${structName};`;
             const room = (PAD_PATCH - 0.05 - 1.4143 * C.clipmap.cell) ** 2;
             for (let i = 0; i < LANDING_MOUNTS.length; i++) {
               const q = world.sub(traces.footNodes.element(i).xz);
-              y.subAssign(float2(1).sub(step2(room, q.dot(q))).mul(0.6));
+              y.subAssign(
+                float2(1)
+                  .sub(step2(room, q.dot(q)))
+                  .mul(0.6),
+              );
             }
           });
         });
@@ -53628,11 +53813,16 @@ var<${access}> ${name} : ${structName};`;
       // The shear warp varies over hundreds of metres. Interpolate it at the
       // existing grid spacing and share the colony's real seed with the roots.
       const bed = place.add(this.uOrigin);
-      const shear = entryPlanet === "terra" ? varying2(vec32(
-        fbm(bed.mul(T2.warpFreq).add(T2.warpOffA), T2.warpOct),
-        fbm(bed.mul(T2.warpFreq).add(T2.warpOffB), T2.warpOct),
-        fbm(bed.mul(.0075).add(this.uPatchShift), 2),
-      )) : null;
+      const shear =
+        entryPlanet === "terra"
+          ? varying2(
+              vec32(
+                fbm(bed.mul(T2.warpFreq).add(T2.warpOffA), T2.warpOct),
+                fbm(bed.mul(T2.warpFreq).add(T2.warpOffB), T2.warpOct),
+                fbm(bed.mul(0.0075).add(this.uPatchShift), 2),
+              ),
+            )
+          : null;
       let vT = varying2(ground),
         vEdge = varying2(max2(abs2(place.x), abs2(place.y)).div(SPAN * 0.5));
       return (
@@ -53662,27 +53852,47 @@ var<${access}> ${name} : ${structName};`;
               const p = positionWorld2.xz,
                 [ux, uz] = this.skin.toSun,
                 // Broad provinces of the ground, tens of metres across.
-                vary = geologyNoise2(p.mul(.018).add(19.7), cfg().tier === "low" ? 1 : 2).toVar(),
+                vary = geologyNoise2(p.mul(0.018).add(19.7), cfg().tier === "low" ? 1 : 2).toVar(),
                 // The landing site is the most level ground of its surroundings.
                 site = this.surfaceTraces.site.xz,
-                calm = smoothstep3(5, 16, length2(p.sub(site))).mul(.65).add(.35);
+                calm = smoothstep3(5, 16, length2(p.sub(site)))
+                  .mul(0.65)
+                  .add(0.35);
               relief = this.skin.at(tiles, {
                 vary,
-                rise: nx.mul(ux).add(nz.mul(uz)).div(max2(ny, .2)).negate().toVar(),
+                rise: nx.mul(ux).add(nz.mul(uz)).div(max2(ny, 0.2)).negate().toVar(),
                 horizon: vT.z,
-                kept: (entryPlanet === "granite" ? vec22(calm, 1) : vec22(1).sub(swept).mul(vec22(calm, 1))).toVar(),
+                kept: (entryPlanet === "granite"
+                  ? vec22(calm, 1)
+                  : vec22(1).sub(swept).mul(vec22(calm, 1))
+                ).toVar(),
                 range: positionView2.length(),
               });
               relief.vary = vary;
               relief.swept = swept;
-              n = normalize3(vec32(
-                nx.sub(imprint.x.add(relief.slope.x).mul(ny)), ny,
-                nz.sub(imprint.y.add(relief.slope.y).mul(ny)))).toVar();
+              n = normalize3(
+                vec32(
+                  nx.sub(imprint.x.add(relief.slope.x).mul(ny)),
+                  ny,
+                  nz.sub(imprint.y.add(relief.slope.y).mul(ny)),
+                ),
+              ).toVar();
               sunlit = sunlit.mul(relief.open);
               slope = float2(1).sub(ny);
             }
-            const ctx = { normal: n, slope, worldPos: positionWorld2, sun, shear, footprint, sunlit, relief };
-            const trace = this.surfaceTraces ? this.surfaceTraces.factor(positionWorld2) : float2(1);
+            const ctx = {
+              normal: n,
+              slope,
+              worldPos: positionWorld2,
+              sun,
+              shear,
+              footprint,
+              sunlit,
+              relief,
+            };
+            const trace = this.surfaceTraces
+              ? this.surfaceTraces.factor(positionWorld2)
+              : float2(1);
             const mineral = (albedoFn ? albedoFn(ctx) : vec32(...C.color.dust)).toVar();
             if (entryPlanet === "desert" && this.surfaceTraces)
               mineral.mulAssign(this.surfaceTraces.scourBake(positionWorld2));
@@ -53693,8 +53903,8 @@ var<${access}> ${name} : ${structName};`;
               reflected = reflected.add(this.surfaceTraces.scourGlow(positionWorld2));
             }
             const illuminated = reflected
-              .add(headlight(positionWorld2, n).mul(alb.mul(3.2).add(.015)))
-              .add(alb.mul(landingContactLight(positionWorld2, n)).mul(vec32(.92, .91, .83)));
+              .add(headlight(positionWorld2, n).mul(alb.mul(3.2).add(0.015)))
+              .add(alb.mul(landingContactLight(positionWorld2, n)).mul(vec32(0.92, 0.91, 0.83)));
             return this.contactOcclusion
               ? illuminated.mul(this.contactOcclusion.factor(positionWorld2))
               : illuminated;
@@ -53714,7 +53924,12 @@ var<${access}> ${name} : ${structName};`;
           });
           If2(range.greaterThan(230), () => {
             const ray = normalize3(positionWorld2.sub(cameraPosition2)).toVar();
-            const far = shadeSky({ dir: ray, elev: ray.y, sunDot: saturate2(dot2(ray, sun)), ground: true });
+            const far = shadeSky({
+              dir: ray,
+              elev: ray.y,
+              sunDot: saturate2(dot2(ray, sun)),
+              ground: true,
+            });
             terrain.assign(mix2(terrain, far, smoothstep3(230, 315, range)));
           });
           return vec42(terrain, 1);
@@ -53800,7 +54015,8 @@ var<${access}> ${name} : ${structName};`;
             a * (x + (a > 0 ? tile.x1 : tile.x0)) +
               b * (b > 0 ? tile.high : tile.low) +
               c * (z + (c > 0 ? tile.z1 : tile.z0)) +
-              d < 0,
+              d <
+            0,
         );
         if (outside) continue;
         const last = runs[runs.length - 1];
@@ -53840,10 +54056,15 @@ var<${access}> ${name} : ${structName};`;
         lx = x - this.origin.x,
         lz = z - this.origin.y,
         basin = entryPlanet !== "terra",
-        indexAt = (p) => MathUtils.clamp(Math.round(basin
-          ? basinIndex(p, N2, this.cell) : (p / S + .5) * (N2 - 1)), 0, N2 - 1),
-        axis = (i) => basin ? basinAxis(i, N2, this.cell) : (i / (N2 - 1) - .5) * S,
-        col = indexAt(lx), row = indexAt(lz);
+        indexAt = (p) =>
+          MathUtils.clamp(
+            Math.round(basin ? basinIndex(p, N2, this.cell) : (p / S + 0.5) * (N2 - 1)),
+            0,
+            N2 - 1,
+          ),
+        axis = (i) => (basin ? basinAxis(i, N2, this.cell) : (i / (N2 - 1) - 0.5) * S),
+        col = indexAt(lx),
+        row = indexAt(lz);
       return {
         index: row * N2 + col,
         x: axis(col) + this.origin.x,
@@ -53866,8 +54087,15 @@ var<${access}> ${name} : ${structName};`;
           r1 = Math.min(cells, r0 + wide);
         if (c0 < c1 && r0 < r1)
           tiles.push({
-            at: hilbertIndex(x, z), c0, c1, r0, r1,
-            x0: axis[c0], x1: axis[c1], z0: axis[r0], z1: axis[r1],
+            at: hilbertIndex(x, z),
+            c0,
+            c1,
+            r0,
+            r1,
+            x0: axis[c0],
+            x1: axis[c1],
+            z0: axis[r0],
+            z1: axis[r1],
           });
       }
     tiles.sort((a, b) => a.at - b.at);
@@ -53891,9 +54119,9 @@ var<${access}> ${name} : ${structName};`;
       idx = new Uint32Array((N2 - 1) * (N2 - 1) * 6 + (pads?.index.length ?? 0)),
       p = 0,
       t = 0;
-    const axis = Float32Array.from({ length: N2 }, (_, i) => entryPlanet !== "terra"
-      ? basinAxis(i, N2, SPAN / (N2 - 1))
-      : (i / (N2 - 1) - .5) * SPAN);
+    const axis = Float32Array.from({ length: N2 }, (_, i) =>
+      entryPlanet !== "terra" ? basinAxis(i, N2, SPAN / (N2 - 1)) : (i / (N2 - 1) - 0.5) * SPAN,
+    );
     for (let row = 0; row < N2; row++)
       for (let col = 0; col < N2; col++)
         ((pos[p++] = axis[col]),
@@ -53928,20 +54156,27 @@ var<${access}> ${name} : ${structName};`;
       geo.setAttribute("position", new BufferAttribute(pos, 3)),
       geo.setAttribute("uv", new BufferAttribute(uv3, 2)),
       geo.setIndex(new BufferAttribute(idx, 1)),
-      (geo.boundingSphere = new Sphere(new Vector3(), Math.max(SPAN, Math.SQRT2 * Math.abs(axis[0]) + 30))),
+      (geo.boundingSphere = new Sphere(
+        new Vector3(),
+        Math.max(SPAN, Math.SQRT2 * Math.abs(axis[0]) + 30),
+      )),
       geo
     );
   }
   // P1 surface materials follow the same warped shear coordinate as terraHeightGPU.
   // Keep its long folds unbroken between the contact view and the horizon.
   function shearSurfacePhase(p, a, b) {
-    const wa = a.sub(.5), q = p.add(vec22(wa, b.sub(.5)).mul(T2.warpAmp));
-    return length2(p).mul(T2.shearRadial).add(q.x.mul(T2.shearX))
-      .add(q.y.mul(T2.shearZ)).add(wa.mul(T2.shearWarp));
+    const wa = a.sub(0.5),
+      q = p.add(vec22(wa, b.sub(0.5)).mul(T2.warpAmp));
+    return length2(p)
+      .mul(T2.shearRadial)
+      .add(q.x.mul(T2.shearX))
+      .add(q.y.mul(T2.shearZ))
+      .add(wa.mul(T2.shearWarp));
   }
   // Keep the exposed crest free of the red mantle on the flanks.
   function shearFlank(wave) {
-    return smoothstep3(.32, .74, wave).mul(float2(1).sub(smoothstep3(.79, .99, wave)));
+    return smoothstep3(0.32, 0.74, wave).mul(float2(1).sub(smoothstep3(0.79, 0.99, wave)));
   }
   var Field = class {
     constructor(clipmap, { potential: potential2, patch, coherenceScale = 0.055 }) {
@@ -53950,8 +54185,8 @@ var<${access}> ${name} : ${structName};`;
       // Trim symmetrically in groups of four, keeping dispatches aligned to 64.
       const F = cfg().field,
         cell = F.span / (F.grid - 1),
-        reach = Math.max(...cfg().scatter.rings.map(r => r.r1 + Math.SQRT2 * r.cell)),
-        trim = Math.max(0, Math.floor(((F.span * .5 - reach) / cell - 1) / 4) * 4),
+        reach = Math.max(...cfg().scatter.rings.map((r) => r.r1 + Math.SQRT2 * r.cell)),
+        trim = Math.max(0, Math.floor(((F.span * 0.5 - reach) / cell - 1) / 4) * 4),
         G2 = (this.grid = F.grid - 2 * trim),
         COUNT = G2 * G2;
       ((this.cell = cell),
@@ -53965,8 +54200,16 @@ var<${access}> ${name} : ${structName};`;
         let i = instanceIndex2,
           col = float2(i.mod(uint2(G2))),
           row = float2(i.div(uint2(G2))),
-          lx = col.add(trim).div(F.grid - 1).sub(.5).mul(F.span),
-          lz = row.add(trim).div(F.grid - 1).sub(.5).mul(F.span),
+          lx = col
+            .add(trim)
+            .div(F.grid - 1)
+            .sub(0.5)
+            .mul(F.span),
+          lz = row
+            .add(trim)
+            .div(F.grid - 1)
+            .sub(0.5)
+            .mul(F.span),
           w = vec22(lx.add(this.uOrigin.x), lz.add(this.uOrigin.y)).toVar(),
           p0 = potential2(w).toVar(),
           dpdx = potential2(w.add(vec22(F.eps, 0)))
@@ -53982,22 +54225,34 @@ var<${access}> ${name} : ${structName};`;
           dir = mix2(vec22(0, 1), v.div(max2(mag, 1e-5)), alive),
           // Evaluate the warped bed once per field cell on recenter. Keep the
           // colony envelope intact, turning and bending fibres along its slopes.
-          phase = shearSurfacePhase(w,
+          phase = shearSurfacePhase(
+            w,
             fbm(w.mul(T2.warpFreq).add(T2.warpOffA), T2.warpOct),
-            fbm(w.mul(T2.warpFreq).add(T2.warpOffB), T2.warpOct)),
+            fbm(w.mul(T2.warpFreq).add(T2.warpOffB), T2.warpOct),
+          ),
           flank = shearFlank(abs2(sin2(phase))).toVar(),
           // Tangent to the unwarped radial + oblique component of the shear.
-          gradient = w.mul(T2.shearRadial).div(max2(length2(w), 1)).add(vec22(T2.shearX, T2.shearZ)),
+          gradient = w
+            .mul(T2.shearRadial)
+            .div(max2(length2(w), 1))
+            .add(vec22(T2.shearX, T2.shearZ)),
           tangent = normalize3(vec22(gradient.y, gradient.x.negate())),
-          guided = mix2(dir, tangent.mul(sign3(dot2(dir, tangent))), flank.mul(.46)),
-          bend = coherence.mul(.32).add(flank.mul(.68));
+          guided = mix2(dir, tangent.mul(sign3(dot2(dir, tangent))), flank.mul(0.46)),
+          bend = coherence.mul(0.32).add(flank.mul(0.68));
         this.buf.element(i).assign(vec42(guided, bend, patchOf(w)));
       })().compute(COUNT)),
         (this.sample = Fn2(([lx, lz]) => {
           // Preserve the full grid's sampling coordinates and fractional weights.
           // Only the integer address changes inside the compact buffer.
-          const indexAt = x => clamp3(x.div(F.span).add(.5).mul(F.grid - 1),
-              trim, trim + G2 - 1.002).toVar(),
+          const indexAt = (x) =>
+              clamp3(
+                x
+                  .div(F.span)
+                  .add(0.5)
+                  .mul(F.grid - 1),
+                trim,
+                trim + G2 - 1.002,
+              ).toVar(),
             gx = indexAt(lx),
             gz = indexAt(lz),
             c0 = int2(floor2(gx)).sub(int2(trim)),
@@ -54197,9 +54452,10 @@ var<${access}> ${name} : ${structName};`;
               world = vec22(lx.add(uOrigin.x), lz.add(uOrigin.y)).toVar(),
               bh = float2(0).toVar();
             // The nine-neighbour lookup is unnecessary for empty colony cells.
-            If2(alive.greaterThan(.5), () => {
+            If2(alive.greaterThan(0.5), () => {
               const cp = world.div(S.clumpCell).toVar(),
-                cc = floor2(cp).toVar(), best = float2(1e9).toVar();
+                cc = floor2(cp).toVar(),
+                best = float2(1e9).toVar();
               for (let dz = -1; dz <= 1; dz++)
                 for (let dx = -1; dx <= 1; dx++) {
                   const cell = cc.add(vec22(dx, dz)),
@@ -54236,7 +54492,8 @@ var<${access}> ${name} : ${structName};`;
           padPress = clipmap.surfaceTraces
             ? clipmap.surfaceTraces.strandPress(A.xyz).toVar()
             : vec42(0, 1, 0, 0),
-          dish = entryPlanet === "terra" && clipmap.surfaceTraces ? clipmap.surfaceTraces.dish(A.xz) : 0,
+          dish =
+            entryPlanet === "terra" && clipmap.surfaceTraces ? clipmap.surfaceTraces.dish(A.xz) : 0,
           dir = normalize3(mix2(vec22(B3.x, B3.y), padPress.xy, saturate2(padPress.z).mul(0.85))),
           perp = vec22(dir.y.negate(), dir.x),
           wakeAt = wake.sample(A.x.sub(uOrigin.x), A.z.sub(uOrigin.y)),
@@ -54260,9 +54517,7 @@ var<${access}> ${name} : ${structName};`;
           // Width along the strand: to a point, or to a blunt tip of the same covered area
           // when a single piece draws it (the third coordinate of the ribbon).
           pointed = float2(1).sub(pow5(t, 1.6)),
-          taper = ring.light
-            ? mix2(pointed, t.mul(0.8).oneMinus(), positionGeometry2.z)
-            : pointed,
+          taper = ring.light ? mix2(pointed, t.mul(0.8).oneMinus(), positionGeometry2.z) : pointed,
           w = max2(float2(S.width), minW).mul(taper),
           laid = min2(
             max2(saturate2(padPress.z).mul(0.7), saturate2(padPress.w).mul(0.92)),
@@ -54293,7 +54548,9 @@ var<${access}> ${name} : ${structName};`;
           vFlow = varying2(vec32(dir, B3.z)),
           vPos = varying2(A.xyz),
           // One value per strand, taken at its root.
-          vSun = clipmap.sunShadow ? varying2(clipmap.sunShadow.sunlit(A.xyz, float2(0.05))) : float2(1),
+          vSun = clipmap.sunShadow
+            ? varying2(clipmap.sunShadow.sunlit(A.xyz, float2(0.05)))
+            : float2(1),
           L = normalize3(vec32(...C.sun));
         mat.colorNode = Fn2(() => {
           let n = normalize3(vN),
@@ -54304,7 +54561,7 @@ var<${access}> ${name} : ${structName};`;
               ndl,
               radius: vR,
               dir: vFlow.xy,
-              fold: saturate2(vFlow.z.div(S.bend).sub(.55).div(.75)),
+              fold: saturate2(vFlow.z.div(S.bend).sub(0.55).div(0.75)),
               worldPos: vPos,
               colour: C.color,
             }),
@@ -54316,7 +54573,9 @@ var<${access}> ${name} : ${structName};`;
         })();
         // Every run has its own count, so each owns the shells of its two geometries.
         const full = ribbonGeometry(ring.seg, CNT),
-          light = ring.light ? ribbonGeometry(ring.light.seg, CNT, ring.light.seg === 1 ? 1 : 0) : null;
+          light = ring.light
+            ? ribbonGeometry(ring.light.seg, CNT, ring.light.seg === 1 ? 1 : 0)
+            : null;
         const runs = Array.from({ length: STRAND_RUNS }, (_, k) => {
           const mesh = new Mesh(k ? shareRibbon(full) : full, mat);
           mesh.frustumCulled = false;
@@ -54378,8 +54637,10 @@ var<${access}> ${name} : ${structName};`;
         if (!this.placedAt || this.placedAt[0] !== origin.x || this.placedAt[1] !== origin.y)
           this.placeTiles(heightAt);
         camera.updateMatrixWorld();
-        const m = (this.view ??= new Matrix4())
-          .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).elements;
+        const m = (this.view ??= new Matrix4()).multiplyMatrices(
+          camera.projectionMatrix,
+          camera.matrixWorldInverse,
+        ).elements;
         // Left, right, bottom and top of the view, inside positive.
         const planes = [];
         for (let axis = 0; axis < 2; axis++)
@@ -54404,7 +54665,11 @@ var<${access}> ${name} : ${structName};`;
             let seen = true;
             for (const [a, b, c, d] of planes)
               if (
-                a * (a > 0 ? x1 : x0) + b * (b > 0 ? tile.high : tile.low) + c * (c > 0 ? z1 : z0) + d < 0
+                a * (a > 0 ? x1 : x0) +
+                  b * (b > 0 ? tile.high : tile.low) +
+                  c * (c > 0 ? z1 : z0) +
+                  d <
+                0
               ) {
                 seen = false;
                 break;
@@ -54567,7 +54832,10 @@ var<${access}> ${name} : ${structName};`;
         noise = Fn2(([p]) => {
           const i = floor2(p).toVar(),
             q = fract2(p).toVar(),
-            f = q.mul(q).mul(float2(3).sub(q.mul(2))).toVar();
+            f = q
+              .mul(q)
+              .mul(float2(3).sub(q.mul(2)))
+              .toVar();
           return mix2(
             mix2(rand(i), rand(i.add(vec22(1, 0))), f.x),
             mix2(rand(i.add(vec22(0, 1))), rand(i.add(vec22(1, 1))), f.x),
@@ -54576,7 +54844,9 @@ var<${access}> ${name} : ${structName};`;
         });
       const sun = vec32(...new Vector3(...cfg().sun).normalize().toArray());
       mat.colorNode = Fn2(() => {
-        const up = normalize3(vec32(vNormal.x, sqrt2(max2(float2(1).sub(dot2(vNormal, vNormal)), 0.01)), vNormal.y)).toVar(),
+        const up = normalize3(
+            vec32(vNormal.x, sqrt2(max2(float2(1).sub(dot2(vNormal, vNormal)), 0.01)), vNormal.y),
+          ).toVar(),
           flat = vec32(vWay.x, 0, vWay.y).toVar(),
           ahead = normalize3(flat.sub(up.mul(dot2(up, flat)))).toVar(),
           right = cross2(up, ahead).mul(-1).toVar(); // +u: (-dz, dx)
@@ -54586,46 +54856,95 @@ var<${access}> ${name} : ${structName};`;
           a = abs2(u).toVar(),
           side = select2(u.lessThan(0), float2(-1), float2(1)).toVar(),
           w = vTyre.x,
-          left = exp3(this.clock.sub(vLane.z).max(0).div(-soil.spring)).mul(1 - soil.keep).add(soil.keep),
+          left = exp3(this.clock.sub(vLane.z).max(0).div(-soil.spring))
+            .mul(1 - soil.keep)
+            .add(soil.keep),
           D = vTyre.y.mul(vLane.w).mul(left).toVar(),
           pixel = max2(length2(vec22(dFdx2(u), dFdy2(u))), 1e-5).toVar(),
           along = length2(vec22(dFdx2(s), dFdy2(s))),
-          t = s.sub(a.mul(select2(vTyre.z.lessThan(0), float2(-0.63), float2(0.63)))).div(abs2(vTyre.z)).toVar(),
-          blur = float2(1).sub(smoothstep3(0.18, 0.55, fwidth2(t))).toVar(),
-          fine = float2(1).sub(smoothstep3(0.02, 0.3, max2(pixel, along).div(w))).toVar();
+          t = s
+            .sub(a.mul(select2(vTyre.z.lessThan(0), float2(-0.63), float2(0.63))))
+            .div(abs2(vTyre.z))
+            .toVar(),
+          blur = float2(1)
+            .sub(smoothstep3(0.18, 0.55, fwidth2(t)))
+            .toVar(),
+          fine = float2(1)
+            .sub(smoothstep3(0.02, 0.3, max2(pixel, along).div(w)))
+            .toVar();
         // Section: floor, side wall, edge.
         const edge = w.toVar();
         if (soil.crumb)
           edge.mulAssign(
-            noise(vec22(s.div(w).mul(1.7), side.mul(9))).sub(0.5).mul(0.09)
-              .add(noise(vec22(s.div(w).mul(7), side.mul(23))).sub(0.5).mul(0.1))
-              .mul(fine).add(1),
+            noise(vec22(s.div(w).mul(1.7), side.mul(9)))
+              .sub(0.5)
+              .mul(0.09)
+              .add(
+                noise(vec22(s.div(w).mul(7), side.mul(23)))
+                  .sub(0.5)
+                  .mul(0.1),
+              )
+              .mul(fine)
+              .add(1),
           );
-        const wall = w.mul(soil.wall[0]).add(D.mul(soil.wall[1])).add(w.mul(float2(1).sub(vLane.w)).mul(0.6)).toVar(),
+        const wall = w
+            .mul(soil.wall[0])
+            .add(D.mul(soil.wall[1]))
+            .add(w.mul(float2(1).sub(vLane.w)).mul(0.6))
+            .toVar(),
           x = saturate2(edge.add(wall.mul(0.5)).sub(a).div(wall)).toVar(),
-          down = x.mul(x).mul(float2(3).sub(x.mul(2))).toVar(),
-          slope = x.mul(float2(1).sub(x)).mul(6).div(max2(wall, pixel.mul(1.2))).mul(D).toVar();
+          down = x
+            .mul(x)
+            .mul(float2(3).sub(x.mul(2)))
+            .toVar(),
+          slope = x
+            .mul(float2(1).sub(x))
+            .mul(6)
+            .div(max2(wall, pixel.mul(1.2)))
+            .mul(D)
+            .toVar();
         if (soil.berm) {
           const bw = w.mul(0.16).add(D.mul(0.6)).toVar(),
             e = a.sub(edge).sub(wall.mul(0.5)).sub(bw.mul(0.55)).div(bw).toVar(),
-            height = D.mul(soil.berm).mul(exp3(e.mul(e).negate()))
-              .mul(noise(vec22(s.div(w).mul(3.1), side.mul(5))).mul(0.9).add(0.55));
+            height = D.mul(soil.berm)
+              .mul(exp3(e.mul(e).negate()))
+              .mul(
+                noise(vec22(s.div(w).mul(3.1), side.mul(5)))
+                  .mul(0.9)
+                  .add(0.55),
+              );
           slope.subAssign(e.mul(2).mul(height).div(bw));
         }
         // Print of the lugs, softened by the grain of the ground.
         const f = abs2(fract2(t).sub(0.5)).mul(2).toVar(),
-          seat2 = blur.mul(down).mul(float2(1).sub(smoothstep3(0.78, 1, a.div(w)))).mul(vLane.w)
-            .mul(smoothstep3(0.25, 0.75, noise(vec22(s.div(w).mul(0.9), u.div(w).mul(1.4).add(57)))).mul(0.7).add(0.3)).toVar(),
+          seat2 = blur
+            .mul(down)
+            .mul(float2(1).sub(smoothstep3(0.78, 1, a.div(w))))
+            .mul(vLane.w)
+            .mul(
+              smoothstep3(0.25, 0.75, noise(vec22(s.div(w).mul(0.9), u.div(w).mul(1.4).add(57))))
+                .mul(0.7)
+                .add(0.3),
+            )
+            .toVar(),
           bar = smoothstep3(0.45, 0.85, f).mul(seat2).toVar(),
           rise = select2(fract2(t).lessThan(0.5), float2(-1), float2(1))
-            .mul(smoothstep3(0.4, 0.62, f)).mul(float2(1).sub(smoothstep3(0.7, 0.95, f))).mul(seat2)
-            .mul(soil.print * 0.75).toVar();
+            .mul(smoothstep3(0.4, 0.62, f))
+            .mul(float2(1).sub(smoothstep3(0.7, 0.95, f)))
+            .mul(seat2)
+            .mul(soil.print * 0.75)
+            .toVar();
         const tilt = vec22(side.mul(slope).add(rise.mul(side).mul(0.63)), rise.negate()).toVar();
         if (soil.crumb) {
-          const loose = max2(float2(1).sub(down), 0.12).mul(fine)
-            .mul(float2(1).sub(smoothstep3(1.1, 1.7, a.div(w)))).mul(vLane.w).mul(0.45 * soil.crumb);
+          const loose = max2(float2(1).sub(down), 0.12)
+            .mul(fine)
+            .mul(float2(1).sub(smoothstep3(1.1, 1.7, a.div(w))))
+            .mul(vLane.w)
+            .mul(0.45 * soil.crumb);
           tilt.addAssign(
-            vec22(noise(vAt.xz.mul(38)), noise(vAt.zx.mul(38).add(31))).sub(0.5).mul(loose),
+            vec22(noise(vAt.xz.mul(38)), noise(vAt.zx.mul(38).add(31)))
+              .sub(0.5)
+              .mul(loose),
           );
         }
         const bent = normalize3(up.sub(right.mul(tilt.x)).sub(ahead.mul(tilt.y))).toVar(),
@@ -54634,15 +54953,28 @@ var<${access}> ${name} : ${structName};`;
         // Shade of the wall towards the sun.
         const run = max2(edge.sub(u.mul(sign3(across))), 0),
           clear = run.mul(level).div(max2(abs2(across), 1e-3)),
-          shade = down.mul(vLane.w).mul(float2(1).sub(smoothstep3(0.45, 1.05, clear.div(max2(D.mul(down.add(0.15)), 1e-4)))));
-        const direct = max2(dot2(bent, sun), 0).mul(float2(1).sub(shade.mul(0.8))).mul(soil.sun),
+          shade = down
+            .mul(vLane.w)
+            .mul(
+              float2(1).sub(smoothstep3(0.45, 1.05, clear.div(max2(D.mul(down.add(0.15)), 1e-4)))),
+            );
+        const direct = max2(dot2(bent, sun), 0)
+            .mul(float2(1).sub(shade.mul(0.8)))
+            .mul(soil.sun),
           skylight = up.y.mul(0.5).add(0.5).mul(soil.sky).toVar(),
-          open = float2(1).sub(down.mul(smoothstep3(0, 0.5, D.div(w))).mul(0.3)).sub(bar.mul(0.3 * soil.print));
-        const light = skylight.mul(open).add(direct).div(skylight.add(level.mul(soil.sun))),
+          open = float2(1)
+            .sub(down.mul(smoothstep3(0, 0.5, D.div(w))).mul(0.3))
+            .sub(bar.mul(0.3 * soil.print));
+        const light = skylight
+            .mul(open)
+            .add(direct)
+            .div(skylight.add(level.mul(soil.sun))),
           tone = mix2(vec32(1), vec32(...soil.tone), down.mul(vLane.w)),
           value = tone.mul(clamp3(light, 0.42, 1.3)).toVar();
-        const seen = float2(1).sub(smoothstep3(0.7, 3, pixel.div(w)))
-          .mul(float2(1).sub(smoothstep3(1.5, 1.74, a.div(w)))).toVar();
+        const seen = float2(1)
+          .sub(smoothstep3(0.7, 3, pixel.div(w)))
+          .mul(float2(1).sub(smoothstep3(1.5, 1.74, a.div(w))))
+          .toVar();
         if (entryPlanet === "desert")
           seen.mulAssign(float2(1).sub(smoothstep3(68, 230, length2(vAt.sub(cameraPosition2)))));
         value.assign(mix2(vec32(1), value, seen));
@@ -54858,8 +55190,7 @@ var<${access}> ${name} : ${structName};`;
       g
     );
   }
-  // Phones and tablets open planets 1-3 in the green SCOPE. The quality tier cannot pick them
-  // out: a desktop without WebGPU also runs LOW. iPadOS and some Android tablets send a
+  // The quality tier cannot pick out phones and tablets: a desktop without WebGPU also runs LOW. iPadOS and some Android tablets send a
   // desktop user agent, but touch stays their primary pointer. On a touch laptop, Windows or
   // Mac, the primary pointer is the trackpad or mouse.
   function isPhoneOrTablet(device = navigator, viewport3 = globalThis) {
@@ -55315,37 +55646,51 @@ var<${access}> ${name} : ${structName};`;
       If(r2.lessThan((sigma * 3.4) ** 2), () => {
         const wind = vec2(D2.windCos, D2.windSin);
         const along = dot(q, wind).div(sigma);
-        const breakup = vn2(q.mul(.63).add(11.2)).toVar();
-        const warp = vn2(q.mul(.21).add(3.7)).sub(.5).mul(.38)
-          .add(breakup.sub(.5).mul(.14)).add(1);
+        const breakup = vn2(q.mul(0.63).add(11.2)).toVar();
+        const warp = vn2(q.mul(0.21).add(3.7))
+          .sub(0.5)
+          .mul(0.38)
+          .add(breakup.sub(0.5).mul(0.14))
+          .add(1);
         // Wind stretches the visible rim slightly. Its centre remains at the probe.
-        const radius2 = r2.div(sigma * sigma).sub(along.mul(along).mul(.17));
-        const env = exp(radius2.mul(warp).mul(warp).mul(-.5)).toVar();
-        const flat = float(1).sub(smoothstep(.06, .22, slope));
-        const damp = smoothstep(.43, .85, env).mul(flat.mul(.45).add(.55));
-        const crust = smoothstep(.245, .397, env)
-          .mul(float(1).sub(smoothstep(.45, .576, env)))
-          .mul(flat.mul(.76).add(.24))
-          .mul(smoothstep(.34, .66, breakup.add(along.mul(.095)))).toVar();
-        out.assign(mix(out, out.mul(vec3(.43, .455, .50)), damp));
-        const salt = mix(out, vec3(.51, .418, .294), .78);
+        const radius2 = r2.div(sigma * sigma).sub(along.mul(along).mul(0.17));
+        const env = exp(radius2.mul(warp).mul(warp).mul(-0.5)).toVar();
+        const flat = float(1).sub(smoothstep(0.06, 0.22, slope));
+        const damp = smoothstep(0.43, 0.85, env).mul(flat.mul(0.45).add(0.55));
+        const crust = smoothstep(0.245, 0.397, env)
+          .mul(float(1).sub(smoothstep(0.45, 0.576, env)))
+          .mul(flat.mul(0.76).add(0.24))
+          .mul(smoothstep(0.34, 0.66, breakup.add(along.mul(0.095))))
+          .toVar();
+        out.assign(mix(out, out.mul(vec3(0.43, 0.455, 0.5)), damp));
+        const salt = mix(out, vec3(0.51, 0.418, 0.294), 0.78);
         out.assign(mix(out, salt, crust));
         // A smooth footprint cutoff prevents tiny salt edges crawling on descent.
         // Avoid even building the fine polygon network for WebGL2 / LOW.
-        const plates = detail.mul(float(1).sub(smoothstep(.08, .31, pix)));
-        If(crust.greaterThan(.001).and(plates.greaterThan(0)), () => {
-          const ve = voronoiEdge(q.div(.55)).toVar();
-          const w = breakup.mul(.016).add(.006);
-          const crack = float(1).sub(smoothstep(w, w.add(.034), ve)).toVar();
-          const curl = smoothstep(.045, .1, ve).mul(float(1).sub(smoothstep(.1, .2, ve)));
+        const plates = detail.mul(float(1).sub(smoothstep(0.08, 0.31, pix)));
+        If(crust.greaterThan(0.001).and(plates.greaterThan(0)), () => {
+          const ve = voronoiEdge(q.div(0.55)).toVar();
+          const w = breakup.mul(0.016).add(0.006);
+          const crack = float(1)
+            .sub(smoothstep(w, w.add(0.034), ve))
+            .toVar();
+          const curl = smoothstep(0.045, 0.1, ve).mul(float(1).sub(smoothstep(0.1, 0.2, ve)));
           if (cfg().tier !== "low") {
-            const fine = float(1).sub(smoothstep(.018, .075, pix));
+            const fine = float(1).sub(smoothstep(0.018, 0.075, pix));
             If(fine.greaterThan(0), () => {
-              const vf = voronoiEdge(q.div(.16).add(7.3));
-              crack.assign(max(crack, float(1).sub(smoothstep(.01, .04, vf)).mul(.38).mul(fine)));
+              const vf = voronoiEdge(q.div(0.16).add(7.3));
+              crack.assign(
+                max(
+                  crack,
+                  float(1)
+                    .sub(smoothstep(0.01, 0.04, vf))
+                    .mul(0.38)
+                    .mul(fine),
+                ),
+              );
             });
           }
-          out.mulAssign(float(1).add(curl.mul(.2).sub(crack.mul(.55)).mul(plates).mul(crust)));
+          out.mulAssign(float(1).add(curl.mul(0.2).sub(crack.mul(0.55)).mul(plates).mul(crust)));
         });
       });
       return out;
@@ -55368,23 +55713,28 @@ var<${access}> ${name} : ${structName};`;
       // a joint is a fissure partly choked with grus: its open width wanders and it vanishes under fines in places
       const p = positionWorld.xz;
       const width = float(1 - softness)
-        .add(vn2(p.mul(.9).add(3.3)).mul(softness * .96))
-        .clamp(.08, .98);
+        .add(vn2(p.mul(0.9).add(3.3)).mul(softness * 0.96))
+        .clamp(0.08, 0.98);
       // The longer runs are interrupted by the actual survey geometry.
       // Local infill narrows and closes them without moving the recorded ends.
-      const infill = vn2(p.mul(.42).add(7.1));
-      const open = smoothstep(.28, .58, infill).mul(
-        smoothstep(.13, .46, vn2(p.mul(1.7).add(1.9))).mul(.68).add(.32),
+      const infill = vn2(p.mul(0.42).add(7.1));
+      const open = smoothstep(0.28, 0.58, infill).mul(
+        smoothstep(0.13, 0.46, vn2(p.mul(1.7).add(1.9)))
+          .mul(0.68)
+          .add(0.32),
       );
       const far = float(1).sub(smoothstep(18, 55, length(positionWorld.sub(cameraPosition))));
       if (softness < 1) {
         // Only a narrow, weathered lip catches light. Never outline the halo.
-        const lip = smoothstep(width.mul(.42), width.mul(.78), side);
-        material.colorNode = mix(vec3(material.color.r, material.color.g, material.color.b),
-          vec3(.146, .164, .189), lip.mul(open));
+        const lip = smoothstep(width.mul(0.42), width.mul(0.78), side);
+        material.colorNode = mix(
+          vec3(material.color.r, material.color.g, material.color.b),
+          vec3(0.146, 0.164, 0.189),
+          lip.mul(open),
+        );
       }
       material.opacityNode = materialOpacity
-        .mul(float(1).sub(smoothstep(width.mul(.56), width, edge)))
+        .mul(float(1).sub(smoothstep(width.mul(0.56), width, edge)))
         .mul(open)
         .mul(far);
       return material;
@@ -55541,7 +55891,10 @@ var<${access}> ${name} : ${structName};`;
             life - t > 0.9 && (this.life[i] = t + 0.9);
           }
           const out = Math.max(0, Math.min(1, (t - 0.5 * this.life[i]) / (0.5 * this.life[i])));
-          ((this.a[p] = x), (this.a[p + 1] = y), (this.a[p + 2] = z), (this.a[p + 3] = this.size[i]));
+          ((this.a[p] = x),
+            (this.a[p + 1] = y),
+            (this.a[p + 2] = z),
+            (this.a[p + 3] = this.size[i]));
           ((this.v[q] = vx), (this.v[q + 1] = vy), (this.v[q + 2] = vz));
           this.b[p] = 0.85 * Math.min(1, t / 0.18) * (1 - out * out * (3 - 2 * out));
           this.b[p + 2] += this.spin[i] * dt;
@@ -55979,7 +56332,11 @@ var<${access}> ${name} : ${structName};`;
       for (let i = 0; i < this.count; i++) {
         if (this.age[i] >= this.life[i]) continue;
         const p = i * 4,
-          d = Math.hypot(this.place[p] - eye.x, this.place[p + 1] - eye.y, this.place[p + 2] - eye.z);
+          d = Math.hypot(
+            this.place[p] - eye.x,
+            this.place[p + 1] - eye.y,
+            this.place[p + 2] - eye.z,
+          );
         far[i] = d;
         let k = n++;
         for (; k > 0 && far[order[k - 1]] < d; k--) order[k] = order[k - 1];
@@ -56102,7 +56459,9 @@ var<${access}> ${name} : ${structName};`;
             py = ((y + 0.5) / cell) * 2 - 1,
             r2 = px * px + py * py,
             at = (a, b) =>
-              relief[Math.min(cell - 1, Math.max(0, b)) * cell + Math.min(cell - 1, Math.max(0, a))],
+              relief[
+                Math.min(cell - 1, Math.max(0, b)) * cell + Math.min(cell - 1, Math.max(0, a))
+              ],
             slope = k < 2 ? 3.8 : 2.2,
             gx = (at(x + 1, y) - at(x - 1, y)) * slope,
             gy = (at(x, y + 1) - at(x, y - 1)) * slope,
@@ -56347,7 +56706,8 @@ var<${access}> ${name} : ${structName};`;
           y = lander.group.position.y,
           carry = this.lastY === null || !dt ? 0 : Math.max(-9, Math.min(9, (y - this.lastY) / dt));
         ((this.jet.power = 0), (this.lastY = y));
-        this.dustDue = load > 0.03 ? this.dustDue + dt * this.dustRate * Math.min(1, load * 2.5) : 0;
+        this.dustDue =
+          load > 0.03 ? this.dustDue + dt * this.dustRate * Math.min(1, load * 2.5) : 0;
         for (; this.dustDue >= 1; this.dustDue--) this.raise(load);
         const purge = lander.purge,
           flow = purge?.flow ?? 0;
@@ -56614,32 +56974,32 @@ var<${access}> ${name} : ${structName};`;
             triCount = Math.floor((index?.count ?? attr.count) / 3),
             colour = this.colourOf(mesh, part);
           for (let placed of placements(mesh))
-          for (let i = 0; i < triCount; i++) {
-            let ia = index ? index.getX(i * 3) : i * 3,
-              ib = index ? index.getX(i * 3 + 1) : i * 3 + 1,
-              ic = index ? index.getX(i * 3 + 2) : i * 3 + 2;
-            (this._a.fromBufferAttribute(attr, ia).applyMatrix4(placed),
-              this._b.fromBufferAttribute(attr, ib).applyMatrix4(placed),
-              this._c.fromBufferAttribute(attr, ic).applyMatrix4(placed),
-              this._ab.subVectors(this._b, this._a),
-              this._ac.subVectors(this._c, this._a));
-            let area2 = this._ab.cross(this._ac).length() * 0.5;
-            area2 < 1e-9 ||
-              ((total += area2),
-              triangles.push({
-                ax: this._a.x,
-                ay: this._a.y,
-                az: this._a.z,
-                bx: this._b.x,
-                by: this._b.y,
-                bz: this._b.z,
-                cx: this._c.x,
-                cy: this._c.y,
-                cz: this._c.z,
-                colour,
-                end: total,
-              }));
-          }
+            for (let i = 0; i < triCount; i++) {
+              let ia = index ? index.getX(i * 3) : i * 3,
+                ib = index ? index.getX(i * 3 + 1) : i * 3 + 1,
+                ic = index ? index.getX(i * 3 + 2) : i * 3 + 2;
+              (this._a.fromBufferAttribute(attr, ia).applyMatrix4(placed),
+                this._b.fromBufferAttribute(attr, ib).applyMatrix4(placed),
+                this._c.fromBufferAttribute(attr, ic).applyMatrix4(placed),
+                this._ab.subVectors(this._b, this._a),
+                this._ac.subVectors(this._c, this._a));
+              let area2 = this._ab.cross(this._ac).length() * 0.5;
+              area2 < 1e-9 ||
+                ((total += area2),
+                triangles.push({
+                  ax: this._a.x,
+                  ay: this._a.y,
+                  az: this._a.z,
+                  bx: this._b.x,
+                  by: this._b.y,
+                  bz: this._b.z,
+                  cx: this._c.x,
+                  cy: this._c.y,
+                  cz: this._c.z,
+                  colour,
+                  end: total,
+                }));
+            }
         }
         return { triangles, total };
       }
@@ -59778,9 +60138,6 @@ var<${access}> ${name} : ${structName};`;
           this._setSurfaceVisibility(!0),
         await this.renderer.computeAsync(this.compute));
     }
-    async prewarm() {
-      await this.renderer.computeAsync(this.compute);
-    }
     suspend(now2 = performance.now()) {
       !this.active || this.pausedAt || ((this.pausedAt = now2), this.timeline.pause());
     }
@@ -59956,7 +60313,15 @@ var<${access}> ${name} : ${structName};`;
       <details style="font:11px/1.8 'DM Mono',ui-monospace,monospace;color:#6f767e;max-width:60ch">
         <summary style="cursor:pointer;min-height:44px">기술 정보</summary><p>${why}</p></details>
     </div>`;
-    (bindRecovery(), window.TIVenue?.projector || setTimeout(() => (globalThis.BTKScenePreview?.active ? globalThis.BTKScenePreview.exit() : location.assign(next)), 12e3));
+    (bindRecovery(),
+      window.TIVenue?.projector ||
+        setTimeout(
+          () =>
+            globalThis.BTKScenePreview?.active
+              ? globalThis.BTKScenePreview.exit()
+              : location.assign(next),
+          12e3,
+        ));
   }
   function fatal(err, where = "") {
     window.TI_READY = !0;
@@ -60130,33 +60495,40 @@ var<${access}> ${name} : ${structName};`;
       const viewZ = this.scenePass.getViewZNode();
       this.post.outputNode = Fn2(() => {
         const uv = uv2();
-        const centre = uv.sub(.5);
+        const centre = uv.sub(0.5);
         const sensor = vec22(centre.x.mul(this.uAspect), centre.y);
         const r2 = dot2(sensor, sensor).toVar();
-        const scale = float2(1).div(float2(1).add(r2.mul(.18)).add(r2.mul(r2).mul(.02)));
-        const projected = centre.mul(scale).add(.5);
+        const scale = float2(1).div(float2(1).add(r2.mul(0.18)).add(r2.mul(r2).mul(0.02)));
+        const projected = centre.mul(scale).add(0.5);
         const sampleUV = mix2(uv, projected, this.uRoverPOV);
         const rgb = colour.sample(sampleUV).rgb.toVar();
         // This branch is uniform for the frame. The focus band widens with
         // working distance so rock edges at the surveyed site stay legible.
         If2(this.uAperture.greaterThan(0), () => {
-          const band = max2(float2(P.focalLength), this.uFocus.mul(.09));
+          const band = max2(float2(P.focalLength), this.uFocus.mul(0.09));
           const delta = abs2(viewZ.negate().sub(this.uFocus));
           const amount = smoothstep3(band, band.mul(4), delta).mul(this.uAperture).toVar();
           const d = vec22(amount).div(screenSize2).toVar();
           const cross = vec22(d.x, d.y.negate());
-          const tap = offset => colour.sample(uv.add(offset)).level(0).rgb;
-          const ring = tap(d).add(tap(d.negate())).add(tap(cross)).add(tap(cross.negate()))
-            .mul(.25).toVar();
+          const tap = (offset) => colour.sample(uv.add(offset)).level(0).rgb;
+          const ring = tap(d)
+            .add(tap(d.negate()))
+            .add(tap(cross))
+            .add(tap(cross.negate()))
+            .mul(0.25)
+            .toVar();
           // Reuse the same four taps for a restrained highlight shoulder.
-          const glare = smoothstep3(P.bloomThreshold, P.bloomThreshold + .3, luminance2(ring))
-            .mul(P.bloomStrength);
-          rgb.assign(mix2(rgb, ring, amount.mul(.6)).add(ring.mul(glare).mul(amount)));
+          const glare = smoothstep3(P.bloomThreshold, P.bloomThreshold + 0.3, luminance2(ring)).mul(
+            P.bloomStrength,
+          );
+          rgb.assign(mix2(rgb, ring, amount.mul(0.6)).add(ring.mul(glare).mul(amount)));
         });
-        const vignette = smoothstep3(.33, .96, r2).mul(.14).mul(this.uRoverPOV);
+        const vignette = smoothstep3(0.33, 0.96, r2).mul(0.14).mul(this.uRoverPOV);
         return vec42(rgb.mul(float2(1).sub(vignette)), 1);
       })();
-      this._resize = () => { this.uAspect.value = camera.aspect; };
+      this._resize = () => {
+        this.uAspect.value = camera.aspect;
+      };
       addEventListener("resize", this._resize);
       addEventListener("ti-viewportresize", this._resize);
     }
@@ -60165,9 +60537,10 @@ var<${access}> ${name} : ${structName};`;
       this.uRoverPOV.value = shot === "mast" ? 1 : 0;
       // The director cuts or dissolves between cameras. Ease the aperture
       // open within the new shot, never carry a soft frame back into driving.
-      const target = shot === "macro" ? cfg().post.bokeh : shot === "tele" ? .58 : 0;
+      const target = shot === "macro" ? cfg().post.bokeh : shot === "tele" ? 0.58 : 0;
       const current = this.uAperture.value;
-      this.uAperture.value = target === 0 ? 0 : current + (target - current) * (1 - Math.exp(-dt * 12));
+      this.uAperture.value =
+        target === 0 ? 0 : current + (target - current) * (1 - Math.exp(-dt * 12));
     }
     focusAt(distance3) {
       this.uFocus.value = Math.min(cfg().post.focusMax, Math.max(cfg().post.focusMin, distance3));
@@ -60192,7 +60565,9 @@ var<${access}> ${name} : ${structName};`;
       const { backend } = renderer;
       if (!backend.isWebGPUBackend)
         globalThis.BTKClearView.clearWhole(
-          backend, (on) => backend.setScissorTest(on), () => renderer.getScissorTest(),
+          backend,
+          (on) => backend.setScissorTest(on),
+          () => renderer.getScissorTest(),
         );
       this.sheet = new RenderTarget(1, 1, { depthBuffer: false });
       this.post = new RenderPipeline(renderer);
@@ -60200,16 +60575,29 @@ var<${access}> ${name} : ${structName};`;
       const colour = texture2(this.sheet.texture);
       this.post.outputNode = Fn2(() => {
         const step = vec22(1).div(screenSize2);
-        const tap = (x, y) => colour.sample(screenUV2.add(step.mul(vec22(x, y)))).level(0).rgb.toVar();
-        const here = tap(0, 0), up = tap(0, -1), left = tap(-1, 0), right = tap(1, 0), down = tap(0, 1);
+        const tap = (x, y) =>
+          colour
+            .sample(screenUV2.add(step.mul(vec22(x, y))))
+            .level(0)
+            .rgb.toVar();
+        const here = tap(0, 0),
+          up = tap(0, -1),
+          left = tap(-1, 0),
+          right = tap(1, 0),
+          down = tap(0, 1);
         const low = min2(min2(up, left), min2(right, down)).toVar();
         const high = max2(max2(up, left), max2(right, down)).toVar();
         // The most each colour can be pushed without leaving the range of its neighbours.
         const dark = min2(low, here).div(high.mul(4).add(1e-4));
         const light = float2(1).sub(max2(high, here)).div(low.mul(4).sub(4.0001));
         const limit = max2(dark.negate(), light).toVar();
-        const push = max2(-.1875, min2(max2(limit.r, max2(limit.g, limit.b)), 0)).mul(.8).toVar();
-        return vec42(up.add(left).add(right).add(down).mul(push).add(here).div(push.mul(4).add(1)), 1);
+        const push = max2(-0.1875, min2(max2(limit.r, max2(limit.g, limit.b)), 0))
+          .mul(0.8)
+          .toVar();
+        return vec42(
+          up.add(left).add(right).add(down).mul(push).add(here).div(push.mul(4).add(1)),
+          1,
+        );
       })();
     }
     /*
@@ -60231,7 +60619,8 @@ var<${access}> ${name} : ${structName};`;
         { width: w, height: h } = renderer.domElement;
       if (sheet.width !== w || sheet.height !== h) sheet.setSize(w, h);
       if (crop) {
-        const seen = height - top - bottom, scale = h / height;
+        const seen = height - top - bottom,
+          scale = h / height;
         sheet.scissor.set(0, Math.floor(top * scale), w, Math.ceil(seen * scale));
         renderer.setScissor(0, top, width, seen);
       } else sheet.scissor.set(0, 0, w, h);
@@ -60305,58 +60694,46 @@ var<${access}> ${name} : ${structName};`;
       }
     };
   var ROWS = Object.freeze({
-      " ": ["00000", "00000", "00000", "00000", "00000", "00000", "00000"],
-      "-": ["00000", "00000", "00000", "11111", "00000", "00000", "00000"],
-      "/": ["00001", "00010", "00100", "00100", "01000", "10000", "10000"],
-      0: ["01110", "10001", "10011", "10101", "11001", "10001", "01110"],
-      1: ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
-      2: ["01110", "10001", "00001", "00010", "00100", "01000", "11111"],
-      3: ["11110", "00001", "00001", "01110", "00001", "00001", "11110"],
-      4: ["00010", "00110", "01010", "10010", "11111", "00010", "00010"],
-      5: ["11111", "10000", "10000", "11110", "00001", "00001", "11110"],
-      6: ["01110", "10000", "10000", "11110", "10001", "10001", "01110"],
-      7: ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
-      8: ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
-      9: ["01110", "10001", "10001", "01111", "00001", "00001", "01110"],
-      A: ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
-      B: ["11110", "10001", "10001", "11110", "10001", "10001", "11110"],
-      C: ["01111", "10000", "10000", "10000", "10000", "10000", "01111"],
-      D: ["11110", "10001", "10001", "10001", "10001", "10001", "11110"],
-      E: ["11111", "10000", "10000", "11110", "10000", "10000", "11111"],
-      F: ["11111", "10000", "10000", "11110", "10000", "10000", "10000"],
-      G: ["01111", "10000", "10000", "10111", "10001", "10001", "01110"],
-      H: ["10001", "10001", "10001", "11111", "10001", "10001", "10001"],
-      I: ["01110", "00100", "00100", "00100", "00100", "00100", "01110"],
-      J: ["00111", "00010", "00010", "00010", "10010", "10010", "01100"],
-      K: ["10001", "10010", "10100", "11000", "10100", "10010", "10001"],
-      L: ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
-      M: ["10001", "11011", "10101", "10101", "10001", "10001", "10001"],
-      N: ["10001", "11001", "10101", "10011", "10001", "10001", "10001"],
-      O: ["01110", "10001", "10001", "10001", "10001", "10001", "01110"],
-      P: ["11110", "10001", "10001", "11110", "10000", "10000", "10000"],
-      Q: ["01110", "10001", "10001", "10001", "10101", "10010", "01101"],
-      R: ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
-      S: ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
-      T: ["11111", "00100", "00100", "00100", "00100", "00100", "00100"],
-      U: ["10001", "10001", "10001", "10001", "10001", "10001", "01110"],
-      V: ["10001", "10001", "10001", "10001", "10001", "01010", "00100"],
-      W: ["10001", "10001", "10001", "10101", "10101", "11011", "10001"],
-      X: ["10001", "10001", "01010", "00100", "01010", "10001", "10001"],
-      Y: ["10001", "10001", "01010", "00100", "00100", "00100", "00100"],
-      Z: ["11111", "00001", "00010", "00100", "01000", "10000", "11111"],
-    }),
-    SEGMENTS = Object.freeze({
-      0: "abcedf",
-      1: "bc",
-      2: "abged",
-      3: "abgcd",
-      4: "fgbc",
-      5: "afgcd",
-      6: "afgecd",
-      7: "abc",
-      8: "abcdefg",
-      9: "abfgcd",
-    });
+    " ": ["00000", "00000", "00000", "00000", "00000", "00000", "00000"],
+    "-": ["00000", "00000", "00000", "11111", "00000", "00000", "00000"],
+    "/": ["00001", "00010", "00100", "00100", "01000", "10000", "10000"],
+    0: ["01110", "10001", "10011", "10101", "11001", "10001", "01110"],
+    1: ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
+    2: ["01110", "10001", "00001", "00010", "00100", "01000", "11111"],
+    3: ["11110", "00001", "00001", "01110", "00001", "00001", "11110"],
+    4: ["00010", "00110", "01010", "10010", "11111", "00010", "00010"],
+    5: ["11111", "10000", "10000", "11110", "00001", "00001", "11110"],
+    6: ["01110", "10000", "10000", "11110", "10001", "10001", "01110"],
+    7: ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
+    8: ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
+    9: ["01110", "10001", "10001", "01111", "00001", "00001", "01110"],
+    A: ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
+    B: ["11110", "10001", "10001", "11110", "10001", "10001", "11110"],
+    C: ["01111", "10000", "10000", "10000", "10000", "10000", "01111"],
+    D: ["11110", "10001", "10001", "10001", "10001", "10001", "11110"],
+    E: ["11111", "10000", "10000", "11110", "10000", "10000", "11111"],
+    F: ["11111", "10000", "10000", "11110", "10000", "10000", "10000"],
+    G: ["01111", "10000", "10000", "10111", "10001", "10001", "01110"],
+    H: ["10001", "10001", "10001", "11111", "10001", "10001", "10001"],
+    I: ["01110", "00100", "00100", "00100", "00100", "00100", "01110"],
+    J: ["00111", "00010", "00010", "00010", "10010", "10010", "01100"],
+    K: ["10001", "10010", "10100", "11000", "10100", "10010", "10001"],
+    L: ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
+    M: ["10001", "11011", "10101", "10101", "10001", "10001", "10001"],
+    N: ["10001", "11001", "10101", "10011", "10001", "10001", "10001"],
+    O: ["01110", "10001", "10001", "10001", "10001", "10001", "01110"],
+    P: ["11110", "10001", "10001", "11110", "10000", "10000", "10000"],
+    Q: ["01110", "10001", "10001", "10001", "10101", "10010", "01101"],
+    R: ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
+    S: ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
+    T: ["11111", "00100", "00100", "00100", "00100", "00100", "00100"],
+    U: ["10001", "10001", "10001", "10001", "10001", "10001", "01110"],
+    V: ["10001", "10001", "10001", "10001", "10001", "01010", "00100"],
+    W: ["10001", "10001", "10001", "10101", "10101", "11011", "10001"],
+    X: ["10001", "10001", "01010", "00100", "01010", "10001", "10001"],
+    Y: ["10001", "10001", "01010", "00100", "00100", "00100", "00100"],
+    Z: ["11111", "00001", "00010", "00100", "01000", "10000", "11111"],
+  });
   function installDotMatrixStyles() {
     if (document.getElementById("ti-dot-matrix-style")) return;
     let style = document.createElement("style");
@@ -60410,65 +60787,6 @@ var<${access}> ${name} : ${structName};`;
         }),
       ));
   }
-  function drawDotMatrix(ctx, text, x, y, options = {}) {
-    let dot3 = options.dot ?? 2,
-      gap = options.gap ?? 1,
-      characterGap = options.characterGap ?? dot3 + gap * 2,
-      step3 = dot3 + gap,
-      advance = step3 * 5 - gap + characterGap,
-      on = options.on ?? "rgba(139,255,169,.88)",
-      off = options.off ?? "rgba(76,218,115,.07)";
-    for (let [characterIndex, character] of [...String(text ?? "").toUpperCase()].entries()) {
-      let glyph = ROWS[character] ?? ROWS[" "];
-      for (let row = 0; row < 7; row++)
-        for (let column = 0; column < 5; column++)
-          ((ctx.fillStyle = glyph[row][column] === "1" ? on : off),
-            ctx.fillRect(
-              x + characterIndex * advance + column * step3,
-              y + row * step3,
-              dot3,
-              dot3,
-            ));
-    }
-    return [...String(text ?? "")].length * advance - characterGap;
-  }
-  function drawSevenSegment(ctx, text, x, y, options = {}) {
-    let width = options.width ?? 17,
-      height = options.height ?? 30,
-      thickness3 = options.thickness ?? 3,
-      spacing = options.spacing ?? 5,
-      on = options.on ?? "rgba(211,255,220,.94)",
-      off = options.off ?? "rgba(76,218,115,.07)",
-      middle = (height - thickness3) * 0.5,
-      segmentRects = {
-        a: [thickness3, 0, width - thickness3 * 2, thickness3],
-        b: [width - thickness3, thickness3, thickness3, middle - thickness3],
-        c: [width - thickness3, middle + thickness3, thickness3, middle - thickness3],
-        d: [thickness3, height - thickness3, width - thickness3 * 2, thickness3],
-        e: [0, middle + thickness3, thickness3, middle - thickness3],
-        f: [0, thickness3, thickness3, middle - thickness3],
-        g: [thickness3, middle, width - thickness3 * 2, thickness3],
-      },
-      cursor = x;
-    for (let character of String(text ?? "")) {
-      if (character === "/") {
-        ((ctx.fillStyle = on),
-          ctx.save(),
-          ctx.translate(cursor + 9, y + 4),
-          ctx.rotate(Math.PI / 4),
-          ctx.fillRect(0, 0, thickness3, height * 0.55),
-          ctx.restore(),
-          (cursor += 11 + spacing));
-        continue;
-      }
-      let lit = SEGMENTS[character] ?? "";
-      for (let [segment, rect] of Object.entries(segmentRects))
-        ((ctx.fillStyle = lit.includes(segment) ? on : off),
-          ctx.fillRect(cursor + rect[0], y + rect[1], rect[2], rect[3]));
-      cursor += width + spacing;
-    }
-    return cursor - x - spacing;
-  }
   var CSS = `
 #fh-hud {
   position: fixed;
@@ -60513,6 +60831,7 @@ var<${access}> ${name} : ${structName};`;
       rgba(5, 5, 6, .14) 82%,
       transparent);
   text-shadow: 0 1px 9px rgba(0, 0, 0, .90);
+  opacity: .94;
   transition: opacity .8s ease;
 }
 #fh-mission.engineering-covered { opacity: 0; visibility: hidden; }
@@ -60521,16 +60840,6 @@ var<${access}> ${name} : ${structName};`;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-#fh-mission .experience {
-  margin-bottom: 4px;
-  font:
-    500 11px/1.45 "DM Mono",
-    ui-monospace,
-    monospace;
-  letter-spacing: .10em;
-  color: rgba(181, 186, 194, .88);
-  transition: color .8s ease, letter-spacing .8s ease;
 }
 #fh-mission .body {
   display: flex;
@@ -60593,20 +60902,6 @@ var<${access}> ${name} : ${structName};`;
   letter-spacing: .09em;
   color: rgba(181, 186, 194, .82);
 }
-body.fh-dead #fh-mission {
-  opacity: .32;
-}
-body.ti-observer #fh-mission {
-  opacity: .94;
-}
-body.ti-explorer #fh-mission {
-  opacity: 1;
-  border-left-color: rgba(91, 238, 128, .82);
-}
-body.ti-explorer #fh-mission .experience {
-  color: rgba(217, 221, 226, .78);
-  letter-spacing: .24em;
-}
 body.ti-completion-tableau #fh-mission,
 body.ti-memory-tableau #fh-mission,
 body.ti-epilogue #fh-mission {
@@ -60617,10 +60912,6 @@ body.fh-dead #fh-hud {
 }
 body.fh-dead #fh-keys {
   opacity: .25;
-}
-body.ti-explorer #fh-keys {
-  opacity: .76;
-  transition-duration: .6s;
 }
 body.tx-active #fh-keys {
   opacity: 0;
@@ -60732,12 +61023,6 @@ body.tx-active #fh-keys {
   color: rgba(217, 221, 226, .68);
   letter-spacing: .08em;
 }
-#fh-keys .mode {
-  display: inline-block;
-  width: 58px;
-  color: rgba(192, 21, 42, .72);
-  letter-spacing: .16em;
-}
 @media (max-width: 760px) {
   #fh-hud {
     width: 206px;
@@ -60817,14 +61102,14 @@ body.tx-active #fh-keys {
         ((mission.id = "fh-mission"),
           mission.setAttribute("aria-hidden", "true"),
           (mission.innerHTML =
-            '<span class="experience">AUTO</span><span class="body"><span class="body-code"></span><span class="body-label">SHEAR WORLD</span></span><span class="objective"><span class="objective-label">지표 관측</span><span class="objective-code"></span></span><span class="systems">PWR — · COMMS LOCAL</span>'),
+            '<span class="body"><span class="body-code"></span><span class="body-label">SHEAR WORLD</span></span><span class="objective"><span class="objective-label">지표 관측</span><span class="objective-code"></span></span><span class="systems">PWR — · COMMS LOCAL</span>'),
           document.body.appendChild(mission),
           renderDotMatrix(mission.querySelector(".body-code"), "P01", { label: "PLANET 01" }),
           renderDotMatrix(mission.querySelector(".objective-code"), "0/4", { label: "0 / 4" }));
         let keys = document.createElement("div");
         ((keys.id = "fh-keys"),
           (keys.innerHTML =
-            '<span class="mode">MANUAL</span><b>WASD / ARROWS</b> DRIVE · <b>C</b> CAMERA<br><b>SPACE</b> RESUME AUTO · <b>=</b> END SURVEY · <b>H</b> DATA · <b>M</b> SOUND'),
+            "<b>C</b> CAMERA · <b>=</b> END SURVEY · <b>H</b> DATA · <b>M</b> SOUND"),
           document.body.appendChild(keys));
         let wakeKeys = () => {
           (keys.classList.add("awake"),
@@ -60835,7 +61120,6 @@ body.tx-active #fh-keys {
           (this.el = el),
           (this.missionEl = mission),
           (this.keys = keys),
-          (this.experience = "observer"),
           (this.gallery = !0),
           (this.pinned = !1),
           (this.fields = {}),
@@ -60898,16 +61182,6 @@ body.tx-active #fh-keys {
               }));
         }
         setText(".systems", systems);
-      }
-      setExperience(mode) {
-        let next = mode === "explorer" ? "explorer" : "observer";
-        if (next === this.experience && document.body.classList.contains(`ti-${next}`)) return;
-        ((this.experience = next),
-          document.body.classList.toggle("ti-explorer", next === "explorer"),
-          document.body.classList.toggle("ti-observer", next === "observer"));
-        let label3 = this.missionEl?.querySelector(".experience");
-        (label3 && (label3.textContent = next === "explorer" ? "MANUAL" : "AUTO"),
-          this.keys?.classList.toggle("awake", next === "explorer"));
       }
       flash() {
         (this.pulse.classList.add("on"),
@@ -61086,9 +61360,6 @@ body.tx-active #fh-keys {
       get idleFor() {
         return this.state === "live" ? (performance.now() - this.last) / 1e3 : 0;
       }
-      requestReturn(now2 = performance.now()) {
-        return this.state !== "live" ? !1 : ((this.last = now2 - this.idle), !0);
-      }
       async update(now2, reset) {
         if (this.state === "live") {
           if (now2 - this.last < this.idle) return;
@@ -61115,7 +61386,11 @@ body.tx-active #fh-keys {
       this.gate = this.manual ? window.TIJourneyAudio.createGate() : null;
       this.cues = new Set();
       try {
-        this.muted = this.manual || (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).getItem("ti_audio_muted") === "1";
+        this.muted =
+          this.manual ||
+          (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).getItem(
+            "ti_audio_muted",
+          ) === "1";
       } catch {
         this.muted = !1;
       }
@@ -61386,14 +61661,13 @@ body.tx-active #fh-keys {
       if (
         (sensory?.recordCue &&
           !this.lifecycleSuspended &&
-          !this.finaleActive &&
           performance.now() >= this.silenceUntil &&
           this.transferCue("record"),
         t - (this.lastAudioControl ?? -1 / 0) < 0.05)
       )
         return q;
       this.lastAudioControl = t;
-      let quiet = this.finaleActive || performance.now() < this.silenceUntil,
+      let quiet = performance.now() < this.silenceUntil,
         driving = sensory && !this.voyageActive && !sensory.flight && !quiet;
       if (
         (this.driveFilter?.frequency.setTargetAtTime(sensory?.cutoff ?? 280, t, 0.18),
@@ -61422,8 +61696,7 @@ body.tx-active #fh-keys {
                   ? smooth7((phase - 36) / 5)
                   : 1;
       return (
-        (performance.now() < this.silenceUntil || this.voyageActive || this.finaleActive) &&
-          (presence = 0),
+        (performance.now() < this.silenceUntil || this.voyageActive) && (presence = 0),
         this.worldGain.gain.setTargetAtTime(presence, t, 0.85),
         q
       );
@@ -61431,61 +61704,11 @@ body.tx-active #fh-keys {
     silenceFor(ms) {
       this.silenceUntil = Math.max(this.silenceUntil, performance.now() + ms);
     }
-    beginFinale() {
-      if ((this.endFinale(), (this.finaleActive = !0), !this.ctx || !this.master)) return;
-      if (this.manual && this.muted) return;
-      let ctx = this.ctx,
-        bus = ctx.createGain();
-      bus.gain.value = 0;
-      let filter = ctx.createBiquadFilter();
-      ((filter.type = "lowpass"),
-        (filter.frequency.value = 850),
-        filter.connect(bus).connect(this.master),
-        (this.finaleVoices = [36.708, 55, 73.416, 110, 138.591].map((frequency, i) => {
-          let osc = ctx.createOscillator(),
-            gain3 = ctx.createGain();
-          return (
-            (osc.type = i < 2 ? "sine" : "triangle"),
-            (osc.frequency.value = frequency),
-            (gain3.gain.value = i === 4 ? 0 : 0.18 / (1 + i * 0.35)),
-            osc.connect(gain3).connect(filter),
-            osc.start(),
-            { osc, gain: gain3 }
-          );
-        })),
-        (this.finaleBus = bus),
-        (this.finaleFilter = filter));
-    }
-    updateFinale(seconds) {
-      if (
-        (this.manual && this.muted) ||
-        !this.finaleActive ||
-        !this.ctx ||
-        (!this.finaleBus && (this.beginFinale(), !this.finaleBus))
-      )
-        return;
-      let smooth7 = (x) => ((x = Math.max(0, Math.min(1, x))), x * x * (3 - 2 * x)),
-        swell = smooth7((seconds - 5) / 17) * (1 - smooth7((seconds - 32) / 12));
-      (this.finaleBus.gain.setTargetAtTime(swell * 0.32, this.ctx.currentTime, 0.25),
-        this.finaleVoices[4].gain.gain.setTargetAtTime(
-          smooth7((seconds - 18) / 10) * 0.075,
-          this.ctx.currentTime,
-          0.4,
-        ));
-    }
-    endFinale() {
-      for (let voice of this.finaleVoices ?? [])
-        (voice.osc.stop(), voice.osc.disconnect(), voice.gain.disconnect());
-      ((this.finaleVoices = []),
-        this.finaleBus?.disconnect(),
-        this.finaleFilter?.disconnect(),
-        (this.finaleBus = null),
-        (this.finaleFilter = null),
-        (this.finaleActive = !1));
-    }
     setVoyage(active) {
       ((this.voyageActive = !!active),
-        !(this.manual && this.muted) && this.ctx && this.voyageGain &&
+        !(this.manual && this.muted) &&
+          this.ctx &&
+          this.voyageGain &&
           (active &&
             (this.voyageOsc[0].frequency.setTargetAtTime(43, this.ctx.currentTime, 0.3),
             this.voyageOsc[1].frequency.setTargetAtTime(67.3, this.ctx.currentTime, 0.3),
@@ -61517,7 +61740,7 @@ body.tx-active #fh-keys {
     setFlightEdit(value) {
       ((this.flightEdit = Math.max(0, Math.min(1, value))),
         !(this.manual && this.muted) &&
-        this.ctx &&
+          this.ctx &&
           this.editGain &&
           this.editGain.gain.setTargetAtTime(this.flightEdit, this.ctx.currentTime, 0.025));
     }
@@ -61586,8 +61809,7 @@ body.tx-active #fh-keys {
     }
     handleSoundGesture() {
       if (this.manual) {
-        if (!this.muted && this.ctx?.state === "running" && !this.needsGesture)
-          this._setMuted(!0);
+        if (!this.muted && this.ctx?.state === "running" && !this.needsGesture) this._setMuted(!0);
         else this.activateFromGesture({ forceAudible: !0 });
         return this.muted;
       }
@@ -61606,7 +61828,9 @@ body.tx-active #fh-keys {
         this.gate.cancel();
         const ctx = this.ctx;
         if (ctx && ctx.state !== "closed" && this.master) {
-          const gain = this.master.gain, now = ctx.currentTime, level = gain.value;
+          const gain = this.master.gain,
+            now = ctx.currentTime,
+            level = gain.value;
           gain.cancelScheduledValues(now);
           gain.setValueAtTime(level, now);
           if (muted) {
@@ -61636,7 +61860,10 @@ body.tx-active #fh-keys {
             0.12,
           ));
       try {
-        (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).setItem("ti_audio_muted", this.muted ? "1" : "0");
+        (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).setItem(
+          "ti_audio_muted",
+          this.muted ? "1" : "0",
+        );
       } catch {}
       ((this.needsGesture = !this.muted && this.ctx?.state !== "running"), this._syncControl());
     }
@@ -61677,287 +61904,6 @@ body.tx-active #fh-keys {
         lastError: this.lastError,
         flightEdit: this.flightEdit,
       };
-    }
-  };
-  var MobileControl = class {
-    constructor(rover) {
-      ((this.rover = rover),
-        (this.active =
-          navigator.maxTouchPoints > 0 &&
-          (matchMedia("(any-pointer:coarse)").matches || matchMedia("(hover:none)").matches)),
-        (this.root = document.getElementById("ti-mobile-drive")),
-        (this.start = document.getElementById("ti-mobile-start")),
-        (this.tilt = document.getElementById("ti-mobile-tilt")),
-        (this.steer = document.getElementById("ti-mobile-steer")),
-        (this.sensorLabel = document.getElementById("ti-mobile-sensor")),
-        (this.signal = document.getElementById("ti-mobile-signal")),
-        (this.permission = "idle"),
-        (this.listening = !1),
-        (this.calibrating = !1),
-        (this.samples = []),
-        (this.neutral = 0),
-        (this.rawSteer = 0),
-        (this.filteredSteer = 0),
-        (this.rawThrottle = 1),
-        (this.filteredThrottle = 1),
-        (this.tiltParked = !1),
-        (this.lastSample = -1 / 0),
-        (this.lastUi = ""),
-        (this.explorer = !1),
-        (this.dragging = !1),
-        (this.dragSteer = 0),
-        (this.onIntent = null),
-        (this.lastIntentRoll = 0),
-        (this.lastIntentElevation = 0),
-        (this.onOrientation = (e) => this._orientation(e)),
-        (this.onScreenChange = () => this.recalibrate()),
-        (this.onVisibility = () => {
-          document.visibilityState === "hidden"
-            ? this._zero()
-            : this.permission === "granted" && this.recalibrate();
-        }),
-        this.active &&
-          (document.body.classList.add("ti-mobile"),
-          rover.setMobileMode(!0),
-          this._bindControls(),
-          screen.orientation?.addEventListener?.("change", this.onScreenChange),
-          addEventListener("orientationchange", this.onScreenChange),
-          document.addEventListener("visibilitychange", this.onVisibility),
-          addEventListener("pagehide", () => this._zero()),
-          addEventListener("pageshow", () => this.recalibrate()),
-          this._syncUi(!1, !1, !1)));
-    }
-    bindStart(release) {
-      !this.active ||
-        !this.start ||
-        (this.start.addEventListener("pointerdown", (e) => e.stopPropagation()),
-        this.start.addEventListener("click", (e) => {
-          (e.preventDefault(), e.stopPropagation(), release(), this.requestTilt());
-        }));
-    }
-    _bindControls() {
-      let stop = (e) => {
-        (e.preventDefault(), e.stopPropagation());
-      };
-      (this.tilt?.addEventListener("pointerdown", stop),
-        this.tilt?.addEventListener("click", (e) => {
-          (stop(e),
-            this._intent("tilt"),
-            this.permission === "granted"
-              ? this.recalibrate()
-              : this.permission !== "denied" &&
-                this.permission !== "unavailable" &&
-                this.requestTilt());
-        }),
-        this.steer?.addEventListener("pointerdown", (e) => {
-          if ((stop(e), !this.steer.disabled)) {
-            ((this.dragging = !0), this._intent("drag-steer"));
-            try {
-              this.steer.setPointerCapture?.(e.pointerId);
-            } catch {}
-            this._drag(e);
-          }
-        }),
-        this.steer?.addEventListener("pointermove", (e) => {
-          this.dragging && (stop(e), this._drag(e));
-        }));
-      let endDrag = (e) => {
-        this.dragging && (stop(e), (this.dragging = !1), (this.dragSteer = 0));
-      };
-      (this.steer?.addEventListener("pointerup", endDrag),
-        this.steer?.addEventListener("pointercancel", endDrag));
-    }
-    _intent(kind) {
-      (kind === "tilt-motion" && !this.explorer) || this.onIntent?.(kind, performance.now());
-    }
-    _drag(e) {
-      let rect = this.steer?.getBoundingClientRect();
-      if (!rect?.width) return;
-      let x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      ((this.dragSteer = Math.max(-1, Math.min(1, -x))), this._intent("drag-motion"));
-    }
-    setExplorer(active) {
-      ((this.explorer = !!active),
-        (this.rover.mobileInputEnabled = this.explorer),
-        this.explorer ||
-          ((this.rover.operatorHold = !1),
-          this._zero(),
-          (this.dragging = !1),
-          (this.dragSteer = 0),
-          (this.rawThrottle = 1),
-          (this.filteredThrottle = 1),
-          (this.rover.mobileThrottle = 1)),
-        (this.lastUi = ""),
-        this._syncUi(!1, !1, !0));
-    }
-    async requestTilt() {
-      if (!this.active || this.permission === "pending" || this.permission === "granted") return;
-      let Orientation = window.DeviceOrientationEvent;
-      if (!Orientation || !isSecureContext) {
-        ((this.permission = "unavailable"), this._syncUi(!1, !1, !1));
-        return;
-      }
-      ((this.permission = "pending"), this._syncUi(!1, !1, !1));
-      try {
-        if (
-          typeof Orientation.requestPermission == "function" &&
-          (await Orientation.requestPermission()) !== "granted"
-        ) {
-          ((this.permission = "denied"), this._syncUi(!1, !1, !1));
-          return;
-        }
-        ((this.permission = "granted"),
-          this.listening ||
-            (addEventListener("deviceorientation", this.onOrientation, { passive: !0 }),
-            (this.listening = !0)),
-          this.recalibrate());
-      } catch {
-        ((this.permission = "denied"), this._zero());
-      }
-      this._syncUi(!1, !1, !1);
-    }
-    recalibrate() {
-      !this.active ||
-        this.permission !== "granted" ||
-        ((this.calibrating = !0),
-        (this.samples.length = 0),
-        this._zero(),
-        this._syncUi(!1, !1, !1));
-    }
-    _screenRoll(beta, gamma) {
-      let degrees3 = Number(screen.orientation?.angle ?? window.orientation ?? 0),
-        a = ((Number.isFinite(degrees3) ? degrees3 : 0) * Math.PI) / 180;
-      return gamma * Math.cos(a) + beta * Math.sin(a);
-    }
-    _screenElevation(beta, gamma) {
-      let degrees3 = Number(screen.orientation?.angle ?? window.orientation ?? 0),
-        a = ((Number.isFinite(degrees3) ? degrees3 : 0) * Math.PI) / 180;
-      return Math.min(90, Math.abs(beta * Math.cos(a) - gamma * Math.sin(a)));
-    }
-    _orientation(e) {
-      let beta = Number(e.beta),
-        gamma = Number(e.gamma);
-      if (!Number.isFinite(beta) || !Number.isFinite(gamma)) return;
-      let roll = this._screenRoll(beta, gamma);
-      if (!Number.isFinite(roll)) return;
-      let elevation = this._screenElevation(beta, gamma);
-      if (!Number.isFinite(elevation)) return;
-      if (
-        ((this.lastSample = performance.now()),
-        (Math.abs(roll - this.lastIntentRoll) >= 1.5 ||
-          Math.abs(elevation - this.lastIntentElevation) >= 2.5) &&
-          ((this.lastIntentRoll = roll),
-          (this.lastIntentElevation = elevation),
-          this._intent("tilt-motion")),
-        (this.tiltParked ? elevation <= 68 : elevation >= 80) &&
-          (this.tiltParked = elevation >= 80),
-        (this.rawThrottle = this.tiltParked ? 0 : 1.15),
-        this.calibrating)
-      ) {
-        (this.samples.push(roll),
-          this.samples.length >= 20 &&
-            (this.samples.sort((a, b) => a - b),
-            (this.neutral = (this.samples[9] + this.samples[10]) * 0.5),
-            (this.samples.length = 0),
-            (this.calibrating = !1)),
-          (this.rawSteer = 0));
-        return;
-      }
-      let delta = roll - this.neutral;
-      delta = ((((delta + 180) % 360) + 360) % 360) - 180;
-      let magnitude = Math.abs(delta);
-      if (magnitude <= 8) {
-        this.rawSteer = 0;
-        return;
-      }
-      let t = Math.min(1, (magnitude - 8) / 24),
-        response = t * t * (3 - 2 * t);
-      this.rawSteer = -Math.sign(delta) * response;
-    }
-    _zero() {
-      ((this.rawSteer = 0), (this.filteredSteer = 0), (this.rover.mobileSteer = 0));
-    }
-    update(now2, dt, { released = !1, blocked = !1, missionHold = !1 } = {}) {
-      if (!this.active) return;
-      let sensorUsable =
-          this.explorer &&
-          this.permission === "granted" &&
-          !this.calibrating &&
-          now2 - this.lastSample <= 700 &&
-          released &&
-          !blocked &&
-          !missionHold &&
-          !this.rover.operatorHold,
-        dragUsable =
-          this.explorer &&
-          this.dragging &&
-          released &&
-          !blocked &&
-          !missionHold &&
-          !this.rover.operatorHold,
-        usable = sensorUsable || dragUsable,
-        target = dragUsable ? this.dragSteer : sensorUsable ? this.rawSteer : 0;
-      ((this.filteredSteer += (target - this.filteredSteer) * (1 - Math.exp(-dt / 0.34))),
-        Math.abs(this.filteredSteer) < 0.001 && (this.filteredSteer = 0));
-      let maxWheelAngle = (40 * Math.PI) / 180,
-        steering = ((this.filteredSteer * maxWheelAngle) / maxWheelAngle) * 0.42;
-      this.rover.mobileSteer = usable && !this.tiltParked ? steering : 0;
-      let throttleTarget =
-        this.explorer && this.permission === "granted" && released ? this.rawThrottle : 1;
-      ((this.filteredThrottle +=
-        (throttleTarget - this.filteredThrottle) * (1 - Math.exp(-dt / 0.36))),
-        Math.abs(this.filteredThrottle - throttleTarget) < 0.002 &&
-          (this.filteredThrottle = throttleTarget),
-        (this.rover.mobileThrottle =
-          this.rover.operatorHold || missionHold || blocked ? 0 : this.filteredThrottle),
-        this._syncUi(blocked, missionHold, released));
-    }
-    syncSignal() {
-      if (!this.active || !this.signal) return;
-      let level = Math.max(0, Math.min(1, this.rover.beaconLevel || 0));
-      ((this.signal.style.opacity = String(0.18 + level * 0.82)),
-        (this.signal.style.transform = `scale(${(0.88 + level * 0.22).toFixed(3)})`));
-    }
-    reset() {
-      this.active &&
-        ((this.rover.operatorHold = !1),
-        this._zero(),
-        (this.dragging = !1),
-        (this.dragSteer = 0),
-        (this.rawThrottle = 1),
-        (this.filteredThrottle = 1),
-        (this.tiltParked = !1),
-        (this.explorer = !1),
-        (this.rover.mobileInputEnabled = !1),
-        (this.rover.mobileThrottle = 1),
-        this.permission === "granted" && this.recalibrate(),
-        this._syncUi(!1, !1, !1));
-    }
-    _sensorMessage() {
-      return this.permission === "granted"
-        ? this.calibrating
-          ? "CALIBRATING · 수평 유지"
-          : "TILT READY · 기울여 조향 / 세우면 정지"
-        : this.permission === "pending"
-          ? "REQUESTING SENSOR"
-          : this.permission === "denied"
-            ? "DRAG TO STEER · 센서 사용 권한 없음"
-            : this.permission === "unavailable"
-              ? "DRAG TO STEER · 기울기 센서 미지원"
-              : "ENABLE TILT · 기울여 조향";
-    }
-    _syncUi(blocked, missionHold, released) {
-      if (!this.active) return;
-      let sensor = this._sensorMessage(),
-        key3 = `${sensor}|${blocked}|${missionHold}|${released}|${this.explorer}`;
-      key3 !== this.lastUi &&
-        ((this.lastUi = key3),
-        this.sensorLabel && (this.sensorLabel.textContent = sensor),
-        this.tilt &&
-          (this.tilt.setAttribute("aria-pressed", String(this.permission === "granted")),
-          (this.tilt.disabled = this.permission === "pending")),
-        this.steer &&
-          (this.steer.disabled = blocked || missionHold || !released || !this.explorer));
     }
   };
   // Planet-1 return. The rover keeps rolling: a turn, a straight and a turn onto the ramp
@@ -62143,7 +62089,6 @@ body.tx-active #fh-keys {
             (this.t0 = now2),
             (this.rover.auto = !1),
             (this.rover.missionHold = !0),
-            (this.rover.operatorHold = !1),
             (this.rover.scriptedDrive = { throttle: 0, steer: 0 }),
             (this.rover.surfaceOverride = null),
             this.rover.setViewMode("cinematic", { yaw: 0, pitch: 0.18, dist: 12 }),
@@ -62669,7 +62614,7 @@ body.ti-voyage #ti-transfer-trigger {
           (this.liftReleased = !1),
           (this.foldCued = !1),
           (this.hatchCued = !1),
-            this.lander.setFlightThrust?.(0),
+          this.lander.setFlightThrust?.(0),
           this.lander.group.scale.setScalar(1),
           (this.rover.auto = !1),
           (this.rover.scriptedDrive = { throttle: 0, steer: 0 }),
@@ -63020,10 +62965,6 @@ body.ti-voyage #ti-transfer-trigger {
     return Math.hypot(probe.x - site.x, probe.z - site.z) <= radius;
   }
   const waterClamp01 = (value) => Math.max(0, Math.min(1, value));
-  const waterHash = (n) => {
-    const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-    return x - Math.floor(x);
-  };
   const OBSERVATION_COUNT = 3;
   const OBSERVATION_GAP_MS = 900;
   // A simulated reflectance profile sampled at the stopped rover's coordinates.
@@ -63253,28 +63194,7 @@ body.ti-voyage #ti-transfer-trigger {
     }
   }
   var DEFAULT_MEMORY_KEY = "terra-incognita:mission-memory:v3",
-    JOURNEY = Object.freeze({
-      maxStepSeconds: 0.1,
-      maxStepDistance: 5,
-      distanceScale: 160,
-      maxDistance: 8,
-      turnScale: 600,
-      maxTurn: 1.5,
-      stationarySpeed: 0.12,
-      dwellScale: 60,
-      maxDwell: 3,
-      dwellHoldMs: 400,
-      distanceHoldMs: 120,
-    }),
     clamp016 = (value) => Math.max(0, Math.min(1, value)),
-    fract4 = (value) => value - Math.floor(value),
-    textHash = (value) => {
-      let hash12 = 2166136261;
-      for (let char of String(value ?? ""))
-        ((hash12 ^= char.charCodeAt(0)), (hash12 = Math.imul(hash12, 16777619)));
-      return hash12 >>> 0;
-    },
-    hash01 = (value) => fract4(Math.sin(value * 12.9898 + 78.233) * 43758.5453),
     finite = (value, fallback = 0) => (Number.isFinite(Number(value)) ? Number(value) : fallback),
     copyPoint = (source) =>
       Array.isArray(source)
@@ -63283,7 +63203,9 @@ body.ti-voyage #ti-transfer-trigger {
   function storageOrNull(candidate) {
     if (candidate) return candidate;
     try {
-      return typeof (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage) > "u" ? null : (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage);
+      return typeof (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage) > "u"
+        ? null
+        : (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage);
     } catch {
       return null;
     }
@@ -63323,21 +63245,6 @@ body.ti-voyage #ti-transfer-trigger {
         bands[1] ?? 1.9,
       ),
     };
-  }
-  function fieldFromSamples(samples, journey) {
-    return samples.map((sample3, index) => {
-      let materialHash = textHash(`${sample3.sample}|${sample3.sign}`);
-      return {
-        angle:
-          Math.atan2(sample3.z, sample3.x) * 0.38 +
-          (hash01(materialHash) - 0.5) * 1.15 +
-          journey.turn,
-        wavelength:
-          17 + index * 1.35 + hash01(materialHash + 19) * 5.5 + journey.dwell * (index + 1),
-        phase: hash01(materialHash + 47) * Math.PI * 2 + journey.distance * (index + 1),
-        weight: 0.72 + hash01(materialHash + 83) * 0.28,
-      };
-    });
   }
   function fieldAt(field, x, z, origin) {
     if (!field.length) return { value: 0, phase: 0 };
@@ -63449,7 +63356,7 @@ body.ti-voyage #ti-transfer-trigger {
       scanHoldMs: 4200,
     }));
   }
-  function bedrockSurveyModel(surveys, start, heightAt, journey) {
+  function bedrockSurveyModel(surveys, start, heightAt) {
     const surface = surveys.terra?.kind === "surface-transect" ? surveys.terra : null;
     const spectra =
       surveys.desert?.kind === "spectral-comparison" ? (surveys.desert.observations ?? []) : [];
@@ -63460,7 +63367,6 @@ body.ti-voyage #ti-transfer-trigger {
     const model = {
       id: "BODY03-BEDROCK-SURVEY",
       start,
-      journey: { ...journey },
       source: {
         surfaceId: selected?.id ?? null,
         spectralSites: spectra.length,
@@ -63516,40 +63422,7 @@ body.ti-voyage #ti-transfer-trigger {
       ((this.key = options.key ?? DEFAULT_MEMORY_KEY),
         (this.storage = storageOrNull(options.storage)),
         (this.data = { version: 3, samples: [], water: null }),
-        this.resetJourney(),
         this.load());
-    }
-    resetJourney() {
-      ((this.journey = { distance: 0, dwell: 0, turn: 0 }), (this.lastJourneyPoint = null));
-    }
-    recordJourney(probe, dt, world, enabled2 = !0) {
-      if (!enabled2 || !["terra", "desert"].includes(world)) {
-        this.lastJourneyPoint = null;
-        return;
-      }
-      if (!Number.isFinite(probe.x) || !Number.isFinite(probe.z)) return;
-      let seconds = Math.max(0, Math.min(JOURNEY.maxStepSeconds, finite(dt))),
-        previous = this.lastJourneyPoint;
-      if (previous?.world === world) {
-        let dx = probe.x - previous.x,
-          dz = probe.z - previous.z,
-          distance3 = Math.hypot(dx, dz);
-        distance3 < JOURNEY.maxStepDistance &&
-          ((this.journey.distance = Math.min(
-            JOURNEY.maxDistance,
-            this.journey.distance + distance3 / JOURNEY.distanceScale,
-          )),
-          (this.journey.turn = Math.max(
-            -JOURNEY.maxTurn,
-            Math.min(JOURNEY.maxTurn, this.journey.turn + (dx - dz) / JOURNEY.turnScale),
-          )),
-          Math.abs(probe.speed) < JOURNEY.stationarySpeed &&
-            (this.journey.dwell = Math.min(
-              JOURNEY.maxDwell,
-              this.journey.dwell + seconds / JOURNEY.dwellScale,
-            )));
-      }
-      this.lastJourneyPoint = { x: probe.x, z: probe.z, world };
     }
     get samplesReady() {
       return this.data.samples.length === 6;
@@ -63575,71 +63448,18 @@ body.ti-voyage #ti-transfer-trigger {
         : ((this.data.samples = parsed.samples.slice(0, 6).map(cleanSample)),
           (this.data.surface = readSurfaceSurvey(parsed.surface)),
           (this.data.water = cleanWater(parsed.water)),
-          (this.journey = {
-            distance: Math.max(0, Math.min(JOURNEY.maxDistance, finite(parsed.journey?.distance))),
-            dwell: Math.max(0, Math.min(JOURNEY.maxDwell, finite(parsed.journey?.dwell))),
-            turn: Math.max(
-              -JOURNEY.maxTurn,
-              Math.min(JOURNEY.maxTurn, finite(parsed.journey?.turn)),
-            ),
-          }),
-          (this.lastJourneyPoint = null),
           !0);
     }
     persist() {
       try {
-        this.storage?.setItem(this.key, JSON.stringify({ ...this.data, journey: this.journey }));
+        this.storage?.setItem(this.key, JSON.stringify(this.data));
       } catch {}
-    }
-    recordSamples(input) {
-      let raw = Array.isArray(input) ? input : (input?.items ?? []),
-        sites = Array.isArray(input?.sites) ? input.sites : [],
-        count = Math.min(6, Math.max(0, Math.floor(input?.count ?? raw.length)));
-      return (
-        (this.data.samples = raw
-          .slice(0, count)
-          .map((sample3, index) =>
-            cleanSample(
-              { ...sample3, site: sample3.site ?? sites[index]?.data ?? sites[index] },
-              index,
-            ),
-          )),
-        this.persist(),
-        this.snapshot()
-      );
     }
     recordWater(input) {
       return ((this.data.water = cleanWater(input)), this.persist(), this.snapshot());
     }
-    composeBody03(options = {}) {
-      if (options.surveys) {
-        return bedrockSurveyModel(
-          options.surveys,
-          copyPoint(options.start ?? [120, 460]),
-          options.heightAt,
-          this.journey,
-        );
-      }
-      if (!this.ready) return null;
-      let start = copyPoint(options.start ?? { x: 120, z: 460 }),
-        model = {
-          id: "BODY03-GEOLOGICAL-MEMORY",
-          source: { samples: this.data.samples.length, water: this.data.water.id },
-          journey: { ...this.journey },
-          materialField: fieldFromSamples(this.data.samples, this.journey),
-          water: { ...this.data.water },
-          start,
-        };
-      return (
-        (model.sites = chooseSites(model, start)),
-        model.sites.forEach((site, index) => {
-          site.scanHoldMs += Math.round(
-            this.journey.dwell * JOURNEY.dwellHoldMs +
-              this.journey.distance * index * JOURNEY.distanceHoldMs,
-          );
-        }),
-        model
-      );
+    composeBody03({ surveys, start, heightAt }) {
+      return bedrockSurveyModel(surveys, copyPoint(start), heightAt);
     }
     snapshot() {
       return {
@@ -63648,7 +63468,6 @@ body.ti-voyage #ti-transfer-trigger {
         samplesReady: this.samplesReady,
         waterReady: this.waterReady,
         surface: readSurfaceSurvey(this.data.surface),
-        journey: this.journey ? { ...this.journey } : { distance: 0, dwell: 0, turn: 0 },
         samples: this.data.samples.map((sample3) => ({ ...sample3 })),
         water: this.data.water
           ? {
@@ -63659,7 +63478,7 @@ body.ti-voyage #ti-transfer-trigger {
       };
     }
     clear() {
-      (this.resetJourney(), (this.data = { version: 3, samples: [], water: null }));
+      this.data = { version: 3, samples: [], water: null };
       try {
         this.storage?.removeItem(this.key);
       } catch {}
@@ -63669,8 +63488,6 @@ body.ti-voyage #ti-transfer-trigger {
   var finite2 = (value, fallback = 0) =>
       Number.isFinite(Number(value)) ? Number(value) : fallback,
     clamp7 = (value, min3, max3) => Math.max(min3, Math.min(max3, value)),
-    RESOURCE_LABEL_SUFFIX =
-      /\s*\xB7\s*(?:FIELD\s*\d+|EVIDENCE|RESOLVED POTENTIAL.*|SAMPLE RECORD|MODEL CANDIDATE.*|조사 지점\s*\d+|관측 증거|후보 지점.*)$/i,
     ARCHIVE_TRANSLATIONS = Object.freeze([
       ["철-니켈 합금 시료", "IRON–NICKEL ALLOY SAMPLE"],
       ["규산염 세라믹 시료", "SILICATE CERAMIC SAMPLE"],
@@ -63799,7 +63616,9 @@ body.ti-voyage #ti-transfer-trigger {
   function storageOrNull2(candidate) {
     if (candidate) return candidate;
     try {
-      return typeof (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage) > "u" ? null : (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage);
+      return typeof (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage) > "u"
+        ? null
+        : (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage);
     } catch {
       return null;
     }
@@ -64098,85 +63917,6 @@ body.ti-voyage #ti-transfer-trigger {
       }
       return null;
     }
-    resolveResource({
-      itemIndex,
-      site,
-      alternatives = [],
-      rover,
-      shot,
-      now: now2 = performance.now(),
-      image = null,
-      data = null,
-    } = {}) {
-      let resourceItem = Math.floor(finite2(itemIndex, -1));
-      if (resourceItem < 0 || !site) return null;
-      let slots = this.data.stations
-        .filter((station) => station.body === "terra" && station.resourceItem === resourceItem)
-        .sort((a, b) => a.order - b.order);
-      if (slots.length < 2) return null;
-      let evidenceSlot =
-          slots.find(
-            (station) => station.resourceVariant === Math.floor(finite2(site.variant, -1)),
-          ) ?? slots[0],
-        potentialSlot = slots.find((station) => station.id !== evidenceSlot.id) ?? slots[1],
-        unresolved = alternatives.filter(
-          (candidate) =>
-            Math.floor(finite2(candidate?.item, -1)) === resourceItem &&
-            Math.floor(finite2(candidate?.variant, -1)) !== Math.floor(finite2(site.variant, -1)),
-        ),
-        centroid = unresolved.reduce(
-          (sum, candidate) => ({
-            x: sum.x + finite2(candidate.x),
-            z: sum.z + finite2(candidate.z),
-          }),
-          { x: 0, z: 0 },
-        ),
-        potentialCount = unresolved.length,
-        baseLabel = String(site.label ?? evidenceSlot.label).replace(RESOURCE_LABEL_SUFFIX, ""),
-        evidence = cleanStation({
-          ...evidenceSlot,
-          x: finite2(site.x),
-          z: finite2(site.z),
-          label: `${baseLabel} · SAMPLE RECORD`,
-          resourceVariant: Math.max(0, Math.floor(finite2(site.variant))),
-          archiveRole: "evidence",
-          potentialCount: 0,
-          resolved: !0,
-        }),
-        potential2 = cleanStation({
-          ...potentialSlot,
-          x: potentialCount ? centroid.x / potentialCount : potentialSlot.x,
-          z: potentialCount ? centroid.z / potentialCount : potentialSlot.z,
-          label: `${baseLabel} · MODEL CANDIDATE ×${potentialCount}`,
-          archiveRole: "potential",
-          potentialCount,
-          resolved: !0,
-        });
-      ((this.data.stations = this.data.stations.map((station) =>
-        station.id === evidence.id ? evidence : station.id === potential2.id ? potential2 : station,
-      )),
-        (this.data.records = this.data.records.filter(
-          (record2) => record2.id !== evidence.id && record2.id !== potential2.id,
-        )));
-      let capture = archiveCaptureProfile(evidence),
-        record = cleanRecord({
-          ...evidence,
-          heading: rover?.heading,
-          shot,
-          frame: Math.max(0, ...this.data.records.map((r) => r.frame)) + 1,
-          capturedAt: now2,
-          kind: "resource-evidence",
-          data: archiveData(data),
-          capturePosition: rover?.pos ? { x: rover.pos.x, z: rover.pos.z } : null,
-          ...capturePayload(image, capture, evidence),
-        });
-      return (
-        this.data.records.push(record),
-        this.data.records.sort((a, b) => a.frame - b.frame),
-        this.persist(),
-        { station: { ...evidence }, record: { ...record }, potential: { ...potential2 } }
-      );
-    }
     snapshot() {
       return {
         version: this.data.version,
@@ -64207,30 +63947,7 @@ body.ti-voyage #ti-transfer-trigger {
       } catch {}
     }
   };
-  var TAU3 = Math.PI * 2,
-    clamp017 = (value) => Math.max(0, Math.min(1, value)),
-    hash9 = (value) => {
-      let x = Math.sin(value * 127.1 + 311.7) * 43758.5453;
-      return x - Math.floor(x);
-    };
-  function mineralMaterial(baseHex, glintHex) {
-    let base = uniform2(new Color(baseHex)),
-      glint = uniform2(new Color(glintHex)),
-      material = new MeshBasicNodeMaterial();
-    return (
-      (material.colorNode = Fn2(() => {
-        let view = normalize3(cameraPosition2.sub(positionWorld2)),
-          facing = abs2(dot2(normalize3(normalWorld2), view)),
-          faceReturn = pow5(facing, float2(28)).mul(0.74),
-          grazing = pow5(float2(1).sub(facing), float2(3.2)).mul(0.18);
-        return vec42(
-          base.mul(facing.mul(0.42).add(0.08)).add(glint.mul(faceReturn.add(grazing))),
-          1,
-        );
-      })()),
-      material
-    );
-  }
+  var clamp017 = (value) => Math.max(0, Math.min(1, value));
   function fractureTrace(sites) {
     if (sites.length < 2) return null;
     let points = sites.map(({ x, z }) => new Vector3(x, 0, z)),
@@ -64240,7 +63957,8 @@ body.ti-voyage #ti-transfer-trigger {
       trace = new CatmullRomCurve3([before, ...points, after]);
     return ((trace.arcLengthDivisions = (sites.length + 1) * 64), trace);
   }
-  const JOINT_OPACITY = .84, HALO_OPACITY = .26;
+  const JOINT_OPACITY = 0.84,
+    HALO_OPACITY = 0.26;
   function memoryStrata(data, model, heightAt, trace, index) {
     let stationDistance = trace?.getLengths()[(index + 1) * 64] ?? 0,
       totalLength = trace?.getLength() || 1,
@@ -64284,13 +64002,16 @@ body.ti-voyage #ti-transfer-trigger {
           // Keep the field's breaks. Each face turns slightly at uneven intervals
           // along the trace, so neighbouring joints no longer form parallel rulings.
           phase = harmonic.phase + row * 2.39996 + data.phaseDelta,
-          split = Math.abs(Math.sin(along * .92 + phase)) - .5,
-          bend = fields.material * .42 + Math.sin(fields.materialPhase - harmonic.phase) * .18
-            + along * .094 * Math.sin(phase) + split * .275
-            + .052 * Math.abs(Math.sin(along * 3.6 + phase * 2.1))
-            + .026 * Math.sin(along * 9.8 - phase),
+          split = Math.abs(Math.sin(along * 0.92 + phase)) - 0.5,
+          bend =
+            fields.material * 0.42 +
+            Math.sin(fields.materialPhase - harmonic.phase) * 0.18 +
+            along * 0.094 * Math.sin(phase) +
+            split * 0.275 +
+            0.052 * Math.abs(Math.sin(along * 3.6 + phase * 2.1)) +
+            0.026 * Math.sin(along * 9.8 - phase),
           taper = Math.sin(fraction * Math.PI) ** 0.45,
-          materialWidth = (.086 + .048 * fields.material + .045 * split) * taper,
+          materialWidth = (0.086 + 0.048 * fields.material + 0.045 * split) * taper,
           waterWidth = (0.26 + fields.coherence * 0.3) * taper,
           matching = clamp017((fields.coherence - 0.68) / 0.3),
           localAlignment = matching * matching * (3 - 2 * matching),
@@ -64318,10 +64039,15 @@ body.ti-voyage #ti-transfer-trigger {
           // onto the terrain once, retaining the phase test in its source frame.
           const hx = initialX + (alignedX - initialX) * localAlignment;
           const hz = initialZ + (alignedZ - initialZ) * localAlignment;
-          section.water.push([hx, heightAt(data.x + hx, data.z + hz) - ground + .022, hz]);
+          section.water.push([hx, heightAt(data.x + hx, data.z + hz) - ground + 0.022, hz]);
           if (edge < 0) {
-            const observed = waterFieldAt(model.water, data.x + initialX, data.z + initialZ, model.start);
-            section.waterCut = Math.cos(observed.phase - model.water.spectrumRingMicron) < -.96;
+            const observed = waterFieldAt(
+              model.water,
+              data.x + initialX,
+              data.z + initialZ,
+              model.start,
+            );
+            section.waterCut = Math.cos(observed.phase - model.water.spectrumRingMicron) < -0.96;
           }
         }
         if (previous) {
@@ -64376,7 +64102,7 @@ body.ti-voyage #ti-transfer-trigger {
     let waterGeometry = new BufferGeometry();
     waterGeometry.setAttribute("position", new Float32BufferAttribute(waterPositions, 3));
     waterGeometry.setAttribute("stEdge", new Float32BufferAttribute(waterEdge, 1));
-    const material = new Mesh(materialGeometry, NATURAL.jointMaterial(789258, JOINT_OPACITY, .68));
+    const material = new Mesh(materialGeometry, NATURAL.jointMaterial(789258, JOINT_OPACITY, 0.68));
     material.name = "BODY03_MATERIAL_STRATA";
     const water = new Mesh(waterGeometry, NATURAL.jointMaterial(2827290, HALO_OPACITY, 1));
     return (
@@ -64399,7 +64125,6 @@ body.ti-voyage #ti-transfer-trigger {
         (this.event = null),
         (this.records = []),
         (this.completedAt = 0),
-        (this.finale = 0),
         (this.compute = null),
         (this.computeDispatches = 0),
         (this.particleCount = 0));
@@ -64449,8 +64174,7 @@ body.ti-voyage #ti-transfer-trigger {
         (this.compute = null),
         (this.uTime = uniform2(0)),
         (this.uCurrent = uniform2(0)),
-        (this.uIntegration = uniform2(0)),
-        (this.uMissionVisible = uniform2(1)));
+        (this.uIntegration = uniform2(0)));
     }
     activate(model, now2 = performance.now()) {
       if (!model?.sites?.length) return !1;
@@ -64475,7 +64199,6 @@ body.ti-voyage #ti-transfer-trigger {
       this.followUpId = null;
       this.selectionMode = null;
       this.surveyStatus = "partial";
-      this.visitorDrove = false;
       this.bedrockObservations = [];
       this.siteFrame = null;
       return (
@@ -64487,7 +64210,6 @@ body.ti-voyage #ti-transfer-trigger {
         (this.event = null),
         (this.records = []),
         (this.completedAt = 0),
-        (this.finale = 0),
         (this.computeDispatches = 0),
         (this.state = "searching"),
         (this.startedAt = now2),
@@ -64508,12 +64230,8 @@ body.ti-voyage #ti-transfer-trigger {
         (this.event = null),
         (this.records = []),
         (this.completedAt = 0),
-        (this.finale = 0),
         (this.group.visible = !1),
         this._clearVisuals());
-    }
-    setFinale(progress = 0) {
-      this.finale = clamp017(progress);
     }
     shouldHold(probe) {
       let target = this.target;
@@ -64544,12 +64262,11 @@ body.ti-voyage #ti-transfer-trigger {
           active = index === this.current,
           completed = index < this.current,
           integration =
-            active && this.event ? clamp017((now2 - this.event.t0) / site.data.scanHoldMs) : 0,
-          visible = 1 - this.finale;
+            active && this.event ? clamp017((now2 - this.event.t0) / site.data.scanHoldMs) : 0;
         // Joints, alteration halos and minerals belong to the ground: they do not react to the scan (2026-12-11).
-        ((site.strata.material.material.opacity = JOINT_OPACITY * visible),
-          (site.strata.water.material.opacity = HALO_OPACITY * visible),
-          site.decal && (site.decal.material.opacity = visible),
+        ((site.strata.material.material.opacity = JOINT_OPACITY),
+          (site.strata.water.material.opacity = HALO_OPACITY),
+          site.decal && (site.decal.material.opacity = 1),
           (site.mineralRoot.visible = !0));
         let alignment = completed ? 1 : integration;
         for (let shard of site.mineralRoot.children)
@@ -64563,14 +64280,12 @@ body.ti-voyage #ti-transfer-trigger {
         !this.group.visible ||
           ((this.uTime.value = now2 * 0.001),
           (this.uCurrent.value = this.current),
-          (this.uMissionVisible.value = 1 - this.finale),
           (this.uIntegration.value =
             this.event && this.target
               ? clamp017((now2 - this.event.t0) / this.target.scanHoldMs)
               : 0),
           this._updateSiteVisuals(now2),
-          this.finale < 1 &&
-            this.compute &&
+          this.compute &&
             this.renderer?.computeAsync &&
             (await this.renderer.computeAsync(this.compute), this.computeDispatches++),
           !this.active))
@@ -64592,7 +64307,6 @@ body.ti-voyage #ti-transfer-trigger {
       return {
         state: this.state,
         complete: this.complete,
-        finale: this.finale,
         kind: "bedrock-survey",
         selectedId: this.followUpId ?? null,
         selectionMode: this.selectionMode ?? null,
@@ -64738,7 +64452,6 @@ body.ti-voyage #ti-transfer-trigger {
           (this.transition = null),
           (this.reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches),
           (this.manualShot = null),
-          (this.experience = "observer"),
           (this.forceDissolveOnce = !1),
           (this.introActive = !1),
           (this.openingActive = !1),
@@ -64832,50 +64545,30 @@ body.ti-voyage #ti-transfer-trigger {
           shots
         );
       }
+      // C and the CAMERA button: rear, mast, macro near a specimen, tele, then back to the
+      // automatic direction, whose resting shot is the wide one.
       cycle(now2 = performance.now()) {
         let shots = this.availableManualShots();
         if (shots.length < 2) return (this._announce(`SHOT LOCK · ${this._lockLabel()}`, !0), !1);
-        if (
-          (this.transition &&
-            ((this.current = this.rendered),
-            (this.transition = null),
-            (this.veil.style.opacity = "0")),
-          !this.manualShot && shots.includes("rear"))
-        )
-          this.manualShot = "rear";
-        else {
-          let from = this.manualShot ?? this.rendered,
-            at = shots.indexOf(from);
-          this.manualShot = shots[(at < 0 ? 0 : at + 1) % shots.length];
-        }
+        this.transition &&
+          ((this.current = this.rendered),
+          (this.transition = null),
+          (this.veil.style.opacity = "0"));
+        let next = this.manualShot
+          ? shots[(shots.indexOf(this.manualShot) + 1) % shots.length]
+          : "rear";
         return (
+          (this.manualShot = next === "wide" ? null : next),
           (this.lastManualAt = now2),
           this._announce(
-            `CAMERA · ${CAMERA_SHOTS[this.manualShot.toUpperCase()] ?? this.manualShot}`,
+            `CAMERA · ${CAMERA_SHOTS[(this.manualShot ?? this.desiredShot()).toUpperCase()]}`,
           ),
           !0
         );
       }
-      selectRear(now2 = performance.now(), announce = !0) {
-        return this.availableManualShots().includes("rear")
-          ? (this.transition &&
-              ((this.current = this.rendered),
-              (this.transition = null),
-              (this.veil.style.opacity = "0")),
-            (this.manualShot = "rear"),
-            (this.lastManualAt = now2),
-            announce && this._announce(`CAMERA · ${CAMERA_SHOTS.REAR}`),
-            !0)
-          : !1;
-      }
       clearManual({ dissolve = !1 } = {}) {
         let hadManual = !!this.manualShot;
         ((this.manualShot = null), (this.forceDissolveOnce = dissolve && hadManual));
-      }
-      setExperience(mode, now2 = performance.now()) {
-        ((this.experience = mode === "explorer" ? "explorer" : "observer"),
-          this.experience === "observer" && this.clearManual({ dissolve: !0 }),
-          (this.lastExperienceAt = now2));
       }
       setIntro(active) {
         ((this.introActive = !!active), active && (this.manualShot = null));
@@ -64914,11 +64607,7 @@ body.ti-voyage #ti-transfer-trigger {
         if (this.manualShot && this.availableManualShots().includes(this.manualShot))
           return this.manualShot;
         let missionDistance = this.mission?.lastDistance ?? 1 / 0;
-        return this.mission?.active && missionDistance <= 7
-          ? "macro"
-          : this.experience === "observer"
-            ? "wide"
-            : "rear";
+        return this.mission?.active && missionDistance <= 7 ? "macro" : "wide";
       }
       transitionKind(from, to) {
         return to === "rear" ||
@@ -65046,17 +64735,22 @@ body.ti-voyage #ti-transfer-trigger {
       openingWheel() {
         const p = this.openingProgress;
         const r = this.rover.group.position;
-        const fx = -Math.sin(this.openingHeading), fz = -Math.cos(this.openingHeading);
-        const dx = this._camera.x - r.x, dz = this._camera.z - r.z;
+        const fx = -Math.sin(this.openingHeading),
+          fz = -Math.cos(this.openingHeading);
+        const dx = this._camera.x - r.x,
+          dz = this._camera.z - r.z;
         if (!this.openingSide) this.openingSide = -fz * dx + fx * dz < 0 ? -1 : 1;
-        const sx = -fz * this.openingSide, sz = fx * this.openingSide;
+        const sx = -fz * this.openingSide,
+          sz = fx * this.openingSide;
         // Move on an arc about the rover. Interpolating two camera targets in
         // world space can flip the lens if the ship lands behind the viewer.
-        const startX = sx * 1.18 - fx * 1.5, startZ = sz * 1.18 - fz * 1.5;
+        const startX = sx * 1.18 - fx * 1.5,
+          startZ = sz * 1.18 - fz * 1.5;
         const firstYaw = Math.atan2(startX, startZ);
         const orbit = Math.atan2(dx * startZ - dz * startX, dx * startX + dz * startZ);
         const previous = this.openingOrbit ?? orbit;
-        this.openingOrbit = previous + Math.atan2(Math.sin(orbit - previous), Math.cos(orbit - previous));
+        this.openingOrbit =
+          previous + Math.atan2(Math.sin(orbit - previous), Math.cos(orbit - previous));
         const yaw = firstYaw + this.openingOrbit * p;
         const startRadius = Math.hypot(startX, startZ);
         const radius = Math.max(startRadius + 1, Math.hypot(dx, dz));
@@ -65068,12 +64762,14 @@ body.ti-voyage #ti-transfer-trigger {
           this.heightAt(x, z) + 0.42,
           MathUtils.lerp(this.rover.deckY + 0.12, this._camera.y, pull),
         );
-        const viewX = this._aim.x - this._camera.x, viewZ = this._aim.z - this._camera.z;
+        const viewX = this._aim.x - this._camera.x,
+          viewZ = this._aim.z - this._camera.z;
         const range = Math.hypot(viewX, viewZ);
         const finalBias = Math.atan2(viewZ * dx - viewX * dz, -viewX * dx - viewZ * dz);
         const firstBias = -this.openingSide * (Math.atan2(1.18, 1.5) - 0.065);
-        const bias = firstBias * (1 - MathUtils.smootherstep(p, 0, 0.55))
-          + finalBias * MathUtils.smootherstep(p, 0.2, 1);
+        const bias =
+          firstBias * (1 - MathUtils.smootherstep(p, 0, 0.55)) +
+          finalBias * MathUtils.smootherstep(p, 0.2, 1);
         const pitch = MathUtils.lerp(-0.2, Math.atan2(this._aim.y - this._camera.y, range), p);
         const look = MathUtils.lerp(3, range, pull);
         this._camera.set(x, y, z);
@@ -65165,16 +64861,23 @@ body.ti-voyage #ti-transfer-trigger {
           wheelZ = this.rover.pos.z + fz * wheelBase + sz * track,
           // Establish the first specimen during approach. At later stops,
           // move from the wheel to the sample while the instrument integrates.
-          first = this.experience === "observer" && !this.manualShot && data &&
+          first =
+            !this.manualShot &&
+            data &&
             (this.mission?.active
               ? (this.mission.readings?.length ?? this.mission.current) === 0
               : this.restoration.scanning && this.restoration.count === 0),
           scan = this.mission?.event ?? this.restoration.event,
-          focus = first ? smooth5((7 - specimenDistance) / (7 - (data.acquireRadius ?? data.radius ?? 3.5)))
+          focus = first
+            ? smooth5((7 - specimenDistance) / (7 - (data.acquireRadius ?? data.radius ?? 3.5)))
             : this.frameObservations && scan && data
-              ? (this.reducedMotion ? 1 : smooth5((now2 - scan.t0) / 1050))
+              ? this.reducedMotion
+                ? 1
+                : smooth5((now2 - scan.t0) / 1050)
               : 0,
-          detail = (first && this.mission?.current === 0 && this.mission.sites[0]?.strata?.traceEnd) || specimen,
+          detail =
+            (first && this.mission?.current === 0 && this.mission.sites[0]?.strata?.traceEnd) ||
+            specimen,
           targetX = MathUtils.lerp((wheelX + specimen.x) * 0.5, detail.x, focus),
           targetZ = MathUtils.lerp((wheelZ + specimen.z) * 0.5, detail.z, focus),
           side = this.reducedMotion ? 0 : Math.sin(now2 * 17e-5) * 0.08,
@@ -65199,7 +64902,7 @@ body.ti-voyage #ti-transfer-trigger {
           const r = this.rover.group.position;
           const span = Math.hypot(this._aim.x - r.x, this._aim.z - r.z) + 1.5;
           const standoff = Math.hypot(this._camera.x - this._aim.x, this._camera.z - this._aim.z);
-          const halfWidth = standoff * aspect2 * Math.tan(this.camera.fov * Math.PI / 360);
+          const halfWidth = standoff * aspect2 * Math.tan((this.camera.fov * Math.PI) / 360);
           scale2 = Math.max(1, scale2, Math.min(3.5, span / Math.max(1, 0.84 * halfWidth)));
         }
         (this._camera.sub(this._aim).multiplyScalar(scale2).add(this._aim),
@@ -65350,11 +65053,11 @@ body.ti-voyage #ti-transfer-trigger {
               profile.key === "granite" ? 2 : 1,
             );
             let elapsed = clamp018((now2 - this.voyage.t0) / profile.descentMs),
-              dolly = 1 - (profile.key === "granite" ? .48 : .22) * smooth5(elapsed),
+              dolly = 1 - (profile.key === "granite" ? 0.48 : 0.22) * smooth5(elapsed),
               yaw = this.lander.group.rotation.y + 0.15;
             // Keep the transit sight line at entry. Open the forefield
             // gradually as the undercarriage deploys above the granite.
-            if (profile.key === "granite") this._aim.y -= 23 * smooth5(elapsed / .73);
+            if (profile.key === "granite") this._aim.y -= 23 * smooth5(elapsed / 0.73);
             (this._camera
               .multiplyScalar(dolly)
               .applyAxisAngle(arrivalUp, yaw)
@@ -65417,7 +65120,6 @@ body.ti-voyage #ti-transfer-trigger {
           (this.rendered = "wide"),
           (this.transition = null),
           (this.manualShot = null),
-          (this.experience = "observer"),
           (this.forceDissolveOnce = !1),
           (this.introActive = !1),
           (this.openingActive = !1),
@@ -65561,10 +65263,12 @@ body.ti-voyage #ti-transfer-trigger {
         0.15,
       )));
     // Limit gimbal travel even when switching from the calibration plate to the ground.
-    const dx = pitch - head.rotation.x, dy = yaw - head.rotation.y;
-    const blend = dt > 0
-      ? Math.min(-Math.expm1(-4.8 * dt), (1.2 * dt) / Math.max(1e-6, Math.hypot(dx, dy)))
-      : 1;
+    const dx = pitch - head.rotation.x,
+      dy = yaw - head.rotation.y;
+    const blend =
+      dt > 0
+        ? Math.min(-Math.expm1(-4.8 * dt), (1.2 * dt) / Math.max(1e-6, Math.hypot(dx, dy)))
+        : 1;
     head.rotation.set(
       MathUtils.lerp(head.rotation.x, pitch, blend),
       MathUtils.lerp(head.rotation.y, yaw, blend),
@@ -65610,12 +65314,6 @@ body.ti-voyage #ti-transfer-trigger {
         );
       }
     };
-  var ACCESS_SCALE = Object.freeze({
-      leafHeight: 10.2,
-      leafWidth: 6.2,
-      fastener: 0.3,
-      gripThickness: 0.32,
-    });
   var words = [
       "TR-Q1",
       "TR-X01",
@@ -65976,7 +65674,6 @@ body.ti-voyage #ti-transfer-trigger {
       mesh: { color: 10986654, roughness: 0.55, metalness: 0.72, bump: 0.0012 },
     }),
     fract5 = (x) => x - Math.floor(x),
-    hash10 = (x, y) => fract5(Math.sin(x * 127.1 + y * 311.7) * 43758.5453),
     clamp9 = (x) => Math.max(0, Math.min(1, x));
   let finishLattice;
   function getFinishLattice() {
@@ -66172,11 +65869,6 @@ body.ti-voyage #ti-transfer-trigger {
     return (cache3.set(key3, result), result);
   }
 
-
-
-
-
-
   function aerospaceNode(kind, tier, scale2 = 1) {
     let maps = aerospaceTextures(kind, tier),
       n = normalLocal2.abs(),
@@ -66214,26 +65906,39 @@ body.ti-voyage #ti-transfer-trigger {
     // Teal air, crimson fibres in colonies on dark mineral. Each vehicle gets the red of the colony it
     // stands in, and the colour of the bare mineral outside (SunShadow.update: fibre).
     terra: {
-      disc: [1, .90, .79], sun: [1, 1, 1], sunGain: 1.42, sky: [.209, .209, .209],
-      land: [.175, .055, .068], bare: [.062, .076, .095], skyOnVehicle: [.061, .086, .103],
+      disc: [1, 0.9, 0.79],
+      sun: [1, 1, 1],
+      sunGain: 1.42,
+      sky: [0.209, 0.209, 0.209],
+      land: [0.175, 0.055, 0.068],
+      bare: [0.062, 0.076, 0.095],
+      skyOnVehicle: [0.061, 0.086, 0.103],
     },
     // Dusty air, ochre sand. shadeGround() reads sun and sky here.
     desert: {
-      disc: [1, .86, .69], sun: [1, .98, .94], sunGain: 1.9, sky: [.30, .235, .185],
-      land: [.25, .158, .088], skyOnVehicle: [.32, .232, .160],
+      disc: [1, 0.86, 0.69],
+      sun: [1, 0.98, 0.94],
+      sunGain: 1.9,
+      sky: [0.3, 0.235, 0.185],
+      land: [0.25, 0.158, 0.088],
+      skyOnVehicle: [0.32, 0.232, 0.16],
     },
     // Thin clear air, grey rock.
     granite: {
-      disc: [1, .978, .925], sun: [1, .985, .95], sunGain: 3.3, sky: [.215, .24, .285],
-      land: [.155, .153, .152], skyOnVehicle: [.215, .24, .285],
+      disc: [1, 0.978, 0.925],
+      sun: [1, 0.985, 0.95],
+      sunGain: 3.3,
+      sky: [0.215, 0.24, 0.285],
+      land: [0.155, 0.153, 0.152],
+      skyOnVehicle: [0.215, 0.24, 0.285],
     },
   };
   const landGain = 1.4;
   // Sunlight on the vehicles: the colour of the disc, equally bright on the three planets.
   const sunlightOnVehicle = (gain) => {
     const { disc } = LAND_LIGHT[entryPlanet],
-      brightness = disc[0] * .2126 + disc[1] * .7152 + disc[2] * .0722;
-    return vec32(...disc.map((v) => v / brightness * gain));
+      brightness = disc[0] * 0.2126 + disc[1] * 0.7152 + disc[2] * 0.0722;
+    return vec32(...disc.map((v) => (v / brightness) * gain));
   };
   // Light that reaches a point of the lander or of the rover from the ground and the sky.
   function landLight(self, normal2) {
@@ -66248,7 +65953,12 @@ body.ti-voyage #ti-transfer-trigger {
       wide = length2(at.xz).toVar(),
       // How far the point lies under the body, and how much of the land it sees is shaded by it.
       [middle, edge, half, belly] = rover ? [0.45, 1.05, 0.6, 1.1] : [2.2, 4.7, 3.4, 3.2],
-      near = float2(1).div(at.y.mul(max2(at.y, 0)).mul(1 / half ** 2).add(1)),
+      near = float2(1).div(
+        at.y
+          .mul(max2(at.y, 0))
+          .mul(1 / half ** 2)
+          .add(1),
+      ),
       under = float2(1)
         .sub(smoothstep3(middle, edge, wide))
         .mul(float2(1).sub(smoothstep3(belly * 0.7, belly, rover ? at.y : at.y.sub(S.lander.lift))))
@@ -66257,9 +65967,16 @@ body.ti-voyage #ti-transfer-trigger {
       // The shadow lies behind the vehicle: the lee side looks at land without sunlight.
       lee = saturate2(dot2(normal2.xz, vec22(-S.toSun.x / flat, -S.toSun.z / flat))),
       sunny = float2(1).sub(lee.mul(rover ? 1 : S.lander.landed).mul(S.look.depth * 0.8)),
-      lit = (of) => scaled(of, sky.map((v) => v * landGain)).add(
-        scaled(of, sun.map((v) => v * sunGain * rise * landGain)).mul(sunny),
-      ),
+      lit = (of) =>
+        scaled(
+          of,
+          sky.map((v) => v * landGain),
+        ).add(
+          scaled(
+            of,
+            sun.map((v) => v * sunGain * rise * landGain),
+          ).mul(sunny),
+        ),
       ground = bare ? mix2(lit(bare), lit(land), S[self].fibre) : lit(land),
       open = float2(1).sub(under).toVar();
     // The bay: daylight comes in by the hatch only.
@@ -66270,7 +65987,9 @@ body.ti-voyage #ti-transfer-trigger {
         .mul(float2(1).sub(smoothstep3(4.96, 5.15, y)))
         .mul(float2(1).sub(smoothstep3(2.2, 3.62, reach)));
     open.mulAssign(float2(1).sub(inside.mul(S.lander.centre.w).mul(0.85)));
-    return mix2(ground, scaled(skyOnVehicle, 1), clamp3(normal2.y.mul(0.5).add(0.5), 0, 1)).mul(open);
+    return mix2(ground, scaled(skyOnVehicle, 1), clamp3(normal2.y.mul(0.5).add(0.5), 0, 1)).mul(
+      open,
+    );
   }
   // Sky or sand mirrored at a grazing angle: blue on planets 1 and 3, dust on planet 2.
   const mirrored = (blue, dust) => vec32(...(entryPlanet === "desert" ? dust : blue));
@@ -66286,7 +66005,14 @@ body.ti-voyage #ti-transfer-trigger {
     return share;
   }
   function aerospaceLighting(
-    surface, normal2, view, light, finish, dust = float2(0), sunlight = float2(1), around,
+    surface,
+    normal2,
+    view,
+    light,
+    finish,
+    dust = float2(0),
+    sunlight = float2(1),
+    around,
   ) {
     let nl = max2(dot2(normal2, light), 0),
       nv = max2(dot2(normal2, view), 0.001),
@@ -66339,7 +66065,6 @@ body.ti-voyage #ti-transfer-trigger {
       settle: 2.6,
     },
     D = null,
-    VIEW_ORDER = ["mast", "rear", "front"],
     VIEW_PRESET = {
       rear: { yaw: 0.05, pitch: 0.3, dist: 28.5 },
       front: { yaw: Math.PI, pitch: 0.16, dist: 6.6 },
@@ -66395,9 +66120,6 @@ body.ti-voyage #ti-transfer-trigger {
         (this.camAt = new Vector3()),
         (this.mastResponse = new MastResponse()),
         (this.cameraControl = !0),
-        (this.externalDriveMode = !1),
-        (this.manualInputEnabled = !0),
-        (this.onSpace = null),
         (this._aim = new Vector3()),
         (this._want = new Vector3()),
         (this.lamps = !0),
@@ -66410,10 +66132,6 @@ body.ti-voyage #ti-transfer-trigger {
         (this.autoSpeedScale = 1),
         (this.missionHold = !1),
         (this.mobileMode = !1),
-        (this.mobileInputEnabled = !0),
-        (this.mobileSteer = 0),
-        (this.mobileThrottle = 1),
-        (this.operatorHold = !1),
         (this.scriptedDrive = null),
         (this.surfaceOverride = null),
         (this.supportHeightAt = (x, z) => {
@@ -66429,9 +66147,7 @@ body.ti-voyage #ti-transfer-trigger {
           y: 0,
         }))),
         (this.stowedIn = null),
-        (this.arrayAuto = !0),
         (this.beaconLevel = 0),
-        (this.keys = new Set()),
         (this.settled = !1));
       let built = buildRover(wheelSoil);
       ((this.group = built.group),
@@ -66463,37 +66179,15 @@ body.ti-voyage #ti-transfer-trigger {
         this.group.add(this.acquisitionGlow),
         (this.acquisitionGlowStart = -1 / 0),
         addEventListener("keydown", (e) => {
-          (e.code === "Space" &&
-            e.target.closest?.("a,button,input,select,textarea,[contenteditable='true']")) ||
-            (e.code === "Space" &&
-              (this.onSpace
-                ? this.onSpace(performance.now())
-                : this.externalDriveMode || (this.auto = !this.auto),
-              e.preventDefault()),
-            !this.externalDriveMode &&
-              [
-                "KeyW",
-                "KeyA",
-                "KeyS",
-                "KeyD",
-                "ArrowUp",
-                "ArrowDown",
-                "ArrowLeft",
-                "ArrowRight",
-              ].includes(e.code) &&
-              (this.auto = !1),
-            e.code === "KeyL" && !this.mobileMode && !this.disabled && (this.lamps = !this.lamps),
-            this.keys.add(e.code));
-        }),
-        addEventListener("keyup", (e) => this.keys.delete(e.code)),
-        addEventListener("blur", () => this.keys.clear()));
+          e.code === "KeyL" && !this.mobileMode && !this.disabled && (this.lamps = !this.lamps);
+        }));
     }
     poseInstruments(deployment, targetWorld = null, dt = 0, calibrate = !1) {
       ((this.mastDeployment = clamp10(deployment, 0, 1)),
         poseSurveyMast(this.surveyMast, this.mastDeployment, targetWorld, dt, calibrate));
     }
     setViewMode(mode, framing = {}) {
-      ([...VIEW_ORDER, "orbit", "cinematic"].includes(mode) || (mode = "mast"),
+      (["mast", "rear", "front", "orbit", "cinematic"].includes(mode) || (mode = "mast"),
         (this.viewMode = mode),
         (this.chase = mode !== "mast"));
       let preset = VIEW_PRESET[mode];
@@ -66507,11 +66201,6 @@ body.ti-voyage #ti-transfer-trigger {
         Number.isFinite(framing.dist) && (this.orbitDist = framing.dist),
         this.viewMode
       );
-    }
-    cycleViewMode() {
-      let at = VIEW_ORDER.indexOf(this.viewMode),
-        next = at < 0 ? "mast" : VIEW_ORDER[(at + 1) % VIEW_ORDER.length];
-      return this.setViewMode(next);
     }
     contacts() {
       let fx = -Math.sin(this.heading),
@@ -66581,45 +66270,23 @@ body.ti-voyage #ti-transfer-trigger {
           (dt = 0));
       }
       let V = cfg().vehicle,
-        k = this.keys,
         throttle = 0,
         steer = 0;
-      (this.manualInputEnabled &&
-        ((k.has("KeyW") || k.has("ArrowUp")) && (throttle += 1),
-        (k.has("KeyS") || k.has("ArrowDown")) && (throttle -= 1),
-        (k.has("KeyA") || k.has("ArrowLeft")) && (steer += 1),
-        (k.has("KeyD") || k.has("ArrowRight")) && (steer -= 1)),
-        this.auto &&
-          throttle === 0 &&
-          !this.missionHold &&
-          ((throttle = 1), steer === 0 && (steer = this.autoSteer)),
-        this.mobileMode &&
-          this.mobileInputEnabled &&
-          ((steer = this.operatorHold || this.missionHold ? 0 : this.mobileSteer),
-          (throttle = this.operatorHold || this.missionHold ? 0 : this.mobileThrottle)),
-        this.scriptedDrive &&
-          ((throttle = this.scriptedDrive.throttle ?? 0), (steer = this.scriptedDrive.steer ?? 0)));
-      let boosting = this.manualInputEnabled && (k.has("ShiftLeft") || k.has("ShiftRight"));
-      if (
-        ((this.disabled || this.transmitting) && ((throttle = 0), (steer = 0), (boosting = !1)),
-        this.disabled && (this.lamps = !1),
-        !this.disabled && !this.transmitting)
-      )
-        if (this.arrayAuto) {
-          let error2 =
-            automaticLidTarget(this.pitch, this.roll, this.heading, D.lidMax) - this.lidTilt;
-          Math.abs(error2) > Math.PI / 90 &&
-            (this.lidTilt += clamp10(error2, -D.lidRate * dt, D.lidRate * dt));
-        } else {
-          let lidIn = (k.has("BracketRight") ? 1 : 0) - (k.has("BracketLeft") ? 1 : 0);
-          lidIn && (this.lidTilt = clamp10(this.lidTilt + lidIn * D.lidRate * dt, 0, D.lidMax));
-        }
+      if (this.disabled) this.lamps = !1;
+      if (!this.disabled && !this.transmitting) {
+        if (this.scriptedDrive) ({ throttle = 0, steer = 0 } = this.scriptedDrive);
+        else if (this.auto && !this.missionHold) ((throttle = 1), (steer = this.autoSteer));
+        let error2 =
+          automaticLidTarget(this.pitch, this.roll, this.heading, D.lidMax) - this.lidTilt;
+        Math.abs(error2) > Math.PI / 90 &&
+          (this.lidTilt += clamp10(error2, -D.lidRate * dt, D.lidRate * dt));
+      }
       if ((this.lid && (this.lid.rotation.x = -this.lidTilt), this.wings))
         for (let wing of this.wings) wing.rotation.z = wing.userData.side * this.lidTilt * 0.78;
       ((this.radius = Math.hypot(this.pos.x, this.pos.z)),
         (this.lapse = this.metricEnabled ? lapseAt(this.radius) : 1));
       let target =
-        (boosting ? V.boost : V.cruise) *
+        V.cruise *
         throttle *
         (this.auto ? this.autoSpeedScale : 1) *
         this.traction *
@@ -66804,7 +66471,6 @@ body.ti-voyage #ti-transfer-trigger {
           odometer: this.odometer,
           chase: this.chase,
           viewMode: this.viewMode,
-          boosting,
           lidTilt: this.lidTilt,
           lidMax: D.lidMax,
           artic: this.artic,
@@ -66877,15 +66543,11 @@ body.ti-voyage #ti-transfer-trigger {
         (this.orbitYaw = 0),
         (this.orbitPitch = 0.3),
         (this.lidTilt = 0),
-        (this.arrayAuto = !0),
         (this.transmitting = !1),
         (this.missionHold = !1),
         (this.auto = !0),
         (this.autoSteer = 0),
         (this.autoSpeedScale = 1),
-        (this.mobileSteer = 0),
-        (this.mobileThrottle = 1),
-        (this.operatorHold = !1),
         (this.scriptedDrive = null),
         (this.surfaceOverride = null),
         (this.acquisitionGlowStart = -1 / 0),
@@ -66916,10 +66578,6 @@ body.ti-voyage #ti-transfer-trigger {
     }
     setMobileMode(active) {
       ((this.mobileMode = !!active),
-        (this.arrayAuto = !0),
-        (this.mobileSteer = 0),
-        (this.mobileThrottle = 1),
-        (this.operatorHold = !1),
         (this.acquisitionGlowStart = -1 / 0),
         this.acquisitionGlow && (this.acquisitionGlow.visible = !1),
         this.mobileMode && !this.disabled && (this.lamps = !0));
@@ -67130,7 +66788,7 @@ body.ti-voyage #ti-transfer-trigger {
           lit = base
             .mul(ndl.mul(0.62).add(0.38))
             .add(vec32(0.72, 0.87, 1).mul(glint))
-            .add(mirrored([0.08, 0.18, 0.28], [0.27, 0.17, 0.10]).mul(edge)),
+            .add(mirrored([0.08, 0.18, 0.28], [0.27, 0.17, 0.1]).mul(edge)),
           fog3 = float2(1).sub(exp3(positionView2.length().mul(-C.atmosphere.fogDensity)));
         return vec42(mix2(lit, vec32(...C.color.horizon), smoothstep3(0, 1, fog3)), 1);
       })()));
@@ -67319,7 +66977,9 @@ body.ti-voyage #ti-transfer-trigger {
         const { cool, gain } = EXHAUST[entryPlanet],
           hot = [1.55, 1.27, 0.94];
         const geometry = new InstancedBufferGeometry();
-        const [across, along, side] = { low: [4, 6, 15], mid: [6, 8, 21], high: [8, 10, 25] }[cfg().tier];
+        const [across, along, side] = { low: [4, 6, 15], mid: [6, 8, 21], high: [8, 10, 25] }[
+          cfg().tier
+        ];
         const plate = new PlaneGeometry(1, 1, across, along);
         geometry.copy(plate);
         plate.dispose();
@@ -67372,7 +67032,10 @@ body.ti-voyage #ti-transfer-trigger {
           const open = x.mul(S.core[1]).add(S.core[0]).toVar(),
             most = edgeAt(x).mul(S.core[2]).toVar(),
             sum = open.mul(open).mul(open).add(most.mul(most).mul(most));
-          return open.mul(most).div(sum.pow(1 / 3)).mul(1.12);
+          return open
+            .mul(most)
+            .div(sum.pow(1 / 3))
+            .mul(1.12);
         };
         const carry = (x) =>
           exp(x.mul(x).mul(-1 / (S.reach * S.reach))).mul(
@@ -67411,7 +67074,14 @@ body.ti-voyage #ti-transfer-trigger {
                 .mul(x.min(S.longest))
                 .toVar(),
               across = u.mul(edgeAt(down).mul(1.1).min(coreAt(down).mul(2).add(1.2))).toVar();
-            at.assign(mouth.add(side.mul(across).sub(vec3(0, down, 0)).mul(a)));
+            at.assign(
+              mouth.add(
+                side
+                  .mul(across)
+                  .sub(vec3(0, down, 0))
+                  .mul(a),
+              ),
+            );
             place.assign(vec3(across, down, 0));
             size.assign(vec4(x, a, 0, 0));
           })
@@ -67456,12 +67126,17 @@ body.ti-voyage #ti-transfer-trigger {
         // Gas along the line of sight through a flat bell-shaped cushion, down to the ground.
         const cushion = (ray, wide, flat) => {
           const k = vec3(float(1).div(wide), float(1).div(flat), float(1).div(wide)).toVar(),
-            o = place.sub(vec3(0, flat.mul(0.2), 0)).mul(k).toVar(),
+            o = place
+              .sub(vec3(0, flat.mul(0.2), 0))
+              .mul(k)
+              .toVar(),
             d = ray.mul(k).toVar(),
             dd = dot(d, d).toVar(),
             near = dot(o, d).negate().div(dd).toVar(),
             miss = dot(o, o).sub(dd.mul(near).mul(near)),
-            hit = ray.y.lessThan(-0.002).select(place.y.negate().div(ray.y.min(-0.002)), float(1e3)),
+            hit = ray.y
+              .lessThan(-0.002)
+              .select(place.y.negate().div(ray.y.min(-0.002)), float(1e3)),
             seen = hit.sub(near).mul(dd.sqrt()).mul(0.8).clamp(-1, 1).mul(0.5).add(0.5);
           return exp(miss.negate()).mul(float(3.1416).div(dd).sqrt()).mul(seen);
         };
@@ -67478,8 +67153,12 @@ body.ti-voyage #ti-transfer-trigger {
               d2 = deep.dot(deep).toVar(),
               throat = exp(d2.mul(-5)).toVar(),
               ember = this.heat.mul(this.heat),
-              wall = vec3(1, 0.31, 0.07).mul(ember).mul(exp(d2.mul(-1.6)).mul(0.75).add(0.12)),
-              lit = vec3(...hot).mul(this.power).mul(throat.mul(1.15).add(0.1)),
+              wall = vec3(1, 0.31, 0.07)
+                .mul(ember)
+                .mul(exp(d2.mul(-1.6)).mul(0.75).add(0.12)),
+              lit = vec3(...hot)
+                .mul(this.power)
+                .mul(throat.mul(1.15).add(0.1)),
               cover = this.power
                 .mul(throat.mul(0.65).add(0.35))
                 .max(ember.mul(0.75))
@@ -67823,7 +67502,10 @@ body.ti-voyage #ti-transfer-trigger {
             side: DoubleSide,
           });
           material.forceSinglePass = true;
-          const wide = place.y.mul(REACH).add(MOUTH).mul((SPREAD * RIM) / Math.cos(Math.PI / SECTORS));
+          const wide = place.y
+            .mul(REACH)
+            .add(MOUTH)
+            .mul((SPREAD * RIM) / Math.cos(Math.PI / SECTORS));
           const skin = this.mouth
             .add(this.axis.mul(place.y.mul(REACH)))
             .add(this.side.mul(place.x.mul(wide)))
@@ -67842,8 +67524,7 @@ body.ti-voyage #ti-transfer-trigger {
                 .mul(f)
                 .mul(vec3(3).sub(f.mul(2)))
                 .toVar();
-            const row = (y, z) =>
-              mix(cell(i.add(vec3(0, y, z))), cell(i.add(vec3(1, y, z))), u.x);
+            const row = (y, z) => mix(cell(i.add(vec3(0, y, z))), cell(i.add(vec3(1, y, z))), u.x);
             return mix(mix(row(0, 0), row(1, 0), u.y), mix(row(0, 1), row(1, 1), u.y), u.z);
           };
           material.colorNode = Fn(() => {
@@ -67862,7 +67543,10 @@ body.ti-voyage #ti-transfer-trigger {
               c0 = dot(from, from).sub(at.mul(at).mul(ROUND)).toVar(),
               root = sqrt(max(c1.mul(c1).sub(c2.mul(c0)), 0)).toVar(),
               steep = select(c2.abs().lessThan(1e-4), float(1e-4), c2).toVar();
-            const inside = c0.lessThan(0).and(at.greaterThan(MOUTH)).and(at.lessThan(REACH + MOUTH));
+            const inside = c0
+              .lessThan(0)
+              .and(at.greaterThan(MOUTH))
+              .and(at.lessThan(REACH + MOUTH));
             const start = select(inside, float(0), near).toVar(),
               stop = start.add(16).toVar();
             If(steep.greaterThan(0).or(up.greaterThan(0)), () => {
@@ -67872,7 +67556,14 @@ body.ti-voyage #ti-transfer-trigger {
               stop.assign(min(stop, root.sub(c1).div(steep)));
             });
             If(up.greaterThan(1e-4), () => {
-              stop.assign(min(stop, float(REACH + MOUTH).sub(at).div(up)));
+              stop.assign(
+                min(
+                  stop,
+                  float(REACH + MOUTH)
+                    .sub(at)
+                    .div(up),
+                ),
+              );
             });
             If(sight.y.lessThan(-1e-4), () => {
               stop.assign(min(stop, eye.y.negate().div(sight.y)));
@@ -67886,12 +67577,16 @@ body.ti-voyage #ti-transfer-trigger {
                 const p = from.add(sight.mul(start.add(stride.mul(float(i).add(0.5))))).toVar(),
                   gone = max(dot(p, this.axis), MOUTH).toVar(), // from the meeting point
                   along = min(gone.sub(MOUTH), REACH).toVar(),
-                  slowed = float(1).sub(along.div(SPEED * SLOW)).toVar(),
+                  slowed = float(1)
+                    .sub(along.div(SPEED * SLOW))
+                    .toVar(),
                   flight = log(slowed).mul(-SLOW).toVar();
                 const rim = length(p.sub(this.axis.mul(gone))).div(gone.mul(SPREAD));
                 p.addAssign(vec3(0, this.fall.mul(flight).mul(flight), 0));
                 // Off the axis, in units of the spread.
-                const lean = vec2(dot(p, this.side), dot(p, this.over)).div(gone.mul(SPREAD)).toVar(),
+                const lean = vec2(dot(p, this.side), dot(p, this.over))
+                    .div(gone.mul(SPREAD))
+                    .toVar(),
                   off = dot(lean, lean).toVar();
                 // Time after opening at which this ice left the valve; the rim of the cone is slower.
                 const left = this.age.sub(flight.mul(off.mul(0.06).add(1))).toVar();
@@ -68495,7 +68190,11 @@ body.ti-voyage #ti-transfer-trigger {
         this.setHoldDown(0),
         (this.rampPivot = unit.ramp.pivot),
         // the plate alone, without its side rails, is what stops the headlight
-        (this.ramp = { mesh: unit.ramp.plate.children[0], min: [-1.57, -0.08, -2.74], max: [1.57, 0, 0] }),
+        (this.ramp = {
+          mesh: unit.ramp.plate.children[0],
+          min: [-1.57, -0.08, -2.74],
+          max: [1.57, 0, 0],
+        }),
         (this.rampLeaves = []),
         (this.rampTemplates = [...unit.ramp.plate.children]),
         this._track(5, ...this.rampTemplates));
@@ -68554,7 +68253,7 @@ body.ti-voyage #ti-transfer-trigger {
       this.restorationLevel = selected.filter(Boolean).length;
       for (let part of this.parts) {
         let restored = !!selected[part.assembly];
-        ((part.state = restored ? "solid" : "wire"), (part.started = 0));
+        part.state = restored ? "solid" : "wire";
         for (let object of part.objects)
           ((object.visible = restored), object.scale.copy(object.userData.restorationScale));
         ((part.wire.visible = !restored),
@@ -68562,35 +68261,6 @@ body.ti-voyage #ti-transfer-trigger {
           (part.wireMaterial.opacity = 0.3));
       }
       return ((this.beacon.value = 0), this.restorationLevel);
-    }
-    restorePart(index, now2 = performance.now()) {
-      if (index < 0 || index >= this.structureCount) return !1;
-      let assembly = this.parts.filter((part) => part.assembly === index);
-      if (!assembly.length || assembly.every((part) => part.state !== "wire")) return !1;
-      for (let part of this.parts)
-        part.assembly === index &&
-          ((part.state = "materialising"),
-          (part.started = now2),
-          (part.wire.visible = !0),
-          part.wireMaterial.color.setHex(16757276),
-          (part.wireMaterial.opacity = 0.92));
-      return (
-        (this.restorationLevel = new Set(
-          this.parts.filter((part) => part.state !== "wire").map((part) => part.assembly),
-        ).size),
-        !0
-      );
-    }
-    restoreAll(now2 = performance.now()) {
-      if (this.restorationLevel >= this.structureCount) return !1;
-      for (let part of this.parts)
-        part.state !== "solid" &&
-          ((part.state = "materialising"),
-          (part.started = now2),
-          (part.wire.visible = !0),
-          part.wireMaterial.color.setHex(16757276),
-          (part.wireMaterial.opacity = 0.92));
-      return ((this.restorationLevel = this.structureCount), !0);
     }
     get restorationComplete() {
       return this.parts.every((part) => part.state !== "wire");
@@ -68603,76 +68273,8 @@ body.ti-voyage #ti-transfer-trigger {
               0.25 + Math.sin(now2 * 72e-5 + part.index * 0.67) * 0.045));
           continue;
         }
-        if (part.state === "solid") {
-          part.wire.visible = !1;
-          continue;
-        }
-        let progress = Math.max(0, Math.min(1, (now2 - part.started) / 2200)),
-          eased = progress * progress * (3 - 2 * progress),
-          count = Math.max(1, part.objects.length);
-        for (let i = 0; i < count; i++) {
-          let object = part.objects[i],
-            local2 = Math.max(0, Math.min(1, progress * 1.32 - (i / count) * 0.32)),
-            settle = local2 * local2 * (3 - 2 * local2);
-          ((object.visible = local2 > 0.01),
-            object.scale
-              .copy(object.userData.restorationScale)
-              .multiplyScalar(0.84 + settle * 0.16));
-        }
-        if (
-          ((part.wire.visible = progress < 1),
-          (part.wireMaterial.opacity = (1 - eased) * 0.92),
-          progress >= 1)
-        ) {
-          ((part.state = "solid"), (part.wire.visible = !1));
-          for (let object of part.objects)
-            ((object.visible = !0), object.scale.copy(object.userData.restorationScale));
-        }
+        part.wire.visible = !1;
       }
-    }
-    setCompletionHighlight(progress = null) {
-      if (progress == null) {
-        for (let part of this.parts)
-          ((part.wire.visible = part.state !== "solid"),
-            part.wireMaterial.color.setHex(9414819),
-            (part.wireMaterial.opacity = part.state === "wire" ? 0.3 : 0));
-        return null;
-      }
-      let p = Math.max(0, Math.min(1, progress)),
-        registration = (this.completionRegistration ??= {
-          progress: 0,
-          weights: new Float32Array(this.structureCount),
-          registered: new Uint8Array(this.structureCount),
-          activeIndex: 0,
-          core: 0,
-        });
-      ((registration.progress = p), registration.weights.fill(0), registration.registered.fill(0));
-      let strongest = -1 / 0;
-      for (let part of this.parts) {
-        let centre = 0.08 + part.assembly * 0.13,
-          distance3 = Math.abs(p - centre),
-          leading = Math.max(0, 1 - distance3 / 0.18),
-          residue = Math.max(0, 1 - p) * 0.12,
-          opacity = Math.min(0.82, leading * 0.78 + residue);
-        ((registration.weights[part.assembly] = Math.max(
-          registration.weights[part.assembly],
-          opacity,
-        )),
-          (registration.registered[part.assembly] = p >= centre ? 1 : 0),
-          leading > strongest &&
-            ((strongest = leading), (registration.activeIndex = part.assembly)),
-          (part.wire.visible = opacity > 0.012),
-          part.wireMaterial.color.setHex(
-            part.assembly === this.structureCount - 1 ? 16766330 : 16757276,
-          ),
-          (part.wireMaterial.opacity = opacity));
-      }
-      let core = Math.max(0, 1 - Math.abs(p - 0.72) / 0.1);
-      return (
-        (registration.core = core),
-        (this.beacon.value = Math.max(this.beacon.value, core)),
-        registration
-      );
     }
     place(x, z, heading, visible = !0, selectSite = null) {
       const key3 =
@@ -69041,16 +68643,11 @@ body.ti-voyage #ti-transfer-trigger {
       yardangV: 0.0105,
       yardangExp: 4.5,
       yardangAmp: 2.65,
-      crustU: 0.084,
-      crustV: 0.072,
-      crustWarpU: 0.011,
-      crustWarpV: 0.013,
-      crustWarpAmp: 1.45,
       mesaA: Object.freeze([-155, 120, 230, 92, 10.5]),
       mesaB: Object.freeze([300, -40, 180, 76, 7]),
     }),
     G = Object.freeze({
-      horizon: Object.freeze([.047, .061, .082]),
+      horizon: Object.freeze([0.047, 0.061, 0.082]),
       start: Object.freeze([120, 460]),
       macroFreq: 0.00165,
       macroOct: 3,
@@ -69067,12 +68664,6 @@ body.ti-voyage #ti-transfer-trigger {
       weatherFreq: 0.044,
       weatherOct: 3,
       weatherAmp: 0.46,
-      jointAFreq: 0.041,
-      jointBFreq: 0.033,
-      jointWarp: 0.0095,
-      jointWarpAmp: 1.65,
-      jointLo: 0.02,
-      jointHi: 0.105,
       jointDepth: 0.34,
       torFreq: 0.0092,
       torOct: 3,
@@ -69105,8 +68696,6 @@ body.ti-voyage #ti-transfer-trigger {
         coreRadius: 7.5,
         haloRadius: 15,
         reliefDepth: 0.22,
-        thermalTint: Object.freeze([0.018, 0.052, 0.067]),
-        saltTint: Object.freeze([0.205, 0.245, 0.222]),
         particleDensity: 0.28,
         spectrumRingMicron: 1.9,
       }),
@@ -69123,30 +68712,7 @@ body.ti-voyage #ti-transfer-trigger {
       windowIn: 380,
       windowOut: 900,
       start: [234.8, 573.8],
-    }),
-    resourceSite = (item, variant, x, z, bearing, primary = !1) =>
-      Object.freeze({ item, variant, x, z, bearing, primary }),
-    TERRA_RESOURCE_SITES = Object.freeze([
-      resourceSite(0, 0, 231.6, 543.4, 0.18, !0),
-      resourceSite(0, 1, 247, 519, -0.34),
-      resourceSite(0, 2, 214, 560, 0.72),
-      resourceSite(1, 0, 199.1, 516.1, -0.42, !0),
-      resourceSite(1, 1, 185, 536, 0.31),
-      resourceSite(1, 2, 225, 500, -0.68),
-      resourceSite(2, 0, 209.9, 471.4, 0.66, !0),
-      resourceSite(2, 1, 190, 484, -0.19),
-      resourceSite(2, 2, 218, 452, 0.43),
-      resourceSite(3, 0, 168.5, 445.3, -0.31, !0),
-      resourceSite(3, 1, 151, 466, 0.57),
-      resourceSite(3, 2, 181, 423, -0.74),
-      resourceSite(4, 0, 173.9, 391.9, 0.51, !0),
-      resourceSite(4, 1, 153, 403, -0.46),
-      resourceSite(4, 2, 188, 372, 0.27),
-      resourceSite(5, 0, 127.7, 352.8, -0.57, !0),
-      resourceSite(5, 1, 111, 371, 0.36),
-      resourceSite(5, 2, 143, 331, -0.22),
-    ]),
-    TERRA_SAMPLE_SITES = Object.freeze(TERRA_RESOURCE_SITES.filter((site) => site.primary));
+    });
   function geologyNoise(x, z, oct, ridged = !1) {
     let { lacunarity, gain: gain3 } = cfg().lattice,
       qx = 0.8 * x - 0.6 * z,
@@ -69177,7 +68743,10 @@ body.ti-voyage #ti-transfer-trigger {
   // Pick the same berth for a saved seed. Preserve its ground datum under
   // the struts, down the ramp and across the six spectral stations.
   const desertPad = uniform2(new Vector2(0, 0));
-  const surveyAxis = new Vector2(BODY02_WATER_SITE.x - D2.start[0], BODY02_WATER_SITE.z - D2.start[1]);
+  const surveyAxis = new Vector2(
+    BODY02_WATER_SITE.x - D2.start[0],
+    BODY02_WATER_SITE.z - D2.start[1],
+  );
   function selectDesertSite(_heightAt, x, z, heading) {
     const site = findLandingSite((a, b) => desertHeightCPU(a, b, true), x, z, heading);
     desertPad.value.set(site.x - x, site.z - z);
@@ -69185,21 +68754,39 @@ body.ti-voyage #ti-transfer-trigger {
   }
   function desertHeightCPU(x, z, datum = false) {
     let CPU = geologyCPU,
-      dx = x - D2.start[0], dz = z - D2.start[1], pad = desertPad.value,
+      dx = x - D2.start[0],
+      dz = z - D2.start[1],
+      pad = desertPad.value,
       approach = Math.max(0, Math.min(1, (dx * pad.x + dz * pad.y) / Math.max(1, pad.lengthSq()))),
-      alongTrack = Math.max(0, Math.min(1, (dx * surveyAxis.x + dz * surveyAxis.y) / surveyAxis.lengthSq())),
-      freedom = datum ? 0 : CPU.smoothstep(9, 48, Math.hypot(dx - approach * pad.x, dz - approach * pad.y)) *
-        CPU.smoothstep(9, 41, Math.hypot(dx - alongTrack * surveyAxis.x, dz - alongTrack * surveyAxis.y)),
+      alongTrack = Math.max(
+        0,
+        Math.min(1, (dx * surveyAxis.x + dz * surveyAxis.y) / surveyAxis.lengthSq()),
+      ),
+      freedom = datum
+        ? 0
+        : CPU.smoothstep(9, 48, Math.hypot(dx - approach * pad.x, dz - approach * pad.y)) *
+          CPU.smoothstep(
+            9,
+            41,
+            Math.hypot(dx - alongTrack * surveyAxis.x, dz - alongTrack * surveyAxis.y),
+          ),
       u = x * D2.windCos + z * D2.windSin,
       v = x * -D2.windSin + z * D2.windCos,
       regional = CPU.fbm(x * D2.macroFreq + 93.7, z * D2.macroFreq + 93.7, 3),
       warpN = CPU.fbm(u * 0.0022 + 17.1, v * 85e-5 + 17.1, 2),
-      bend = freedom === 0 ? 0 : (CPU.fbm(u * .0071 + 42.3, v * .0124 - 13.6, 2) - .5) * freedom,
-      drift = freedom === 0 ? 0 : (CPU.fbm(u * .0102 - 28.1, v * .0046 + 58.4, 2) - .5) * freedom,
-      strata = CPU.ridge(u * D2.yardangU + 63.4, (v + drift * 39 + bend * 14) * D2.yardangV + 63.4, 2),
+      bend = freedom === 0 ? 0 : (CPU.fbm(u * 0.0071 + 42.3, v * 0.0124 - 13.6, 2) - 0.5) * freedom,
+      drift =
+        freedom === 0 ? 0 : (CPU.fbm(u * 0.0102 - 28.1, v * 0.0046 + 58.4, 2) - 0.5) * freedom,
+      strata = CPU.ridge(
+        u * D2.yardangU + 63.4,
+        (v + drift * 39 + bend * 14) * D2.yardangV + 63.4,
+        2,
+      ),
       skin = CPU.fbm(x * 0.045 + 5.8, z * 0.045 + 5.8, 2),
       phase =
-        ((u + (warpN - 0.5) * D2.warpAmp + Math.sin(v * 0.0048) * 12 + bend * 40 - drift * 16) * Math.PI * 2) /
+        ((u + (warpN - 0.5) * D2.warpAmp + Math.sin(v * 0.0048) * 12 + bend * 40 - drift * 16) *
+          Math.PI *
+          2) /
         D2.duneLambda,
       wave =
         0.72 * Math.sin(phase) + 0.2 * Math.sin(phase * 2 - 0.7) + 0.08 * Math.sin(phase * 3 - 1.1),
@@ -69215,12 +68802,18 @@ body.ti-voyage #ti-transfer-trigger {
         1 - CPU.smoothstep(8, 22, archiveDist),
       ),
       rock = CPU.smoothstep(0.72, 0.89, strata + wadi * 0.1),
-      driftCover = CPU.smoothstep(.16, .73, strata + drift * .52),
-      dune = wave * amp * (1 - 0.88 * wadi) * (1 - 0.65 * rock) * (1 - freedom * (.14 + .74 * driftCover)),
+      driftCover = CPU.smoothstep(0.16, 0.73, strata + drift * 0.52),
+      dune =
+        wave *
+        amp *
+        (1 - 0.88 * wadi) *
+        (1 - 0.65 * rock) *
+        (1 - freedom * (0.14 + 0.74 * driftCover)),
       // Sculpt the leeward lip with the existing wind harmonics. The corridor,
       // pad and six spectral stations retain their original elevations.
       windCut = freedom * driftCover * (0.35 + 0.65 * CPU.smoothstep(-0.42, 0.64, wave)),
-      yardang = Math.pow(strata, D2.yardangExp) * D2.yardangAmp * (1 - 0.72 * wadi) * (1 + 0.58 * windCut),
+      yardang =
+        Math.pow(strata, D2.yardangExp) * D2.yardangAmp * (1 - 0.72 * wadi) * (1 + 0.58 * windCut),
       [ax, az, arx, arz, ah] = D2.mesaA,
       [bx, bz, brx, brz, bh] = D2.mesaB,
       ellA = Math.hypot(
@@ -69251,7 +68844,8 @@ body.ti-voyage #ti-transfer-trigger {
       mesaA +
       mesaB -
       waterLens * BODY02_WATER_SITE.visual.reliefDepth +
-      (skin - 0.5) * (0.18 + freedom * .81) * (1 - 0.75 * rock) + bend * 3.2 +
+      (skin - 0.5) * (0.18 + freedom * 0.81) * (1 - 0.75 * rock) +
+      bend * 3.2 +
       CPU.smoothstep(132, 291, Math.hypot(dx, dz)) * (9.5 * bend + 15 * drift + 5 * strata)
     );
   }
@@ -69281,9 +68875,12 @@ body.ti-voyage #ti-transfer-trigger {
     // untouched. Beyond it the ground steps up into low, level-topped blocks.
     const span = Math.hypot(x - G.start[0], z - G.start[1]);
     const rise = CPU.smoothstep(165, 240, span);
-    const block = CPU.smoothstep(.45, .64, torSource + .32 * (domeSource - .5));
-    const relief = rise * (block * 6.5 + shelf * 1.6 - dome * G.domeAmp * 0.7 - tor * G.torAmp * 0.8);
-    return macro + shelf + dome * G.domeAmp + weather + tor * G.torAmp - joints * G.jointDepth + relief;
+    const block = CPU.smoothstep(0.45, 0.64, torSource + 0.32 * (domeSource - 0.5));
+    const relief =
+      rise * (block * 6.5 + shelf * 1.6 - dome * G.domeAmp * 0.7 - tor * G.torAmp * 0.8);
+    return (
+      macro + shelf + dome * G.domeAmp + weather + tor * G.torAmp - joints * G.jointDepth + relief
+    );
   }
   // Four contact patches sample the height field around a two-metre footprint.
   // Roughness is the RMS residual from the local tangent plane.
@@ -69652,19 +69249,34 @@ body.ti-voyage #ti-transfer-trigger {
         offset = p.sub(vec22(...D2.start)).toVar(),
         axis = vec22(surveyAxis.x, surveyAxis.y),
         alongTrack = saturate2(dot2(offset, axis).div(surveyAxis.lengthSq())),
-        approach = saturate2(dot2(offset, desertPad).div(max2(float2(1), dot2(desertPad, desertPad)))),
+        approach = saturate2(
+          dot2(offset, desertPad).div(max2(float2(1), dot2(desertPad, desertPad))),
+        ),
         freedom = smoothstep3(9, 48, length2(offset.sub(desertPad.mul(approach))))
-          .mul(smoothstep3(9, 41, length2(offset.sub(axis.mul(alongTrack))))).toVar(),
+          .mul(smoothstep3(9, 41, length2(offset.sub(axis.mul(alongTrack)))))
+          .toVar(),
         regional = fbm3(p.mul(D2.macroFreq).add(93.7), 3).toVar(),
         warpN = fbm3(vec22(u.mul(0.0022), v.mul(85e-5)).add(17.1), 2).toVar(),
-        bend = fbm3(vec22(u.mul(.0071).add(42.3), v.mul(.0124).sub(13.6)), 2).sub(.5).mul(freedom).toVar(),
-        drift = fbm3(vec22(u.mul(.0102).sub(28.1), v.mul(.0046).add(58.4)), 2).sub(.5).mul(freedom).toVar(),
-        strata = ridge3(vec22(u.mul(D2.yardangU), v.add(drift.mul(39)).add(bend.mul(14)).mul(D2.yardangV)).add(63.4), 2).toVar(),
+        bend = fbm3(vec22(u.mul(0.0071).add(42.3), v.mul(0.0124).sub(13.6)), 2)
+          .sub(0.5)
+          .mul(freedom)
+          .toVar(),
+        drift = fbm3(vec22(u.mul(0.0102).sub(28.1), v.mul(0.0046).add(58.4)), 2)
+          .sub(0.5)
+          .mul(freedom)
+          .toVar(),
+        strata = ridge3(
+          vec22(u.mul(D2.yardangU), v.add(drift.mul(39)).add(bend.mul(14)).mul(D2.yardangV)).add(
+            63.4,
+          ),
+          2,
+        ).toVar(),
         skin = fbm3(p.mul(0.045).add(5.8), 2).toVar(),
         phase = u
           .add(warpN.sub(0.5).mul(D2.warpAmp))
           .add(sin2(v.mul(0.0048)).mul(12))
-          .add(bend.mul(40)).sub(drift.mul(16))
+          .add(bend.mul(40))
+          .sub(drift.mul(16))
           .mul(6.283185307 / D2.duneLambda)
           .toVar(),
         wave = sin2(phase)
@@ -69687,16 +69299,17 @@ body.ti-voyage #ti-transfer-trigger {
           float2(1).sub(smoothstep3(float2(8), float2(22), archiveDist)),
         ).toVar(),
         rock = smoothstep3(float2(0.72), float2(0.89), strata.add(wadi.mul(0.1))).toVar(),
-        driftCover = smoothstep3(.16, .73, strata.add(drift.mul(.52))).toVar(),
+        driftCover = smoothstep3(0.16, 0.73, strata.add(drift.mul(0.52))).toVar(),
         dune = wave
           .mul(amp)
           .mul(float2(1).sub(wadi.mul(0.88)))
           .mul(float2(1).sub(rock.mul(0.65)))
-          .mul(float2(1).sub(freedom.mul(driftCover.mul(.74).add(.14)))),
-        windCut = freedom.mul(driftCover).mul(smoothstep3(-.42, .64, wave).mul(.65).add(.35)),
+          .mul(float2(1).sub(freedom.mul(driftCover.mul(0.74).add(0.14)))),
+        windCut = freedom.mul(driftCover).mul(smoothstep3(-0.42, 0.64, wave).mul(0.65).add(0.35)),
         yardang = pow5(strata, D2.yardangExp)
           .mul(D2.yardangAmp)
-          .mul(float2(1).sub(wadi.mul(0.72))).mul(windCut.mul(.58).add(1)),
+          .mul(float2(1).sub(wadi.mul(0.72)))
+          .mul(windCut.mul(0.58).add(1)),
         a = D2.mesaA,
         b = D2.mesaB,
         ellA = length2(
@@ -69739,12 +69352,15 @@ body.ti-voyage #ti-transfer-trigger {
         .add(
           skin
             .sub(0.5)
-            .mul(freedom.mul(.81).add(.18))
+            .mul(freedom.mul(0.81).add(0.18))
             .mul(float2(1).sub(rock.mul(0.75))),
         )
         .add(bend.mul(3.2))
-        .add(smoothstep3(132, 291, length2(offset))
-          .mul(bend.mul(9.5).add(drift.mul(15)).add(strata.mul(5))));
+        .add(
+          smoothstep3(132, 291, length2(offset)).mul(
+            bend.mul(9.5).add(drift.mul(15)).add(strata.mul(5)),
+          ),
+        );
     },
     graniteGPU = (p) => {
       let fbm3 = (q, n) => geologyNoise2(q, n),
@@ -69765,8 +69381,14 @@ body.ti-voyage #ti-transfer-trigger {
           dome.mul(0.62).add(0.38),
         ),
         rise = smoothstep3(165, 240, length2(p.sub(vec22(...G.start)))),
-        block = smoothstep3(.45, .64, torSource.add(domeSource.sub(.5).mul(.32))),
-        relief = rise.mul(block.mul(6.5).add(shelf.mul(1.6)).sub(dome.mul(G.domeAmp * 0.7)).sub(tor.mul(G.torAmp * 0.8)));
+        block = smoothstep3(0.45, 0.64, torSource.add(domeSource.sub(0.5).mul(0.32))),
+        relief = rise.mul(
+          block
+            .mul(6.5)
+            .add(shelf.mul(1.6))
+            .sub(dome.mul(G.domeAmp * 0.7))
+            .sub(tor.mul(G.torAmp * 0.8)),
+        );
       return macro
         .add(shelf)
         .add(dome.mul(G.domeAmp))
@@ -69845,17 +69467,19 @@ body.ti-voyage #ti-transfer-trigger {
       ({ slope, worldPos: worldPos2, normal: normal2, sun, shear, footprint, relief }) => {
         // Build only the current page's material. Each TSL .toVar() can emit work
         // even when the result of a different material is returned at the end.
-        const detail = float2(1).sub(smoothstep3(14, 95, positionView2.length())).toVar(),
+        const detail = float2(1)
+            .sub(smoothstep3(14, 95, positionView2.length()))
+            .toVar(),
           p = worldPos2.xz,
-          loose = float2(1).sub(smoothstep3(.025, .22, slope)),
+          loose = float2(1).sub(smoothstep3(0.025, 0.22, slope)),
           sediment = entryPlanet === "terra" ? shear.x : relief.vary,
-          high = smoothstep3(-2, 18, worldPos2.y.add(sediment.sub(.5).mul(12)));
+          high = smoothstep3(-2, 18, worldPos2.y.add(sediment.sub(0.5).mul(12)));
         if (entryPlanet === "terra") {
           const sheltered = float2(1).sub(saturate2(dot2(normal2, sun)));
           const mineral = mix2(
-              vec32(.028, .035, .05),
-              vec32(.113, .134, .162),
-              saturate2(slope.mul(1.55).add(sediment.mul(.33))),
+              vec32(0.028, 0.035, 0.05),
+              vec32(0.113, 0.134, 0.162),
+              saturate2(slope.mul(1.55).add(sediment.mul(0.33))),
             ),
             warpB = shear.y,
             bedding = shearSurfacePhase(p, sediment, warpB).toVar(),
@@ -69863,19 +69487,21 @@ body.ti-voyage #ti-transfer-trigger {
             tidalBand = pow5(wave, T2.shearExp),
             // Slip shifts the fine laminae, while the underlying ridge and collision
             // surface remain fixed. Fade thin strata before they become subpixel.
-            slip = smoothstep3(.47, .495, warpB),
+            slip = smoothstep3(0.47, 0.495, warpB),
             layer = bedding.mul(19).add(worldPos2.y.mul(4.3)).add(slip.mul(2.6)).toVar(),
-            resolved = detail.mul(float2(1).sub(smoothstep3(.55, 2.1, fwidth2(layer)))),
-            lip = smoothstep3(.46, .96, sin2(layer)).mul(resolved),
-            seam = tidalBand.mul(.57).add(float2(1).sub(loose).mul(.43)),
-            coldVein = mix2(mineral, vec32(.129, .192, .24), seam.mul(lip.mul(.57).add(.29))),
-            frost = loose.mul(high).mul(sheltered.mul(.65).add(.35)).mul(.12),
-            cover = smoothstep3(.604, .742, shear.z).mul(loose),
-            mantle = shearFlank(wave).mul(.64).add(.18).mul(cover),
-            stone = mix2(coldVein, vec32(.085, .112, .128), frost),
-            terra = mix2(stone, vec32(.31, .013, .028), mantle).mul(
-              float2(.665).add(sediment.mul(.19)).add(lip.mul(.33))
-                .add(mix2(float2(.5), grain(p.mul(3.4)), detail).mul(.28)),
+            resolved = detail.mul(float2(1).sub(smoothstep3(0.55, 2.1, fwidth2(layer)))),
+            lip = smoothstep3(0.46, 0.96, sin2(layer)).mul(resolved),
+            seam = tidalBand.mul(0.57).add(float2(1).sub(loose).mul(0.43)),
+            coldVein = mix2(mineral, vec32(0.129, 0.192, 0.24), seam.mul(lip.mul(0.57).add(0.29))),
+            frost = loose.mul(high).mul(sheltered.mul(0.65).add(0.35)).mul(0.12),
+            cover = smoothstep3(0.604, 0.742, shear.z).mul(loose),
+            mantle = shearFlank(wave).mul(0.64).add(0.18).mul(cover),
+            stone = mix2(coldVein, vec32(0.085, 0.112, 0.128), frost),
+            terra = mix2(stone, vec32(0.31, 0.013, 0.028), mantle).mul(
+              float2(0.665)
+                .add(sediment.mul(0.19))
+                .add(lip.mul(0.33))
+                .add(mix2(float2(0.5), grain(p.mul(3.4)), detail).mul(0.28)),
             );
           return terra;
         }
@@ -69886,55 +69512,101 @@ body.ti-voyage #ti-transfer-trigger {
           const pix = length2(footprint.xz).toVar(),
             u = p.x.mul(D2.windCos).add(p.y.mul(D2.windSin)),
             v = p.y.mul(D2.windCos).sub(p.x.mul(D2.windSin)),
-            flow = vec22(u, v).add(vec22(9.2, -11.6).mul(sediment.sub(.5))).toVar(),
-            strata = geologyNoise2(flow.mul(vec22(D2.yardangU, D2.yardangV)).add(63.4), cfg().tier === "low" ? 1 : 2, true).toVar(),
+            flow = vec22(u, v)
+              .add(vec22(9.2, -11.6).mul(sediment.sub(0.5)))
+              .toVar(),
+            strata = geologyNoise2(
+              flow.mul(vec22(D2.yardangU, D2.yardangV)).add(63.4),
+              cfg().tier === "low" ? 1 : 2,
+              true,
+            ).toVar(),
             // Streaks of pale dust and dark sand, drawn out by the wind.
-            streak = geologyNoise2(flow.mul(vec22(.013, .083)).add(76.41), cfg().tier === "low" ? 1 : 2).sub(.5).toVar(),
+            streak = geologyNoise2(
+              flow.mul(vec22(0.013, 0.083)).add(76.41),
+              cfg().tier === "low" ? 1 : 2,
+            )
+              .sub(0.5)
+              .toVar(),
             // Steep faces of the terrain itself are bare rock too, with its beds in sight.
-            face = max2(smoothstep3(.65, .89, strata.add(slope.mul(.17))), smoothstep3(.048, .225, slope))
-              .mul(float2(1).sub(loose.mul(.27))).toVar(),
+            face = max2(
+              smoothstep3(0.65, 0.89, strata.add(slope.mul(0.17))),
+              smoothstep3(0.048, 0.225, slope),
+            )
+              .mul(float2(1).sub(loose.mul(0.27)))
+              .toVar(),
             bedding = worldPos2.y.mul(5.7).add(strata.mul(9)).add(streak.mul(2)),
-            resolved = float2(1).sub(smoothstep3(.56, 2.2, footprint.y.mul(5.7).add(pix.mul(.96)))),
-            lip = smoothstep3(.32, .98, sin2(bedding)).mul(resolved).mul(face),
-            sandy = cover.mul(float2(1).sub(face.mul(.8))).toVar(),
-            dust = saturate2(sediment.sub(.5).mul(1.1).add(streak.mul(1.5)).add(tone.mul(.35)).add(.52)).toVar(),
-            rock = mix2(vec32(.105, .066, .043), vec32(.300, .184, .102), dust).mul(lip.mul(.31).add(1)),
-            sand = mix2(vec32(.165, .100, .056), vec32(.385, .250, .138), dust),
-            bed = float2(1).sub(smoothstep3(-.8, 1, worldPos2.y))
-              .mul(float2(1).sub(smoothstep3(.03, .12, slope))),
-            pale = mix2(vec32(.207, .145, .091), vec32(.363, .272, .177), dust),
-            base = mix2(mix2(rock, sand, sandy.mul(.92)), pale, bed.mul(.7))
+            resolved = float2(1).sub(
+              smoothstep3(0.56, 2.2, footprint.y.mul(5.7).add(pix.mul(0.96))),
+            ),
+            lip = smoothstep3(0.32, 0.98, sin2(bedding)).mul(resolved).mul(face),
+            sandy = cover.mul(float2(1).sub(face.mul(0.8))).toVar(),
+            dust = saturate2(
+              sediment.sub(0.5).mul(1.1).add(streak.mul(1.5)).add(tone.mul(0.35)).add(0.52),
+            ).toVar(),
+            rock = mix2(vec32(0.105, 0.066, 0.043), vec32(0.3, 0.184, 0.102), dust).mul(
+              lip.mul(0.31).add(1),
+            ),
+            sand = mix2(vec32(0.165, 0.1, 0.056), vec32(0.385, 0.25, 0.138), dust),
+            bed = float2(1)
+              .sub(smoothstep3(-0.8, 1, worldPos2.y))
+              .mul(float2(1).sub(smoothstep3(0.03, 0.12, slope))),
+            pale = mix2(vec32(0.207, 0.145, 0.091), vec32(0.363, 0.272, 0.177), dust),
+            base = mix2(mix2(rock, sand, sandy.mul(0.92)), pale, bed.mul(0.7))
               // Steep ground sheds its dust.
-              .mul(float2(1).sub(smoothstep3(.10, .42, steep).mul(.28)))
-              .mul(tone.mul(.55).add(1));
+              .mul(float2(1).sub(smoothstep3(0.1, 0.42, steep).mul(0.28)))
+              .mul(tone.mul(0.55).add(1));
           return NATURAL.wetFines(base, p, detail, slope, pix);
         }
         // JOINTED GRANITE, from slate to pale feldspar. Its grit gathers in the lows.
-        const pattern = geologyNoise2(p.mul(.033).add(122.6), cfg().tier === "low" ? 1 : 2).toVar(),
-          pale = saturate2(pattern.sub(.5).mul(1.7).add(slope.mul(1.3)).add(tone.mul(.5)).add(.5)).toVar(),
-          grit = cover.mul(float2(1).sub(relief.swept.x.mul(.85))).add(min2(relief.swept.x, 0).mul(-.8)).clamp(0, 1),
-          rock = mix2(vec32(.066, .072, .084), vec32(.246, .238, .226), pale),
-          grus = mix2(vec32(.054, .058, .068), vec32(.158, .150, .142),
-            saturate2(sediment.sub(.5).mul(1.6).add(tone.mul(.8)).add(.55)));
+        const pattern = geologyNoise2(
+            p.mul(0.033).add(122.6),
+            cfg().tier === "low" ? 1 : 2,
+          ).toVar(),
+          pale = saturate2(
+            pattern.sub(0.5).mul(1.7).add(slope.mul(1.3)).add(tone.mul(0.5)).add(0.5),
+          ).toVar(),
+          grit = cover
+            .mul(float2(1).sub(relief.swept.x.mul(0.85)))
+            .add(min2(relief.swept.x, 0).mul(-0.8))
+            .clamp(0, 1),
+          rock = mix2(vec32(0.066, 0.072, 0.084), vec32(0.246, 0.238, 0.226), pale),
+          grus = mix2(
+            vec32(0.054, 0.058, 0.068),
+            vec32(0.158, 0.15, 0.142),
+            saturate2(sediment.sub(0.5).mul(1.6).add(tone.mul(0.8)).add(0.55)),
+          );
         // Fresh faces show the clean stone.
-        return mix2(mix2(rock, grus, grit.mul(.8)), vec32(.172, .170, .170), smoothstep3(.10, .40, steep).mul(.35))
-          .mul(tone.mul(.6).add(1));
+        return mix2(
+          mix2(rock, grus, grit.mul(0.8)),
+          vec32(0.172, 0.17, 0.17),
+          smoothstep3(0.1, 0.4, steep).mul(0.35),
+        ).mul(tone.mul(0.6).add(1));
       },
     shadeGround = () => (ctx, albedo) => {
       const { normal: n, sun, worldPos: p, sunlit } = ctx;
       const ndl = saturate2(dot2(n, sun)).mul(sunlit);
-      const sky = n.y.mul(.5).add(.5);
+      const sky = n.y.mul(0.5).add(0.5);
       // A page never switches surface type. Keep its diffuse law constant
       // during approach, driving, observation, recovery and liftoff.
       if (entryPlanet === "desert")
         return albedo.mul(
-          vec32(...LAND_LIGHT.desert.sun).mul(ndl.mul(LAND_LIGHT.desert.sunGain)).add(vec32(...LAND_LIGHT.desert.sky).mul(sky)),
+          vec32(...LAND_LIGHT.desert.sun)
+            .mul(ndl.mul(LAND_LIGHT.desert.sunGain))
+            .add(vec32(...LAND_LIGHT.desert.sky).mul(sky)),
         );
       if (entryPlanet === "granite")
-        return albedo.mul(vec32(1, .985, .95).mul(ndl.mul(3.3)).add(vec32(.215, .24, .285).mul(sky)));
+        return albedo.mul(
+          vec32(1, 0.985, 0.95)
+            .mul(ndl.mul(3.3))
+            .add(vec32(0.215, 0.24, 0.285).mul(sky)),
+        );
       const outer = smoothstep3(700, 800, length2(p.xz));
-      return albedo.mul(ndl.mul(1.42).mul(float2(1).sub(outer.mul(.94)))
-        .add(sky.mul(.209).mul(float2(1).sub(outer.mul(.72)))));
+      return albedo.mul(
+        ndl
+          .mul(1.42)
+          .mul(float2(1).sub(outer.mul(0.94)))
+          .add(sky.mul(0.209).mul(float2(1).sub(outer.mul(0.72)))),
+      );
     },
     shadeSky = ({ dir, elev, sunDot, ground = false }) => {
       let C = cfg(),
@@ -69955,16 +69627,16 @@ body.ti-voyage #ti-transfer-trigger {
           vec32(0.17, 0.089, 0.038),
           dustColumn.mul(0.76),
         )
-          .add(vec32(.045, .027, .012).mul(strata))
-          .add(vec32(.064, .041, .022).mul(forward).mul(.06)),
+          .add(vec32(0.045, 0.027, 0.012).mul(strata))
+          .add(vec32(0.064, 0.041, 0.022).mul(forward).mul(0.06)),
         // Keep diffuse dust in front of the limb. The stellar disc is behind it.
-        star = vec32(.85, .63, .37).mul(smoothstep3(.99983, .999955, sunDot)),
+        star = vec32(0.85, 0.63, 0.37).mul(smoothstep3(0.99983, 0.999955, sunDot)),
         bodyCentre = vec32(-0.5, 0.075, -0.8628),
         bodyE1 = vec32(-0.8652, 0, 0.5014),
         bodyE2 = vec32(0.0376, 0.9972, 0.0649),
         bodyDot = dot2(dir, bodyCentre),
-        body = smoothstep3(.99386, .99436, bodyDot),
-        bodyRim = smoothstep3(.99343, .99412, bodyDot).mul(float2(1).sub(body)),
+        body = smoothstep3(0.99386, 0.99436, bodyDot),
+        bodyRim = smoothstep3(0.99343, 0.99412, bodyDot).mul(float2(1).sub(body)),
         bx = dot2(dir, bodyE1).div(0.1094),
         by = dot2(dir, bodyE2).div(0.1094),
         bz = sqrt2(max2(float2(0), float2(1).sub(bx.mul(bx).add(by.mul(by))))),
@@ -69973,9 +69645,9 @@ body.ti-voyage #ti-transfer-trigger {
         solar = vec32(C.sun[0] / sl, C.sun[1] / sl, C.sun[2] / sl),
         bodyLight = max2(dot2(bodyNormal, solar), float2(0)),
         bodyColour = vec32(0.011, 0.024, 0.029).mul(bodyLight.mul(0.92).add(0.045)),
-        desert = mix2(desertAtmosphere, bodyColour, body.mul(.58))
+        desert = mix2(desertAtmosphere, bodyColour, body.mul(0.58))
           .add(star.mul(float2(1).sub(body)))
-          .add(vec32(.46, .31, .15).mul(bodyRim).mul(bodyLight.mul(7.4))),
+          .add(vec32(0.46, 0.31, 0.15).mul(bodyRim).mul(bodyLight.mul(7.4))),
         clearColumn = float2(1).sub(exp3(airMass.mul(-0.032))),
         granite = mix2(vec32(0.0025, 0.005, 0.012), vec32(0.075, 0.112, 0.17), clearColumn)
           .add(vec32(0.022, 0.047, 0.095).mul(rayleigh).mul(saturate2(elev)).mul(0.6))
@@ -69990,46 +69662,72 @@ body.ti-voyage #ti-transfer-trigger {
         // that curves away under dust. Crests are kept lower than Titan's at the skyline.
         // The body is drawn with an 11 km radius so that its limb reads in one lens.
         // The sky and the outer mesh share this ray, so the join cannot open.
-        const RADIUS = 11000, SPACING = 96;
+        const RADIUS = 11000,
+          SPACING = 96;
         const lean = cfg().tier === "low";
-        const bearing = dir.xz.div(sqrt2(max2(float2(.05), float2(1).sub(elev.mul(elev))))).toVar();
-        const wind = vec22(D2.windCos, D2.windSin), across = vec22(-D2.windSin, D2.windCos);
+        const bearing = dir.xz
+          .div(sqrt2(max2(float2(0.05), float2(1).sub(elev.mul(elev)))))
+          .toVar();
+        const wind = vec22(D2.windCos, D2.windSin),
+          across = vec22(-D2.windSin, D2.windCos);
         // Crest height, its slope across the wind, and how far the ridge is developed.
         const dunes = (p) => {
-          const u = dot2(p, wind), v = dot2(p, across);
-          const bend = geologyNoise2(vec22(u.mul(.0034), v.mul(.0062)).add(36.7), lean ? 1 : 2);
-          const phase = v.div(SPACING).add(bend.mul(3.4)).mul(Math.PI * 2);
-          const grown = smoothstep3(.34, .7, geologyNoise2(vec22(u.mul(.0047), v.mul(.0093)).add(9.3), lean ? 1 : 2));
-          return vec32(cos2(phase).mul(.5).add(.5), sin2(phase).negate(), grown.mul(.92).add(.08));
+          const u = dot2(p, wind),
+            v = dot2(p, across);
+          const bend = geologyNoise2(vec22(u.mul(0.0034), v.mul(0.0062)).add(36.7), lean ? 1 : 2);
+          const phase = v
+            .div(SPACING)
+            .add(bend.mul(3.4))
+            .mul(Math.PI * 2);
+          const grown = smoothstep3(
+            0.34,
+            0.7,
+            geologyNoise2(vec22(u.mul(0.0047), v.mul(0.0093)).add(9.3), lean ? 1 : 2),
+          );
+          return vec32(
+            cos2(phase).mul(0.5).add(0.5),
+            sin2(phase).negate(),
+            grown.mul(0.92).add(0.08),
+          );
         };
         // Small-angle geometry of a sphere: the limb lies sqrt(2h/R) below level.
         const height = max2(cameraPosition2.y, 0).add(2);
         const dip = sqrt2(height.mul(2 / RADIUS)).toVar();
         const edge = dunes(cameraPosition2.xz.add(bearing.mul(dip.mul(RADIUS)))).toVar();
-        const limb = edge.x.mul(edge.z).mul(2.4).div(dip.mul(RADIUS)).min(.0055)
-          .add(vnoise(bearing.mul(1.15).add(36.7)).sub(.5).mul(.012)).sub(dip).toVar();
+        const limb = edge.x
+          .mul(edge.z)
+          .mul(2.4)
+          .div(dip.mul(RADIUS))
+          .min(0.0055)
+          .add(vnoise(bearing.mul(1.15).add(36.7)).sub(0.5).mul(0.012))
+          .sub(dip)
+          .toVar();
         const colour = vec32(...D2.horizon).toVar();
         const depth = limb.sub(elev).toVar();
-        if (ground) depth.assign(max2(depth, .0004));
-        If2(depth.lessThan(-.003), () => {
+        if (ground) depth.assign(max2(depth, 0.0004));
+        If2(depth.lessThan(-0.003), () => {
           colour.assign(desert);
         }).Else(() => {
           // Where the ray meets the sphere, and how much ground one pixel covers there.
-          const down = max2(depth, .00002).add(dip).toVar();
-          const root = sqrt2(max2(down.mul(down).sub(dip.mul(dip)), .000012)).toVar();
+          const down = max2(depth, 0.00002).add(dip).toVar();
+          const root = sqrt2(max2(down.mul(down).sub(dip.mul(dip)), 0.000012)).toVar();
           const reach = down.sub(root).mul(RADIUS).toVar();
-          const pixel = reach.mul(.0013).mul(abs2(dot2(bearing, across)).div(root).add(1));
-          const seen = float2(1).sub(smoothstep3(.12, .42, pixel.div(SPACING)));
+          const pixel = reach.mul(0.0013).mul(abs2(dot2(bearing, across)).div(root).add(1));
+          const seen = float2(1).sub(smoothstep3(0.12, 0.42, pixel.div(SPACING)));
           const point = cameraPosition2.xz.add(bearing.mul(reach)).toVar();
           const dune = dunes(point);
           const lit = dune.y.mul(dune.z).mul(dot2(across, solar.xz)).mul(seen);
-          const sheet = vnoise(point.mul(vec22(.0043, .0091)).add(5.8)).sub(.5);
+          const sheet = vnoise(point.mul(vec22(0.0043, 0.0091)).add(5.8)).sub(0.5);
           // Dark sand gathers in the ridges; the swept ground between them is paler.
-          const plain = vec32(...D2.horizon).mul(float2(.9).add(lit.mul(.36))
-            .sub(dune.x.mul(dune.z).sub(.3).mul(.24).mul(seen)).add(sheet.mul(.26)));
-          const air = mix2(vec32(.094, .053, .027), desert, .3);
-          const veil = float2(1).sub(exp3(reach.mul(-.00115)));
-          colour.assign(mix2(mix2(plain, air, veil), desert, smoothstep3(.0002, -.0024, depth)));
+          const plain = vec32(...D2.horizon).mul(
+            float2(0.9)
+              .add(lit.mul(0.36))
+              .sub(dune.x.mul(dune.z).sub(0.3).mul(0.24).mul(seen))
+              .add(sheet.mul(0.26)),
+          );
+          const air = mix2(vec32(0.094, 0.053, 0.027), desert, 0.3);
+          const veil = float2(1).sub(exp3(reach.mul(-0.00115)));
+          colour.assign(mix2(mix2(plain, air, veil), desert, smoothstep3(0.0002, -0.0024, depth)));
         });
         return colour;
       }
@@ -70037,69 +69735,137 @@ body.ti-voyage #ti-transfer-trigger {
         // Fretted upland after Deuteronilus Mensae on Mars: a level plateau broken into
         // mesas by flat-floored valleys. Steep scarps stand on convex debris aprons.
         // Parallax reflects the descent; the sky and the outer mesh share this ray.
-        const altitude = elev.add(cameraPosition2.y.mul(.00073)).toVar();
+        const altitude = elev.add(cameraPosition2.y.mul(0.00073)).toVar();
         const colour = vec32(...G.horizon).toVar();
-        If2(altitude.greaterThan(-.19), () => {
+        If2(altitude.greaterThan(-0.19), () => {
           const light = sunDot.mul(sunDot);
-          const glow = float2(.0037).div(float2(1.0037).sub(sunDot));
+          const glow = float2(0.0037).div(float2(1.0037).sub(sunDot));
           const lean = cfg().tier === "low";
-          const sky = granite.add(vec32(.143, .154, .173).mul(
-            exp3(abs2(altitude.sub(.026)).mul(-10)).mul(light.mul(.48).add(.52))))
-            .add(vec32(.19, .147, .10).mul(glow));
+          const sky = granite
+            .add(
+              vec32(0.143, 0.154, 0.173).mul(
+                exp3(abs2(altitude.sub(0.026)).mul(-10)).mul(light.mul(0.48).add(0.52)),
+              ),
+            )
+            .add(vec32(0.19, 0.147, 0.1).mul(glow));
           colour.assign(sky);
-          If2(altitude.lessThan(.085), () => {
-            const bearing = dir.xz.div(sqrt2(max2(float2(.05), float2(1).sub(elev.mul(elev))))).toVar();
+          If2(altitude.lessThan(0.085), () => {
+            const bearing = dir.xz
+              .div(sqrt2(max2(float2(0.05), float2(1).sub(elev.mul(elev)))))
+              .toVar();
             const side = vec22(bearing.y.negate(), bearing.x);
-            const dip = geologyNoise2(bearing.mul(.9).add(12.3), 2).sub(.5).toVar();
+            const dip = geologyNoise2(bearing.mul(0.9).add(12.3), 2).sub(0.5).toVar();
             // One erosion law for both ranges. The plateau stands where a broad field is
             // high; its edge drops as a scarp, then the apron spreads over the plain.
             const upland = (scale, seed, tall) => {
-              const ragged = geologyNoise2(bearing.mul(scale * 8.2).add(seed + 6.65), lean ? 2 : 4).sub(.5).toVar();
-              const inside = geologyNoise2(bearing.mul(scale).add(seed), 2).add(ragged.mul(.13)).sub(.45).toVar();
-              const divide = abs2(vnoise(bearing.mul(scale * 1.9).add(seed + 29.4)).mul(2).sub(1)).add(ragged.mul(.12));
-              const valley = float2(1).sub(smoothstep3(.05, .22, divide)).mul(smoothstep3(.05, .14, inside)).mul(dip.mul(1.6).add(.48));
-              const summit = dip.mul(.6).add(.84).add(smoothstep3(.02, .24, inside).mul(.3)).mul(tall).toVar();
-              const reach = saturate2(inside.div(.12).add(1));
-              const apron = sqrt2(reach).mul(smoothstep3(0, .2, reach)).mul(.34);
-              const scarp = smoothstep3(-.008, .046, inside).mul(float2(1).sub(valley));
-              return { ragged, summit, rim: max2(apron, scarp).add(ragged.mul(.11)).mul(summit) };
+              const ragged = geologyNoise2(bearing.mul(scale * 8.2).add(seed + 6.65), lean ? 2 : 4)
+                .sub(0.5)
+                .toVar();
+              const inside = geologyNoise2(bearing.mul(scale).add(seed), 2)
+                .add(ragged.mul(0.13))
+                .sub(0.45)
+                .toVar();
+              const divide = abs2(
+                vnoise(bearing.mul(scale * 1.9).add(seed + 29.4))
+                  .mul(2)
+                  .sub(1),
+              ).add(ragged.mul(0.12));
+              const valley = float2(1)
+                .sub(smoothstep3(0.05, 0.22, divide))
+                .mul(smoothstep3(0.05, 0.14, inside))
+                .mul(dip.mul(1.6).add(0.48));
+              const summit = dip
+                .mul(0.6)
+                .add(0.84)
+                .add(smoothstep3(0.02, 0.24, inside).mul(0.3))
+                .mul(tall)
+                .toVar();
+              const reach = saturate2(inside.div(0.12).add(1));
+              const apron = sqrt2(reach)
+                .mul(smoothstep3(0, 0.2, reach))
+                .mul(0.34);
+              const scarp = smoothstep3(-0.008, 0.046, inside).mul(float2(1).sub(valley));
+              return { ragged, summit, rim: max2(apron, scarp).add(ragged.mul(0.11)).mul(summit) };
             };
-            const far = upland(1.45, 81.45, .031), front = upland(2.5, 13.1, .0145);
-            const rim = far.rim.sub(.004).toVar();
-            const floor = cameraPosition2.y.mul(-.00084).sub(.0065).toVar();
+            const far = upland(1.45, 81.45, 0.031),
+              front = upland(2.5, 13.1, 0.0145);
+            const rim = far.rim.sub(0.004).toVar();
+            const floor = cameraPosition2.y.mul(-0.00084).sub(0.0065).toVar();
             const bench = front.rim.add(floor).toVar();
-            if (ground) altitude.assign(min2(altitude, max2(rim, bench).sub(.0006)));
+            if (ground) altitude.assign(min2(altitude, max2(rim, bench).sub(0.0006)));
             // Gullies on the faces, lit from the sun's side; beds show only in the scarp.
             const across = dot2(side, solar.xz);
             const relief = (scale, seed, level) => {
-              const at = (p) => geologyNoise2(p.mul(scale).add(seed).add(level.mul(vec22(.07, .03))), lean ? 1 : 3);
-              return at(bearing).sub(at(bearing.add(side.mul(.3 / scale)))).mul(across);
+              const at = (p) =>
+                geologyNoise2(
+                  p
+                    .mul(scale)
+                    .add(seed)
+                    .add(level.mul(vec22(0.07, 0.03))),
+                  lean ? 1 : 3,
+                );
+              return at(bearing)
+                .sub(at(bearing.add(side.mul(0.3 / scale))))
+                .mul(across);
             };
-            const facing = float2(1).sub(sunDot).mul(.62).add(.38);
+            const facing = float2(1).sub(sunDot).mul(0.62).add(0.38);
             const rock = (body, level, gully, base) => {
-              const wall = smoothstep3(.2, .56, level.add(body.ragged.mul(.7)).add(gully.mul(.35)));
-              const beds = vnoise(vec22(level.mul(8.5).add(dip.mul(5)), dip.mul(3).add(body.ragged.mul(.6)))).sub(.5);
-              const cliff = base.mul(float2(.8).add(gully.mul(.5)).add(beds.mul(.2).mul(facing)));
-              const talus = base.mul(float2(1.06).add(gully.mul(.3)));
+              const wall = smoothstep3(
+                0.2,
+                0.56,
+                level.add(body.ragged.mul(0.7)).add(gully.mul(0.35)),
+              );
+              const beds = vnoise(
+                vec22(level.mul(8.5).add(dip.mul(5)), dip.mul(3).add(body.ragged.mul(0.6))),
+              ).sub(0.5);
+              const cliff = base.mul(
+                float2(0.8).add(gully.mul(0.5)).add(beds.mul(0.2).mul(facing)),
+              );
+              const talus = base.mul(float2(1.06).add(gully.mul(0.3)));
               return mix2(talus, cliff, wall);
             };
-            const farLevel = altitude.add(.004).div(far.summit).toVar();
-            const stone = rock(far, farLevel, relief(31, 6.65, farLevel), vec32(.083, .102, .13).mul(facing.mul(.34).add(.78)));
+            const farLevel = altitude.add(0.004).div(far.summit).toVar();
+            const stone = rock(
+              far,
+              farLevel,
+              relief(31, 6.65, farLevel),
+              vec32(0.083, 0.102, 0.13).mul(facing.mul(0.34).add(0.78)),
+            );
             // Thin haze lies in sheets against the low sun, as over Pluto's plains.
-            const sheets = vnoise(vec22(altitude.mul(330).add(dip.mul(2)), 4.7)).sub(.5).mul(light.mul(.2).add(.05));
-            const haze = saturate2(float2(.8).sub(farLevel.mul(.62)).add(sheets));
-            const cold = mix2(stone, vec32(.083, .108, .143), haze)
-              .mul(light.mul(.38).add(.88)).add(vec32(.067, .054, .043).mul(glow));
-            const distant = mix2(cold, sky, smoothstep3(rim.sub(.0007), rim.add(.0011), altitude));
+            const sheets = vnoise(vec22(altitude.mul(330).add(dip.mul(2)), 4.7))
+              .sub(0.5)
+              .mul(light.mul(0.2).add(0.05));
+            const haze = saturate2(float2(0.8).sub(farLevel.mul(0.62)).add(sheets));
+            const cold = mix2(stone, vec32(0.083, 0.108, 0.143), haze)
+              .mul(light.mul(0.38).add(0.88))
+              .add(vec32(0.067, 0.054, 0.043).mul(glow));
+            const distant = mix2(
+              cold,
+              sky,
+              smoothstep3(rim.sub(0.0007), rim.add(0.0011), altitude),
+            );
             const nearLevel = altitude.sub(floor).div(front.summit).toVar();
-            const block = rock(front, nearLevel, relief(47, 102.7, nearLevel), vec32(.05, .064, .085));
+            const block = rock(
+              front,
+              nearLevel,
+              relief(47, 102.7, nearLevel),
+              vec32(0.05, 0.064, 0.085),
+            );
             // Below the blocks the valley floor runs back towards the viewer.
             const sink = max2(floor.sub(altitude), 0).toVar();
-            const run = float2(1).div(sink.add(.012));
-            const patchy = geologyNoise2(bearing.mul(run).mul(.16).add(5.8), lean ? 1 : 2).sub(.5);
-            const plain = vec32(...G.horizon).mul(patchy.mul(.62).add(.96));
-            const near = mix2(mix2(block, vec32(...G.horizon), .3), plain, smoothstep3(-.0015, .004, sink.sub(max2(altitude.sub(floor), 0))));
-            colour.assign(mix2(near, distant, smoothstep3(bench.sub(.0007), bench.add(.0011), altitude)));
+            const run = float2(1).div(sink.add(0.012));
+            const patchy = geologyNoise2(bearing.mul(run).mul(0.16).add(5.8), lean ? 1 : 2).sub(
+              0.5,
+            );
+            const plain = vec32(...G.horizon).mul(patchy.mul(0.62).add(0.96));
+            const near = mix2(
+              mix2(block, vec32(...G.horizon), 0.3),
+              plain,
+              smoothstep3(-0.0015, 0.004, sink.sub(max2(altitude.sub(floor), 0))),
+            );
+            colour.assign(
+              mix2(near, distant, smoothstep3(bench.sub(0.0007), bench.add(0.0011), altitude)),
+            );
           });
         });
         return colour;
@@ -70111,17 +69877,17 @@ body.ti-voyage #ti-transfer-trigger {
       ({ t, seed, ndl, radius, dir, fold, worldPos: worldPos2 }) => {
         // A dark root and a raking carmine tip. The same stored bend that
         // directs the strands on a flank also weights their red pigment.
-        let base = vec32(...C.fil).mul(t.mul(.36).add(.15)),
+        let base = vec32(...C.fil).mul(t.mul(0.36).add(0.15)),
           rE = max2(radius, float2(BH.rs)),
           tangential = vec22(worldPos2.z.negate(), worldPos2.x).div(rE),
           align = abs2(dot2(dir, tangential)),
           circ = saturate2(sqrt2(float2(BH.M).div(rE)).div(0.75)),
           crim = vec32(...C.crimson)
-            .mul(align.mul(align).mul(.42).add(.58))
-            .mul(t.mul(t).mul(.87).add(.26))
-            .mul(fold.mul(.64).add(.48))
-            .mul(circ.mul(.38).add(.62));
-        return base.add(crim).mul(ndl.mul(1.29).add(.28)).mul(seed.mul(.28).add(.86));
+            .mul(align.mul(align).mul(0.42).add(0.58))
+            .mul(t.mul(t).mul(0.87).add(0.26))
+            .mul(fold.mul(0.64).add(0.48))
+            .mul(circ.mul(0.38).add(0.62));
+        return base.add(crim).mul(ndl.mul(1.29).add(0.28)).mul(seed.mul(0.28).add(0.86));
       };
   var Optics = class {
       update(now2, v) {
@@ -70324,21 +70090,9 @@ body.ti-voyage #ti-transfer-trigger {
     },
     AnimeRituals = class {
       constructor() {
-        ((this.root = document.getElementById("ti-prologue")),
-          (this.cells = [
-            ...document.querySelectorAll(
-              "#ti-restoration-cells i,#ti-raw-material-gauges .raw-material-gauge",
-            ),
-          ]),
-          (this.readout = document.getElementById("ti-registration-module")),
-          (this.reduced = matchMedia("(prefers-reduced-motion: reduce)").matches),
-          (this.title = { heading: 0 }),
+        ((this.reduced = matchMedia("(prefers-reduced-motion: reduce)").matches),
           (this.receiver = { monitor: 0, instruments: 0, caption: 0 }),
-          (this.completion = { cadence: 0, silence: 0 }),
-          (this.completionStarted = !1),
-          (this.titleActive = !1),
           (this.receiverActive = !1),
-          (this.completionActive = !1),
           (this.receiverTargets = [
             ["#survey-log", "monitor"],
             ["#fh-hud", "instruments"],
@@ -70347,10 +70101,6 @@ body.ti-voyage #ti-transfer-trigger {
             ["#ti-sound", "instruments"],
             ["#fh-cap-line", "caption"],
           ]),
-          (this.titleTimeline = createTimeline({
-            autoplay: !1,
-            onUpdate: () => this._renderTitle(),
-          }).add(this.title, { heading: 1, duration: 640, ease: "out(3)" }, 0)),
           (this.receiverTimeline = createTimeline({
             autoplay: !1,
             onUpdate: () => this._renderReceiver(),
@@ -70360,35 +70110,9 @@ body.ti-voyage #ti-transfer-trigger {
           })
             .add(this.receiver, { monitor: 1, duration: 1020, ease: "out(2)" }, 0)
             .add(this.receiver, { instruments: 1, duration: 1320, ease: "out(3)" }, 430)
-            .add(this.receiver, { caption: 1, duration: 760, ease: "out(2)" }, 1740)),
-          (this.completionTimeline = createTimeline({
-            autoplay: !1,
-            onUpdate: () => this._renderCompletion(),
-            onComplete: () => {
-              ((this.completionActive = !1), this._finishCompletion());
-            },
-          })
-            .add(this.completion, { cadence: 1, duration: 105, ease: steps(1) }, 0)
-            .add(this.completion, { cadence: 2, duration: 185, ease: steps(1) }, 115)
-            .add(this.completion, { cadence: 3, duration: 310, ease: steps(1) }, 310)
-            .add(this.completion, { silence: 1, duration: 420, ease: "inOut(2)" }, 0)));
+            .add(this.receiver, { caption: 1, duration: 760, ease: "out(2)" }, 1740)));
       }
-      beginTitleBinding() {
-        if (this.root) {
-          if (
-            (this.titleTimeline.pause(),
-            Object.assign(this.title, { heading: 0 }),
-            this.root.classList.add("ti-title-rebinding"),
-            (this.titleActive = !0),
-            this.reduced)
-          ) {
-            (Object.assign(this.title, { heading: 1 }), this._renderTitle());
-            return;
-          }
-          this.titleTimeline.restart();
-        }
-      }
-      beginManualReceiverLock() {
+      beginReceiverLock() {
         if (
           (this.receiverTimeline.pause(),
           Object.assign(this.receiver, { monitor: 0, instruments: 0, caption: 0 }),
@@ -70404,62 +70128,19 @@ body.ti-voyage #ti-transfer-trigger {
         }
         this.receiverTimeline.restart();
       }
-      beginCompletionSilence() {
-        if (!this.completionStarted) {
-          if (
-            ((this.completionStarted = !0),
-            this.completionTimeline.pause(),
-            Object.assign(this.completion, { cadence: 0, silence: 0 }),
-            document.body.classList.add("ti-docking-silence"),
-            (this.completionActive = !0),
-            this.reduced)
-          ) {
-            (Object.assign(this.completion, { cadence: 3, silence: 1 }), this._renderCompletion());
-            return;
-          }
-          this.completionTimeline.restart();
-        }
-      }
       reset() {
-        (this.titleTimeline.pause(),
-          this.receiverTimeline.pause(),
-          this.completionTimeline.pause(),
-          (this.completionStarted = !1),
-          (this.titleActive = !1),
-          (this.receiverActive = !1),
-          (this.completionActive = !1),
-          this.root?.classList.remove("ti-title-rebinding"),
-          document.body.classList.remove("ti-docking-silence"),
-          this._clearReceiver());
-        for (let cell of this.cells) cell.style.removeProperty("--ti-cell-silence");
-        this.readout && (this.readout.textContent = "REGISTRATION PASS · WAITING");
+        this.receiverTimeline.pause();
+        this.receiverActive = !1;
+        this._clearReceiver();
       }
       suspend() {
-        (this.titleTimeline.pause(),
-          this.receiverTimeline.pause(),
-          this.completionTimeline.pause());
+        this.receiverTimeline.pause();
       }
       resume() {
-        (this.titleActive &&
+        this.receiverActive &&
           !this.reduced &&
-          !this.titleTimeline.completed &&
-          this.titleTimeline.resume(),
-          this.receiverActive &&
-            !this.reduced &&
-            !this.receiverTimeline.completed &&
-            this.receiverTimeline.resume(),
-          this.completionActive &&
-            !this.reduced &&
-            !this.completionTimeline.completed &&
-            this.completionTimeline.resume());
-      }
-      _renderTitle() {
-        if (!this.root) return;
-        setRitualProperty(
-          this.root.style,
-          "--ti-title-heading",
-          smooth6(this.title.heading).toFixed(3),
-        );
+          !this.receiverTimeline.completed &&
+          this.receiverTimeline.resume();
       }
       _renderReceiver() {
         for (const [selector, key] of this.receiverTargets) {
@@ -70479,22 +70160,6 @@ body.ti-voyage #ti-transfer-trigger {
           target?.style.removeProperty("--ti-receiver-opacity");
           target?.style.removeProperty("--ti-receiver-shift");
         }
-      }
-      _renderCompletion() {
-        const silence = smooth6(this.completion.silence);
-        this.cells.forEach((cell, index) => {
-          const cellLive = 1 - clamp019(silence * 8 - index);
-          setRitualProperty(cell.style, "--ti-cell-silence", cellLive.toFixed(3));
-        });
-        if (!this.readout) return;
-        let interval = "640 ms";
-        if (this.completion.cadence < 1) interval = "120 ms";
-        else if (this.completion.cadence < 2) interval = "280 ms";
-        const label = `원격 측정 장치 정상 · 다음 측정까지 ${interval}`;
-        if (this.readout.textContent !== label) this.readout.textContent = label;
-      }
-      _finishCompletion() {
-        this.readout && (this.readout.textContent = "원격 측정 장치 정상 · 통신 대기");
       }
     };
   var CSS6 = `
@@ -70647,7 +70312,7 @@ body.ti-voyage #ti-transfer-trigger {
     finite3 = (v, min3, max3) => Number.isFinite(v) && v >= min3 && v <= max3;
   function session() {
     try {
-      return (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage);
+      return globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage;
     } catch {
       return null;
     }
@@ -70675,7 +70340,6 @@ body.ti-voyage #ti-transfer-trigger {
       finite3(p.z, -2e4, 2e4) &&
       finite3(p.heading, -1e6, 1e6) &&
       finite3(value.charge, 0.001, 1) &&
-      ["observer", "explorer"].includes(value.mode) &&
       Array.isArray(value.selections) &&
       value.selections.length === 6 &&
       value.selections.every(
@@ -70722,7 +70386,7 @@ body.ti-voyage #ti-transfer-trigger {
     };
   function storage3() {
     try {
-      return (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage);
+      return globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage;
     } catch {
       return null;
     }
@@ -70859,99 +70523,7 @@ body.ti-voyage #ti-transfer-trigger {
     let t = { version: 1, source, target, stage: "flight", seed, elapsed: 0, environment };
     return (write(TRANSFER_KEY, t), t);
   }
-  var MIGRATION_CUTS = Object.freeze([30, 50, 102, 111]),
-    FLEET_FRONT_DURATION = 14,
-    MIGRATION_DURATION = MIGRATION_CUTS[3] + FLEET_FRONT_DURATION;
-  var BASE_OPERATION = Object.freeze({
-    version: 1,
-    source: "baseline",
-    heatCost: 1,
-    pumpCost: 1,
-    heatTransfer: 1,
-    recoveryRate: 1,
-    stableSeconds: 10,
-  });
-  var CANDIDATE_KEY = "beyond-known:candidate-survey:v1",
-    CANDIDATE_SITE = Object.freeze({ x: -1400, z: 3300, size: 640, planet: "candidate" }),
-    CANDIDATE_NAVIGATION = Object.freeze({
-      frame: "TF-NAV-01",
-      units: "AU",
-      origin: "작품 내 항성 중심",
-      x: 1.2846,
-      y: -0.0821,
-      z: 0.4368,
-      fictional: !0,
-    });
-  var LIFE_ELEMENTS = Object.freeze(["H", "O", "C", "N", "P", "S"]);
-  var INTERVENTION = Object.freeze({ minX: -1475, maxX: -1325, minZ: 3120, maxZ: 3480 }),
-    CANDIDATE_STATIONS = Object.freeze([
-      {
-        id: "P04-001",
-        body: "candidate",
-        planet: "PLANET 04",
-        world: "CANDIDATE BASIN",
-        label: "POTENTIAL WATER SOURCE · HYDRATED MINERALS",
-        ko: "물 공급원 후보 · 수화광물",
-        elements: ["H", "O"],
-        compounds: "수화광물 · 가열 시 수분 회수 가능성",
-        x: -1320,
-        z: 3280,
-        radius: 8,
-        order: 0,
-        capture: {
-          profile: "wide",
-          lens: "FOLLOW CAMERA",
-          viewpoint: "ROVER FOLLOW / BOUNDARY",
-          aspect: 1.6,
-          zoom: 1,
-          projection: "rectilinear",
-        },
-      },
-      {
-        id: "P04-002",
-        body: "candidate",
-        planet: "PLANET 04",
-        world: "CANDIDATE BASIN",
-        label: "POTENTIAL SOURCES OF CARBON AND NITROGEN · CARBONATES AND NITRATES",
-        ko: "탄소·질소 공급원 후보 · 탄산염과 질산염",
-        elements: ["C", "N"],
-        compounds: "탄산염과 질산염 · 이산화탄소와 질소 공급원 후보",
-        x: -1410,
-        z: 3300,
-        radius: 8,
-        order: 1,
-        capture: {
-          profile: "wide",
-          lens: "FOLLOW CAMERA",
-          viewpoint: "ROVER FOLLOW / FOOTPRINT",
-          aspect: 1.6,
-          zoom: 1,
-          projection: "rectilinear",
-        },
-      },
-      {
-        id: "P04-003",
-        body: "candidate",
-        planet: "PLANET 04",
-        world: "CANDIDATE BASIN",
-        label: "POTENTIAL CROP NUTRIENTS · PHOSPHATES AND SULFATES",
-        ko: "작물 양분 후보 · 인산염과 황산염",
-        elements: ["P", "S"],
-        compounds: "인산염과 황산염 · 비료 원료 후보",
-        x: -1450,
-        z: 3220,
-        radius: 8,
-        order: 2,
-        capture: {
-          profile: "wide",
-          lens: "FOLLOW CAMERA",
-          viewpoint: "ROVER FOLLOW / REFERENCE",
-          aspect: 1.6,
-          zoom: 1,
-          projection: "rectilinear",
-        },
-      },
-    ]);
+  var CANDIDATE_KEY = "beyond-known:candidate-survey:v1";
   // Preserve measured values across the interplanetary handoff without copying image data.
   function candidateEvidence(missions = {}) {
     const survey = {};
@@ -71004,7 +70576,9 @@ body.ti-voyage #ti-transfer-trigger {
             ? "partial"
             : "unrecorded";
       const selectionMode =
-        selectedId && ["auto", "visitor"].includes(entry?.selectionMode) ? entry.selectionMode : null;
+        selectedId && ["auto", "visitor"].includes(entry?.selectionMode)
+          ? entry.selectionMode
+          : null;
       survey[body] = { kind, status, observations: rows, selectedId, selectionMode };
     }
     return { protocol: "surface-comparison", survey };
@@ -71027,7 +70601,8 @@ body.ti-voyage #ti-transfer-trigger {
   function saveCandidate(s, storage4) {
     try {
       return (
-        storage4 === void 0 && (storage4 = (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage)),
+        storage4 === void 0 &&
+          (storage4 = globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage),
         storage4.setItem(CANDIDATE_KEY, JSON.stringify(s)),
         !0
       );
@@ -71037,7 +70612,8 @@ body.ti-voyage #ti-transfer-trigger {
   }
   function clearCandidate(storage4) {
     try {
-      (storage4 === void 0 && (storage4 = (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage)),
+      (storage4 === void 0 &&
+        (storage4 = globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage),
         storage4.removeItem(CANDIDATE_KEY));
     } catch {}
   }
@@ -71062,35 +70638,7 @@ body.ti-voyage #ti-transfer-trigger {
     };
     return (saveCandidate(s), s);
   }
-  var POST_KEY = "beyond-known:post-mission:v1",
-    POST_PHASES = Object.freeze({
-      migration: {
-        file: "migration.html",
-        start: 0,
-        duration: 125,
-        next: "arrival",
-      },
-      arrival: {
-        file: "arrival.html",
-        start: 68,
-        duration: 142,
-        next: "terraform",
-      },
-      terraform: {
-        file: "terraform.html",
-        start: 210,
-        duration: 180,
-        openEnded: true,
-        next: "ending",
-      },
-      ending: {
-        file: "end.html",
-        start: 0,
-        duration: 78,
-        openEnded: true,
-        next: null,
-      },
-    });
+  var POST_KEY = "beyond-known:post-mission:v1";
   function clearPostMission() {
     try {
       (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).removeItem(POST_KEY);
@@ -71104,7 +70652,9 @@ body.ti-voyage #ti-transfer-trigger {
   const freshPlanetStart = new URLSearchParams(location.search).get("fresh") === "1";
   if (freshPlanetStart) {
     try {
-      (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).removeItem(VEHICLE_HISTORY_KEY);
+      (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).removeItem(
+        VEHICLE_HISTORY_KEY,
+      );
     } catch {}
     (clearCheckpoint(), resetPlanetState(), clearPostMission(), clearCandidate());
     try {
@@ -71125,11 +70675,17 @@ body.ti-voyage #ti-transfer-trigger {
   if (entryCheckpoint?.world === entryPlanet) {
     window.UNIVERSE_SEED = entryCheckpoint.seed;
     try {
-      (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).setItem("universe_seed", entryCheckpoint.seed);
+      (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).setItem(
+        "universe_seed",
+        entryCheckpoint.seed,
+      );
     } catch {}
   }
   try {
-    (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).setItem(key2, planetPages[entryPlanet]);
+    (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).setItem(
+      key2,
+      planetPages[entryPlanet],
+    );
   } catch {}
   function travelToPlanet(planet, memory, environment = null) {
     (clearCheckpoint(), memory.persist());
@@ -71140,20 +70696,26 @@ body.ti-voyage #ti-transfer-trigger {
           ? beginTransfer(window.UNIVERSE_SEED, environment, entryPlanet, planet)
           : null,
       url = new URL(transfer ? transferPage(transfer) : planetPages[planet], location.href);
-    return ((url.search = location.search), (globalThis.BTKScenePreview?.active ? globalThis.BTKScenePreview.exit() : location.assign(url.href)), new Promise(() => {}));
+    return (
+      (url.search = location.search),
+      globalThis.BTKScenePreview?.active
+        ? globalThis.BTKScenePreview.exit()
+        : location.assign(url.href),
+      new Promise(() => {})
+    );
   }
   // An adapter may be available even when a render pipeline cannot be created.
   // iPadOS may identify itself as desktop macOS when requesting a desktop site.
   const COMPAT_RENDERER = "btk:planet-renderer:v1";
-  // SCOPE / SOURCE choice of this visit. v4 ignores defaults saved by earlier versions.
-  const DISPLAY_KEY = "terra-incognita:display:v4";
   function preferWebGL2(device, mode) {
     if (mode === "webgl") return true;
     if (mode === "webgpu") return false;
-    return /iPhone|iPad|iPod/i.test(device.userAgent || "") ||
+    return (
+      /iPhone|iPad|iPod/i.test(device.userAgent || "") ||
       (device.maxTouchPoints > 1 &&
         (device.platform === "MacIntel" || /Macintosh/i.test(device.userAgent || ""))) ||
-      read(COMPAT_RENDERER) === "webgl";
+      read(COMPAT_RENDERER) === "webgl"
+    );
   }
   (async () => {
     // WebGL2 LOW path. Use transform feedback for terrain and tire tracks.
@@ -71161,7 +70723,8 @@ body.ti-voyage #ti-transfer-trigger {
     let fallback = preferWebGL2(navigator, gpuParam);
     if (!fallback && gpuParam !== "webgpu") {
       try {
-        fallback = !navigator.gpu ||
+        fallback =
+          !navigator.gpu ||
           !(await navigator.gpu.requestAdapter({ powerPreference: "high-performance" }));
       } catch {
         fallback = true;
@@ -71179,7 +70742,7 @@ body.ti-voyage #ti-transfer-trigger {
       vehicleRecorder = createVehicleRecorder(),
       historyStorage = null;
     try {
-      historyStorage = (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage);
+      historyStorage = globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage;
     } catch {}
     let vehicleHistory = createVehicleHistory(
       historyStorage,
@@ -71251,10 +70814,9 @@ body.ti-voyage #ti-transfer-trigger {
           bend: 0.62,
           breath: 0.17,
           breathRate: 0.21,
-          spineBoost: 0.95,
           slopeGate: [0.055, 0.3],
         },
-        vehicle: { cruise: 2, boost: 6 },
+        vehicle: { cruise: 2 },
         atmosphere: { fogDensity: 0 },
         post: {
           focusMin: 2,
@@ -71555,26 +71117,11 @@ body.ti-voyage #ti-transfer-trigger {
         ]),
       }),
       COMPLETION_TABLEAU_MS = 5400,
-      COMPLETION_CAPTION = Object.freeze({
-        r: 0,
-        ko: "지표 관측 기록 전송 완료 · 로버 복귀 중",
-        en: "SURFACE OBSERVATIONS TRANSMITTED · ROVER RETURNING",
-      }),
       OPENING_CAMERA_MS = 6e3,
       BLUEPRINT_BREATH_MS = 1200,
       DOCKED_BREATH_MS = 2800,
       ARRIVAL_BREATH_MS = 3e3,
       WATER_CONFIRM_BREATH_MS = 9200,
-      DRIVE_KEYS = new Set([
-        "KeyW",
-        "KeyA",
-        "KeyS",
-        "KeyD",
-        "ArrowUp",
-        "ArrowDown",
-        "ArrowLeft",
-        "ArrowRight",
-      ]),
       DIAGNOSTIC_ROWS = [
         [
           "Instrument",
@@ -71706,7 +71253,8 @@ body.ti-voyage #ti-transfer-trigger {
       // Planet 1 only: the fibres that wheels lay flat. ?nowake keeps the grid but leaves it empty.
       tracksWheels = () => wake !== null && !off("wake");
     const GL_FALLBACK = globalThis.TI_GL_FALLBACK === true;
-    let switchingRenderer = false, faultReported = false;
+    let switchingRenderer = false,
+      faultReported = false;
     function fallBackToWebGL(error) {
       if (switchingRenderer) return true;
       if (GL_FALLBACK) return false;
@@ -71732,8 +71280,11 @@ body.ti-voyage #ti-transfer-trigger {
       const description = (error?.name || "") + " " + (error?.message || String(error));
       // When Chrome's GPU process goes away, the promises still waiting on it reject
       // before device.lost settles ("Instance dropped in popErrorScope").
-      const gpuFailure = stage === "gpu" ||
-        /Instance dropped|popErrorScope|mapAsync|WebGPU|GPU(?:Validation|Pipeline|OutOfMemory|Internal)Error|GPUDevice|setPipeline|(?:Render|Compute)Pipeline|device lost|\bWGSL\b/i.test(description);
+      const gpuFailure =
+        stage === "gpu" ||
+        /Instance dropped|popErrorScope|mapAsync|WebGPU|GPU(?:Validation|Pipeline|OutOfMemory|Internal)Error|GPUDevice|setPipeline|(?:Render|Compute)Pipeline|device lost|\bWGSL\b/i.test(
+          description,
+        );
       if (gpuFailure && fallBackToWebGL(error)) return;
       faultReported = true;
       fatal(error, stage);
@@ -71796,21 +71347,11 @@ body.ti-voyage #ti-transfer-trigger {
       fieldArchive,
       optics,
       survey,
-      mobileControl,
       animeRituals,
       roverReticle,
       world = "terra",
       landerPresent = !0,
-      archiveMode = !1,
-      // Phones and tablets open in green SCOPE; every other display opens in source colour.
-      // The manual flag also covers a tablet on WebGPU, where nothing else asks for green.
-      scopeFirst = isPhoneOrTablet(),
-      greenMonitorManual = scopeFirst,
-      rawMonitorManual = !scopeFirst;
-    try {
-      let saved = JSON.parse((globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).getItem(DISPLAY_KEY) || "null");
-      ((greenMonitorManual = saved?.green ?? scopeFirst), (rawMonitorManual = saved?.raw ?? !scopeFirst));
-    } catch {}
+      archiveMode = !1;
     let archivePacer = new FramePacer("low", 0.58, () => lockArchive(), {
         minimum: 0.5,
       }),
@@ -71823,18 +71364,13 @@ body.ti-voyage #ti-transfer-trigger {
       dockedHoldUntil = 0,
       pendingArrival = null,
       finalTableau = null,
-      experienceMode = "observer",
-      lastExplorerIntent = -1 / 0,
       released = !1,
       missionCompletionRequested = !1,
       prologuePhase = "boot",
       soundControl = null,
       fieldArchiveControl = null,
-      greenControl = null,
-      driveModeControl = null,
       lightControl = null,
       cameraControl = null,
-      desktopStart = null,
       running = !1,
       lastCheckpointAt = -1 / 0,
       checkpointRestored = !1,
@@ -71855,17 +71391,9 @@ body.ti-voyage #ti-transfer-trigger {
           (event.preventDefault(), event.stopPropagation(), action());
         }));
     }
-    function toggleGreenMonitor() {
-      let forcedGreen = archiveMode || (mobileControl?.active && released),
-        active = !rawMonitorManual && (forcedGreen || greenMonitorManual);
-      ((greenMonitorManual = active ? !1 : !forcedGreen),
-        (rawMonitorManual = active),
-        syncGreenMonitor());
-    }
     try {
       ((scene = new Scene()),
         (hud = new Hud(TEST ? DIAGNOSTIC_ROWS : GALLERY_ROWS, "recentre", { diagnostic: TEST })),
-        hud.setExperience("observer"),
         (captions = new Captions(LINES)),
         (ambient = new Ambient()),
         (soundControl = document.getElementById("ti-sound")),
@@ -71873,15 +71401,10 @@ body.ti-voyage #ti-transfer-trigger {
         soundControl.setAttribute("aria-hidden", String(soundControl.disabled)),
         ambient.bindControl(soundControl),
         (fieldArchiveControl = document.getElementById("ti-field-archive")),
-        (greenControl = document.getElementById("ti-green")),
-        (driveModeControl = document.getElementById("ti-drive-mode")),
         (lightControl = document.getElementById("ti-light")),
         (cameraControl = document.getElementById("ti-camera")),
-        bindControl(driveModeControl, () => toggleDriveMode(performance.now())),
         bindControl(lightControl, toggleHeadlights),
         bindControl(cameraControl, () => cycleCameraView(performance.now())),
-        bindControl(greenControl, toggleGreenMonitor),
-        syncGreenMonitor(),
         (kiosk = new Kiosk(window.TIVenue?.projector ? 1 / 0 : CFG.kiosk.idleMs)),
         (wake = TRACE_PROFILES[entryPlanet].gain > 0 ? new Wake() : null),
         (jetDebris = new (entryPlanet === "granite" ? JetSheet : DustAndVapour)(
@@ -71910,11 +71433,8 @@ body.ti-voyage #ti-transfer-trigger {
         (rover = new Rover(camera, canvas, heightCPU, wheelSedimentColor())),
         (rover.cameraControl = !1),
         (roverReticle = new RoverReticle()),
-        (rover.externalDriveMode = !0),
-        (rover.manualInputEnabled = !1),
-        (rover.mobileInputEnabled = !1),
-        (mobileControl = new MobileControl(rover)),
-        mobileControl.active && document.body.classList.add("ti-handheld-crt"),
+        // Touch screens: narrow layout, and the lamps stay on.
+        touchTerminal && (document.body.classList.add("ti-mobile"), rover.setMobileMode(!0)),
         (lander = new Lander(heightCPU)),
         (rover.keepOut = (vehicle, fx, fz) => landerContact(lander, vehicle, fx, fz)),
         entryPlanet === "terra" && keepStationsReachable(),
@@ -72023,7 +71543,6 @@ body.ti-voyage #ti-transfer-trigger {
             planet &&
               ((rover.auto = !1),
               (rover.missionHold = !0),
-              (rover.operatorHold = !0),
               (pendingArrival = { key: planet.key, at: now2 + ARRIVAL_BREATH_MS }),
               captions.force(
                 {
@@ -72050,22 +71569,14 @@ body.ti-voyage #ti-transfer-trigger {
           voyage,
           heightAt: heightCPU,
         })),
-        shotDirector.setExperience("observer"),
-        mobileControl.setExplorer(!1),
-        (mobileControl.onIntent = (kind, now2) =>
-          kind === "drive-mode" ? toggleDriveMode(now2) : enterExplorer(now2, { rear: !0 })),
-        (rover.onSpace = (now2) => {
-          if (released && world === "granite") geologicalMemory.visitorDrove = false;
-          released &&
-            (enterObserver(now2, { resumeRoute: observerMayDrive() }), (kiosk.last = now2));
-        }),
         (animeRituals = new AnimeRituals()),
         (power = new Power(heightCPU, solarAccessCPU)),
         (optics = new Optics()),
         (survey = new Survey(heightCPU, TERRA_SURVEY)),
         WHEEL_MARKS[entryPlanet] &&
           globalThis.BTKWheelTracks &&
-          ((wheelMarks = new WheelMarks(ground, globalThis.BTKWheelTracks)), scene.add(wheelMarks.mesh)),
+          ((wheelMarks = new WheelMarks(ground, globalThis.BTKWheelTracks)),
+          scene.add(wheelMarks.mesh)),
         scene.add(
           sky,
           landmark,
@@ -72084,7 +71595,9 @@ body.ti-voyage #ti-transfer-trigger {
           matterPassage.group,
         ),
         (lens = off("lens") || ARCHIVE_AT_BOOT ? null : new Lens(renderer, scene, camera)),
-        ARCHIVE_AT_BOOT && scopeFirst && globalThis.BTKClearView &&
+        ARCHIVE_AT_BOOT &&
+          isPhoneOrTablet() &&
+          globalThis.BTKClearView &&
           (fieldView = new FieldView(renderer, scene, camera)),
         (adaptive = new Adaptive(renderer, CFG.dprCeiling())),
         ARCHIVE_AT_BOOT && activateArchive("device", !1));
@@ -72095,10 +71608,6 @@ body.ti-voyage #ti-transfer-trigger {
       addEventListener("keydown", (e) => {
         if (e.target.closest?.('input,textarea,select,[contenteditable="true"]')) return;
         let now2 = performance.now();
-        if (DRIVE_KEYS.has(e.code)) {
-          if ((e.preventDefault(), !released)) return;
-          enterExplorer(now2, { rear: !0 });
-        }
         if (!e.repeat && e.code === "KeyC") {
           if ((e.preventDefault(), !released)) return;
           cycleCameraView(now2);
@@ -72309,8 +71818,12 @@ body.ti-voyage #ti-transfer-trigger {
       const bx = 10 + 9 * 10.8;
       add(marker, "line", { x1: bx, x2: bx, y1: 3, y2: 49, stroke: "#a0f4fa", "stroke-width": 1 });
       add(marker, "circle", {
-        cx: bx, cy: 48 - (latest.reflectance[9] - .2) * 100, r: 2.7,
-        fill: "#f3feff", stroke: "#18555e", "stroke-width": .8,
+        cx: bx,
+        cy: 48 - (latest.reflectance[9] - 0.2) * 100,
+        r: 2.7,
+        fill: "#f3feff",
+        stroke: "#18555e",
+        "stroke-width": 0.8,
       });
       svg.append(marker);
       panel.replaceChildren(caption, svg, profile, legend);
@@ -72374,10 +71887,18 @@ body.ti-voyage #ti-transfer-trigger {
         // aimAt() already selected the next stop. Pin this result to the station
         // just sampled. The archive retains the probe's exact x and z.
         const measured = waterMission.sites.find((item) => item.stationId === reading.id);
-        if (measured) discovery?.show({
-          kind: "spectrum", id: reading.id, x: measured.x, z: measured.z,
-          bandDepth: reading.bandDepth, marker,
-        }, now);
+        if (measured)
+          discovery?.show(
+            {
+              kind: "spectrum",
+              id: reading.id,
+              x: measured.x,
+              z: measured.z,
+              bandDepth: reading.bandDepth,
+              marker,
+            },
+            now,
+          );
       }
       fieldArchive.setMission("desert", mission);
       if (completed) missionMemory.recordWater({ complete: true, site: BODY02_WATER_SITE });
@@ -72389,12 +71910,16 @@ body.ti-voyage #ti-transfer-trigger {
       const next = waterMission.site;
       const bandDepth = ((reading?.bandDepth ?? 0) * 100).toFixed(1);
       const ko = skipped
-        ? (observations.length ? "관측한 지점의 기록만 전송" : "관측 없이 탐사 종료")
+        ? observations.length
+          ? "관측한 지점의 기록만 전송"
+          : "관측 없이 탐사 종료"
         : completed
           ? "수화 신호 관측 · 물 공급원 미확인"
           : `${site?.title ?? "반사 스펙트럼"} · 흡수대 깊이 ${bandDepth}% · 다음 지점 ${next.title}`;
       const en = skipped
-        ? (observations.length ? "AVAILABLE RECORDS SENT" : "SURVEY ENDED WITHOUT OBSERVATIONS")
+        ? observations.length
+          ? "AVAILABLE RECORDS SENT"
+          : "SURVEY ENDED WITHOUT OBSERVATIONS"
         : completed
           ? "HYDRATION DETECTED · WATER SOURCE UNCONFIRMED"
           : `${site?.label ?? "SPECTRUM"} · BAND DEPTH ${bandDepth}% · ${observations.length}/${total}`;
@@ -72415,7 +71940,6 @@ body.ti-voyage #ti-transfer-trigger {
         valid.push(item);
       }
       survey.bedrockObservations = valid;
-      survey.visitorDrove = saved.bedrockVisitor === true || saved.mode === "explorer";
       survey.restoreProgress(valid.length, now);
       if (
         valid.length === survey.model.sites.length &&
@@ -72500,9 +72024,14 @@ body.ti-voyage #ti-transfer-trigger {
       }
       survey.bedrockObservations.push(observation);
       if (discovery && confirmedId === observation.id) {
-        discovery.show({
-          ...observation, kind: "bedrock", paths: discovery.fracturePaths(survey.sites[index]),
-        }, now);
+        discovery.show(
+          {
+            ...observation,
+            kind: "bedrock",
+            paths: discovery.fracturePaths(survey.sites[index]),
+          },
+          now,
+        );
       }
       survey.siteFrame = null;
       fieldArchive.setMission("granite", bedrockReport());
@@ -72567,18 +72096,15 @@ body.ti-voyage #ti-transfer-trigger {
           ? fieldArchive.data.records.find((record) => record.id === site.id)?.image
           : null,
       }));
-      const suggested = !survey.visitorDrove && experienceMode === "observer"
-        ? traceFollowUp(observations) : null;
+      const suggested = traceFollowUp(observations);
       finalTableau.reviewShown = window.BTKSurveyReview.choose({
         title: "어느 암반을 더 조사할까요?",
         detail:
           "사진을 비교하고 추가로 조사할 곳을 선택하세요.\nCompare the five photographs and choose a site for further investigation.",
         options,
-        autoId: suggested?.id,
+        autoId: suggested.id,
         revealAfter: 3000,
-        autoHint: suggested
-          ? `자동 추천 · ${suggested.label.split(" · ")[0]}에서 균열이 가장 길게 이어집니다. 지반의 지지력은 아직 확인되지 않았습니다.`
-          : undefined,
+        autoHint: `자동 추천 · ${suggested.label.split(" · ")[0]}에서 균열이 가장 길게 이어집니다. 지반의 지지력은 아직 확인되지 않았습니다.`,
         onSelect(id, mode) {
           const now = performance.now();
           finishBedrockReview(id, now, mode);
@@ -72589,7 +72115,6 @@ body.ti-voyage #ti-transfer-trigger {
     function beginFinalTableau(_memory, now) {
       rover.auto = false;
       rover.missionHold = true;
-      rover.operatorHold = true;
       finalTableau = { t0: now, requested: false, phase: "compare", reviewShown: false };
       document.body.classList.add("ti-memory-tableau");
       captions.rearm();
@@ -72657,70 +72182,9 @@ body.ti-voyage #ti-transfer-trigger {
         "granite",
         "candidate",
       );
-      (globalThis.BTKScenePreview?.active ? globalThis.BTKScenePreview.exit() : location.assign(transferDestination(transit).href));
-    }
-    function observerMayDrive() {
-      return (
-        released &&
-        !completionTableau &&
-        !pendingArrival &&
-        !finalTableau &&
-        !docking.started &&
-        !voyage.active
-      );
-    }
-    function enterExplorer(now2 = performance.now(), { rear = !0 } = {}) {
-      if (!released || authoredExperienceLock()) return !1;
-      if (driveReleaseAt) {
-        driveReleaseAt = 0;
-        rover.scriptedDrive = null;
-        rover.missionHold = !1;
-      }
-      if (world === "granite") geologicalMemory.visitorDrove = true;
-      let changed = experienceMode !== "explorer";
-      return (
-        (experienceMode = "explorer"),
-        (lastExplorerIntent = now2),
-        (openingShot = null),
-        shotDirector.setOpening(!1),
-        shotDirector.setExperience("explorer", now2),
-        rear && changed && shotDirector.selectRear(now2, !0),
-        (rover.auto = !1),
-        (rover.operatorHold = !1),
-        (rover.manualInputEnabled = !0),
-        mobileControl.setExplorer(!0),
-        hud.setExperience("explorer"),
-        syncDriveModeControl(),
-        syncRoverUtilityControls(),
-        (kiosk.last = now2),
-        !0
-      );
-    }
-    function enterObserver(now2 = performance.now(), { resumeRoute = observerMayDrive() } = {}) {
-      let changed = experienceMode !== "observer";
-      return (
-        (experienceMode = "observer"),
-        (lastExplorerIntent = -1 / 0),
-        (rover.manualInputEnabled = !1),
-        (rover.operatorHold = !1),
-        resumeRoute && ((rover.auto = !0), (rover.missionHold = !1)),
-        mobileControl.setExplorer(!1),
-        shotDirector.setExperience("observer", now2),
-        hud.setExperience("observer"),
-        syncDriveModeControl(),
-        syncRoverUtilityControls(),
-        changed && (kiosk.last = now2),
-        changed
-      );
-    }
-    function toggleDriveMode(now2 = performance.now()) {
-      if (world === "granite" && experienceMode === "explorer" && !authoredExperienceLock())
-        geologicalMemory.visitorDrove = false;
-      return !released || authoredExperienceLock()
-        ? !1
-        : experienceMode === "explorer"
-          ? enterObserver(now2, { resumeRoute: !0 })
-          : enterExplorer(now2, { rear: !0 });
+      globalThis.BTKScenePreview?.active
+        ? globalThis.BTKScenePreview.exit()
+        : location.assign(transferDestination(transit).href);
     }
     function toggleHeadlights() {
       return !released || authoredExperienceLock() || rover.disabled || rover.transmitting
@@ -72739,25 +72203,6 @@ body.ti-voyage #ti-transfer-trigger {
     }
     function setControlAttribute(control, name, value) {
       if (control.getAttribute(name) !== value) control.setAttribute(name, value);
-    }
-    function syncDriveModeControl() {
-      if (!driveModeControl) return;
-      const manual = experienceMode === "explorer",
-        locked = !released || authoredExperienceLock();
-      setControlAttribute(driveModeControl, "data-drive-state", manual ? "manual" : "auto");
-      setControlAttribute(driveModeControl, "aria-pressed", String(manual));
-      if (driveModeControl.disabled !== locked) driveModeControl.disabled = locked;
-      setControlAttribute(driveModeControl, "aria-disabled", String(locked));
-      setControlAttribute(
-        driveModeControl,
-        "aria-hidden",
-        String(!released && !location.search.includes("embed")),
-      );
-      setControlAttribute(
-        driveModeControl,
-        "aria-label",
-        manual ? "수동 주행 중 · 자동 주행으로 전환" : "자동 주행 중 · 수동 주행으로 전환",
-      );
     }
     function syncRoverUtilityControls() {
       let locked = !released || authoredExperienceLock();
@@ -72787,7 +72232,7 @@ body.ti-voyage #ti-transfer-trigger {
     (hud.set("backend", GL_FALLBACK ? "WebGL2 · LOW" : "WebGPU"),
       hud.set("vendor", `${a.vendor} · ${a.arch}`),
       hud.set("tier", `${CFG.tier} · ${a.storageMB} MB storage`),
-      hud.set("mode", archiveMode ? "ARCHIVAL · PHOSPHOR" : "CINEMATIC · FULL COLOUR"),
+      hud.set("mode", archiveMode ? "ARCHIVAL · RAW COLOUR" : "CINEMATIC · FULL COLOUR"),
       hud.set("grid", `${CFG.clipmap.grid} × ${CFG.clipmap.grid}`),
       hud.set("tris", ground.stats.triangles.toLocaleString()),
       hud.set("gridCell", `${CFG.clipmap.cell.toFixed(3)} m`),
@@ -72836,9 +72281,11 @@ body.ti-voyage #ti-transfer-trigger {
     }
     // On every tier, build the first set of shaders from the real camera and
     // its visible draw list. Keep the arrival cover up until the first draw.
-    let firstDraw = true, freshReveal = false;
+    let firstDraw = true,
+      freshReveal = false;
     const laterMaterials = [];
-    let compilingLater = false, warmupFrames = 0;
+    let compilingLater = false,
+      warmupFrames = 0;
     shotDirector.setIntro(false);
     window.TI_BOOT?.beat("first-frame");
     if (switchingRenderer || faultReported) await HALT();
@@ -72848,11 +72295,6 @@ body.ti-voyage #ti-transfer-trigger {
       (window.TI_RENDER_MODE = () => ({
         backend: GL_FALLBACK ? "webgl2" : "webgpu",
         archive: archiveMode,
-        green:
-          !rawMonitorManual &&
-          (archiveMode || greenMonitorManual || (mobileControl?.active && released)),
-        greenManual: greenMonitorManual,
-        rawManual: rawMonitorManual,
         dpr: adaptive.dpr,
         lens: !!lens,
         performance: archiveMode ? archivePacer.snapshot() : null,
@@ -72868,7 +72310,6 @@ body.ti-voyage #ti-transfer-trigger {
       (window.TI_MATTER_PASSAGE = () => matterPassage.snapshot()),
       (window.TI_CAMERA = () => ({
         world,
-        experience: experienceMode,
         shot: shotDirector.rendered,
         label: shotDirector.label,
         source: shotDirector.source,
@@ -72884,14 +72325,9 @@ body.ti-voyage #ti-transfer-trigger {
             : "none",
       })),
       (window.TI_EXPERIENCE = () => ({
-        mode: experienceMode,
-        driveMode: experienceMode === "explorer" ? "manual" : "auto",
         auto: rover.auto,
         position: { x: rover.pos.x, z: rover.pos.z },
         speed: rover.speed,
-        manualInput: rover.manualInputEnabled,
-        idleFor: experienceMode === "explorer" ? performance.now() - lastExplorerIntent : 0,
-        manualPersistent: !0,
       })));
     ((window.TI_ANOMALIES = () =>
       restoration.stations.map((site) => ({
@@ -72923,7 +72359,6 @@ body.ti-voyage #ti-transfer-trigger {
             let site = fieldArchiveStationsFor().find((s) => s.id === id);
             return site
               ? ((rover.auto = !1),
-                (rover.operatorHold = !0),
                 (rover.scriptedDrive = null),
                 rover.teleport(site.x, site.z, rover.heading),
                 !0)
@@ -73022,15 +72457,12 @@ body.ti-voyage #ti-transfer-trigger {
         observed: restoration.reviewOpen && !restoration.complete ? "active" : "idle",
         landerPresent,
         roverVisible: rover.group.visible,
-        experience: experienceMode,
         cameraShot: shotDirector.rendered,
       })));
     function setExperienceControlsReady(ready) {
       (document.body.classList.toggle("ti-prologue-released", ready),
         (soundControl.disabled = !ready),
         soundControl.setAttribute("aria-hidden", String(!ready)),
-        syncGreenMonitor(),
-        syncDriveModeControl(),
         syncRoverUtilityControls());
     }
     window.TI_PROLOGUE = () => ({
@@ -73068,7 +72500,6 @@ body.ti-voyage #ti-transfer-trigger {
             (shotDirector.mission = waterMission),
             (rover.auto = !0),
             (rover.missionHold = !1),
-            (rover.operatorHold = !1),
             captions.force(
               {
                 r: 0,
@@ -73091,7 +72522,6 @@ body.ti-voyage #ti-transfer-trigger {
           shotDirector.mission = geologicalMemory;
           rover.auto = true;
           rover.missionHold = false;
-          rover.operatorHold = false;
           captions.force(
             {
               r: 0,
@@ -73111,17 +72541,14 @@ body.ti-voyage #ti-transfer-trigger {
           fieldArchive.persist(),
           seenGround?.save(),
           planetState.persist());
-        try {
-          (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).setItem(
-            DISPLAY_KEY,
-            JSON.stringify({ green: greenMonitorManual, raw: rawMonitorManual }),
-          );
-        } catch {}
       }),
       window.addEventListener("pageshow", (event) => {
         if (event.persisted && voyage.phase === "departing") {
           let transfer = readTransfer();
-          transfer && (globalThis.BTKScenePreview?.active ? globalThis.BTKScenePreview.exit() : location.replace(transferDestination(transfer).href));
+          transfer &&
+            (globalThis.BTKScenePreview?.active
+              ? globalThis.BTKScenePreview.exit()
+              : location.replace(transferDestination(transfer).href));
         }
       }),
       resumeCheckpoint)
@@ -73148,12 +72575,16 @@ body.ti-voyage #ti-transfer-trigger {
     function saveMissionCheckpoint(now2, force = !1, selectedId = null) {
       // Selection closes the survey before the next frame. Save that one
       // stationary state so reload won't reopen a completed comparison.
-      const selected = selectedId && !docking.started && !voyage.active && !pendingArrival &&
-        !completionTableau && (
-          (world === "terra" && restoration.selectedId === selectedId) ||
-          (world === "granite" && finalTableau?.phase === "survey-hold" &&
-            geologicalMemory.followUpId === selectedId)
-        );
+      const selected =
+        selectedId &&
+        !docking.started &&
+        !voyage.active &&
+        !pendingArrival &&
+        !completionTableau &&
+        ((world === "terra" && restoration.selectedId === selectedId) ||
+          (world === "granite" &&
+            finalTableau?.phase === "survey-hold" &&
+            geologicalMemory.followUpId === selectedId));
       return (!force && now2 - lastCheckpointAt < 5e3) ||
         !released ||
         driveReleaseAt ||
@@ -73177,12 +72608,10 @@ body.ti-voyage #ti-transfer-trigger {
             savedAt: Date.now(),
             rover: { x: rover.pos.x, z: rover.pos.z, heading: rover.heading },
             charge: power.charge,
-            mode: experienceMode,
             lamps: rover.lamps,
             selections: Array(6).fill(-1),
             desertReadings: world === "desert" ? waterMission.readings : [],
             geological: geologicalMemory.current,
-            bedrockVisitor: world === "granite" && geologicalMemory.visitorDrove,
             memory: missionMemory.snapshot(),
           }));
     }
@@ -73209,11 +72638,11 @@ body.ti-voyage #ti-transfer-trigger {
         rover.teleport(saved.rover.x, saved.rover.z, saved.rover.heading),
         (rover.speed = 0),
         (rover.scriptedDrive = null),
+        (rover.auto = !0),
         (rover.missionHold = !1),
-        (rover.operatorHold = !1),
         (rover.lamps = saved.lamps !== !1),
         power.reset(saved.charge),
-        saved.mode === "explorer" ? enterExplorer(now2) : enterObserver(now2, { resumeRoute: !0 }),
+        shotDirector.clearManual({ dissolve: !0 }),
         (ground.syncTo(rover.pos.x, rover.pos.z) || entryPlanet === "terra") && (await rebuild()),
         captions.force(
           {
@@ -73247,7 +72676,6 @@ body.ti-voyage #ti-transfer-trigger {
         (driveReleaseAt = later(driveReleaseAt)),
         (failureResetAt = later(failureResetAt)),
         (dockedHoldUntil = later(dockedHoldUntil)),
-        (lastExplorerIntent = later(lastExplorerIntent)),
         (nextVehicleProbe = later(nextVehicleProbe)),
         shift(restoration?.event, ["t0"]),
         shift(waterMission, ["startedAt", "confirmedAt"]),
@@ -73257,15 +72685,13 @@ body.ti-voyage #ti-transfer-trigger {
         docking?.active && shift(docking, ["t0"]),
         voyage?.active && shift(voyage, ["t0"]),
         fleetUplink?.active && shift(fleetUplink, ["t0"]),
-        shift(shotDirector, ["lastManualAt", "lastExperienceAt", "lastCutAt"]),
+        shift(shotDirector, ["lastManualAt", "lastCutAt"]),
         shift(shotDirector?.transition, ["t0"]),
         shift(captions, ["hideAt", "forcedUntil"]),
         shift(kiosk, ["last", "t0"]),
         shift(survey, ["last", "lastRecord", "completedAt", "t0"]),
         shift(rover, ["acquisitionGlowStart"]),
         shift(lander?.purge, ["last", "nextBurst", "burstStart", "forcedUntil"]));
-      for (let part of lander?.parts || [])
-        part.state === "materialising" && shift(part, ["started"]);
     }
     let resume = () => {
         if (document.hidden) return;
@@ -73280,18 +72706,14 @@ body.ti-voyage #ti-transfer-trigger {
           let remaining = Math.max(0, COMPLETION_TABLEAU_MS - (now2 - completionTableau.t0) - 350);
           remaining > 0 && captions.force(surfaceCompletionCaption(), now2, remaining);
         }
-        (archiveMode &&
-          (document.body.classList.add("ti-terminal"),
-          lockArchive(),
-          archivePacer.reset()),
+        (archiveMode && lockArchive(),
           archivePacer.reset(),
           document.body.classList.remove("ti-paused"),
           ambient?.resume(),
           animeRituals?.resume(),
           matterPassage?.resume(now2),
           running || ((running = !0), (tPrev = now2), loopGeneration++),
-          queueLoop(loopGeneration),
-          mobileControl?.recalibrate());
+          queueLoop(loopGeneration));
       },
       pause = () => {
         let now2 = performance.now();
@@ -73336,7 +72758,7 @@ body.ti-voyage #ti-transfer-trigger {
     }
     function startReceiverLock() {
       document.body.classList.add("ti-entry-revealing");
-      animeRituals.beginManualReceiverLock();
+      animeRituals.beginReceiverLock();
     }
     function revealPlanet(fresh = false) {
       if (firstDraw) freshReveal = fresh;
@@ -73369,7 +72791,8 @@ body.ti-voyage #ti-transfer-trigger {
       // Use the same colour/depth formats as the live render. Three r185
       // gathers its draw list before yielding. Restore the target immediately.
       const target = renderer.getRenderTarget();
-      const face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
+      const face = renderer.getActiveCubeFace(),
+        mip = renderer.getActiveMipmapLevel();
       try {
         renderer.setRenderTarget(lens.scenePass.renderTarget);
         return renderer.compileAsync(node, camera, scene);
@@ -73378,8 +72801,15 @@ body.ti-voyage #ti-transfer-trigger {
       }
     }
     function prepareNextMaterial() {
-      if (compilingLater || document.hidden || !running || switchingRenderer ||
-          faultReported || geologicalMemory.compiling) return;
+      if (
+        compilingLater ||
+        document.hidden ||
+        !running ||
+        switchingRenderer ||
+        faultReported ||
+        geologicalMemory.compiling
+      )
+        return;
       const node = laterMaterials.shift();
       if (!node) return;
       // A flight phase may have changed while a previous shader was building.
@@ -73393,7 +72823,9 @@ body.ti-voyage #ti-transfer-trigger {
         node.frustumCulled = false;
         compileForScene(node)
           .catch((e) => console.warn("Deferred shader will build on first use", e))
-          .finally(() => { compilingLater = false; });
+          .finally(() => {
+            compilingLater = false;
+          });
       } catch (e) {
         compilingLater = false;
         console.warn("Deferred shader will build on first use", e);
@@ -73431,8 +72863,11 @@ body.ti-voyage #ti-transfer-trigger {
       running = false;
       if (switchingRenderer || faultReported) return;
       // A lost WebGL context gets one retry per planet, not a reload loop.
-      if (GL_FALLBACK && /device lost/i.test(err?.message || "") &&
-          !globalThis.BTKScenePreview?.active) {
+      if (
+        GL_FALLBACK &&
+        /device lost/i.test(err?.message || "") &&
+        !globalThis.BTKScenePreview?.active
+      ) {
         const key = "btk:context-retry:" + entryPlanet;
         try {
           const store = storage3();
@@ -73461,8 +72896,9 @@ body.ti-voyage #ti-transfer-trigger {
           if (
             laterMaterials.length &&
             (archiveMode ? archivePacer.frames : ++warmupFrames) % 5 === 0 &&
-            performance.now() - now2 < (archiveMode ? archivePacer.interval * .5 : 8)
-          ) prepareNextMaterial();
+            performance.now() - now2 < (archiveMode ? archivePacer.interval * 0.5 : 8)
+          )
+            prepareNextMaterial();
         } catch (e) {
           running = false;
           sceneFault(e, "frame");
@@ -73473,28 +72909,17 @@ body.ti-voyage #ti-transfer-trigger {
       }
     }
     function queueLoop(generation = loopGeneration) {
-      running && !switchingRenderer && !faultReported &&
+      running &&
+        !switchingRenderer &&
+        !faultReported &&
         !rafId &&
         !frameInFlight &&
         (rafId = requestAnimationFrame((now2) => loop(now2, generation)));
     }
-    // Relative to the rover's nose, independent of the selected camera.
     // Keep the final fraction separate so the existing HUD can draw its counter.
     function stationGuidance(site, label, action, done, total) {
-      const dx = rover.pos.x - site.x, dz = rover.pos.z - site.z;
-      const distance = Math.hypot(dx, dz);
-      let cue = "";
-      if (distance <= (site.acquireRadius ?? site.radius)) {
-        cue = rover.mobileMode || experienceMode === "observer"
-          ? ` · ${action} 준비`
-          : ` · 멈춰서 ${action}`;
-      } else if (experienceMode === "explorer") {
-        const delta = Math.atan2(dx, dz) - rover.heading;
-        const angle = (Math.atan2(Math.sin(delta), Math.cos(delta)) * 180) / Math.PI;
-        cue = Math.abs(angle) < 12
-          ? " · 정면"
-          : ` · ${angle > 0 ? "왼쪽" : "오른쪽"} ${Math.round(Math.abs(angle) / 5) * 5}°`;
-      }
+      const distance = Math.hypot(rover.pos.x - site.x, rover.pos.z - site.z);
+      const cue = distance <= (site.acquireRadius ?? site.radius) ? ` · ${action} 준비` : "";
       return `${label}${cue} · ${Math.round(distance)} m · ${done} / ${total}`;
     }
     function missionObjectiveText() {
@@ -73516,9 +72941,7 @@ body.ti-voyage #ti-transfer-trigger {
       if (!site) return `암반 균열 기록 · ${done} / ${total}`;
       const label = site.objective.split(" · ", 1)[0];
       if (geologicalMemory.event) return `${label} · 균열 촬영 중 · ${done} / ${total}`;
-      return experienceMode === "explorer"
-        ? stationGuidance(site, label, "균열 촬영", done, total)
-        : `${site.objective} · 균열 촬영 · ${done} / ${total}`;
+      return `${site.objective} · 균열 촬영 · ${done} / ${total}`;
     }
     function reconStatusText() {
       if (world === "terra") return surfaceObjective();
@@ -73568,7 +72991,6 @@ body.ti-voyage #ti-transfer-trigger {
         seenGround ??= createSeenGround();
         rover.head.updateWorldMatrix(!0, !1);
         const e = rover.head.matrixWorld.elements,
-          // In the mast view the visitor turns the same camera.
           mast = shotDirector.rendered === "mast",
           yaw = Math.atan2(e[8], e[10]) + (mast ? rover.lookYaw : 0),
           pitch = Math.asin(MathUtils.clamp(-e[9], -1, 1)) + (mast ? rover.lookPitch : -0.085);
@@ -73667,30 +73089,19 @@ body.ti-voyage #ti-transfer-trigger {
           activateArrivalMission(pendingArrival.key, now2),
         updateFinalTableau(now2));
       let missionEnding = voyage.phase === "epilogue" || voyage.phase === "ended" || !!finalTableau;
-      if (experienceMode === "explorer") {
-        let driveHeld = !1;
-        for (let code3 of DRIVE_KEYS)
-          if (rover.keys.has(code3)) {
-            driveHeld = !0;
-            break;
-          }
-        (driveHeld && (lastExplorerIntent = now2),
-          authoredExperienceLock() && enterObserver(now2, { resumeRoute: observerMayDrive() }));
-      }
-      rover.manualInputEnabled = experienceMode === "explorer" && !authoredExperienceLock();
       // A stop belongs to a measurement, its review, or the return sequence.
-      // On planet 1 the visitor can approach the four stations in any order.
       const activeSurvey =
           world === "terra" ? restoration : world === "desert" ? waterMission : geologicalMemory,
         surfaceSite = world === "terra" ? restoration.stationAt(rover.pos) : null,
         target = surfaceSite ?? activeSurvey.target,
-        surveyHold = world === "terra"
-          ? !!surfaceSite || restoration.count === restoration.stations.length
-          : activeSurvey.shouldHold(rover.pos) || (world === "desert" && waterMission.complete),
+        surveyHold =
+          world === "terra"
+            ? !!surfaceSite || restoration.count === restoration.stations.length
+            : activeSurvey.shouldHold(rover.pos) || (world === "desert" && waterMission.complete),
         onRoute = !completionTableau && !docking.started && !voyage.active && !missionEnding,
         distance3 = target ? Math.hypot(rover.pos.x - target.x, rover.pos.z - target.z) : Infinity,
         approach = target ? MathUtils.smoothstep(distance3 - surveyStopRadius(target), 0, 5.5) : 1;
-      // Hold automatic throttle only. Never lock manual driving or checkpointing.
+      // Hold the throttle only. Never lock checkpointing.
       const readingStop = observed && onRoute && rover.auto;
       rover.missionHold = surveyHold || !!readingStop || !!completionTableau || missionEnding;
       if (rover.auto && onRoute) {
@@ -73720,17 +73131,6 @@ body.ti-voyage #ti-transfer-trigger {
           error2 = Math.atan2(Math.sin(desired - rover.heading), Math.cos(desired - rover.heading));
         rover.autoSteer = Math.max(-0.38, Math.min(0.38, error2 * 1.18));
       } else ((rover.autoSteer = 0), (rover.autoSpeedScale = 1));
-      (mobileControl.update(now2, dt, {
-        released,
-        blocked:
-          !!completionTableau ||
-          !!pendingArrival ||
-          docking.started ||
-          voyage.active ||
-          missionEnding,
-        missionHold: rover.missionHold,
-      }),
-        syncDriveModeControl());
       let mastOpen = 1;
       voyage.active
         ? (mastOpen =
@@ -73746,16 +73146,20 @@ body.ti-voyage #ti-transfer-trigger {
             (mastOpen = MathUtils.smootherstep(now2 - openingShot.t0, 0, BLUEPRINT_BREATH_MS));
       // Look into the actual survey area while braking. The spectrometer first
       // checks its reference plate. With no nearby target the head centres itself.
-      const fieldTarget = onRoute && !pendingArrival && !driveReleaseAt
-        ? activeSurvey.scanFocus ?? (readingStop ? observed : surveyHold || (rover.auto && approach < 1) ? target : null)
-        : null;
+      const fieldTarget =
+        onRoute && !pendingArrival && !driveReleaseAt
+          ? (activeSurvey.scanFocus ??
+            (readingStop ? observed : surveyHold || (rover.auto && approach < 1) ? target : null))
+          : null;
       (fieldTarget &&
         instrumentTarget.set(fieldTarget.x, heightCPU(fieldTarget.x, fieldTarget.z), fieldTarget.z),
         rover.poseInstruments(
           mastOpen,
           fieldTarget ? instrumentTarget : null,
           dt,
-          !!fieldTarget && !readingStop && world === "desert" &&
+          !!fieldTarget &&
+            !readingStop &&
+            world === "desert" &&
             (!activeSurvey.event || now2 - activeSurvey.event.t0 < 800),
         ));
       const mapCovers = !!returnMap?.covers(now2);
@@ -73763,8 +73167,8 @@ body.ti-voyage #ti-transfer-trigger {
       // restoreProgress and the archive shortcut can also increase current.
       // Arm a cue only on a real scan that finishes inside this update.
       const scanIndex = geologicalMemory.current;
-      const scanningSite = geologicalMemory.event && !geologicalMemory.event.forced
-        ? geologicalMemory.target : null;
+      const scanningSite =
+        geologicalMemory.event && !geologicalMemory.event.forced ? geologicalMemory.target : null;
       let confirmedId = null;
       (released &&
         !voyage.active &&
@@ -73776,17 +73180,13 @@ body.ti-voyage #ti-transfer-trigger {
           power.charge,
           world === "desert" && waterMission.complete,
         ),
-        missionMemory.recordJourney(
-          v,
-          dt,
-          world,
-          released && experienceMode === "explorer" && !authoredExperienceLock(),
-        ),
         waterMission.update(v, now2, world === "desert"),
         (uHydrationReading.value = waterMission.integration),
         await geologicalMemory.update(v, now2, world === "granite"),
-        (confirmedId = scanningSite && geologicalMemory.current === scanIndex + 1
-          ? scanningSite.archiveId : null),
+        (confirmedId =
+          scanningSite && geologicalMemory.current === scanIndex + 1
+            ? scanningSite.archiveId
+            : null),
         missionCompletionRequested &&
           released &&
           !voyage.active &&
@@ -73808,9 +73208,14 @@ body.ti-voyage #ti-transfer-trigger {
         updateOpeningCamera(now2),
         docking.afterRover(),
         updateCompletionTableau(now2),
-        shotDirector.update(now2, !!discovery && !docking.started && !voyage.active &&
-          (!!confirmedId || (discovery.active && !(shotDirector.lastManualAt > discovery.startedAt) &&
-            (experienceMode === "observer" || Math.abs(v.speed) < .25)))),
+        shotDirector.update(
+          now2,
+          !!discovery &&
+            !docking.started &&
+            !voyage.active &&
+            (!!confirmedId ||
+              (discovery.active && !(shotDirector.lastManualAt > discovery.startedAt))),
+        ),
         recordSeenGround(dt, released && onRoute && !pendingArrival && !rover.stowedIn),
         roverReticle.setVisible(!finalTableau && shotDirector.rendered === "mast"),
         roverReticle.updateGround(camera, rover.pos, heightCPU, !!lens),
@@ -73849,22 +73254,13 @@ body.ti-voyage #ti-transfer-trigger {
         );
         await wake.step(renderer, dt, contact.ax, contact.az, contact.bx, contact.bz, contact);
       }
-      if (
-        (surfaceTraces.update(dt),
+      (surfaceTraces.update(dt),
         ground.seatPads(),
         voyage.inSpace ? (jetDebris.mesh.visible = !1) : jetDebris.update(dt, camera, PAD_WORLD),
         lander.update(now2, landerPresent || voyage.active),
         contactOcclusion.update(rover, lander, v, camera, heightCPU, now2, voyage.inSpace),
         sunShadow.update(rover, lander, camera, voyage.inSpace),
-        updateLampOcclusion(lander),
-        completionTableau)
-      ) {
-        let tableauProgress = Math.max(
-          0,
-          Math.min(1, (now2 - completionTableau.t0) / COMPLETION_TABLEAU_MS),
-        );
-        if (tableauProgress >= 0.7) animeRituals.beginCompletionSilence();
-      }
+        updateLampOcclusion(lander));
       if (fleetUplink.active) {
         let done = fleetUplink.update(now2, shotDirector.focus);
         (fleetUplink.received &&
@@ -74005,7 +73401,6 @@ body.ti-voyage #ti-transfer-trigger {
         systems: `PWR ${(pw.charge * 100).toFixed(0)}% · COMMS ${pw.dead ? "LOST" : "LOCAL"} · ${sensoryState.status}`,
       }),
         rover.setSignalState(pw.charge, docking.started || voyage.active || missionEnding),
-        mobileControl.syncSignal(),
         !completionTableau &&
           !voyage.active &&
           !missionEnding &&
@@ -74046,7 +73441,15 @@ body.ti-voyage #ti-transfer-trigger {
           : 0),
         ambient.setPower(pw.dead ? 0 : pw.charge));
       let q = ambient.update(v.radius, sensoryState);
-      if ((captions.update(docking.started || voyage.active || finalTableau ? Infinity : v.radius, now2), (acc += frameMs), frames++, acc >= 320)) {
+      if (
+        (captions.update(
+          docking.started || voyage.active || finalTableau ? Infinity : v.radius,
+          now2,
+        ),
+        (acc += frameMs),
+        frames++,
+        acc >= 320)
+      ) {
         (hud.frame(frameMs),
           hud.set("fps", ((frames * 1e3) / acc).toFixed(1)),
           hud.set("cpu", `${frameMs.toFixed(2)} ms`),
@@ -74057,10 +73460,7 @@ body.ti-voyage #ti-transfer-trigger {
           hud.set("rcL", `${rc.scatter.toFixed(1)} ms`, rc.scatter > 12),
           hud.set("pos", `${rover.pos.x.toFixed(1)} / ${rover.pos.z.toFixed(1)}`),
           hud.set("ground", `${v.ground.toFixed(2)} m`),
-          hud.set(
-            "speed",
-            v.speed > 0.01 ? `${v.speed.toFixed(2)} m/s${v.boosting ? " · fast" : ""}` : "halted",
-          ),
+          hud.set("speed", v.speed > 0.01 ? `${v.speed.toFixed(2)} m/s` : "halted"),
           hud.set("odo", `${v.odometer.toFixed(0)} m`),
           hud.set("att", `${deg(v.pitch)} / ${deg(v.roll)}`, Math.abs(v.roll) > 0.4),
           hud.set("trac", `${(v.traction * 100).toFixed(0)} %`, v.traction < 0.6),
@@ -74176,36 +73576,6 @@ body.ti-voyage #ti-transfer-trigger {
             label3 && (label3.textContent = "FIELD ARCHIVE"));
         }, 1200)));
     }
-    function syncGreenMonitor() {
-      let forcedGreen = archiveMode || (mobileControl?.active && released),
-        active = !rawMonitorManual && (forcedGreen || greenMonitorManual);
-      (document.body.classList.toggle("ti-green-monitor", greenMonitorManual && !archiveMode),
-        document.body.classList.toggle("ti-raw-monitor", rawMonitorManual && forcedGreen),
-        greenControl &&
-          ((greenControl.dataset.greenState = active ? "on" : "off"),
-          (greenControl.dataset.greenCurrent = active ? "green" : "raw"),
-          greenControl.setAttribute("aria-pressed", String(active)),
-          (greenControl.disabled = !released),
-          greenControl.setAttribute("aria-disabled", String(greenControl.disabled)),
-          greenControl.setAttribute(
-            "aria-hidden",
-            String(!released && !location.search.includes("embed")),
-          ),
-          greenControl.setAttribute(
-            "aria-label",
-            active ? "SCOPE 표시 중 · SOURCE로 전환" : "SOURCE 표시 중 · SCOPE로 전환",
-          )),
-        hud?.set(
-          "mode",
-          archiveMode
-            ? active
-              ? "ARCHIVAL · PHOSPHOR"
-              : "ARCHIVAL · RAW COLOUR"
-            : active
-              ? "GREEN MONITOR · MANUAL"
-              : "CINEMATIC · FULL COLOUR",
-        ));
-    }
     function lockArchive() {
       if (fieldView) adaptive?.lockAt(fieldView.ratio(archivePacer.dpr), Infinity);
       else adaptive?.lockAt(archivePacer.dpr);
@@ -74213,12 +73583,10 @@ body.ti-voyage #ti-transfer-trigger {
     function activateArchive(reason = "device", announce = !0) {
       archiveMode ||
         ((archiveMode = !0),
-        document.body.classList.add("ti-terminal"),
         lockArchive(),
         archivePacer.reset(),
         lens?.dispose?.(),
         (lens = null),
-        syncGreenMonitor(),
         hud?.set("mode", `ARCHIVAL · ${reason.toUpperCase()}`),
         hud?.set("tier", `${CFG.tier} · LOW BANDWIDTH`),
         announce && released && showArchiveCue());
@@ -74528,9 +73896,16 @@ body.ti-voyage #ti-transfer-trigger {
       }
       storeSurfaceSurvey();
       saveMissionCheckpoint(now, true);
-      discovery?.show({
-        ...row, kind: "surface", measure: site.measure, x: site.x, z: site.z,
-      }, now);
+      discovery?.show(
+        {
+          ...row,
+          kind: "surface",
+          measure: site.measure,
+          x: site.x,
+          z: site.z,
+        },
+        now,
+      );
       flashArchiveRecord();
       captions.force(
         {
@@ -74568,7 +73943,7 @@ body.ti-voyage #ti-transfer-trigger {
         title: "어느 지표를 다시 조사할까요?",
         detail: `네 지점의 사진과 측정값을 비교해 다음에 조사할 곳을 고르세요.${gaps.length ? "\n관측 결과 · " + gaps.join(" · ") : ""}`,
         options,
-        autoId: experienceMode === "observer" ? lower.id : undefined,
+        autoId: lower.id,
         autoHint: "경사가 가장 완만한 곳을 후속 조사 지점으로 추천합니다.",
         onSelect(id, mode) {
           if (restoration.select(id, mode)) {
@@ -74597,7 +73972,8 @@ body.ti-voyage #ti-transfer-trigger {
         return restoration.selectedId ? "후속 조사 좌표 전송" : "탐사 종료 · 로버 복귀";
       if (restoration.count === restoration.stations.length) return "후속 조사 좌표 선택";
       const site = restoration.scanFocus ?? restoration.stationAt(rover.pos) ?? restoration.target;
-      const done = restoration.count, total = restoration.stations.length;
+      const done = restoration.count,
+        total = restoration.stations.length;
       if (!site) return `지표 관측 · ${done} / ${total}`;
       return restoration.scanning
         ? `${site.title} · 관측 중 · ${done} / ${total}`
@@ -74607,7 +73983,7 @@ body.ti-voyage #ti-transfer-trigger {
     function beginCompletionTableau(now2) {
       ((openingShot = null),
         shotDirector.setOpening(!1),
-        enterObserver(now2, { resumeRoute: !1 }),
+        shotDirector.clearManual({ dissolve: !0 }),
         (completionTableau = { t0: now2, pausedAt: null }),
         (rover.auto = !1),
         (rover.missionHold = !0),
@@ -74623,8 +73999,7 @@ body.ti-voyage #ti-transfer-trigger {
         p = Math.max(0, Math.min(1, elapsed / COMPLETION_TABLEAU_MS));
       ((rover.scriptedDrive = { throttle: 0, steer: 0 }),
         !(p < 1) &&
-          (lander.setCompletionHighlight(null),
-          document.body.classList.remove("ti-completion-tableau"),
+          (document.body.classList.remove("ti-completion-tableau"),
           (completionTableau = null),
           docking.start(now2, { physicalReturn: !0 })));
     }
@@ -74650,9 +74025,7 @@ body.ti-voyage #ti-transfer-trigger {
         (landmark.visible = !1));
       for (let mesh of scatter.meshes) mesh.visible = !1;
       for (let mesh of beam.meshes) mesh.visible = !1;
-      (waterMission.reset(),
-        geologicalMemory.reset(),
-        power.reset(planet.initialCharge));
+      (waterMission.reset(), geologicalMemory.reset(), power.reset(planet.initialCharge));
       let heading = Math.atan2(planet.start[0], planet.start[1]);
       (rover.reset(planet.start[0], planet.start[1], heading),
         (rover.auto = !1),
@@ -74661,14 +74034,18 @@ body.ti-voyage #ti-transfer-trigger {
         (rover.lamps = !0),
         (rover.group.visible = !1),
         rover.setViewMode("cinematic", { yaw: 0.18, pitch: 0.22, dist: 13 }),
-        lander.place(planet.start[0], planet.start[1], heading, !0,
-          world === "desert" ? selectDesertSite : null),
+        lander.place(
+          planet.start[0],
+          planet.start[1],
+          heading,
+          !0,
+          world === "desert" ? selectDesertSite : null,
+        ),
         restoration.reset(),
         (restoration.group.visible = !1),
         (shotDirector.mission = world === "granite" ? geologicalMemory : waterMission),
         shotDirector.clearManual(),
         shotDirector.setOpening(!1),
-        enterObserver(performance.now(), { resumeRoute: !1 }),
         (captions.lines = planet.lines),
         captions.rearm(),
         survey.reset(planet.survey),
@@ -74704,20 +74081,14 @@ body.ti-voyage #ti-transfer-trigger {
         document.body.classList.remove("ti-fleet-return"),
         (completionTableau = null),
         (finalTableau = null),
-        ambient.endFinale(),
         (uFirstDawn.value = 0),
         (document.getElementById("ti-dawn-title").hidden = !0),
         (document.getElementById("ti-dawn-title").style.opacity = "0"),
-        missionMemory.resetJourney(),
         (document.getElementById("ti-ending-archive").hidden = !0),
-        (greenMonitorManual = scopeFirst),
-        (rawMonitorManual = !scopeFirst),
-        syncGreenMonitor(),
         (pendingArrival = null),
         (driveReleaseAt = 0),
         (dockedHoldUntil = 0),
         (failureResetAt = 0),
-        lander.setCompletionHighlight(null),
         document.body.classList.remove("ti-completion-tableau", "ti-memory-tableau"),
         (openingShot = null),
         shotDirector.setOpening(!1),
@@ -74741,8 +74112,6 @@ body.ti-voyage #ti-transfer-trigger {
         (rover.lamps = !0),
         (rover.lidTilt = 0),
         rover.reset(BH.start[0], BH.start[1], START_HEADING),
-        mobileControl.reset(),
-        enterObserver(performance.now(), { resumeRoute: location.search.includes("embed") }),
         lander.place(BH.start[0], BH.start[1], START_HEADING, !0, findTerraLandingSite),
         field?.centreOn(lander.group.position.x, lander.group.position.z),
         surfaceTraces.reset("terra"),

@@ -64,9 +64,6 @@
         touch-action: none;
         outline: none;
       }
-      .matte {
-        display: none;
-      }
       header,
       #hint,
       #telemetry,
@@ -121,9 +118,6 @@
         font-size: inherit;
         color: #8e9da7;
       }
-      .touch-help {
-        display: none !important;
-      }
       #telemetry {
         top: var(--ui-top);
         right: var(--ui-right);
@@ -137,15 +131,13 @@
       #telemetry dl {
         margin: 0;
       }
-      #telemetry dl > div,
-      #telemetry > .data-row {
+      #telemetry dl > div {
         display: flex;
         align-items: baseline;
         justify-content: space-between;
         gap: 12px;
       }
-      #telemetry dt,
-      #telemetry .data-row > span {
+      #telemetry dt {
         color: #68adb5;
       }
       #telemetry dd,
@@ -161,14 +153,6 @@
         gap: 7px;
         margin-top: 8px;
         color: #68adb5;
-      }
-      #signal {
-        width: 3px;
-        height: 3px;
-        flex: 0 0 3px;
-        border-radius: 50%;
-        background: #c0b6a1;
-        opacity: 0;
       }
       #notice {
         margin: 10px 0 0;
@@ -268,8 +252,7 @@
         letter-spacing: 0.04em;
         white-space: nowrap;
       }
-      #loading,
-      #status {
+      #loading {
         position: fixed;
         inset: 0;
         z-index: 8;
@@ -292,9 +275,7 @@
       [hidden] {
         display: none !important;
       }
-      #cursor,
-      #cursor-b,
-      #contact {
+      #cursor {
         position: fixed;
         left: 0;
         top: 0;
@@ -307,46 +288,12 @@
         transform: translate(-50%, -50%);
         pointer-events: none;
       }
-      #cursor.active,
-      #cursor-b.active,
-      #contact.active {
+      #cursor.active {
         display: block;
-      }
-      .contact-mark span {
-        position: absolute;
-        left: 19px;
-        top: -2px;
-        color: #b1bfc7;
-        font-size: var(--ui-small);
-      }
-      #cursor-b {
-        border-color: #c1b5a06b;
       }
       body[data-artwork="delay"] #cursor {
         height: 8px;
         border-radius: 0;
-      }
-      #receiver {
-        position: relative;
-        width: 62px;
-        height: 12px;
-        margin: 12px 0 0 auto;
-        pointer-events: none;
-      }
-      #receiver i {
-        position: absolute;
-        left: 0;
-        width: 62px;
-        height: 1px;
-        background: #c8c9bd;
-        opacity: 0.04;
-        transform-origin: center;
-      }
-      #local-signal {
-        top: 0;
-      }
-      #return-signal {
-        bottom: 0;
       }
       dialog {
         width: min(560px, calc(100% - 36px));
@@ -409,13 +356,6 @@
         min-width: 44px;
         min-height: 44px;
         background: #080d11;
-      }
-      .sr-only {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
       }
       #experience-log {
         margin: 26px 0;
@@ -493,14 +433,6 @@
         #hint {
           width: calc(100% - var(--ui-left) - var(--ui-right));
           bottom: calc(var(--ui-bottom) + 108px);
-        }
-      }
-      @media (pointer: coarse) {
-        .mouse-help {
-          display: none !important;
-        }
-        .touch-help {
-          display: block !important;
         }
       }
       @media (prefers-reduced-motion: reduce) {
@@ -3685,7 +3617,16 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
         // one mesh per surface; the scene lights it, hull-light.js adds the shadow.
         function createSurveyorVessel() {
           const { group: root, glass } = createPlanetaryUnits(
-            { Group, Mesh, BufferGeometry, BufferAttribute, Vector3, Quaternion, Matrix4, MeshStandardMaterial },
+            {
+              Group,
+              Mesh,
+              BufferGeometry,
+              BufferAttribute,
+              Vector3,
+              Quaternion,
+              Matrix4,
+              MeshStandardMaterial,
+            },
             { tier: "mid" },
           ).cruiser();
           root.name = "TR-Q1-cruise";
@@ -3913,7 +3854,6 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
           starUniforms.uHeight.value = height;
         }
         function updateCamera(dt = 0, snap = false) {
-          const portrait = width < height;
           focusTarget.set(
             sim.s[0] * S * 0.96,
             Math.atan((sim.s[2] ** 2 + sim.s[3] ** 2) * 0.7) * 38,
@@ -4116,8 +4056,10 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
             8 + Math.atan((sim.s[2] * sim.s[2] + sim.s[3] * sim.s[3]) * 0.7) * 76,
             -sim.s[1] * S,
           );
-          warmStar.intensity = 46e3 / Math.max(1, warmStar.position.distanceToSquared(vessel.position));
-          coolStar.intensity = 46e3 / Math.max(1, coolStar.position.distanceToSquared(vessel.position));
+          warmStar.intensity =
+            46e3 / Math.max(1, warmStar.position.distanceToSquared(vessel.position));
+          coolStar.intensity =
+            46e3 / Math.max(1, coolStar.position.distanceToSquared(vessel.position));
           axis.set(Math.cos(sim.heading), 0, -Math.sin(sim.heading));
           shipQ.setFromUnitVectors(up, axis);
           vessel.quaternion.copy(shipQ);

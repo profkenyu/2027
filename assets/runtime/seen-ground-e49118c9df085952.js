@@ -35,7 +35,7 @@
   // Unseen cells come in long runs: "." and two digits stand for up to 4095 of them.
   function pack(cells) {
     let text = "";
-    for (let k = 0; k < cells.length; ) {
+    for (let k = 0; k < cells.length;) {
       let run = 0;
       while (run < 4095 && k + run < cells.length && !cells[k + run]) run++;
       if (run > 3) {
@@ -147,7 +147,7 @@
         if (stops.length) stops[stops.length - 1].open = false;
       }
     }
-    // A very long manual drive keeps every other pose. What was seen stays on the grid.
+    // A very long drive keeps every other pose. What was seen stays on the grid.
     function thin() {
       const keep = views.filter((_, i) => i % 2 === 0 || i === views.length - 1);
       for (let k = 0; first && k < first.length; k++) first[k] = first[k] >> 1;
@@ -255,8 +255,8 @@
           for (let d = 1; d <= 3; d++) {
             const a = at >= d ? from[k - d * next] : 0;
             const b = at + d < end ? from[k + d * next] : 0;
-            if (a && Math.abs(a - here) <= EVEN) (sum += a), count++;
-            if (b && Math.abs(b - here) <= EVEN) (sum += b), count++;
+            if (a && Math.abs(a - here) <= EVEN) ((sum += a), count++);
+            if (b && Math.abs(b - here) <= EVEN) ((sum += b), count++);
           }
           into[k] = sum / count + 0.5;
         }
@@ -521,7 +521,17 @@
       for (let i = 2; i < from.length; i++) from[i] += from[i - 1];
       const queue = new Uint32Array(from[from.length - 1]);
       for (let k = 0; k < values.length; k++) if (values[k]) queue[from[at(k) + 1]++] = k;
-      return { map, ground, groundCtx, pixels, values, queue, from, steps: timeline(map), shown: -1 };
+      return {
+        map,
+        ground,
+        groundCtx,
+        pixels,
+        values,
+        queue,
+        from,
+        steps: timeline(map),
+        shown: -1,
+      };
     });
     let frame = null;
 
