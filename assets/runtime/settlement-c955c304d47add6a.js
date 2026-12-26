@@ -6703,7 +6703,7 @@ function installTerrainLight(shader) {
     .replace("#include <begin_vertex>", "#include <begin_vertex>\nbasinSun=basinSunlight;");
   shader.fragmentShader = shader.fragmentShader.replace(
     "#include <common>",
-    "#include <common>\nvarying float basinSun;",
+    "#include <common>\n#define GROUND_SELF\nvarying float basinSun;",
   );
   shader.fragmentShader = shader.fragmentShader.replace(
     "#include <lights_fragment_begin>",
@@ -7815,6 +7815,7 @@ function createSurface(scene2, tier2, bakedLight = null) {
     color: 7755850,
     roughness: 0.87,
   });
+  rockMaterial.defines.GROUND_SELF = "";
   const rocks = new InstancedMesh(rockGeometry, rockMaterial, tier2 === "low" ? 2 : 5);
   const dummy = new Object3D();
   let seed = 7103;
@@ -22265,6 +22266,8 @@ function resume() {
 }
 try {
   const penumbraReady = BTKSunShadow.installPenumbra(ShaderChunk, tier);
+  // The craft receive the light of the ground below them (assets/runtime/ground-relief-*.js).
+  window.BTKGroundRelief?.light(ShaderChunk, { floor: [0.44, 0.413, 0.378], plain: [0.27, 0.16, 0.121] });
   renderer = new WebGLRenderer({
     antialias: true,
     powerPreference: tier === "low" ? "low-power" : "high-performance",

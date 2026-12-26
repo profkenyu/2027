@@ -529,7 +529,7 @@ body #intro p {
     <script defer src="assets/runtime/landing-load-1316feeb587db9e9.js"></script>
     <script defer src="assets/runtime/sun-shadow-26e1686d17f63d72.js"></script>
     <script defer src="assets/runtime/landing-exhaust-c54160a886f49d8b.js"></script>
-    <script defer src="assets/runtime/ground-relief-05eca447e2610f5c.js"></script>
+    <script defer src="assets/runtime/ground-relief-710626b07fd55478.js"></script>
     <script defer src="assets/runtime/ground-heat-19841f90cdc9b372.js"></script>
     <script defer src="assets/runtime/wheel-tracks-25a9aab677b668e2.js"></script>
     <script type="module">
@@ -1817,7 +1817,7 @@ function installTerrainLight(shader) {
     .replace("#include <begin_vertex>", "#include <begin_vertex>\nbasinSun=basinSunlight;");
   shader.fragmentShader = shader.fragmentShader.replace(
     "#include <common>",
-    "#include <common>\nvarying float basinSun;",
+    "#include <common>\n#define GROUND_SELF\nvarying float basinSun;",
   );
   shader.fragmentShader = shader.fragmentShader.replace(
     "#include <lights_fragment_begin>",
@@ -2467,6 +2467,7 @@ function createSurface(scene2, tier2, bakedLight = null) {
     color: 7755850,
     roughness: 0.87,
   });
+  rockMaterial.defines.GROUND_SELF = "";
   const rocks = new InstancedMesh(rockGeometry, rockMaterial, tier2 === "low" ? 2 : 5);
   const dummy = new Object3D();
   let seed = 7103;
@@ -5115,6 +5116,11 @@ function aerospaceUV(geometry, scale = 1) {
 
 // works/space/surfaces.js
 var flightSun = (passage) => new Vector3(passage === 2 ? -28 : 28, 24, 26);
+// Height of the lander above its site, and its bay: radius 3.6 m, floor at 1.95 m, roof at 4.96 m.
+const landerLift = { value: 0 };
+const LANDER_LIGHT = `uniform float flightLift;
+      #define HULL_LIFT flightLift
+      #define HULL_SHELTER (1.-.85*smoothstep(1.75,1.95,vHullPosition.y)*smoothstep(5.15,4.96,vHullPosition.y)*smoothstep(3.62,2.2,length(vHullPosition.xz)))`;
 function flightMaterial(rgb, kind, tier2 = "mid", profile = null) {
   const properties = {
     ceramic: [0.7, 0.025],
@@ -5156,6 +5162,7 @@ function flightMaterial(rgb, kind, tier2 = "mid", profile = null) {
   material.userData.exposure = exposure;
   material.onBeforeCompile = function (shader) {
     shader.uniforms.flightExposure = this.userData.exposure;
+    if (this.userData.lift) shader.uniforms.flightLift = this.userData.lift;
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vHullPosition;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvHullPosition=position;");
@@ -5165,6 +5172,7 @@ function flightMaterial(rgb, kind, tier2 = "mid", profile = null) {
         `#include <common>
       varying vec3 vHullPosition;
       uniform float flightExposure;
+      ${this.userData.lift ? LANDER_LIGHT : ""}
       float hullGrain(vec3 p){return sin(p.x*139.+p.z*91.+sin(p.y*31.))*sin(p.y*157.-p.z*69.+sin(p.x*43.));}
     `,
       )
@@ -5214,7 +5222,8 @@ function flightMaterial(rgb, kind, tier2 = "mid", profile = null) {
     `,
       );
   };
-  material.customProgramCacheKey = () => `flight-surface-v7-${kind}-${profile ?? "plain"}`;
+  material.customProgramCacheKey = () =>
+    `flight-surface-v7-${kind}-${profile ?? "plain"}${material.userData.lift ? "-lander" : ""}`;
   return material;
 }
 const H1_TUNE = {
@@ -5950,6 +5959,7 @@ function createSurveyLander(tier2) {
       flightMaterial(rgb, kind, tier, profile) {
         const material = flightMaterial(rgb, kind, tier, profile);
         if (profile === "white" || profile === "titanium") material.userData.exposure.value = 1;
+        material.userData.lift = landerLift;
         return material;
       },
       h1Tune,
@@ -5971,6 +5981,7 @@ function createSurveyLander(tier2) {
     if (key === standing) return;
     standing = key;
     group.position.y = site.y + pose.y;
+    landerLift.value = Math.max(0, pose.y);
     group.rotation.set(pose.pitch, 0, pose.roll, "YXZ");
     poseLandingGear(legs, pose, SURVEYOR_GEAR.rest, reach);
   }
@@ -9499,6 +9510,8 @@ try {
   rover = createSurveyRover(tier);
   lander = createSurveyLander(tier);
   const penumbraReady = BTKSunShadow.installPenumbra(ShaderChunk, tier);
+  // The craft receive the light of the snow below them (assets/runtime/ground-relief-*.js).
+  window.BTKGroundRelief?.light(ShaderChunk, { floor: [0.6, 0.61, 0.6], plain: [0.27, 0.16, 0.121] });
   renderer = new WebGLRenderer({
     antialias: tier !== "low",
     powerPreference: tier === "low" ? "low-power" : "high-performance",

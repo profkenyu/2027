@@ -51247,10 +51247,14 @@ var<${access}> ${name} : ${structName};`;
       });
       this.rover = group(0, 14, [5, 6]); // body and lids, wheels
       this.lander = group(14, 14, [1, 6]); // hull, ramp and legs
-      // The ground below the middle of each, and the height of the lander above it (sandLight).
+      // The ground below the middle of each, and the height of the lander above it (landLight).
       this.rover.origin3 = uniform2(new Vector3());
       this.lander.origin3 = uniform2(new Vector3());
       this.lander.lift = uniform2(0);
+      this.lander.landed = uniform2(1); // how much of its shadow lies close by: 1 on the ground
+      // Planet 1: how thickly fibre grows round each of them, 0 to 1.
+      this.rover.fibre = uniform2(1);
+      this.lander.fibre = uniform2(1);
       // Three vectors per shape. The place on it (s, t; both -1 to 1) from the projected point:
       // s = dot(a.xy, p) + a.z and the same for t with b; a.w, b.w: half widths, m.
       // c: distance towards the sun = c.x + s c.y + t c.z; c.w = 1 for a disc.
@@ -51426,14 +51430,23 @@ var<${access}> ${name} : ${structName};`;
       R.centre.value.w = L.centre.value.w = 0;
       if (inSpace) return;
       const up = new Vector3(0, 1, 0);
-      if (entryPlanet === "desert") {
+      {
         const { x, y, z } = lander.group.position,
           base = Math.min(lander.site?.y ?? y, y);
         L.origin3.value.set(x, base, z);
         L.lift.value = y - base;
+        L.landed.value = 1 / (1 + (L.lift.value / 3) ** 2);
         const chassis = cfg().vehicle.chassis,
           deck = rover.group.position;
         R.origin3.value.set(deck.x, deck.y - chassis.wheelR - chassis.clearance, deck.z);
+        const shift = this.colonyShift;
+        if (shift) {
+          const fibre = (px, pz) =>
+            MathUtils.smoothstep(fbm2(px * 0.0075 + shift.x, pz * 0.0075 + shift.y, 2), 0.604, 0.742);
+          // High up a vehicle looks at many colonies: their mean cover is about 0.15.
+          L.fibre.value = MathUtils.lerp(0.15, fibre(x, z), 1 / (1 + (L.lift.value / 60) ** 2));
+          R.fibre.value = fibre(deck.x, deck.z);
+        }
       }
       if (!rover.stowedIn && camera.position.distanceToSquared(rover.group.position) < 40000) {
         rover.group.updateMatrixWorld(true);
@@ -53460,6 +53473,7 @@ var<${access}> ${name} : ${structName};`;
           : index.div(N2 - 1).sub(0.5).mul(SPAN),
         spanOf = (lo, hi) => basin ? axis(hi).sub(axis(lo)) : float2(hi.sub(lo)).mul(CELL);
       this.uPatchShift = entryPlanet === "terra" ? uniform2(new Vector2(63.4, 63.4)) : null;
+      SunShadow.shared.colonyShift = this.uPatchShift?.value; // tells the vehicles where the fibre grows
       this.skin = basin ? new GroundSkin() : null;
       this.axisHalf = basin ? basinAxis(N2 - 1, N2, CELL) : 0;
       ((this.uOrigin = uniform2(vec22(0, 0))),
@@ -66185,29 +66199,46 @@ body.ti-voyage #ti-transfer-trigger {
       resolution: maps.size,
     };
   }
-  // Planet 2: light on the sand, and the part of it that the sand and the dusty sky send on to the
-  // lander and the rover. shadeGround() lights the ground with the same numbers, so the shaded sides
-  // of the vehicles take the colour of the land around them. The finishes keep their own colour.
+  // The light of each planet on its lander and rover: the sun, the ground that sends it back, the sky.
+  // The shaded sides of the vehicles take the colour of the land around them. The finishes keep theirs.
   //   Physics: a surface under an even sky above an even plain receives (1 + n.y) / 2 of the sky and
   //   (1 - n.y) / 2 of the plain. On an open plain that share does not change with height. What changes
-  //   is the vehicle's own shadow: close to the ground the belly looks at sand it shades itself.
-  //   Approximation: one mean colour for the sand, no second bounce between the parts, and the shade
+  //   is the vehicle's own shadow: close to the ground the belly looks at land it shades itself.
+  //   Approximation: one mean colour for the land, no second bounce between the parts, and the shade
   //   under the hull, behind it and in the bay from its distance to the ground and to the axis.
-  //   Artistic: the brightness of the dusty sky, which was set by eye for the ground, and the last two
-  //   numbers before `vehicle`, which make the warm light easier to see.
-  const SAND_LIGHT = {
-    sun: [1, .98, .94], // colour of the sunlight on the sand
-    sunGain: 1.9,
-    sky: [.30, .235, .185],
-    sand: [.25, .158, .088], // mean of the colours in albedoGround()
-    // On the vehicles: the sky in the colour it is drawn in, the sand a little stronger.
-    skyOnVehicle: [.32, .232, .160],
-    sandGain: 1.4,
-    vehicle: 4.24 / Math.PI / 1.9, // the vehicles are lit on a darker scale than the ground
+  //   Assumption: a Sun-like star (5772 K, as on the space pages). What reaches the ground is redder,
+  //   by the air of each planet. `disc` follows the colour in which shadeSky() draws the sun.
+  //   Artistic: the strength of that tint, the brightness of the sky, and landGain, which makes the
+  //   light from below easier to see.
+  const LAND_LIGHT = {
+    // Teal air, crimson fibres in colonies on dark mineral. Each vehicle gets the red of the colony it
+    // stands in, and the colour of the bare mineral outside (SunShadow.update: fibre).
+    terra: {
+      disc: [1, .90, .79], sun: [1, 1, 1], sunGain: 1.42, sky: [.209, .209, .209],
+      land: [.175, .055, .068], bare: [.062, .076, .095], skyOnVehicle: [.061, .086, .103],
+    },
+    // Dusty air, ochre sand. shadeGround() reads sun and sky here.
+    desert: {
+      disc: [1, .86, .69], sun: [1, .98, .94], sunGain: 1.9, sky: [.30, .235, .185],
+      land: [.25, .158, .088], skyOnVehicle: [.32, .232, .160],
+    },
+    // Thin clear air, grey rock.
+    granite: {
+      disc: [1, .978, .925], sun: [1, .985, .95], sunGain: 3.3, sky: [.215, .24, .285],
+      land: [.155, .153, .152], skyOnVehicle: [.215, .24, .285],
+    },
+  };
+  const landGain = 1.4;
+  // Sunlight on the vehicles: the colour of the disc, equally bright on the three planets.
+  const sunlightOnVehicle = (gain) => {
+    const { disc } = LAND_LIGHT[entryPlanet],
+      brightness = disc[0] * .2126 + disc[1] * .7152 + disc[2] * .0722;
+    return vec32(...disc.map((v) => v / brightness * gain));
   };
   // Light that reaches a point of the lander or of the rover from the ground and the sky.
-  function sandLight(self, normal2) {
-    const { sun, sunGain, sky, sand, skyOnVehicle, sandGain, vehicle } = SAND_LIGHT,
+  function landLight(self, normal2) {
+    const { sun, sunGain, sky, land, bare, skyOnVehicle } = LAND_LIGHT[entryPlanet],
+      vehicle = 4.24 / Math.PI / sunGain, // the vehicles are lit on another scale than the ground
       S = SunShadow.shared,
       rise = S.toSun.y,
       flat = Math.hypot(S.toSun.x, S.toSun.z),
@@ -66215,21 +66246,21 @@ body.ti-voyage #ti-transfer-trigger {
       rover = self === "rover",
       at = positionWorld2.sub(rover ? S.rover.origin3 : S.lander.origin3).toVar(), // from the middle, at the ground
       wide = length2(at.xz).toVar(),
-      // How far the point lies under the body, and how much of the sand it sees is shaded by it.
+      // How far the point lies under the body, and how much of the land it sees is shaded by it.
       [middle, edge, half, belly] = rover ? [0.45, 1.05, 0.6, 1.1] : [2.2, 4.7, 3.4, 3.2],
-      near = float2(1).div(pow5(max2(at.y, 0).div(half), 2).add(1)),
+      near = float2(1).div(at.y.mul(max2(at.y, 0)).mul(1 / half ** 2).add(1)),
       under = float2(1)
         .sub(smoothstep3(middle, edge, wide))
         .mul(float2(1).sub(smoothstep3(belly * 0.7, belly, rover ? at.y : at.y.sub(S.lander.lift))))
         .mul(near)
         .mul(0.68),
-      // The shadow lies behind the vehicle: the lee side looks at sand without sunlight.
+      // The shadow lies behind the vehicle: the lee side looks at land without sunlight.
       lee = saturate2(dot2(normal2.xz, vec22(-S.toSun.x / flat, -S.toSun.z / flat))),
-      lift = rover ? float2(1) : float2(1).div(pow5(S.lander.lift.div(3), 2).add(1)),
-      sunny = float2(1).sub(lee.mul(lift).mul(S.look.depth * 0.8)),
-      ground = scaled(sand, sky.map((v) => v * sandGain)).add(
-        scaled(sand, sun.map((v) => v * sunGain * rise * sandGain)).mul(sunny),
+      sunny = float2(1).sub(lee.mul(rover ? 1 : S.lander.landed).mul(S.look.depth * 0.8)),
+      lit = (of) => scaled(of, sky.map((v) => v * landGain)).add(
+        scaled(of, sun.map((v) => v * sunGain * rise * landGain)).mul(sunny),
       ),
+      ground = bare ? mix2(lit(bare), lit(land), S[self].fibre) : lit(land),
       open = float2(1).sub(under).toVar();
     // The bay: daylight comes in by the hatch only.
     const hall = rover ? positionWorld2.sub(S.lander.origin3) : at,
@@ -66255,7 +66286,7 @@ body.ti-voyage #ti-transfer-trigger {
     return share;
   }
   function aerospaceLighting(
-    surface, normal2, view, light, finish, dust = float2(0), sunlight = float2(1), around = null,
+    surface, normal2, view, light, finish, dust = float2(0), sunlight = float2(1), around,
   ) {
     let nl = max2(dot2(normal2, light), 0),
       nv = max2(dot2(normal2, view), 0.001),
@@ -66287,12 +66318,10 @@ body.ti-voyage #ti-transfer-trigger {
         .add(specular)
         .mul(nl)
         .mul(sunlight)
-        .mul(vec32(4.24, 4.11, 3.86)),
-      hemi = clamp3(normal2.y.mul(0.5).add(0.5), 0, 1),
-      fill = around ?? mix2(vec32(0.032, 0.03, 0.027), vec32(0.068, 0.078, 0.094), hemi),
+        .mul(sunlightOnVehicle(4.12)),
       grazing = pow5(float2(1).sub(nv), 5).mul(float2(1).sub(rough).mul(0.25)),
-      reflection = f0.add(vec32(1).sub(f0).mul(grazing)).mul(fill).mul(1.6);
-    return direct.add(surface.mul(fill).mul(float2(1).sub(metal))).add(reflection);
+      reflection = f0.add(vec32(1).sub(f0).mul(grazing)).mul(around).mul(1.6);
+    return direct.add(surface.mul(around).mul(float2(1).sub(metal))).add(reflection);
   }
   var B2 = {
       turnRate: 1.15,
@@ -66942,7 +66971,7 @@ body.ti-voyage #ti-transfer-trigger {
             let n = normalize3(finish ? finish.normal : normalWorld2),
               v = normalize3(cameraPosition2.sub(positionWorld2)),
               sunlight = vehicleSunlight("rover"),
-              around = entryPlanet === "desert" ? sandLight("rover", n).toVar() : null,
+              around = landLight("rover", n).toVar(),
               ndl = max2(dot2(n, L), float2(0)).mul(sunlight),
               halfVector = normalize3(L.add(v)),
               grainHash = fract2(
@@ -66993,8 +67022,8 @@ body.ti-voyage #ti-transfer-trigger {
                 finish
                   ? aerospaceLighting(coated, n, v, L, wheelFinish, coverage, sunlight, around)
                   : coated
-                      .mul(ndl.mul(1.35).add(around ?? 0.085))
-                      .add(vec32(1, 0.97, 0.91).mul(specular))
+                      .mul(sunlightOnVehicle(1.35).mul(ndl).add(around))
+                      .add(sunlightOnVehicle(1).mul(specular))
                       .add(mirrored([0.34, 0.4, 0.46], [0.51, 0.37, 0.25]).mul(rim))
               ).add(vec32(...C.color.crimson).mul(emissive3)),
               fog3 = float2(1).sub(exp3(positionView2.length().mul(-C.atmosphere.fogDensity)));
@@ -67644,7 +67673,7 @@ body.ti-voyage #ti-transfer-trigger {
         let n = normalize3(finish ? finish.normal : normalWorld2),
           v = normalize3(cameraPosition2.sub(positionWorld2)),
           sunlight = vehicleSunlight("lander"),
-          around = entryPlanet === "desert" ? sandLight("lander", n).toVar() : null,
+          around = landLight("lander", n).toVar(),
           ndl = max2(dot2(n, L), float2(0)).mul(sunlight),
           halfVector = normalize3(L.add(v)),
           spec = pow5(
@@ -67680,10 +67709,10 @@ body.ti-voyage #ti-transfer-trigger {
               ? surface
                   .mul(0.16)
                   .add(mirrored([0.12, 0.16, 0.19], [0.23, 0.15, 0.09]).mul(fresnel))
-                  .add(vec32(1, 0.97, 0.91).mul(spec))
+                  .add(sunlightOnVehicle(1).mul(spec))
               : surface
-                  .mul(ndl.mul(1.36).add(around ?? 0.052))
-                  .add(vec32(1, 0.97, 0.91).mul(spec))
+                  .mul(sunlightOnVehicle(1.36).mul(ndl).add(around))
+                  .add(sunlightOnVehicle(1).mul(spec))
                   .add(mirrored([0.28, 0.34, 0.4], [0.45, 0.32, 0.21]).mul(rim)),
           fog3 = float2(1).sub(exp3(positionView2.length().mul(-C.atmosphere.fogDensity))),
           landingFill = surface
@@ -69899,7 +69928,7 @@ body.ti-voyage #ti-transfer-trigger {
       // during approach, driving, observation, recovery and liftoff.
       if (entryPlanet === "desert")
         return albedo.mul(
-          vec32(...SAND_LIGHT.sun).mul(ndl.mul(SAND_LIGHT.sunGain)).add(vec32(...SAND_LIGHT.sky).mul(sky)),
+          vec32(...LAND_LIGHT.desert.sun).mul(ndl.mul(LAND_LIGHT.desert.sunGain)).add(vec32(...LAND_LIGHT.desert.sky).mul(sky)),
         );
       if (entryPlanet === "granite")
         return albedo.mul(vec32(1, .985, .95).mul(ndl.mul(3.3)).add(vec32(.215, .24, .285).mul(sky)));

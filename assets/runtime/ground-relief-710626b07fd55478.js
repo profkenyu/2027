@@ -537,5 +537,46 @@ window.BTKGroundRelief = (() => {
     return tiles.ready;
   }
 
-  return Object.freeze({ open, prepare, snow });
+  // Light that the ground of planet 4 sends back to whatever stands or flies above it: lander, rover,
+  // carriers, ships, habitats. The colour is that of the sun and the sky of the page itself, times that
+  // of the ground, so the craft follow the light of the scene. The ground takes no part (GROUND_SELF).
+  //   Physics: a wide plain in sunlight E gives a surface above it albedo x E x (1 - n.y) / 2, at any
+  //   height. Approximation: one colour for the floor of the canyon and one for the plateau; the shade a
+  //   landed craft throws under itself and to its lee side is judged from its height and the way a
+  //   surface faces. No light travels on between the parts.
+  // HULL_LIFT: height above the ground, m. HULL_SHELTER: share of that light a place receives.
+  function light(chunks, { floor, plain, rim = [-1100, -250] }) {
+    const rgb = (c) => `vec3(${c.map((v) => v.toFixed(4)).join(",")})`;
+    chunks.lights_fragment_end += `
+#if defined( STANDARD ) && ! defined( GROUND_SELF ) && NUM_DIR_LIGHTS > 0 && NUM_HEMI_LIGHTS > 0
+{
+  vec3 zenith = viewMatrix[ 1 ].xyz;
+  float level = cameraPosition.y - dot( vViewPosition, zenith );
+  float open = smoothstep( ${rim[0].toFixed(1)}, ${rim[1].toFixed(1)}, level );
+  float lift = 40. * open;
+  #ifdef HULL_LIFT
+    lift += HULL_LIFT;
+  #endif
+  vec3 sunward = directionalLights[ 0 ].direction;
+  vec3 day = directionalLights[ 0 ].color * max( dot( sunward, zenith ), 0. ), given = vec3( 0. );
+  for ( int k = 0; k < NUM_HEMI_LIGHTS; k ++ ) {
+    day += hemisphereLights[ k ].skyColor;
+    given += hemisphereLights[ k ].groundColor;
+  }
+  float up = dot( geometryNormal, zenith ), down = max( - up, 0. ), lee = max( - dot( geometryNormal, sunward ), 0. );
+  float shade = 1. - max( .74 * down * down, .42 * lee ) / ( 1. + lift * lift * .0625 );
+  #ifdef HULL_SHELTER
+    shade *= HULL_SHELTER;
+  #endif
+  vec3 land = max( mix( ${rgb(floor)}, ${rgb(plain)}, open ) * day * shade - given, 0. );
+  reflectedLight.indirectDiffuse += land * ( .5 - .5 * up ) * BRDF_Lambert( material.diffuseColor );
+  // Share of the mirrored view that ends on the ground.
+  float seen = clamp( .5 - 1.4 * ( 2. * dot( geometryNormal, geometryViewDir ) * up - dot( geometryViewDir, zenith ) ), 0., 1. );
+  reflectedLight.indirectSpecular += land * ( seen * .255 ) * material.specularColor;
+}
+#endif
+`;
+  }
+
+  return Object.freeze({ open, prepare, snow, light });
 })();
