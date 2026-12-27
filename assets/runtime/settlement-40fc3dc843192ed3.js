@@ -3,7 +3,7 @@
  * 무엇   도착·정착 공용 런타임 — 이주 함대의 도착(arrival)과 정착지 건설(terraform) 장면.
  * 순서   arrival.html · terraform.html 이 불러 씀 (파일 이름의 16자리는 내용 해시)
  * 함께   assets/runtime/libraries-*.js (three.js r185, Tone.js 15.1), assets/runtime/units-*.js (기체 모델),
- *        assets/canyon-light/*
+ *        assets/canyon-light/*, assets/runtime/planet4-ground-*.js (행성 4의 협곡과 공기)
  *
  * 구성   이 스크립트에는 두 종류의 구역이 번갈아 나온다. 구역마다 앞에 표시 줄이 있다.
  *          // ────── [외부 라이브러리] …  원본 그대로 둔 구역. 정리·수정하지 않는다.
@@ -7172,455 +7172,7 @@ async function takeCanyonLighting(pending, tier2) {
   }
 }
 
-// works/first_dawn/overhead-field.js (2026-12-11)
-// The arrival page opens on a nadir view from 4.65 km. The terrain mesh samples
-// groundHeight() every 20-45 m, so seen from there its cliff edges, ledges and
-// shadow lines break into stair steps and saw teeth along the triangle grid.
-// For that shot only, the same height function runs on the GPU into a 5-12 m
-// field (one bake), and the terrain is shaded per pixel from it: normal, slope,
-// sun visibility, sky occlusion and the mineral colour bands. Geometry, heightAt()
-// and every later shot are unchanged.
-// (A) Heights are the analytic groundHeight() itself; sun and sky terms use the
-// mesh's own formulas (terrainSunVisibility, the four-direction horizon AO).
-// (B) Float32 on the GPU; heights are stored as 16-bit fixed point (3.7 cm).
-function createOverheadField(tier2, pale, dark, layer) {
-  const size = { high: 2048, mid: 1536, low: 1024 }[tier2] ?? 1536;
-  // Nadir footprint of the shot (x -2840..-1770, z 6300..1500 at 6.4 km over the
-  // floor) for 16:9 up to 21:9 and portrait, plus the margin the shading reads.
-  const region = new Vector4(-8400, -1700, 12200, 11200);
-  const H0 = -2700,
-    H1 = -300;
-  const num = (v) => {
-    const s = (+v).toPrecision(9);
-    return /[.e]/.test(s) ? s : s + ".";
-  };
-  const bankA = bankCuts.map(
-    ([head, bank, slope]) => `vec3(${num(head)},${num(bank)},${num(slope)})`,
-  );
-  const bankB = bankCuts.map(
-    ([, , , depth, width, reach]) => `vec3(${num(depth)},${num(width)},${num(reach)})`,
-  );
-  const impactA = impacts.map(
-    ([cx, cz, r, ratio]) => `vec4(${num(cx)},${num(cz)},${num(r)},${num(ratio)})`,
-  );
-  // sin(angle*5 + cx) is expanded with the angle-sum identity so no GPU has to
-  // reduce arguments of several thousand radians.
-  const impactB = impacts.map(
-    ([cx, cz]) =>
-      `vec4(${num(Math.cos(cx))},${num(Math.sin(cx))},${num(Math.cos(cz))},${num(Math.sin(cz))})`,
-  );
-  const ground = `
-    precision highp float; precision highp int;
-    const vec3 BANK_A[${bankA.length}]=vec3[${bankA.length}](${bankA.join(",")});
-    const vec3 BANK_B[${bankB.length}]=vec3[${bankB.length}](${bankB.join(",")});
-    const vec4 IMPACT_A[${impactA.length}]=vec4[${impactA.length}](${impactA.join(",")});
-    const vec4 IMPACT_B[${impactB.length}]=vec4[${impactB.length}](${impactB.join(",")});
-    float ss(float x,float a,float b){float u=clamp((x-a)/(b-a),0.,1.);return u*u*(3.-2.*u);}
-    float canyonHash(int x,int z,int seed){
-      uint n=(uint(x)*374761393u)^(uint(z)*668265263u)^(uint(seed)*1442695041u);
-      n=(n^(n>>13u))*1274126177u;
-      return float(n^(n>>16u))/4294967295.*2.-1.;
-    }
-    float canyonNoise(float x,float z,int seed){
-      float x0=floor(x),z0=floor(z),fx=x-x0,fz=z-z0;int ix=int(x0),iz=int(z0);
-      float u=fx*fx*fx*(10.+fx*(-15.+6.*fx)),v=fz*fz*fz*(10.+fz*(-15.+6.*fz));
-      float a=canyonHash(ix,iz,seed),b=canyonHash(ix+1,iz,seed),c=canyonHash(ix,iz+1,seed),d=canyonHash(ix+1,iz+1,seed);
-      return a+(b-a)*u+(c-a+(d-c-b+a)*u)*v;
-    }
-    float faultNoise(float z,float scale,int seed){
-      float p=z/scale,i0=floor(p),f=p-i0;int i=int(i0);
-      float u=f*f*f*(10.+f*(-15.+6.*f));
-      return canyonHash(i,seed,223)*(1.-u)+canyonHash(i+1,seed,223)*u;
-    }
-    float canyonCenter(float z){return -1600.+245.*sin(z*32e-5)+145.*canyonNoise(z/1900.,3.,11)+65.*canyonNoise(z/650.,7.,29);}
-    float groundHeight(float x,float z){
-      float center=canyonCenter(z),side=x<center?-1.:1.,distance=abs(x-center);int s=int(side);
-      float rimEdge=125.*faultNoise(z,1100.,s*41)+48.*faultNoise(z,390.,s*59)+8.*faultNoise(z,170.,s*67);
-      float width=710.+70.*canyonNoise(z/1700.,side,17)+rimEdge,q=distance/width;
-      float shoulder=.035*canyonNoise(z/780.,side*3.,353);
-      float rise=.18*ss(q,.18,.54)+.15*ss(q,.49,.76)+.4*ss(q,.64+shoulder,.98+shoulder)+.27*ss(q,.84+shoulder,1.09+shoulder);
-      float incision=1.-rise,wall=incision*(1.-incision)*4.;
-      float plain=-620.+29.*canyonNoise(x/2100.,z/1800.,127)+14.*canyonNoise(x/650.,z/900.,139)+2.5*canyonNoise(x/70.,z/90.,317)+.9*canyonNoise(x/24.,z/29.,331);
-      float depth=1040.+95.*canyonNoise(z/1700.,2.,101);
-      float rockBreak=22.*canyonNoise(x/90.,z/115.,193)*wall+9.*canyonNoise(x/38.,z/51.,197)*wall;
-      float buttress=44.*faultNoise(z+x*.32,380.,73)*wall;
-      float floorMask=1.-ss(q,.12,.35);
-      float floor2=12.*canyonNoise(x/310.,z/500.,97)*floorMask+3.*sin(x*.028+z*.014+canyonNoise(x/420.,z/520.,199)*2.)*floorMask;
-      float tributaryAxis=center+760.+(z-2800.)*.4+80.*canyonNoise(z/650.,9.,113);
-      float tz=(z-2800.)/1900.;
-      float tributary=(1.-ss(abs(x-tributaryAxis),45.,270.))*exp(-tz*tz);
-      float bedPhase=(plain-incision*depth+18.*canyonNoise(x/1100.,z/1400.,347))/58.;
-      float bed=bedPhase-floor(bedPhase);
-      float ledge=ss(bed,.2,.42)-ss(bed,.68,.92)-.5;
-      float ledgeRelief=ledge*19.*wall*(.65+.35*canyonNoise(x/180.,z/260.,349));
-      float surface=plain-incision*depth+buttress+rockBreak+floor2-tributary*220.+ledgeRelief;
-      if(q<1.8)for(int i=0;i<${bankA.length};i++){
-        vec3 A=BANK_A[i],B=BANK_B[i];
-        float head=A.x,bank=A.y,slope=A.z,cutDepth=B.x,cutWidth=B.y,reach=B.z;
-        // groundHeight() skips cuts more than 520 m from their head; that cut-off
-        // leaves 10-36 m steps across the banks, which the mesh smears and a 6 m
-        // field would draw as hard lines. The field keeps every cut on its side.
-        if(bank!=side)continue;
-        float axis3=head+slope*(distance-width*.64)+26.*canyonNoise(distance/210.,bank*2.,163);
-        float taper=cutWidth*(.62+.52*ss(q,.45,1.1));
-        float g=abs(z-axis3)/taper;
-        float gully=exp(-g*g);
-        float exposed=ss(q,.22+reach*.09,.5)*(1.-ss(q,reach-.22,reach+.18));
-        surface-=cutDepth*gully*exposed;
-        if(cutDepth>145.){
-          float fork=ss(q,.54,1.08);
-          float branchAxis=axis3+bank*cutWidth*2.1*fork;
-          float branch=exp(-pow(abs(z-branchAxis)/(taper*.36),1.7));
-          surface-=cutDepth*.24*branch*exposed*fork;
-        }
-        float fq=(q-.27)/.17,fz=(z-head+slope*width*.3)/(cutWidth*2.1);
-        float fan=exp(-fq*fq)*exp(-fz*fz);
-        surface+=cutDepth*fan*(.32+.06*canyonNoise(x/28.,z/37.,317));
-      }
-      float riftCenter=center-1710.+145.*faultNoise(z,1700.,251)+42.*faultNoise(z,570.,269);
-      float chamber=.5+.5*canyonNoise(z/1100.,4.,257);
-      float opening=ss(chamber,.28,.78);
-      float riftWidth=65.+310.*opening+35.*faultNoise(z,480.,263),riftDepth=100.+690.*opening;
-      float rq=abs(x-riftCenter)/riftWidth;
-      if(rq<1.5){
-        float profile=.38*ss(rq,.1,.78)+.62*ss(rq,.48,1.14);
-        surface-=riftDepth*(1.-profile);
-        surface+=12.*faultNoise(z+x*.6,280.,293)*(1.-ss(rq,.7,1.3));
-      }
-      float mesaMask=ss(q,1.04,1.25)*ss(rq,1.12,1.4);
-      if(x<center&&mesaMask>0.)for(int m=0;m<2;m++){
-        float offset=m==0?1040.:1280.,mesaHead=m==0?1800.:4700.,mesaLength=m==0?1450.:2100.;int seed=m==0?1040:1280;
-        float along=(z-mesaHead)/mesaLength;
-        if(abs(along)>=1.)continue;
-        float envelope=(1.-along*along)*(1.-along*along);
-        float axis3=center-offset+62.*faultNoise(z,920.,seed)+along*85.;
-        float d=abs(x-axis3);
-        float mouth=14.+26.*envelope*(.7+.3*canyonNoise(z/310.,5.,seed));
-        float e=d/mouth;
-        surface-=12.*envelope*exp(-e*e)*mesaMask;
-      }
-      for(int i=0;i<${impactA.length};i++){
-        vec4 I=IMPACT_A[i];
-        if(abs(x-I.x)>I.z*1.6||abs(z-I.y)>I.z*1.6)continue;
-        vec4 P=IMPACT_B[i];
-        float angle=atan(z-I.y,x-I.x);
-        float s5=sin(angle*5.)*P.x+cos(angle*5.)*P.y,s9=sin(angle*9.)*P.z+cos(angle*9.)*P.w;
-        float d=length(vec2(x-I.x,z-I.y))/(I.z*(1.+.024*s5+.016*s9));
-        if(d>1.55)continue;
-        float bowl=1.-ss(d,.42,1.02);
-        float rr=(d-1.03)/.14,re=(d-1.22)/.28;
-        float rimRise=exp(-rr*rr);
-        float ejecta=exp(-re*re)*(.65+.35*canyonNoise(x/34.,z/37.,307));
-        surface+=I.z*(-I.w*bowl+.085*rimRise+.018*ejecta);
-      }
-      if(x>-1520.&&x<-1310.&&z>3392.&&z<3690.){
-        float ex=(x+1391.)/82.,ez=(z-3524.)/111.;
-        float edge=ex*ex*ex*ex+ez*ez*ez*ez;
-        float bankWeight=1.-ss(edge,1.,5.);
-        float shelfWeight=bankWeight*ss(-1310.-x,0.,17.)*ss(z,3392.,3458.);
-        float west=max(0.,-1418.-x);
-        float shelf=-1683.+(z-3492.)*.005-(x+1350.)*.008+.0013*west*west+.18*canyonNoise(x/69.,z/81.,463);
-        surface+=.98*shelfWeight*(shelf-surface);
-      }
-      return surface;
-    }`;
-  const decode = `
-    uniform vec4 region; uniform float texels;
-    const float H0=${num(H0)},H1=${num(H1)};
-    float fieldAt(sampler2D field,ivec2 p){
-      p=clamp(p,ivec2(0),ivec2(int(texels)-1));
-      vec4 t=texelFetch(field,p,0);
-      return mix(H0,H1,(t.r*65280.+t.g*255.)/65535.);
-    }
-    float fieldHeight(sampler2D field,vec2 xz){
-      vec2 g=(xz-region.xy)/region.zw*texels-.5,f=fract(g);ivec2 i=ivec2(floor(g));
-      return mix(mix(fieldAt(field,i),fieldAt(field,i+ivec2(1,0)),f.x),mix(fieldAt(field,i+ivec2(0,1)),fieldAt(field,i+ivec2(1,1)),f.x),f.y);
-    }
-    float fieldNearest(sampler2D field,vec2 xz){return fieldAt(field,ivec2(floor((xz-region.xy)/region.zw*texels)));}`;
-  const vertexShader = "void main(){gl_Position=vec4(position.xy,0.,1.);}";
-  const heightMaterial = new ShaderMaterial({
-    uniforms: { region: { value: region }, texels: { value: size } },
-    vertexShader,
-    fragmentShader: `${ground}
-    uniform vec4 region; uniform float texels;
-    void main(){
-      // Four rotated-grid samples per texel: the 58 m bedding ledges and 38-90 m
-      // rock breaks on the walls are prefiltered instead of aliasing into moire.
-      vec2 xz=region.xy+gl_FragCoord.xy/texels*region.zw,e=region.zw/texels;
-      float h=.25*(groundHeight(xz.x-.125*e.x,xz.y-.375*e.y)+groundHeight(xz.x+.375*e.x,xz.y-.125*e.y)+
-        groundHeight(xz.x+.125*e.x,xz.y+.375*e.y)+groundHeight(xz.x-.375*e.x,xz.y+.125*e.y));
-      float t=clamp((h-(${num(H0)}))/${num(H1 - H0)},0.,1.);
-      float v=floor(t*65535.+.5);
-      gl_FragColor=vec4(floor(v/256.)/255.,mod(v,256.)/255.,0.,1.);
-    }`,
-    depthTest: false,
-    depthWrite: false,
-  });
-  // Sun and sky terms: terrainSunVisibility() and the horizon AO of createSurface().
-  const sun = new Vector3(TERRAIN_SUN[0], 0, TERRAIN_SUN[2]).normalize();
-  const sunProfile = PROFILES[tier2] ?? PROFILES.mid;
-  const lightMaterial = new ShaderMaterial({
-    uniforms: { region: { value: region }, texels: { value: size }, heights: { value: null } },
-    vertexShader,
-    fragmentShader: `${ground}
-    ${decode}
-    uniform sampler2D heights;
-    void main(){
-      vec2 xz=region.xy+gl_FragCoord.xy/texels*region.zw;
-      float y=fieldAt(heights,ivec2(gl_FragCoord.xy));
-      vec2 sunDir=vec2(${num(sun.x)},${num(sun.z)});
-      float horizon=-1e9,texel=region.z/texels;
-      for(int i=0;i<${sunProfile.distances.length};i++){
-        float d=2.*pow(2300.,float(i)/${num(sunProfile.distances.length - 1)});
-        vec2 p=xz+sunDir*d;
-        float h=fieldHeight(heights,p);
-        horizon=max(horizon,(h-y-.12)/d);
-      }
-      float visible=1.-ss(horizon,${num(sunProfile.lo)},${num(sunProfile.hi)});
-      // The mesh's horizon AO (4 directions at 80/240/650 m) sampled per texel
-      // copies every rim 80, 240 and 650 m along the axes. Eight directions with
-      // six log-spaced radii give the same sky term without the echoes.
-      float blocked=0.;
-      for(int k=0;k<8;k++){
-        float a=float(k)*.785398+.3927;
-        vec2 dir=vec2(cos(a),sin(a));
-        float h=0.;
-        for(int r=0;r<6;r++){
-          float d=20.*pow(32.5,float(r)/5.);
-          h=max(h,(fieldHeight(heights,xz+dir*d)-y)/d);
-        }
-        blocked+=h/sqrt(1.+h*h);
-      }
-      float occlusion=max(.42,1.-blocked*.0725);
-      gl_FragColor=vec4(visible,occlusion,canyonNoise(xz.x/1100.,xz.y/900.,151)*.5+.5,canyonNoise(xz.x/220.,xz.y/270.,311)*.5+.5);
-    }`,
-    depthTest: false,
-    depthWrite: false,
-  });
-  // JS twin of the cuts the field keeps beyond 520 m (for the device check).
-  const farCuts = (x, z) => {
-    const { side, distance, width, q } = canyonSection(x, z);
-    let surface = 0;
-    if (q >= 1.8) return 0;
-    for (const [head, bank, slope, cutDepth, cutWidth, reach] of bankCuts) {
-      if (bank !== side || Math.abs(z - head) <= 520) continue;
-      const axis3 =
-        head + slope * (distance - width * 0.64) + 26 * canyonNoise(distance / 210, bank * 2, 163);
-      const taper = cutWidth * (0.62 + 0.52 * MathUtils.smoothstep(q, 0.45, 1.1));
-      const gully = Math.exp(-Math.pow(Math.abs(z - axis3) / taper, 2));
-      const exposed =
-        MathUtils.smoothstep(q, 0.22 + reach * 0.09, 0.5) *
-        (1 - MathUtils.smoothstep(q, reach - 0.22, reach + 0.18));
-      surface -= cutDepth * gully * exposed;
-      if (cutDepth > 145) {
-        const fork = MathUtils.smoothstep(q, 0.54, 1.08);
-        const branch = Math.exp(
-          -Math.pow(Math.abs(z - (axis3 + bank * cutWidth * 2.1 * fork)) / (taper * 0.36), 1.7),
-        );
-        surface -= cutDepth * 0.24 * branch * exposed * fork;
-      }
-      const fan =
-        Math.exp(-Math.pow((q - 0.27) / 0.17, 2)) *
-        Math.exp(-Math.pow((z - head + slope * width * 0.3) / (cutWidth * 2.1), 2));
-      surface += cutDepth * fan * (0.32 + 0.06 * canyonNoise(x / 28, z / 37, 317));
-    }
-    return surface;
-  };
-  const fieldTruth = (x, z) => groundHeight(x, z) + farCuts(x, z);
-  const blank = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
-  blank.needsUpdate = true;
-  const uniforms = {
-    ohHeight: { value: blank },
-    ohLight: { value: blank },
-    ohMix: { value: 0 },
-    ohRegion: { value: region },
-    ohTexels: { value: size },
-    ohPale: { value: pale },
-    ohDark: { value: dark },
-    ohLayer: { value: layer },
-  };
-  let heightTarget = null,
-    lightTarget = null,
-    failed = false,
-    idle = 0;
-  function bake(renderer) {
-    const target = (filter) =>
-      new WebGLRenderTarget(size, size, {
-        type: UnsignedByteType,
-        format: RGBAFormat,
-        minFilter: filter,
-        magFilter: filter,
-        generateMipmaps: false,
-        depthBuffer: false,
-        stencilBuffer: false,
-      });
-    heightTarget = target(NearestFilter);
-    lightTarget = target(LinearFilter);
-    const scene2 = new Scene(),
-      camera2 = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    const triangle = new BufferGeometry();
-    triangle.setAttribute(
-      "position",
-      new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3),
-    );
-    const quad = new Mesh(triangle, heightMaterial);
-    quad.frustumCulled = false;
-    scene2.add(quad);
-    const previous = renderer.getRenderTarget(),
-      autoClear = renderer.autoClear;
-    renderer.autoClear = false;
-    try {
-      renderer.setRenderTarget(heightTarget);
-      renderer.render(scene2, camera2);
-      lightMaterial.uniforms.heights.value = heightTarget.texture;
-      quad.material = lightMaterial;
-      renderer.setRenderTarget(lightTarget);
-      renderer.render(scene2, camera2);
-      // Check the GPU field against groundHeight() on this device; any driver
-      // that disagrees keeps the mesh shading (the look before this change).
-      const pixel = new Uint8Array(4);
-      for (const [x, z] of [
-        [-1900, 4200],
-        [-2600, 2500],
-        [-1450, 5600],
-        [-3300, 6000],
-        [-900, 3000],
-      ]) {
-        const i = Math.floor(((x - region.x) / region.z) * size),
-          j = Math.floor(((z - region.y) / region.w) * size);
-        renderer.readRenderTargetPixels(heightTarget, i, j, 1, 1, pixel);
-        const h = H0 + ((pixel[0] * 256 + pixel[1]) / 65535) * (H1 - H0);
-        const cx = region.x + ((i + 0.5) / size) * region.z,
-          cz = region.y + ((j + 0.5) / size) * region.w;
-        const ex = region.z / size,
-          ez = region.w / size;
-        const expected =
-          0.25 *
-          (fieldTruth(cx - 0.125 * ex, cz - 0.375 * ez) +
-            fieldTruth(cx + 0.375 * ex, cz - 0.125 * ez) +
-            fieldTruth(cx + 0.125 * ex, cz + 0.375 * ez) +
-            fieldTruth(cx - 0.375 * ex, cz + 0.125 * ez));
-        if (!(Math.abs(h - expected) < 0.5))
-          throw new Error(`overhead field ${h.toFixed(2)} vs ${expected.toFixed(2)}`);
-      }
-      uniforms.ohHeight.value = heightTarget.texture;
-      uniforms.ohLight.value = lightTarget.texture;
-    } catch (error) {
-      console.warn("overhead field skipped", error);
-      failed = true;
-      release();
-    } finally {
-      renderer.setRenderTarget(previous);
-      renderer.autoClear = autoClear;
-      triangle.dispose();
-      heightMaterial.dispose();
-      lightMaterial.dispose();
-    }
-  }
-  function release() {
-    heightTarget?.dispose();
-    lightTarget?.dispose();
-    heightTarget = lightTarget = null;
-    uniforms.ohHeight.value = uniforms.ohLight.value = blank;
-    uniforms.ohMix.value = 0;
-  }
-  return {
-    uniforms,
-    // Active only while the overhead shot is on screen; the field is freed a
-    // few seconds after it (seeking back bakes it again).
-    set(renderer) {
-      if (renderer && !failed) {
-        if (!heightTarget) bake(renderer);
-        uniforms.ohMix.value = heightTarget ? 1 : 0;
-        idle = 0;
-      } else {
-        uniforms.ohMix.value = 0;
-        if (heightTarget && ++idle > 600) release();
-      }
-    },
-    install(shader) {
-      Object.assign(shader.uniforms, uniforms);
-      const names = /varying\s+(vec3|float)\s+(basin(?:Position|Normal|Slope|AO|Sun))\s*;/g;
-      shader.vertexShader = shader.vertexShader
-        .replace(names, "varying $1 $2V;")
-        .replace(/\b(basin(?:Position|Normal|Slope|AO|Sun))\s*=/g, "$1V=");
-      shader.fragmentShader = shader.fragmentShader
-        .replace(names, "varying $1 $2V; $1 $2;")
-        .replace(
-          "void main() {",
-          `
-      uniform sampler2D ohHeight; uniform sampler2D ohLight; uniform float ohMix;
-      uniform vec4 ohRegion; uniform float ohTexels; uniform vec3 ohPale; uniform vec3 ohDark; uniform vec3 ohLayer;
-      float ohWeight; vec4 ohLit; vec3 ohNormal;
-      float ohAt(ivec2 p){
-        p=clamp(p,ivec2(0),ivec2(int(ohTexels)-1));
-        vec4 t=texelFetch(ohHeight,p,0);
-        return mix(${num(H0)},${num(H1)},(t.r*65280.+t.g*255.)/65535.);
-      }
-      float ohHeightAt(vec2 xz){
-        vec2 g=(xz-ohRegion.xy)/ohRegion.zw*ohTexels-.5,f=fract(g);ivec2 i=ivec2(floor(g));
-        return mix(mix(ohAt(i),ohAt(i+ivec2(1,0)),f.x),mix(ohAt(i+ivec2(0,1)),ohAt(i+ivec2(1,1)),f.x),f.y);
-      }
-      void ohResolve(){
-        basinPosition=basinPositionV;basinNormal=basinNormalV;basinSlope=basinSlopeV;basinAO=basinAOV;basinSun=basinSunV;
-        ohWeight=0.;
-        if(ohMix<=0.)return;
-        vec2 uv=(basinPositionV.xz-ohRegion.xy)/ohRegion.zw;
-        vec2 inside=min(uv,1.-uv)*ohTexels;
-        float w=ohMix*smoothstep(2.,24.,min(inside.x,inside.y));
-        if(w<=0.)return;
-        vec2 e=ohRegion.zw/ohTexels,p=basinPositionV.xz;
-        float h=ohHeightAt(p);
-        float hx=ohHeightAt(p+vec2(e.x,0.))-ohHeightAt(p-vec2(e.x,0.));
-        float hz=ohHeightAt(p+vec2(0.,e.y))-ohHeightAt(p-vec2(0.,e.y));
-        ohNormal=normalize(vec3(-hx/(2.*e.x),1.,-hz/(2.*e.y)));
-        // Material masks (slope, pocket/crest, pale deposit) were tuned on 20-45 m
-        // vertex normals; they read a 3-texel normal so they do not flicker per pixel.
-        float wx=ohHeightAt(p+vec2(3.*e.x,0.))-ohHeightAt(p-vec2(3.*e.x,0.));
-        float wz=ohHeightAt(p+vec2(0.,3.*e.y))-ohHeightAt(p-vec2(0.,3.*e.y));
-        vec3 n=normalize(vec3(-wx/(6.*e.x),1.,-wz/(6.*e.y)));
-        ohLit=texture(ohLight,uv);
-        basinPosition.y=mix(basinPositionV.y,h,w);
-        basinNormal=normalize(mix(normalize(basinNormalV),n,w));
-        basinSlope=1.-abs(basinNormal.y);
-        basinAO=mix(basinAOV,ohLit.g,w);
-        basinSun=mix(basinSunV,ohLit.r,w);
-        ohWeight=w;
-      }
-      // Per-pixel version of the mesh's vertex colour (createSurface).
-      vec3 ohColor(vec3 p){
-        float y=p.y;
-        float depth=smoothstep(680.,1650.,-y);
-        float strata=.5+.5*sin(y*.026+(ohLit.b*2.-1.)*1.7);
-        float exposure=smoothstep(760.,1040.,-y)*(1.-smoothstep(1420.,1690.,-y));
-        vec3 c=mix(ohPale,ohDark,depth*.28)*(.92+strata*.055+(ohLit.a*2.-1.)*.055);
-        return mix(c,ohLayer,exposure*strata*.18);
-      }
-      void main() {
-        ohResolve();`,
-        )
-        .replace(
-          "#include <color_fragment>",
-          `#include <color_fragment>
-      if(ohWeight>0.)diffuseColor.rgb=mix(diffuseColor.rgb,diffuse*ohColor(basinPosition),ohWeight);`,
-        )
-        .replace(
-          /(float relief=(?:basinRelief\(|\(\(mineral)[^;]+;)/,
-          "$1\n      relief*=1.-.75*ohWeight;",
-        )
-        .replace(
-          "#include <normal_fragment_begin>",
-          `#include <normal_fragment_begin>
-      if(ohWeight>0.)normal=normalize(mix(normal,normalize((viewMatrix*vec4(ohNormal,0.)).xyz),ohWeight));`,
-        );
-      if (
-        !/basinPositionV=/.test(shader.vertexShader) ||
-        !/ohResolve\(\);/.test(shader.fragmentShader)
-      )
-        console.warn("overhead field: terrain shader not recognised");
-    },
-  };
-}
+// works/first_dawn/canyon-surface.js
 function createSurface(scene2, tier2, bakedLight = null) {
   const group = new Group();
   group.name = "incised-mineral-plateau";
@@ -7850,14 +7402,6 @@ function createSurface(scene2, tier2, bakedLight = null) {
   };
   material.customProgramCacheKey = () => `canyon-mineral-sun-v14-${tier2}`;
   if (tier2 === "low") installMobileSurface(material);
-  const overhead = createOverheadField(tier2, pale, dark, layer);
-  const surfaceCompile = material.onBeforeCompile,
-    surfaceKey = material.customProgramCacheKey;
-  material.onBeforeCompile = (shader) => {
-    surfaceCompile(shader);
-    overhead.install(shader);
-  };
-  material.customProgramCacheKey = () => surfaceKey() + "-overhead-field-v1";
   const terrain = new Mesh(geometry, material);
   terrain.castShadow = false;
   terrain.receiveShadow = true;
@@ -7976,7 +7520,6 @@ function createSurface(scene2, tier2, bakedLight = null) {
   group.add(sky);
   return {
     group,
-    overhead,
     material,
     heightAt,
     ground: { mesh: terrain, xs, zs, segments },
@@ -14858,9 +14401,6 @@ function createEnvironment(scene2, tier2, { terrain = true, bakedLight = null } 
       return surface ? surface.observerHeight : groundHeight(850, 1800);
     },
     surfaceHeightAt: (x, z) => (surface ? surface.heightAt(x, z) : groundHeight(x, z)),
-    overheadDetail(renderer2) {
-      surface?.overhead.set(renderer2);
-    },
     update(
       seconds2,
       onSurface = false,
@@ -22325,7 +21865,6 @@ function render2(t) {
     phase === "migration" &&
       (opening || currentShot === "ring-rear" || currentShot === "escort-closeup"),
   );
-  environment.overheadDetail(currentShot === "surface-overhead" ? renderer : null);
   if (phase === "migration") {
     environment.planetPosition(fillLight.position);
     fillLight.target.position.copy(shadowSubject.position);
@@ -22457,7 +21996,7 @@ try {
   // The craft receive the light of the ground below them (assets/runtime/ground-relief-*.js).
   window.BTKGroundRelief?.light(ShaderChunk, {
     floor: [0.44, 0.413, 0.378],
-    plain: [0.27, 0.16, 0.121],
+    plain: [0.248, 0.154, 0.113],
   });
   renderer = new WebGLRenderer({
     antialias: true,
@@ -22556,6 +22095,16 @@ try {
       environment.surface.material,
       tier,
     );
+    // Beds, joints, plateau and air: assets/runtime/planet4-ground-*.js. After the snow, which it reads.
+    window.BTKPlanet4?.ground(window.BTKLibraries, {
+      renderer,
+      material: environment.surface.material,
+      mesh: environment.surface.ground.mesh,
+      tier,
+      bankCuts,
+      impacts,
+      floorTone: [0.4, 0.36, 0.31],
+    });
     // Cut into the ground before the first frame, so that nothing is built during the scene.
     const pads = createPadSite(environment.surface, surveyor, tier);
     installation = stageInstallation(

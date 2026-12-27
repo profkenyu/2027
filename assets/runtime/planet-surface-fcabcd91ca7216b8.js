@@ -1,7 +1,8 @@
 /*
- * 궤도에서 본 행성 2와 행성 3의 지표
+ * 궤도에서 본 행성 2, 3, 4의 지표
  *
- * 항행 1(space-01.html)의 행성 2, 항행 2(space-02.html)의 행성 3을 그립니다.
+ * 항행 1(space-01.html)의 행성 2, 항행 2(space-02.html)의 행성 3, 이주(migration.html)의 행성 4를 그립니다.
+ * 행성 4의 번호는 3입니다. 이주의 마지막 장면은 태양의 방향이 달라 그림을 한 장 더 만듭니다.
  * 태양과 지표가 서로 움직이지 않으므로, 높이를 만들고 그 높이로 빛과 그림자를 계산하는 일은
  * 페이지를 열 때 한 번만 합니다. 재생 중에는 그 결과를 펼쳐 놓은 그림 한 장을 읽습니다.
  *
@@ -83,7 +84,80 @@ window.BTKPlanetSurface = (() => {
     }
     float smax(float a,float b,float k){float h=max(k-abs(a-b),0.)/k;return max(a,b)+h*h*k*.25;}`;
 
+  // Voyages 1 and 2 bring their own copy of three.js, the migration the one the later pages share.
+  const libraries = () => window.BTKTransitLibraries ?? window.BTKLibraries;
   const WORLDS = {
+    4: {
+      centre: [-0.13, 0.985, -0.12], knee: 0.15, reach: 0.62,
+      shape: `
+        // The canyon of the landing: its axis, its wandering, and the chain of pits that runs beside it.
+        const vec3 heart=vec3(-.1212,.9914,.0501),alongAxis=vec3(.5047,.0179,.8631);
+        float crease(vec3 p,float freq,float texel){return shown(freq*1.4,texel)*(1.-min(abs(wave(p*freq).w)*3.2,1.));}
+        // Valleys that gather towards the canyon: deep at the rim, gone in the open plain.
+        float valley(vec3 p,float freq,float seed,float texel){
+          float line=abs(wave(p*freq+seed).w)+.10*wave(p*freq*2.7+seed).w+.06*wave(p*freq*6.1+seed).w+.03*wave(p*freq*15.+seed).w;
+          float gate=wave(p*freq*.6+seed*1.7).w+.5*wave(p*freq*1.7+seed).w;
+          float deep=smoothstep(-.22,.34,gate);
+          return shown(freq*3.,texel)*deep*(1.-smoothstep(0.,.05+.16*deep,line));
+        }
+        float shape(vec3 n,float texel,out float cover){
+          vec3 bend=vec3(wave(n*3.1+6.).w,wave(n*3.1+19.).w,wave(n*3.1+37.).w);
+          vec3 fray=vec3(wave(n*41.+6.).w,wave(n*41.+19.).w,wave(n*41.+37.).w);
+          vec3 p=n+.05*bend+.004*fray;
+          float broad=fractal(p,4.3,10,.54,.7,texel),rough=fractal(p+2.,27.,9,.60,1.1,texel);
+          float upland=smoothstep(-.12,.26,broad+.25*rough);
+          float land=.0062*broad+(.0012+.0016*upland)*rough+.0016*upland;
+          vec2 pits=craters(n,14.,.22,.20,texel)+craters(n,33.,.24,.16,texel)+craters(n,77.,.24,.12,texel)+craters(n,180.,.22,.10,texel);
+          land+=pits.x*1.15;
+          vec3 at=n-heart;
+          float u=dot(at,alongAxis),v=dot(at,cross(alongAxis,heart));
+          float wander=.0150*sin(u*21.+.6)+.022*wave(vec3(u*11.,2.,7.)).w+.008*wave(vec3(u*37.,6.,2.)).w;
+          float w0=v+wander+.0050*fray.x;
+          float reach=1.-smoothstep(.36,.56,abs(u+.05));
+          float bank=v+wander>0.?3.:9.;
+          float wide=(.0135+.0090*wave(vec3(u*15.,5.,1.)).w+.0080*wave(vec3(u*43.,bank,4.)).w)*(.35+.65*reach);
+          wide=max(wide,.0080*reach+.0015);
+          float off=abs(w0)-wide;
+          float near=1.-smoothstep(0.,.036,off);
+          float side=max(.75*valley(p,29.,13.,texel),max(.6*valley(p,61.,29.,texel),.45*valley(p,137.,31.,texel)));
+          side*=near*near;
+          land-=.0019*side;
+          // Spurs and gullies of the walls, three sizes.
+          float spur=.0046*crease(p,58.,texel)+.0028*crease(p.yzx,131.,texel)+.0014*crease(p,290.,texel);
+          float t=clamp((wide-abs(w0)-spur+.0030)/(.0062+.20*wide),0.,1.);
+          t=max(t,.5*side*smoothstep(.72,1.,near));
+          float depth=.0092*(.5+.5*reach);
+          float slide=smoothstep(.20,.42,wave(p*52.+8.).w);
+          float hollow=.50*smoothstep(0.,.26,t)+.50*smoothstep(.16,1.,t);
+          land=mix(land,-depth+.0005*rough+.0016*slide+.0009*broad,hollow);
+          // The parallel rift: collapse pits strung on one fault, some joined.
+          float r0=v+wander*.8+.040+.012*wave(vec3(u*13.,8.,3.)).w+.0022*fray.z;
+          float room=smoothstep(-.02,.36,wave(vec3(u*31.,4.,6.)).w+.35*wave(vec3(u*83.,1.,2.)).w);
+          float rw=.0006+.0068*room*room,rt=clamp((rw-abs(r0)-.0010*crease(p,190.,texel))/(rw*.6),0.,1.)*(1.-smoothstep(.30,.45,abs(u+.02)));
+          land-=(.0002+.0030*room)*smoothstep(0.,1.,rt);
+          // Pale sediment lies along the bed, cut up by slides from the walls.
+          float bed=smoothstep(.72,1.,t)*(1.-.7*slide)*smoothstep(.20,.7,reach);
+          cover=bed*smoothstep(-.60,.0,wave((n-.84*dot(n,alongAxis)*alongAxis)*230.).w+.5*fray.y);
+          return land;
+        }`,
+      light: { SOFT: "0.030", GAIN: "1.22", "SKY(m)": "(vec3(.150,.118,.104)*smoothstep(-.16,.30,m))" },
+      ground: `
+        vec3 albedo(vec3 n,float h,float cover,vec2 slope,float texel){
+          vec3 bend=vec3(wave(n*3.1+6.).w,wave(n*3.1+19.).w,wave(n*3.1+37.).w);
+          vec3 p=n+.05*bend;
+          float province=fractal(p+7.,3.3,9,.60,0.,texel);
+          float mottle=fractal(p,43.,7,.62,0.,texel);
+          float dust=smoothstep(-.30,.34,province+.34*mottle);
+          vec3 tone=mix(vec3(.128,.060,.037),vec3(.330,.162,.088),dust);
+          tone=mix(tone,vec3(.400,.235,.142),.55*smoothstep(.05,.42,fractal(p+3.,6.1,8,.60,0.,texel)));
+          float steep=smoothstep(.10,.55,length(slope));
+          float beds=smoothstep(-.3,.3,fractal(vec3(h*900.,p.x*30.,p.z*30.),1.,3,.6,0.,.001));
+          tone=mix(tone,mix(vec3(.100,.050,.034),vec3(.235,.112,.064),beds),.72*steep);
+          tone*=1.+.30*mottle;
+          return mix(tone,vec3(.385,.300,.225)*(1.+.45*mottle),.92*cover*(1.-.7*steep));
+        }`,
+      air: ``,
+    },
     2: {
       centre: [-0.265, 0.055, 0.963], knee: 0.11, reach: 1.25,
       shape: `
@@ -267,7 +341,7 @@ window.BTKPlanetSurface = (() => {
     }`;
 
   function material(passage, sun, solarRGB) {
-    const { ShaderMaterial, Vector3, Matrix3 } = window.BTKTransitLibraries;
+    const { ShaderMaterial, Vector3, Matrix3 } = libraries();
     const world = WORLDS[passage + 1];
     const centre = new Vector3(...world.centre).normalize();
     const right = new Vector3().crossVectors(new Vector3(0, 1, 0), centre).normalize();
@@ -321,7 +395,7 @@ window.BTKPlanetSurface = (() => {
   // long enough to stall a phone.
   async function bake(renderer, skin, tier, Target) {
     const { ShaderMaterial, Mesh, PlaneGeometry, Scene, PerspectiveCamera, LinearFilter, LinearMipmapLinearFilter } =
-      window.BTKTransitLibraries;
+      libraries();
     const { chart, world } = skin.userData;
     const size = Math.min(SIZE[tier], renderer.capabilities.maxTextureSize);
     const options = { depthBuffer: false, stencilBuffer: false, generateMipmaps: false, minFilter: NEAREST, magFilter: NEAREST };
@@ -374,5 +448,5 @@ window.BTKPlanetSurface = (() => {
     plane.geometry.dispose();
     return relief;
   }
-  return Object.freeze({ material, bake });
+  return Object.freeze({ material, bake, CHART });
 })();

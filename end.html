@@ -8,6 +8,7 @@
     <script defer src="assets/runtime/landing-load-1316feeb587db9e9.js"></script>
     <script defer src="assets/runtime/landing-exhaust-c54160a886f49d8b.js"></script>
     <script defer src="assets/runtime/ground-relief-710626b07fd55478.js"></script>
+    <script defer src="assets/runtime/planet4-ground-a379201c6fc514cc.js"></script>
     <script defer src="assets/runtime/ground-heat-19841f90cdc9b372.js"></script>
     <script defer src="assets/runtime/wheel-tracks-25a9aab677b668e2.js"></script>
     <script defer src="assets/runtime/pad-marks-5769d0a746a5d91f.js"></script>
@@ -578,7 +579,7 @@ body[data-return-base] .topbar {
  * 무엇   엔딩 — 정착 이후의 전경. 전시장 모드에서는 끝난 뒤 검은 화면을 거쳐 처음으로 돌아간다.
  * 순서   terraform → [end] → index
  * 함께   assets/runtime/libraries-*.js (three.js r185, Tone.js 15.1), assets/runtime/units-*.js (기체 모델),
- *        assets/canyon-light/*, venue.js
+ *        assets/runtime/planet4-ground-*.js (행성 4의 협곡과 공기), assets/canyon-light/*, venue.js
  *
  * 구성   전부 이 작품을 위해 쓴 코드다. three.js와 Tone.js는 위의 공용 파일에 있다.
  *        "// works/…/파일.js" 같은 줄은 원래 소스 파일이 시작하는 자리다.
@@ -10675,7 +10676,7 @@ try {
   // The craft receive the light of the ground below them (assets/runtime/ground-relief-*.js).
   window.BTKGroundRelief?.light(ShaderChunk, {
     floor: [0.44, 0.413, 0.378],
-    plain: [0.27, 0.16, 0.121],
+    plain: [0.248, 0.154, 0.113],
   });
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
@@ -10887,6 +10888,16 @@ try {
     environment.surface.material,
     tier,
   );
+  // Beds, joints, plateau and air: assets/runtime/planet4-ground-*.js. After the snow, which it reads.
+  window.BTKPlanet4?.ground(window.BTKLibraries, {
+    renderer,
+    material: environment.surface.material,
+    mesh: environment.surface.ground.mesh,
+    tier,
+    bankCuts,
+    impacts,
+    floorTone: [0.4, 0.36, 0.31],
+  });
   if (state.installation && !state.installation.existing) {
     const surveyor = createParkedSurveyor(tier);
     scene.add(surveyor.group);

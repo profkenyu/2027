@@ -50818,7 +50818,10 @@ var<${access}> ${name} : ${structName};`;
   // progress 0-0.48 and slides over 0.52-1, easing each stage itself, so time maps
   // onto progress linearly here. Hold-downs release after the ramp is fully out.
   var HATCH = Object.freeze({ hold: 2e3, fold: 4200, latch: 450, slide: 3200, release: 550 }),
-    HATCH_OPEN_MS = HATCH.fold + HATCH.latch + HATCH.slide;
+    // Only planet 2 loads assets/runtime/ramp-toe-*.js: there the ramp runs on into loose sand, comes to a
+    // halt, is pushed once more and stays in. Fibre mat and bare rock carry the toe on their surface.
+    RAMP_SOIL = { desert: "sand" },
+    RAMP_BACK = { pull: 1300, fold: 1250 };
   // Rover keep-out round the landed lander, in lander-local x/z (Lander.dockingLocal).
   // Contact: body disc (skipped in the ramp/bay corridor), each leg as a capsule from
   // r legFrom to the foot at FOOT_RADIUS, and the foot pad; the rover is three discs on
@@ -51627,6 +51630,12 @@ var<${access}> ${name} : ${structName};`;
           (this.plume = uniform2(0.075)),
           (this.feet = Array.from({ length: LANDING_MOUNTS.length }, () => new Vector4())),
           (this.footNodes = uniformArray2(this.feet, "vec4")),
+          // Planet 2, the toe of the ramp in the sand. toe: x, z of the line where the running surface meets
+          // the ground, 1 when there is a mark, sand on the wheel lanes pressed flat 0 to 1. toeOut: away from
+          // the lander. toeState: how far the toe has gone beyond that line, height of the heap, m; pulled 0 to 1.
+          (this.toe = uniform2(new Vector4())),
+          (this.toeOut = uniform2(vec22(0, -1))),
+          (this.toeState = uniform2(new Vector3())),
           (this.point = new Vector3()),
           (this.tracks = { ax: 0, az: 0, bx: 0, bz: 0, left: 0, right: 0, tau: 70 }),
           (this.sinkDepth = uniform2(0)),
@@ -51753,6 +51762,98 @@ var<${access}> ${name} : ${structName};`;
           (this.relief = (p, k, m) =>
             this.reliefAt(length2(p).add(1e-4), this.reliefTurn(atan2(p.y, p.x), k), m)),
           (this.reliefState = () => vec32(this.sinkDepth, this.sinkRim, this.lifted)),
+          // Height of the sand round the toe of the ramp. q: across the ramp, outward from the line.
+          //   The toe pushes a heap in front of it that spills back over the plate; beside the plate it is
+          //   lower. Drawn out, the plate leaves a slot with sides at the angle of repose.
+          (this.toeAt = Fn2(([q]) => {
+            const { width } = BTKRampToe.PLATE,
+              tip = this.toeState.x,
+              a = abs2(q.x).toVar(),
+              e = q.y.sub(tip).toVar(),
+              beside = a.sub(width / 2).toVar(),
+              d = length2(vec22(max2(beside, 0), max2(e, 0))).toVar(),
+              lobe = float2(1)
+                .add(sin2(q.x.mul(2.9).add(0.8)).mul(0.26))
+                .add(sin2(q.x.mul(6.7).add(2.1)).mul(0.2))
+                .add(sin2(q.x.mul(15.1).add(q.y.mul(9))).mul(0.12)),
+              flank = exp3(d.mul(d).div(-0.0144)).mul(0.62).add(exp3(d.div(-0.2)).mul(0.38)),
+              lane = float2(1).sub(smoothstep3(0.14, 0.24, abs2(a.sub(0.69)))),
+              h = this.toeState.y
+                .mul(lobe)
+                .mul(flank)
+                .mul(smoothstep3(-0.3, 0, e))
+                .mul(float2(1).sub(lane.mul(this.toe.w).mul(0.82)))
+                .toVar(),
+              // The slot. Its sand has slid in unevenly, so neither its outline nor its floor is straight.
+              slid = lobe.sub(1).toVar(),
+              slot = smoothstep3(0, 0.15, e.negate().add(slid.mul(0.07)))
+                .mul(smoothstep3(0, 0.17, beside.negate().add(slid.mul(0.09))))
+                .mul(smoothstep3(-0.24, -0.02, q.y.sub(slid.mul(0.06))))
+                .mul(float2(0.058).sub(slid.mul(0.026)));
+            return mix2(h, h.mul(0.62).sub(slot), this.toeState.z);
+          }).setLayout({
+            name: "rampToeAt",
+            type: "float",
+            inputs: [{ name: "q", type: "vec2" }],
+          })),
+          // World offset from the line to (across, outward).
+          (this.toeFrame = (q) =>
+            vec22(q.y.mul(this.toeOut.x).sub(q.x.mul(this.toeOut.y)), q.dot(this.toeOut))),
+          // The same mark for the light: slope, shade and tone, added to the marks of the pads.
+          (this.toeInto = (out, position, pix) => {
+            const world = position.xz.sub(this.toe.xy).toVar();
+            If2(this.toe.z.greaterThan(0.5).and(world.dot(world).lessThan(8)), () => {
+              const C = cfg(),
+                sl = Math.hypot(C.sun[0], C.sun[2]) || 1,
+                tanE = C.sun[1] / sl,
+                q = this.toeFrame(world).toVar(),
+                sun = this.toeFrame(vec22(C.sun[0] / sl, C.sun[2] / sl)).toVar(),
+                e = max2(pix.mul(0.75), 0.012).toVar(),
+                h = this.toeAt(q).toVar(),
+                near = float2(1)
+                  .sub(smoothstep3(0.35, 0.75, q.y.sub(this.toeState.x)))
+                  .mul(smoothstep3(-0.6, -0.3, q.y))
+                  .mul(float2(1).sub(smoothstep3(1.9, 2.3, abs2(q.x))))
+                  .toVar(),
+                fine = float2(1).sub(smoothstep3(0.02, 0.09, pix)).toVar(),
+                lump = vnoise(q.mul(5).add(3)).sub(0.5).toVar(),
+                fleck = vnoise(q.mul(17).add(7)).sub(0.5).mul(fine).toVar(),
+                turned = saturate2(abs2(h).div(max2(this.toeState.y, 1e-3))).toVar(),
+                slope = vec22(
+                  this.toeAt(q.add(vec22(e, 0))).sub(h),
+                  this.toeAt(q.add(vec22(0, e))).sub(h),
+                )
+                  .div(e)
+                  .add(vec22(fleck, lump.sub(fleck)).mul(turned).mul(0.16))
+                  .mul(near)
+                  .toVar();
+              let cover = float2(0).toVar();
+              const steps = C.tier === "low" ? 1 : 4;
+              for (let i = 1; i <= steps; i++) {
+                const t = (C.tier === "low" ? 0.16 : 0.4) * (i / steps) ** 1.6;
+                cover.assign(max2(cover, this.toeAt(q.add(sun.mul(t))).sub(h).sub(t * tanE)));
+              }
+              // Little sky reaches the ground close under the plate.
+              const plate = float2(1)
+                  .sub(smoothstep3(1.5, 1.72, abs2(q.x)))
+                  .mul(float2(1).sub(smoothstep3(-0.06, 0.02, q.y)))
+                  .mul(float2(1).sub(this.toeState.z)),
+                shade = float2(1)
+                  .sub(smoothstep3(0, 0.028, cover).mul(0.42))
+                  .mul(float2(1).sub(plate.mul(0.5).mul(exp3(q.y.negate().div(-0.5)))));
+              out.x.addAssign(slope.x.negate().mul(this.toeOut.y).add(slope.y.mul(this.toeOut.x)));
+              out.y.addAssign(slope.x.mul(this.toeOut.x).add(slope.y.mul(this.toeOut.y)));
+              out.z.mulAssign(mix2(1, shade, near));
+              out.w.mulAssign(
+                float2(1).add(
+                  turned
+                    .mul(lump.mul(0.12).add(fleck.mul(0.08)).sub(0.08))
+                    .mul(near),
+                ),
+              );
+              this.swept?.assign(max2(this.swept, vec22(smoothstep3(0.12, 0.5, turned).mul(near))));
+            });
+          }),
           // World offset q from foot i, turned so that x points away from the hull.
           (this.footFrame = (q, foot) => {
             let out = normalize3(foot.xz.sub(this.site.xz)).toVar();
@@ -52267,6 +52368,7 @@ var<${access}> ${name} : ${structName};`;
                 );
               }),
               this.scourInto(out, position, pix),
+              entryPlanet === "desert" && this.toeInto(out, position, pix),
               out
             );
           })),
@@ -52356,7 +52458,8 @@ var<${access}> ${name} : ${structName};`;
               ? (0.4 * PAD_LOAD.radius ** 2 * this.pressFinal) /
                 (2 * (PAD_LOAD.radius + 0.17) * 0.21)
               : 0),
-          (this.sinkRim.value = 0));
+          (this.sinkRim.value = 0),
+          this.toe.value.set(0, 0, 0, 0));
         ((this.profile = TRACE_PROFILES[world] ?? TRACE_PROFILES.terra),
           (this.plume.value = this.profile.plume),
           (this.strength.value = 0),
@@ -52477,6 +52580,30 @@ var<${access}> ${name} : ${structName};`;
         ((this.scour.value = s),
           (this.scourI.value = 1 - Math.exp(-1.4 * s)),
           (this.scourLay.value = 3.2 * Math.sqrt(s / 0.35)));
+      }
+      // Takes over how the toe of the ramp stands in the sand. Wheels that cross the heap press it flat;
+      // sand pushed up again later is loose again.
+      markToe(lander, probe = null) {
+        const mark = lander.toeMark;
+        if (!mark || !this.stamped) return;
+        const { dock } = lander,
+          at = this.toe.value;
+        if (mark !== this.toeSeen) {
+          const line = lander.dockingPoint(dock.entryZ, 0),
+            yaw = lander.group.rotation.y;
+          mark.pulled < this.toeState.value.z && (at.w = 0);
+          at.set(line.x, line.z, 1, at.w);
+          this.toeOut.value.set(-Math.sin(yaw), -Math.cos(yaw));
+          this.toeState.value.set(mark.tip, mark.heap, mark.pulled);
+          mark.driven && (at.w = 1);
+          this.toeSeen = mark;
+        }
+        if (at.w < 1 && dock.progress === 1)
+          for (const c of probe?.wheelContacts ?? []) {
+            const { x, z } = lander.dockingLocal(c.x, c.z);
+            if (Math.abs(Math.abs(x) - 0.69) < 0.3 && Math.abs(z - dock.entryZ + mark.tip) < 0.5)
+              at.w = Math.max(at.w, Math.min(1, 1 - (Math.abs(z - dock.entryZ + mark.tip) - 0.1) / 0.3));
+          }
       }
       // Where the tread of one wheel meets the soil, or null while it hangs free or stands on the ramp.
       wheelOnSoil(index, probe, rover, lander, heightAt) {
@@ -53524,8 +53651,35 @@ var<${access}> ${name} : ${structName};`;
           else index.push(a - around, b, a, a - around, b - around, b);
         }
     }
+    if (entryPlanet === "desert") {
+      // Vertices: across the ramp, outward from its toe line; y one more than the number of pads.
+      const mirror = (list) => [...list.map((x) => -x).reverse(), 0, ...list],
+        across = mirror(
+          {
+            high: [0.23, 0.45, 0.62, 0.8, 0.95, 1.1, 1.25, 1.4, 1.5, 1.57, 1.64, 1.72, 1.85, 2.1, TOE_PATCH[0]],
+            mid: [0.45, 0.8, 1.1, 1.38, 1.55, 1.67, 1.9, TOE_PATCH[0]],
+            low: [0.55, 1.1, 1.5, 1.7, TOE_PATCH[0]],
+          }[tier],
+        ),
+        outward = {
+          high: [-0.45, -0.3, -0.2, -0.12, -0.05, 0.02, 0.09, 0.15, 0.2, 0.25, 0.3, 0.36, 0.44, 0.55, 0.75, 1.1],
+          mid: [-0.4, -0.2, -0.05, 0.08, 0.17, 0.25, 0.34, 0.48, 0.8],
+          low: [-0.35, -0.12, 0.08, 0.22, 0.36, 0.7],
+        }[tier],
+        rows = [-TOE_PATCH[1], ...outward, TOE_PATCH[1]],
+        first = place.length / 3,
+        wide = across.length;
+      for (const v of rows) for (const u of across) place.push(u, LANDING_MOUNTS.length + 1, v);
+      for (let j = 0; j + 1 < rows.length; j++)
+        for (let i = 0; i + 1 < wide; i++) {
+          const a = first + j * wide + i,
+            b = a + wide;
+          index.push(a, a + 1, b, a + 1, b + 1, b);
+        }
+    }
     return { place, index };
   }
+  const TOE_PATCH = [3.25, 1.85];
   // Fine relief of the ground of planets 2 and 3: two tiles of heights from
   // assets/runtime/ground-relief-*.js, one for the forms between half a metre and thirty metres,
   // one for ripples, grit and stones. A tile stores the slope, how high the ground rises towards
@@ -53534,20 +53688,30 @@ var<${access}> ${name} : ${structName};`;
   //   Physics: angle of incidence, a point lies in shadow where the ground towards the sun stands
   //   higher than the sun. Approximation: the shadow is looked up along one line, the relief does not
   //   move the outline of the ground. Artistic: the forms themselves, after the planet seen on the way.
+  // Along the shear of planet 1 at the landing site.
+  const SHEAR_STRIKE = [0.669, -0.743];
   var GroundSkin = class {
     constructor() {
       const C = cfg(),
         rock = (this.rock = entryPlanet === "granite"),
+        shear = (this.shear = entryPlanet === "terra"),
         [sx, sy, sz] = C.sun,
         flat = Math.hypot(sx, sz),
-        // The sand lies along the wind, the rock along its joints.
-        [c, s] = (this.axis = rock ? [1, 0] : [D2.windCos, D2.windSin]);
+        // The sand lies along the wind, the rock along its joints, the beds of planet 1 along the shear.
+        [c, s] = (this.axis = rock ? [1, 0] : shear ? SHEAR_STRIKE : [D2.windCos, D2.windSin]);
       this.toSun = [sx / flat, sz / flat];
       this.sunRise = sy / flat;
-      const size = { high: [1024, 1024], mid: [512, 1024], low: [512, 512] }[C.tier],
+      const size = (
+          shear
+            ? { high: [1024, 1024, 1024], mid: [1024, 1024, 512], low: [512, 512, 512] }
+            : { high: [1024, 1024], mid: [512, 1024], low: [512, 512] }
+        )[C.tier],
         sun = [this.toSun[0] * c + this.toSun[1] * s, this.toSun[1] * c - this.toSun[0] * s];
-      const tiles = globalThis.BTKGroundRelief.open(rock ? "rock" : "sand", size, sun);
-      [this.relief, this.skin] = tiles.map(({ data, size, period, slope, horizon }) => {
+      const tiles = shear
+        ? globalThis.BTKPlanet1Ground.open(size, sun)
+        : globalThis.BTKGroundRelief.open(rock ? "rock" : "sand", size, sun);
+      // The third tile, on planet 1 only, is the felt under the strands.
+      [this.relief, this.skin, this.felt] = tiles.map(({ data, size, period, slope, horizon }) => {
         const map = new DataTexture(data, size, size);
         map.wrapS = map.wrapT = RepeatWrapping;
         map.magFilter = LinearFilter;
@@ -53558,7 +53722,8 @@ var<${access}> ${name} : ${structName};`;
         return { map, period, slope, horizon };
       });
       this.ready = tiles.ready.then(() => {
-        this.relief.map.needsUpdate = this.skin.map.needsUpdate = true;
+        for (const { map } of [this.relief, this.skin, this.felt].filter(Boolean))
+          map.needsUpdate = true;
       });
     }
     // The tiles under one pixel. To be read before any branch: the picture's own derivatives choose
@@ -53577,6 +53742,16 @@ var<${access}> ${name} : ${structName};`;
             ? null
             : look({ map: this.relief.map, period: this.relief.period * 1.37 }, vec22(0.31, 0.47)),
         grain: look(this.skin, vec22(0)),
+        felt: this.felt ? look(this.felt, vec22(0)) : null,
+      };
+    }
+    // Slope of the felt in world axes, and its tone.
+    feltAt({ felt }) {
+      const [c, s] = this.axis,
+        q = felt.xy.mul(2).sub(1).mul(this.felt.slope);
+      return {
+        slope: vec22(q.x.mul(c).sub(q.y.mul(s)), q.x.mul(s).add(q.y.mul(c))),
+        tone: felt.w,
       };
     }
     // rise: slope of the terrain towards the sun, horizon: how high the terrain stands towards the
@@ -53585,7 +53760,7 @@ var<${access}> ${name} : ${structName};`;
     at({ form, other, grain }, { rise, horizon, vary, kept, range }) {
       const [c, s] = this.axis,
         [ux, uz] = this.toSun,
-        { relief, skin, rock } = this,
+        { relief, skin, rock, shear } = this,
         back = (q) => (rock ? q : vec22(q.x.mul(c).sub(q.y.mul(s)), q.x.mul(s).add(q.y.mul(c)))),
         slopeOf = (t, { slope }) => back(t.xy.mul(2).sub(1).mul(slope)),
         towards = (q) => q.x.mul(ux).add(q.y.mul(uz)),
@@ -53596,21 +53771,110 @@ var<${access}> ${name} : ${structName};`;
         fine = slopeOf(grain, skin).mul(left).toVar(),
         above = rise.add(lift(form, relief).mul(kept.x)),
         near = rise.add(towards(broad)).add(lift(grain, skin).mul(left)),
-        soft = rock ? 0.03 : 0.05;
-      const open = smoothstep3(-soft, soft, float2(this.sunRise).sub(max2(horizon, above))).mul(
-        smoothstep3(-0.07, 0.07, float2(this.sunRise).sub(near)),
-      );
+        // The edge of the shade; on planet 1 softer far away, where the grid would show in it.
+        soft = shear
+          ? smoothstep3(60, 260, range).mul(0.09).add(0.03).toVar()
+          : float2(rock ? 0.03 : 0.05);
+      const open = smoothstep3(
+        soft.negate(),
+        soft,
+        float2(this.sunRise).sub(max2(horizon, above)),
+      ).mul(smoothstep3(-0.07, 0.07, float2(this.sunRise).sub(near)));
       return {
         slope: broad.add(fine).toVar(),
         steep: length2(broad).toVar(),
         // Dust in the air of planet 2 still scatters some sunlight into the shade.
-        open: (rock ? open : open.mul(0.82).add(0.18)).toVar(),
+        open: (rock || shear ? open : open.mul(0.82).add(0.18)).toVar(),
         cover: form.w.toVar(),
         tone: grain.w
           .sub(0.5)
           .mul(float2(1).sub(smoothstep3(20, 90, range).mul(0.7)))
           .toVar(),
       };
+    }
+  };
+  // Planet 1 beyond its grid: the strip of planet1-ground-*.js, painted while the page opens and read
+  // once per pixel, under a low band of haze and the glow round the sun. The haze is artistic: air of
+  // the assumed 50 Pa would leave the ranges crisp.
+  const FarRange = class {
+    static get shared() {
+      return (this.one ??= new FarRange());
+    }
+    constructor() {
+      const C = cfg(),
+        [W, H] = { high: [8192, 320], mid: [6144, 256], low: [4096, 192] }[C.tier];
+      // Lowest and highest line of sight on the strip, as the y of its direction.
+      this.low = -0.164;
+      this.high = 0.076;
+      this.air = [0.021, 0.041, 0.052];
+      this.glow = [0.12, 0.092, 0.06];
+      const strip = globalThis.BTKPlanet1Ground.range({
+        W,
+        H,
+        fine: C.tier !== "low",
+        low: this.low,
+        high: this.high,
+        sun: C.sun,
+        strike: SHEAR_STRIKE,
+        seed: C.lattice.seed,
+        eye: 9,
+        air: {
+          reach: 9500,
+          colour: this.air,
+          glow: this.glow,
+          sun: LAND_LIGHT.terra.sunGain,
+        },
+      });
+      this.map = new DataTexture(strip.data, W, H);
+      this.map.wrapS = RepeatWrapping;
+      this.map.magFilter = this.map.minFilter = LinearFilter;
+      this.map.needsUpdate = true;
+      this.ready = strip.ready.then(() => {
+        this.map.needsUpdate = true;
+      });
+    }
+    // Colour of the ranges in a direction, and how much of the sky they cover.
+    read(dir) {
+      const turn = atan2(dir.x, dir.z).div(2 * Math.PI),
+        rise = dir.y.sub(this.low).div(this.high - this.low),
+        strip = texture2(this.map, vec22(turn.add(0.5), rise.clamp(0.004, 0.996)))
+          .level(0)
+          .toVar();
+      return { colour: strip.rgb.mul(strip.rgb).mul(0.4), cover: strip.a };
+    }
+    sunGlow(sunDot) {
+      return float2(0.0045).div(float2(1.0045).sub(sunDot));
+    }
+    sky(clear, { dir, elev, sunDot }) {
+      const level = max2(elev, 0),
+        low = exp3(level.mul(-19)),
+        wide = exp3(level.mul(-5)).toVar(),
+        haze = vec32(...this.air)
+          .mul(low.mul(0.62).add(wide.mul(0.3)))
+          .mul(sunDot.mul(sunDot).mul(0.5).add(0.75)),
+        glow = vec32(...this.glow)
+          .mul(this.sunGlow(sunDot))
+          .mul(wide.mul(0.7).add(0.3)),
+        colour = clear.add(haze).add(glow).toVar();
+      If2(dir.y.lessThan(this.high), () => {
+        const range = this.read(dir);
+        colour.assign(mix2(colour, range.colour, range.cover));
+      });
+      return colour;
+    }
+    // The ground of the grid under its air.
+    veil(ground, dir, away) {
+      const sunDot = saturate2(dot2(dir, normalize3(vec32(...cfg().sun)))),
+        air = vec32(...this.air)
+          .mul(sunDot.mul(0.5).add(0.75))
+          .add(vec32(...this.glow).mul(this.sunGlow(sunDot)));
+      return mix2(ground, air, float2(1).sub(exp3(away.div(-2600))));
+    }
+    // The ground giving way to the strip at the edge of the grid. Above the far skyline a near ridge
+    // keeps the colour of ground, never that of the sky.
+    over(ground, dir, edge) {
+      const { colour, cover } = this.read(dir);
+      return mix2(ground, mix2(vec32(0.02, 0.028, 0.036), colour, cover), edge);
     }
   };
   var Clipmap = class {
@@ -53641,7 +53905,8 @@ var<${access}> ${name} : ${structName};`;
         spanOf = (lo, hi) => (basin ? axis(hi).sub(axis(lo)) : float2(hi.sub(lo)).mul(CELL));
       this.uPatchShift = entryPlanet === "terra" ? uniform2(new Vector2(63.4, 63.4)) : null;
       SunShadow.shared.colonyShift = this.uPatchShift?.value; // tells the vehicles where the fibre grows
-      this.skin = basin ? new GroundSkin() : null;
+      this.skin = new GroundSkin();
+      this.far = basin ? null : FarRange.shared;
       this.axisHalf = basin ? basinAxis(N2 - 1, N2, CELL) : 0;
       ((this.uOrigin = uniform2(vec22(0, 0))),
         (this.origin = new Vector2(0, 0)),
@@ -53674,12 +53939,37 @@ var<${access}> ${name} : ${structName};`;
             dhdx = hR.sub(hL).div(spanOf(cm, cp)),
             dhdz = hU.sub(hD).div(spanOf(rm, rp)),
             n = normalize3(vec32(dhdx.negate(), 1, dhdz.negate()));
+          // The third value is how high the terrain stands towards the sun, as a slope. A ridge or a
+          // dune shades the ground behind it. The slope of the ground itself is in n.
           if (!basin) {
-            this.bufN.element(i).assign(vec42(n.x, n.z, float2(1).sub(n.y), h));
+            const [sx, sz] = this.skin.toSun,
+              last = float2(N2 - 1),
+              stands = float2(-1).toVar(),
+              heightAt = (x, z) =>
+                this.bufH.element(
+                  uint2(
+                    min2(int2(z), int2(N2 - 1))
+                      .mul(int2(N2))
+                      .add(min2(int2(x), int2(N2 - 1))),
+                  ),
+                );
+            for (const reach of [3, 5, 8, 12, 17, 24, 33, 45, 60, 80, 105, 140]) {
+              const gx = clamp3(float2(c).add((sx * reach) / CELL), 0, last).toVar(),
+                gz = clamp3(float2(r).add((sz * reach) / CELL), 0, last).toVar(),
+                x0 = floor2(gx).toVar(),
+                z0 = floor2(gz).toVar(),
+                fx = gx.sub(x0),
+                there = mix2(
+                  mix2(heightAt(x0, z0), heightAt(x0.add(1), z0), fx),
+                  mix2(heightAt(x0, z0.add(1)), heightAt(x0.add(1), z0.add(1)), fx),
+                  gz.sub(z0),
+                ),
+                away = length2(vec22(gx.sub(float2(c)), gz.sub(float2(r)))).mul(CELL);
+              stands.assign(max2(stands, there.sub(h).div(max2(away, 1))));
+            }
+            this.bufN.element(i).assign(vec42(n.x, n.z, stands, h));
             return;
           }
-          // Planets 2 and 3: the third value is how high the terrain stands towards the sun, as a
-          // slope. A dune shades the ground behind it. The slope of the ground itself is in n.
           const [sx, sz] = this.skin.toSun,
             half = this.axisHalf,
             x = axis(float2(c)).toVar(),
@@ -53713,12 +54003,31 @@ var<${access}> ${name} : ${structName};`;
             a = this.bufN.element(i00),
             b = this.bufN.element(i00.add(uint2(1))),
             c = this.bufN.element(i00.add(uint2(N2))),
-            d = this.bufN.element(i00.add(uint2(N2 + 1)));
+            d = this.bufN.element(i00.add(uint2(N2 + 1))),
+            slopeOf = (t) =>
+              float2(1).sub(sqrt2(max2(float2(1).sub(t.x.mul(t.x)).sub(t.y.mul(t.y)), 0)));
           return vec22(
             mix2(mix2(a.w, b.w, fx), mix2(c.w, d.w, fx), fz),
-            mix2(mix2(a.z, b.z, fx), mix2(c.z, d.z, fx), fz),
+            mix2(mix2(slopeOf(a), slopeOf(b), fx), mix2(slopeOf(c), slopeOf(d), fx), fz),
           );
         })),
+        // Planet 1: share of the sun that reaches a strand, from the same horizon as the ground.
+        (this.openAt = (lx, lz) => {
+          const near = (x) =>
+            int2(
+              clamp3(
+                x
+                  .div(SPAN)
+                  .add(0.5)
+                  .mul(N2 - 1)
+                  .add(0.5),
+                0,
+                N2 - 1,
+              ),
+            );
+          const { z: stands } = this.bufN.element(uint2(near(lz).mul(int2(N2)).add(near(lx))));
+          return smoothstep3(-0.03, 0.03, float2(this.skin.sunRise).sub(stands));
+        }),
         // Height and normal between the grid points, as `sample` above gives height and slope.
         (this.surfaceAt = Fn2(([local]) => {
           const indexAt = (x) =>
@@ -53749,20 +54058,36 @@ var<${access}> ${name} : ${structName};`;
     }
     buildMaterial(shade, albedoFn) {
       let C = cfg(),
-        [f0, f1] = C.clipmap.edgeFade,
         SPAN = C.clipmap.span,
         N2 = this.N,
         mat = new MeshBasicNodeMaterial();
       const traces = this.surfaceTraces,
         patch = this.pads ? positionGeometry2.y.greaterThan(0.5) : null,
         footOf = () => traces.footNodes.element(int2(max2(positionGeometry2.y.sub(0.5), 0))),
+        // Planet 2: the vertices round the toe of the ramp.
+        ofToe =
+          this.pads && entryPlanet === "desert"
+            ? positionGeometry2.y.greaterThan(LANDING_MOUNTS.length + 0.5)
+            : null,
+        toePlace = () => {
+          const out = traces.toeOut,
+            q = positionGeometry2.xz;
+          return traces.toe.xy.add(vec22(out.y.negate(), out.x).mul(q.x)).add(out.mul(q.y));
+        },
         // Where a vertex stands, from the middle of the grid.
         place = this.pads
           ? Fn2(() => {
               const at = positionGeometry2.xz.toVar();
-              If2(patch, () => {
-                at.addAssign(footOf().xz.sub(this.uOrigin));
-              });
+              if (ofToe)
+                If2(ofToe, () => {
+                  at.assign(toePlace().sub(this.uOrigin));
+                }).ElseIf(patch, () => {
+                  at.addAssign(footOf().xz.sub(this.uOrigin));
+                });
+              else
+                If2(patch, () => {
+                  at.addAssign(footOf().xz.sub(this.uOrigin));
+                });
               return at;
             })()
           : positionGeometry2.xz,
@@ -53784,7 +54109,7 @@ var<${access}> ${name} : ${structName};`;
           ).toVar();
         if (!this.pads) return vec32(positionLocal2.x, y, positionLocal2.z);
         const at = place.toVar();
-        If2(patch, () => {
+        const onPad = () => {
           const foot = footOf(),
             { p } = traces.footFrame(positionGeometry2.xz, foot),
             fade = float2(1).sub(smoothstep3(2.3, 2.95, length2(p)));
@@ -53793,7 +54118,12 @@ var<${access}> ${name} : ${structName};`;
           );
           // Without a mark the patch folds up below the ground.
           y.subAssign(float2(1).sub(traces.patched).mul(1e3));
-        }).Else(() => {
+        };
+        const onToe = () => {
+          y.assign(t.w.add(traces.toeAt(positionGeometry2.xz)));
+          y.subAssign(float2(1).sub(traces.patched.mul(traces.toe.z)).mul(1e3));
+        };
+        (ofToe ? If2(ofToe, onToe).ElseIf(patch, onPad) : If2(patch, onPad)).Else(() => {
           const world = at.add(this.uOrigin),
             d = world.sub(traces.site.xz);
           If2(traces.patched.greaterThan(0.5).and(d.dot(d).lessThan(81)), () => {
@@ -53803,6 +54133,16 @@ var<${access}> ${name} : ${structName};`;
               y.subAssign(
                 float2(1)
                   .sub(step2(room, q.dot(q)))
+                  .mul(0.6),
+              );
+            }
+            if (ofToe) {
+              const q = abs2(traces.toeFrame(world.sub(traces.toe.xy))),
+                margin = 0.05 + 1.4143 * C.clipmap.cell;
+              y.subAssign(
+                step2(q.x, TOE_PATCH[0] - margin)
+                  .mul(step2(q.y, TOE_PATCH[1] - margin))
+                  .mul(traces.toe.z)
                   .mul(0.6),
               );
             }
@@ -53828,7 +54168,7 @@ var<${access}> ${name} : ${structName};`;
       return (
         (mat.colorNode = Fn2(() => {
           // Share of the sand ripples, or of the grit on the rock, that jets and pads have taken away.
-          const swept = this.skin ? vec22(0).toVar() : null;
+          const swept = entryPlanet === "terra" ? null : vec22(0).toVar();
           if (this.surfaceTraces) this.surfaceTraces.swept = swept;
           let nx = vT.x,
             nz = vT.y,
@@ -53839,7 +54179,7 @@ var<${access}> ${name} : ${structName};`;
             n = normalize3(vec32(nx.sub(imprint.x.mul(ny)), ny, nz.sub(imprint.y.mul(ny)))),
             sun = normalize3(vec32(...C.sun)),
             footprint = entryPlanet === "terra" ? null : fwidth2(positionWorld2).toVar(),
-            tiles = this.skin ? this.skin.read(positionWorld2.xz) : null;
+            tiles = this.skin.read(positionWorld2.xz);
           // Derivatives and footprint-dependent imprints must be evaluated
           // before the per-pixel distance branch, including in WebGPU.
           const surface = () => {
@@ -53847,28 +54187,49 @@ var<${access}> ${name} : ${structName};`;
               ? this.sunShadow.sunlit(positionWorld2, positionView2.length().mul(0.0011).add(0.01))
               : float2(1);
             let relief = null,
-              slope = vT.z;
-            if (this.skin) {
+              slope = null;
+            {
               const p = positionWorld2.xz,
                 [ux, uz] = this.skin.toSun,
                 // Broad provinces of the ground, tens of metres across.
-                vary = geologyNoise2(p.mul(0.018).add(19.7), cfg().tier === "low" ? 1 : 2).toVar(),
+                vary = (
+                  shear && C.tier === "low"
+                    ? shear.y
+                    : geologyNoise2(p.mul(0.018).add(19.7), C.tier === "low" ? 1 : 2)
+                ).toVar(),
                 // The landing site is the most level ground of its surroundings.
                 site = this.surfaceTraces.site.xz,
                 calm = smoothstep3(5, 16, length2(p.sub(site)))
                   .mul(0.65)
-                  .add(0.35);
+                  .add(0.35),
+                // Planet 1: share of the colony. Its felt covers the skin of the rock and softens the beds.
+                share = shear
+                  ? smoothstep3(0.604, 0.742, shear.z)
+                      .mul(float2(1).sub(smoothstep3(0.025, 0.22, float2(1).sub(ny))))
+                      .toVar()
+                  : null;
               relief = this.skin.at(tiles, {
                 vary,
                 rise: nx.mul(ux).add(nz.mul(uz)).div(max2(ny, 0.2)).negate().toVar(),
                 horizon: vT.z,
-                kept: (entryPlanet === "granite"
-                  ? vec22(calm, 1)
-                  : vec22(1).sub(swept).mul(vec22(calm, 1))
+                kept: (shear
+                  ? vec22(calm.mul(share.mul(0.5).oneMinus()), share.mul(0.85).oneMinus())
+                  : entryPlanet === "granite"
+                    ? vec22(calm, 1)
+                    : vec22(1).sub(swept).mul(vec22(calm, 1))
                 ).toVar(),
                 range: positionView2.length(),
               });
               relief.vary = vary;
+              if (shear) {
+                const close = float2(1)
+                    .sub(smoothstep3(7, 34, positionView2.length()))
+                    .toVar(),
+                  felt = this.skin.feltAt(tiles);
+                relief.slope.addAssign(felt.slope.mul(share.mul(share).mul(close)));
+                relief.felt = mix2(float2(0.6), felt.tone, close.mul(0.85).add(0.15)).toVar();
+                relief.share = share;
+              }
               relief.swept = swept;
               n = normalize3(
                 vec32(
@@ -53902,17 +54263,41 @@ var<${access}> ${name} : ${structName};`;
             if (entryPlanet === "terra" && this.surfaceTraces) {
               reflected = reflected.add(this.surfaceTraces.scourGlow(positionWorld2));
             }
-            const illuminated = reflected
-              .add(headlight(positionWorld2, n).mul(alb.mul(3.2).add(0.015)))
-              .add(alb.mul(landingContactLight(positionWorld2, n)).mul(vec32(0.92, 0.91, 0.83)));
+            const headlamps = () => headlight(positionWorld2, n).mul(alb.mul(3.2).add(0.015)),
+              landing = () =>
+                alb.mul(landingContactLight(positionWorld2, n)).mul(vec32(0.92, 0.91, 0.83));
+            const illuminated = shear
+              ? reflected.toVar()
+              : reflected.add(headlamps()).add(landing());
+            if (shear) {
+              // Lamps only where they can reach: the cone of one, wider by the distance to the other.
+              const d = positionWorld2.sub(uLampA).toVar(),
+                ahead = dot2(d, uLampDir),
+                edge = length2(d).mul(C.headlight.cosOuter).sub(1.2);
+              If2(uLampPower.greaterThan(0.001).and(ahead.greaterThan(edge)), () => {
+                illuminated.addAssign(headlamps());
+              });
+              If2(landingLightPower.greaterThan(0), () => {
+                illuminated.addAssign(landing());
+              });
+            }
             return this.contactOcclusion
               ? illuminated.mul(this.contactOcclusion.factor(positionWorld2))
               : illuminated;
           };
-          if (entryPlanet === "terra") {
-            const fog = float2(1).sub(exp3(positionView2.length().mul(-C.atmosphere.fogDensity)));
-            const fade = max2(smoothstep3(0, 1, fog), smoothstep3(f0, f1, vEdge));
-            return vec42(mix2(surface(), vec32(...C.color.horizon), fade), 1);
+          if (this.far) {
+            const ray = positionWorld2.sub(cameraPosition2).toVar(),
+              away = length2(ray).toVar(),
+              dir = ray.div(away).toVar(),
+              terrain = vec32(0).toVar();
+            If2(vEdge.lessThan(0.96), () => {
+              const ground = surface();
+              terrain.assign(C.tier === "low" ? ground : this.far.veil(ground, dir, away));
+            });
+            If2(vEdge.greaterThan(0.7), () => {
+              terrain.assign(this.far.over(terrain, dir, smoothstep3(0.7, 0.96, vEdge)));
+            });
+            return vec42(terrain, 1);
           }
           // By 315 m the horizon shader has taken over completely. Skip the
           // invisible rock, mineral, shadow and lamp work on the outer grid.
@@ -54047,7 +54432,7 @@ var<${access}> ${name} : ${structName};`;
         traces.stamped && Math.max(Math.abs(px - x), Math.abs(pz - z)) < fine ? 1 : 0;
     }
     async recompute(renderer) {
-      await this.skin?.ready;
+      await Promise.all([this.skin.ready, this.far?.ready]);
       await renderer.computeAsync(this.passHeight);
       await renderer.computeAsync(this.passNormal);
     }
@@ -54453,7 +54838,11 @@ var<${access}> ${name} : ${structName};`;
               bh = float2(0).toVar();
             // The nine-neighbour lookup is unnecessary for empty colony cells.
             If2(alive.greaterThan(0.5), () => {
-              const cp = world.div(S.clumpCell).toVar(),
+              // Each strand looks from a little to the side, so that clumps meet raggedly.
+              const aside = vec22(hash2(i.add(uint2(901))), hash2(i.add(uint2(1733))))
+                  .sub(0.5)
+                  .mul(0.62),
+                cp = world.div(S.clumpCell).add(aside).toVar(),
                 cc = floor2(cp).toVar(),
                 best = float2(1e9).toVar();
               for (let dz = -1; dz <= 1; dz++)
@@ -54476,7 +54865,11 @@ var<${access}> ${name} : ${structName};`;
               len = (hooks.lengthOf ?? defaultLength)(ctx).mul(alive),
               dir2 = (hooks.dirOf ?? defaultDir)({ ...ctx, clumpDir }),
               bend = float2(S.bend).mul(float2(0.55).add(fs.z.mul(0.75))),
-              phase = fract2(bh.mul(19.7)).mul(TAU).add(seed.mul(1.7));
+              // Whole turns added to the phase carry the share of sun at the root, in 31 steps.
+              open = floor2(clipmap.openAt(lx, lz).mul(alive).mul(31).add(0.5)),
+              phase = mod2(fract2(bh.mul(19.7)).mul(TAU).add(seed.mul(1.7)), TAU).add(
+                open.mul(TAU),
+              );
             (bufA.element(slot).assign(vec42(world.x, ts.x, world.y, len)),
               bufB.element(slot).assign(vec42(dir2.x, dir2.y, bend, phase)));
           })().compute(CNT),
@@ -54548,9 +54941,11 @@ var<${access}> ${name} : ${structName};`;
           vFlow = varying2(vec32(dir, B3.z)),
           vPos = varying2(A.xyz),
           // One value per strand, taken at its root.
-          vSun = clipmap.sunShadow
-            ? varying2(clipmap.sunShadow.sunlit(A.xyz, float2(0.05)))
-            : float2(1),
+          vSun = varying2(
+            floor2(B3.w.div(TAU).add(1e-4))
+              .div(31)
+              .mul(clipmap.sunShadow ? clipmap.sunShadow.sunlit(A.xyz, float2(0.05)) : float2(1)),
+          ),
           L = normalize3(vec32(...C.sun));
         mat.colorNode = Fn2(() => {
           let n = normalize3(vN),
@@ -62193,9 +62588,9 @@ body.tx-active #fh-keys {
           return;
         }
         if (this.phase === "lowering") {
-          (this.lander.setRamp(smooth3(elapsed / 2400)),
-            this.lander.setDockLights(1),
-            elapsed >= 2400 &&
+          let down = this.lander.lowerRamp(elapsed, 2400, smooth3);
+          (this.lander.setDockLights(1),
+            down &&
               (this.lander.setRamp(1),
               (this.rover.surfaceOverride = this._surface),
               (this.phase = "dust"),
@@ -62283,15 +62678,14 @@ body.tx-active #fh-keys {
           return;
         }
         this.phase === "closing" &&
-          (this.lander.setRamp(1 - smooth3(elapsed / 2600)),
-          elapsed >= 2600 &&
+          this.lander.closeHatch(elapsed, 2600, smooth3) &&
             (this.lander.setRamp(0),
             (this.rover.scriptedDrive = null),
             (this.rover.surfaceOverride = this._surface),
             (this.rover.speed = 0),
             (this.phase = "docked"),
             (this.docked = !0),
-            this.onCue?.("docked", now2)));
+            this.onCue?.("docked", now2));
       }
       afterRover() {
         !this.started ||
@@ -62835,11 +63229,11 @@ body.ti-voyage #ti-transfer-trigger {
           !this.hatchCued &&
           ((this.hatchCued = !0),
           this.lander.setDockLights(1),
-          this.ambient?.transferCue("hatch", HATCH_OPEN_MS / 1e3),
+          this.ambient?.transferCue("hatch", this.lander.hatchMs / 1e3),
           this.onCue?.("hatch", now2, this.destination)),
-          this.lander.setRamp(hatchProgress(open)),
-          this.lander.setHoldDown(1 - smooth4((open - HATCH_OPEN_MS) / HATCH.release)),
-          open >= HATCH_OPEN_MS + HATCH.release &&
+          this.lander.openHatch(open),
+          this.lander.setHoldDown(1 - smooth4((open - this.lander.hatchMs) / HATCH.release)),
+          open >= this.lander.hatchMs + HATCH.release &&
             (this.lander.setRamp(1),
             (this.phase = "egress"),
             (this.t0 = now2),
@@ -62867,8 +63261,8 @@ body.ti-voyage #ti-transfer-trigger {
         return;
       }
       if (this.phase === "close") {
-        (this.lander.setRamp(1 - smooth4(elapsed / 2200)),
-          elapsed >= 2200 &&
+        let shut = this.lander.closeHatch(elapsed, 2200, smooth4);
+        (shut &&
             (this.lander.setRamp(0),
             (this.rover.speed = 0),
             (this.rover.auto = !1),
@@ -65903,18 +66297,19 @@ body.ti-voyage #ti-transfer-trigger {
   //   Artistic: the strength of that tint, the brightness of the sky, and landGain, which makes the
   //   light from below easier to see.
   const LAND_LIGHT = {
+    // shadeGround() reads sun and sky of planets 1 and 2 here.
     // Teal air, crimson fibres in colonies on dark mineral. Each vehicle gets the red of the colony it
     // stands in, and the colour of the bare mineral outside (SunShadow.update: fibre).
     terra: {
       disc: [1, 0.9, 0.79],
-      sun: [1, 1, 1],
-      sunGain: 1.42,
-      sky: [0.209, 0.209, 0.209],
+      sun: [1.09, 0.985, 0.86],
+      sunGain: 2.05,
+      sky: [0.168, 0.214, 0.246],
       land: [0.175, 0.055, 0.068],
       bare: [0.062, 0.076, 0.095],
       skyOnVehicle: [0.061, 0.086, 0.103],
     },
-    // Dusty air, ochre sand. shadeGround() reads sun and sky here.
+    // Dusty air, ochre sand.
     desert: {
       disc: [1, 0.86, 0.69],
       sun: [1, 0.98, 0.94],
@@ -68393,20 +68788,84 @@ body.ti-voyage #ti-transfer-trigger {
         return;
       }
     }
-    setRamp(progress = 0) {
+    // How the toe goes into the ground, solved once for the ramp of this landing site.
+    get rampToe() {
+      const soil = RAMP_SOIL[entryPlanet];
+      if (!soil || !this.rampPivot || !globalThis.BTKRampToe) return null;
+      const out = this.rampSlide * this.rampLeafCount,
+        angle = this.dock.openAngle;
+      if (this.toeMotion?.out !== out || this.toeMotion.angle !== angle) {
+        const above = 0.032 - (0.018 * this.rampLeafCount) / Math.cos(angle),
+          solve = (seconds) => BTKRampToe.motion({ soil, out, angle, above, seconds });
+        this.toeMotion = { out, angle, first: solve(2.9), again: solve(1.7) };
+      }
+      return this.toeMotion;
+    }
+    // Milliseconds from the first movement of the door until the ramp stands still.
+    get hatchMs() {
+      const slide = this.rampToe ? this.rampToe.first.seconds * 1e3 : HATCH.slide;
+      return HATCH.fold + HATCH.latch + slide;
+    }
+    openHatch(ms) {
+      const slid = ms - HATCH.fold - HATCH.latch;
+      if (slid <= 0 || !this.rampToe) this.setRamp(hatchProgress(ms));
+      else this.slideRamp(this.rampToe.first.push(slid / 1e3));
+    }
+    // For the return: true once the ramp lies ready.
+    lowerRamp(ms, total, ease2) {
+      const toe = this.rampToe?.again;
+      if (!toe) this.setRamp(ease2(ms / total));
+      else if (ms < RAMP_BACK.fold) this.setRamp((0.52 * ms) / RAMP_BACK.fold);
+      else this.slideRamp(toe.push((ms - RAMP_BACK.fold) / 1e3));
+      return ms >= (toe ? RAMP_BACK.fold + toe.seconds * 1e3 : total);
+    }
+    // True once the door is shut.
+    closeHatch(ms, total, ease2) {
+      const toe = this.rampToe?.first;
+      if (!toe) this.setRamp(1 - ease2(ms / total));
+      else if (ms < RAMP_BACK.pull) this.slideRamp(toe.pull(ms / 1e3, RAMP_BACK.pull / 1e3));
+      else this.setRamp(0.52 * (1 - (ms - RAMP_BACK.pull) / RAMP_BACK.fold));
+      return ms >= (toe ? RAMP_BACK.pull + RAMP_BACK.fold : total);
+    }
+    // Planet 2: plates `slide` m out in all, the toe `lift` m above the straight ramp.
+    slideRamp({ slide, lift, dug, pulled }) {
+      const { out, first } = this.toeMotion;
+      this.setRamp(0.52 + 0.48 * Math.min(1, slide / out), slide, lift);
+      if (dug > 0)
+        this.toeMark = {
+          // Where the running surface meets untouched ground, and how far beyond it the toe has come.
+          tip: Math.max(0, (Math.max(slide, pulled ? first.reach : 0) - out) * Math.cos(this.dock.openAngle)),
+          heap: first.heap * Math.min(1, dug * 1.05) ** 1.5,
+          pulled,
+        };
+    }
+    // The mark of a ramp that has been down and is in again, for a page opened later.
+    leaveToeMark() {
+      if (!this.rampToe) return;
+      this.slideRamp({ ...this.toeMotion.first.pull(9), pulled: 1 });
+      this.toeMark.driven = true;
+      this.setRamp(0);
+    }
+    setRamp(progress = 0, slideOut = null, lift = null) {
       if (((this.dock.progress = Math.max(0, Math.min(1, progress))), !this.rampPivot)) return;
+      const toe = this.dock.progress === 1 && this.rampToe?.first;
+      if (toe) ((slideOut ??= toe.reach), (lift ??= toe.lift));
       let ease2 = (v) => {
           let t = Math.max(0, Math.min(1, v));
           return t * t * (3 - 2 * t);
         },
         fold = ease2(this.dock.progress / 0.48),
         slide = ease2((this.dock.progress - 0.52) / 0.48);
-      ((this.rampPivot.rotation.x = Math.PI * 0.5 + (this.dock.openAngle - Math.PI * 0.5) * fold),
+      const step = slideOut === null ? (this.rampSlide ?? 0) * slide : slideOut / this.rampLeafCount;
+      // The ramp as it lies now, for the wheels (hangarHeight).
+      this.rampStep = step;
+      this.rampAngle = this.dock.openAngle + (lift ?? 0) / (2.74 + step * (this.rampLeafCount ?? 0));
+      ((this.rampPivot.rotation.x = Math.PI * 0.5 + (this.rampAngle - Math.PI * 0.5) * fold),
         (this.rampPivot.scale.z = 1));
       for (let i = 0; i < (this.rampLeaves?.length ?? 0); i++) {
         let leaf = this.rampLeaves[i];
         ((leaf.visible = i < this.rampLeafCount),
-          (leaf.position.z = -(i + 1) * (this.rampSlide ?? 0) * slide),
+          (leaf.position.z = -(i + 1) * step),
           (leaf.position.y = -(i + 1) * 0.018));
       }
     }
@@ -68535,10 +68994,11 @@ body.ti-voyage #ti-transfer-trigger {
       if (localZ >= this.dock.hatchZ) return this.dock.floorY;
       let distance3 = this.dock.hatchZ - localZ,
         angle =
+          this.rampAngle ??
           this.dock.openAngle ??
           Math.atan2(this.dock.toeY - this.dock.floorY, this.dock.hatchZ - toeZ),
         cos4 = Math.cos(angle),
-        slide = this.rampSlide || 0,
+        slide = this.rampStep || this.rampSlide || 0,
         count = this.rampLeafCount || 0,
         leaf = 0;
       for (
@@ -69475,12 +69935,10 @@ body.ti-voyage #ti-transfer-trigger {
           sediment = entryPlanet === "terra" ? shear.x : relief.vary,
           high = smoothstep3(-2, 18, worldPos2.y.add(sediment.sub(0.5).mul(12)));
         if (entryPlanet === "terra") {
-          const sheltered = float2(1).sub(saturate2(dot2(normal2, sun)));
-          const mineral = mix2(
-              vec32(0.028, 0.035, 0.05),
-              vec32(0.113, 0.134, 0.162),
-              saturate2(slope.mul(1.55).add(sediment.mul(0.33))),
-            ),
+          // The shear bands, the colony and their colours, laid on the relief of the tiles.
+          const { cover, tone, steep, share, felt } = relief,
+            // LOW: the ledges of the tiles stand in for the fine laminae.
+            laminae = cfg().tier !== "low",
             warpB = shear.y,
             bedding = shearSurfacePhase(p, sediment, warpB).toVar(),
             wave = abs2(sin2(bedding)).toVar(),
@@ -69488,22 +69946,55 @@ body.ti-voyage #ti-transfer-trigger {
             // Slip shifts the fine laminae, while the underlying ridge and collision
             // surface remain fixed. Fade thin strata before they become subpixel.
             slip = smoothstep3(0.47, 0.495, warpB),
-            layer = bedding.mul(19).add(worldPos2.y.mul(4.3)).add(slip.mul(2.6)).toVar(),
-            resolved = detail.mul(float2(1).sub(smoothstep3(0.55, 2.1, fwidth2(layer)))),
-            lip = smoothstep3(0.46, 0.96, sin2(layer)).mul(resolved),
-            seam = tidalBand.mul(0.57).add(float2(1).sub(loose).mul(0.43)),
-            coldVein = mix2(mineral, vec32(0.129, 0.192, 0.24), seam.mul(lip.mul(0.57).add(0.29))),
-            frost = loose.mul(high).mul(sheltered.mul(0.65).add(0.35)).mul(0.12),
-            cover = smoothstep3(0.604, 0.742, shear.z).mul(loose),
-            mantle = shearFlank(wave).mul(0.64).add(0.18).mul(cover),
-            stone = mix2(coldVein, vec32(0.085, 0.112, 0.128), frost),
-            terra = mix2(stone, vec32(0.31, 0.013, 0.028), mantle).mul(
-              float2(0.665)
-                .add(sediment.mul(0.19))
-                .add(lip.mul(0.33))
-                .add(mix2(float2(0.5), grain(p.mul(3.4)), detail).mul(0.28)),
+            seam = tidalBand.mul(0.57).add(float2(1).sub(loose).mul(0.43));
+          let lip = float2(0);
+          if (laminae) {
+            // They break where a bed of the relief ends, and grit lies over them.
+            const layer = bedding
+                .mul(19)
+                .add(worldPos2.y.mul(4.3))
+                .add(slip.mul(2.6))
+                .add(relief.slope.x.add(relief.slope.y).mul(1.6))
+                .add(tone.mul(2))
+                .toVar(),
+              resolved = detail.mul(float2(1).sub(smoothstep3(0.55, 2.1, fwidth2(layer))));
+            lip = smoothstep3(0.46, 0.96, sin2(layer))
+              .mul(resolved)
+              .mul(cover.mul(0.85).oneMinus());
+          }
+          const pale = saturate2(
+              slope
+                .mul(1.2)
+                .add(sediment.mul(0.42))
+                .add(relief.vary.sub(0.5).mul(0.9))
+                .add(tone.mul(0.75))
+                .add(0.12),
+            ),
+            rock = mix2(
+              mix2(vec32(0.034, 0.041, 0.056), vec32(0.142, 0.164, 0.194), pale),
+              vec32(0.168, 0.196, 0.226),
+              smoothstep3(0.12, 0.5, steep).mul(0.14),
+            ),
+            grit = mix2(
+              vec32(0.03, 0.036, 0.048),
+              vec32(0.088, 0.1, 0.12),
+              saturate2(sediment.mul(0.7).add(tone.mul(0.9)).add(0.12)),
             );
-          return terra;
+          let stone = mix2(
+            mix2(rock, grit, cover.mul(0.86)),
+            vec32(0.15, 0.212, 0.262),
+            seam.mul(lip.mul(0.5).add(0.3)),
+          );
+          if (laminae) {
+            const sheltered = float2(1).sub(saturate2(dot2(normal2, sun))),
+              frost = loose.mul(high).mul(sheltered.mul(0.65).add(0.35)).mul(0.12);
+            stone = mix2(stone, vec32(0.085, 0.112, 0.128), frost);
+          }
+          // The felt of the colony: dark at the root, crimson where the fallen fibre lies on top.
+          const mantle = shearFlank(wave).mul(0.64).add(0.18).mul(share),
+            red = mix2(vec32(0.115, 0.007, 0.014), vec32(0.36, 0.0155, 0.034), felt),
+            laid = saturate2(mantle.mul(felt.mul(0.35).add(0.88)).add(share.mul(0.1)));
+          return mix2(stone, red, laid).mul(sediment.mul(0.19).add(lip.mul(0.2)).add(0.805));
         }
         // The colours are those of the planets as seen on the way to them
         // (assets/runtime/planet-surface-*.js). `relief` says where sand or grit covers the rock.
@@ -69583,29 +70074,22 @@ body.ti-voyage #ti-transfer-trigger {
         ).mul(tone.mul(0.6).add(1));
       },
     shadeGround = () => (ctx, albedo) => {
-      const { normal: n, sun, worldPos: p, sunlit } = ctx;
+      const { normal: n, sun, sunlit } = ctx;
       const ndl = saturate2(dot2(n, sun)).mul(sunlit);
       const sky = n.y.mul(0.5).add(0.5);
       // A page never switches surface type. Keep its diffuse law constant
       // during approach, driving, observation, recovery and liftoff.
-      if (entryPlanet === "desert")
-        return albedo.mul(
-          vec32(...LAND_LIGHT.desert.sun)
-            .mul(ndl.mul(LAND_LIGHT.desert.sunGain))
-            .add(vec32(...LAND_LIGHT.desert.sky).mul(sky)),
-        );
       if (entryPlanet === "granite")
         return albedo.mul(
           vec32(1, 0.985, 0.95)
             .mul(ndl.mul(3.3))
             .add(vec32(0.215, 0.24, 0.285).mul(sky)),
         );
-      const outer = smoothstep3(700, 800, length2(p.xz));
+      const light = LAND_LIGHT[entryPlanet];
       return albedo.mul(
-        ndl
-          .mul(1.42)
-          .mul(float2(1).sub(outer.mul(0.94)))
-          .add(sky.mul(0.209).mul(float2(1).sub(outer.mul(0.72)))),
+        vec32(...light.sun)
+          .mul(ndl.mul(light.sunGain))
+          .add(vec32(...light.sky).mul(sky)),
       );
     },
     shadeSky = ({ dir, elev, sunDot, ground = false }) => {
@@ -69870,7 +70354,7 @@ body.ti-voyage #ti-transfer-trigger {
         });
         return colour;
       }
-      return terra;
+      return FarRange.shared.sky(terra, { dir, elev, sunDot });
     },
     shadeBlade =
       (C) =>
@@ -71531,7 +72015,7 @@ body.ti-voyage #ti-transfer-trigger {
                   : phase === "epilogue"
                     ? 6200
                     : phase === "hatch"
-                      ? HATCH_OPEN_MS + HATCH.release + 400
+                      ? lander.hatchMs + HATCH.release + 400
                       : 4800,
               ),
               phase === "epilogue" && ambient.silenceFor(24e3),
@@ -72629,6 +73113,7 @@ body.ti-voyage #ti-transfer-trigger {
           ? restoration.reset(saved.memory.surface)
           : (voyage.resumeSurface(PLANETS[entryPlanet]),
             surfaceTraces.stamp(lander, heightCPU),
+            lander.leaveToeMark(),
             activateArrivalMission(entryPlanet, now2),
             entryPlanet === "desert" && waterMission.restoreReadings(saved.desertReadings),
             entryPlanet === "granite" && restoreBedrockSurvey(saved, now2)),
@@ -73255,6 +73740,7 @@ body.ti-voyage #ti-transfer-trigger {
         await wake.step(renderer, dt, contact.ax, contact.az, contact.bx, contact.bz, contact);
       }
       (surfaceTraces.update(dt),
+        surfaceTraces.markToe(lander, v),
         ground.seatPads(),
         voyage.inSpace ? (jetDebris.mesh.visible = !1) : jetDebris.update(dt, camera, PAD_WORLD),
         lander.update(now2, landerPresent || voyage.active),
