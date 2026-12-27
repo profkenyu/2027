@@ -1131,7 +1131,7 @@ function createInstallation(
   // Ground under a lander `elapsed` s after the start of its descent, its hull `rise` m up.
   function heatGround(p, elapsed, rise) {
     pads?.heat(p.mark, {
-      swept: elapsed < 0 ? 0 : 1 - T.MathUtils.smoothstep(rise, 0.4, 7),
+      swept: elapsed < 0 ? 0 : 1 - T.MathUtils.smoothstep(rise, 0.4, 14),
       melted: elapsed < 0 ? 0 : (heatTaken?.(elapsed) ?? 0),
       ice: globalThis.BTKGroundHeat?.frozen(elapsed - CONTACT) ?? 0,
       rise,
@@ -2797,7 +2797,7 @@ function createInstallation(
     // The bearing plates reach the ground while the platform still comes down.
     if (pads) pads.press("cargo", cargo.visible ? clamp(1 - (240 * fall) / pads.sink.cargo) : 0);
     pads?.heat("cargo", {
-      swept: cargo.visible ? 1 - T.MathUtils.smoothstep(240 * fall, 0.4, 7) : 0,
+      swept: cargo.visible ? 1 - T.MathUtils.smoothstep(240 * fall, 0.4, 14) : 0,
       melted: cargo.visible ? 1.3 * (cargoHeat?.(t - CARGO_ENTRY) ?? 0) : 0,
       ice: globalThis.BTKGroundHeat?.frozen(t - CARGO_TOUCHDOWN) ?? 0,
       rise: 100, // the deck stands high and to the side: the sky is mirrored

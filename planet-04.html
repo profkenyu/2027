@@ -91,6 +91,16 @@
         line-height: 1.75;
         color: #c0cbd0;
       }
+      /* The picture itself ends 7 % above the lower edge of the screen. */
+      .matte #ti-charge {
+        top: calc(min(0px, 100% - 7svh) - 2px);
+      }
+      #readout.energy {
+        color: #dfe5e8;
+        text-shadow:
+          0 1px 4px #000,
+          0 0 12px #000;
+      }
       #readout strong {
         font-weight: 500;
         display: block;
@@ -219,7 +229,7 @@
         position: fixed;
         word-break: keep-all;
         left: max(22px, 4vw);
-        bottom: calc(var(--cinema-bottom, 0px) + var(--cinema-matte, 64px) + 12px);
+        bottom: calc(var(--cinema-bottom, 0px) + max(var(--cinema-matte, 64px), 7svh) + 12px);
         z-index: 5;
         color: #e0e6e9;
         text-shadow:
@@ -262,7 +272,7 @@
         }
         #controls {
           font-size: 11px;
-          bottom: calc(var(--cinema-bottom, 0px) + var(--cinema-matte, 64px) + 10px);
+          bottom: calc(var(--cinema-bottom, 0px) + max(var(--cinema-matte, 64px), 7svh) + 10px);
         }
         footer nav {
           flex-wrap: wrap;
@@ -512,6 +522,7 @@ body #intro p {
         ><a href="field-archive.html">FIELD ARCHIVE</a><a id="return" href="index.html">BACK TO START</a>
       </nav>
     </footer>
+    <script defer src="assets/runtime/rover-energy-0394e7fdf7845790.js"></script>
     <script defer src="assets/runtime/units-45e63de03596d94f.js"></script>
     <script defer src="assets/runtime/landing-load-1316feeb587db9e9.js"></script>
     <script defer src="assets/runtime/ramp-toe-01c474ad6d05db48.js"></script>
@@ -519,7 +530,7 @@ body #intro p {
     <script defer src="assets/runtime/landing-exhaust-c54160a886f49d8b.js"></script>
     <script defer src="assets/runtime/ground-relief-710626b07fd55478.js"></script>
     <script defer src="assets/runtime/planet4-ground-a379201c6fc514cc.js"></script>
-    <script defer src="assets/runtime/ground-heat-19841f90cdc9b372.js"></script>
+    <script defer src="assets/runtime/ground-heat-90e099d2438fffc1.js"></script>
     <script defer src="assets/runtime/wheel-tracks-25a9aab677b668e2.js"></script>
     <script type="module">
 /* ═══════════ 20회 개인전 《BEYOND THE KNOWN》 · planet-04.html ═══════════
@@ -1325,7 +1336,7 @@ const RELIEF_VENTS = [
   [-4.08, 3.73, 0.15, -1, 0.04, 0.12],
   [0.58, 6.89, 0.41, 0.18, 0.94, 0.3],
 ];
-const powderTiers = { high: [96, 40], mid: [74, 32], low: [24, 14] };
+const powderTiers = { high: [96, 40], mid: [74, 32], low: [19, 14] };
 const powderRand = (n) => {
   const x = Math.sin(n * 91.345 + 17.13) * 43758.5453;
   return x - Math.floor(x);
@@ -1407,7 +1418,7 @@ function createPowderAndVapour(scene, landerGroup, heightAt, tier, site) {
       r = 2.1 + 1.4 * pick(0.31),
       x = site.x + c * r,
       z = site.z + s * r,
-      v = (5.5 + 4.5 * pick(0.57)) * (0.4 + 0.6 * load),
+      v = (7.5 + 6 * pick(0.57)) * (0.4 + 0.6 * load),
       w = 0.55 + 0.4 * pick(0.83);
     parcels.add(
       false,
@@ -1418,7 +1429,7 @@ function createPowderAndVapour(scene, landerGroup, heightAt, tier, site) {
       v * (0.14 + 0.34 * pick(0.13)),
       s * v,
       w,
-      (1.4 + 2.6 * pick(0.47)) * load * laden,
+      (2.1 + 3.4 * pick(0.47)) * load * laden,
       4.2 + 1.4 * pick(0.91),
     );
   }
@@ -1574,7 +1585,7 @@ function createDescentGas(
         const upper = MathUtils.smoothstep(currentAltitude, 0, 6);
         const braking = 1 - MathUtils.smoothstep(currentAltitude, 9, 64);
         gas = 0.34 + 0.26 * upper + 0.34 * braking;
-        load = Math.exp(-currentAltitude * 0.42);
+        load = Math.exp(-currentAltitude * 0.2);
       } else if (phase === "deploy" && time < BTKLandingLoad.CUTOFF) {
         const valve = BTKLandingLoad.thrustLeft(time);
         gas = valve * 0.34;
@@ -1582,7 +1593,7 @@ function createDescentGas(
       } else if (phase === "lift-off") {
         const ignition = MathUtils.smootherstep(time, 1.08, 1.96);
         gas = ignition * (0.82 + 0.12 * MathUtils.smoothstep(currentAltitude, 0, 5));
-        load = ignition * Math.exp(-currentAltitude * 0.34);
+        load = ignition * Math.exp(-currentAltitude * 0.18);
       }
       power = gas;
       jets.update(seconds, gas, landerGroup);
@@ -5912,6 +5923,11 @@ function createSurveyRover(tier2) {
     setWheelOffsets(offsets) {
       unit.pose(wheelRest.map((rest, i) => rest.y + offsets[i]));
     },
+    // Solar panel at this angle to the deck; the side leaves lean with it as on planets 1–3.
+    raisePanel(tilt) {
+      unit.lid.rotation.x = -tilt;
+      for (const leaf of unit.leaves) leaf.rotation.z = leaf.userData.side * tilt * 0.78;
+    },
     wheelSnapshot: () =>
       wheels.map((wheel, i) => ({
         position: wheel.position.toArray(),
@@ -8050,7 +8066,7 @@ function markGround(phase, time, rise) {
   const flying = phase === "landing",
     engines = flying ? time : LANDING_SECONDS + (phase === "deploy" ? time : BTKGroundHeat.CUTOFF);
   groundHeat?.set(0, {
-    swept: flying ? 1 - MathUtils.smoothstep(rise, 0.4, 7) : 1,
+    swept: flying ? 1 - MathUtils.smoothstep(rise, 0.4, 14) : 1,
     melted: heatTaken?.(engines) ?? 0,
     ice: flying ? 0 : BTKGroundHeat.frozen(state.seconds - LANDING_SECONDS),
     rise,
@@ -8101,6 +8117,97 @@ function createRidgeFrame(heightAt) {
 let frameRidge;
 var cameraTarget = new Vector3();
 var lightOffset = new Vector3(-1400, 2600, 1700).normalize().multiplyScalar(220);
+// Battery, solar panel and the visitor's control (assets/runtime/rover-energy-*.js), shared with
+// planets 1–3. Headings there count from −z: atan2(−forward.x, −forward.z).
+const PANEL = { most: 1.2, rate: 0.6 };
+let energy = null,
+  panelAngle = 0,
+  restEye = null,
+  restLens = 0,
+  eyeFloor = 3;
+const sunward = lightOffset.toArray();
+const headingOf = (x, z) => Math.atan2(-x, -z);
+function roverPose() {
+  const { x, z } = position,
+    { heightAt } = surface,
+    { x: fx, z: fz } = forward;
+  return {
+    heading: headingOf(fx, fz),
+    pitch: Math.atan2(heightAt(x + fx, z + fz) - heightAt(x - fx, z - fz), 2),
+    roll: Math.atan2(
+      heightAt(x - fz * 0.6, z + fx * 0.6) - heightAt(x + fz * 0.6, z - fx * 0.6),
+      1.2,
+    ),
+    tilt: panelAngle,
+  };
+}
+function updateEnergy(dt) {
+  const next = state.phase === "survey" ? captureMissing() : null,
+    { panelLight, panelTilt, sunHeading } = window.BTKRoverEnergy,
+    pose = roverPose(),
+    up = energy.panelUp,
+    goal = up ? panelTilt(pose, sunward, PANEL.most) : 0,
+    off = (up ? sunHeading(sunward) : next ? routeHeading(next) : pose.heading) - pose.heading;
+  panelAngle += MathUtils.clamp(goal - panelAngle, -PANEL.rate * dt, PANEL.rate * dt);
+  rover.raisePanel(panelAngle);
+  energy.step(
+    dt,
+    dt,
+    {
+      speed: roverMotion.speed,
+      slope: pose.pitch,
+      lamps: 0,
+      light: panelLight(pose, sunward),
+      off: Math.atan2(Math.sin(off), Math.cos(off)),
+      lift: Math.abs(goal - panelAngle),
+      busy:
+        !next ||
+        !!observingStation ||
+        state.seconds < discoveryHoldUntil ||
+        Math.hypot(next.x - position.x, next.z - position.z) < next.radius,
+    },
+    !!next,
+  );
+}
+function routeHeading(next) {
+  const { x, z } = navigation.target(position, next.x, next.z);
+  return headingOf(x - position.x, z - position.z);
+}
+// Out of energy, charging or stopped by the visitor: brake on the route, then turn on the spot.
+function standStill(next, dt) {
+  if (roverMotion.speed > 0) {
+    driveToward(next.x, next.z, dt, 0);
+    return;
+  }
+  const heading = headingOf(forward.x, forward.z),
+    rate = energy.pivot(heading, window.BTKRoverEnergy.sunHeading(sunward), routeHeading(next));
+  if (!rate) return;
+  forward.set(-Math.sin(heading + rate * dt), 0, -Math.cos(heading + rate * dt));
+}
+// In front of the raised panel, a quarter to the side, and still, as on planets 1–3.
+function findRestEye() {
+  const { x, z } = position,
+    ground = surface.heightAt(x, z),
+    facing = window.BTKRoverEnergy.sunHeading(sunward),
+    range = 7.6 * (camera.aspect < 1 ? Math.min(1.66, 0.88 / Math.max(0.42, camera.aspect)) : 1);
+  let best = null;
+  for (const side of [-40, 40, -62, 62, -20, 20]) {
+    const bearing = facing + (side * Math.PI) / 180,
+      ex = x - Math.sin(bearing) * range,
+      ez = z - Math.cos(bearing) * range,
+      ey = Math.max(surface.heightAt(ex, ez) + 0.5, ground + 0.72 + (0.78 * range) / 7.6);
+    let room = Math.min(0, Math.hypot(ex - landing.x, ez - landing.z) - 7);
+    for (let t = 0.12; t < 0.9; t += 0.06)
+      room = Math.min(
+        room,
+        MathUtils.lerp(ey, ground + 0.35, t) -
+          surface.heightAt(MathUtils.lerp(ex, x, t), MathUtils.lerp(ez, z, t)),
+      );
+    if (!best || room > best.room + 0.02) best = { room, eye: new Vector3(ex, ey, ez) };
+    if (room >= 0) break;
+  }
+  return best.eye;
+}
 // The shadow map covers the craft in view and no more (assets/runtime/sun-shadow-*.js).
 var sunShadow;
 function fitSunShadow(seconds) {
@@ -8245,6 +8352,7 @@ function roverCheckpoint() {
     heading: Math.atan2(forward.x, forward.z),
     speed: roverMotion.speed,
     travel,
+    charge: energy?.charge,
     station: observingStation?.id,
     hold,
     wheelAngles: rover?.wheelSnapshot().map((w) => w.rotation),
@@ -8549,6 +8657,7 @@ function restoreRover() {
   travel = Number.isFinite(saved.travel) ? saved.travel : 0;
   rover.restoreWheelAngles(saved.wheelAngles);
   roverMotion.reset(saved.speed);
+  energy.reset(Number.isFinite(saved.charge) ? saved.charge : undefined);
   if (surveyPhases.has(state.phase) && Number.isFinite(saved.hold) && saved.hold > 0) {
     const station = CANDIDATE_STATIONS.find((s) => s.id === saved.station);
     if (
@@ -8797,7 +8906,18 @@ function placeRover(dt = 0, snap = false) {
 function captureMissing() {
   return CANDIDATE_STATIONS.find((s) => !state.observations.includes(s.id));
 }
+const ENERGY_LINES = {
+  empty: ["축전지 방전 · 탐사 중단", "바퀴를 굴릴 전력이 남아 있지 않습니다."],
+  turn: ["태양전지판 전개 · 발전 중", "로버가 태양 쪽으로 돌아 전지판을 세웁니다."],
+  charge: ["태양전지판 전개 · 발전 중", "충전을 마치면 다음 지점으로 이동합니다."],
+  full: ["충전 완료", "전지판을 접고 다음 지점으로 이동합니다."],
+  fold: ["충전 완료", "전지판을 접고 다음 지점으로 이동합니다."],
+};
 function reportObservation(next) {
+  const line = state.phase === "survey" && next && ENERGY_LINES[energy.phase];
+  // White words over snow in the close view.
+  readout.classList.toggle("energy", !!line);
+  if (line) return message(...line);
   const count = state.observations.length;
   const remaining = CANDIDATE_STATIONS.length - count;
   const progress = count + "/" + CANDIDATE_STATIONS.length;
@@ -8809,7 +8929,7 @@ function reportObservation(next) {
         ? "관측 완료 · 탐사선 복귀 중"
         : automatic
           ? "남은 " + remaining + "곳 자동 관측 중"
-          : "자동 관측 중 · " + progress;
+          : (energy.phase === "hold" ? "로버 정지 · " : "자동 관측 중 · ") + progress;
   if (lastConfirmed && state.seconds < lastConfirmed.until) {
     const { station, slope } = lastConfirmed;
     message(title, station.ko + " 관측 완료 · 경사 " + slope.toFixed(1) + "°");
@@ -9161,7 +9281,9 @@ function update(dt, draw = true) {
   } else if (state.phase === "survey") {
     const next = captureMissing();
     if (next) {
-      if (driveToward(next.x, next.z, dt)) {
+      // A measurement that has begun is finished first.
+      if (energy.halted && !(hold > 0)) standStill(next, dt);
+      else if (driveToward(next.x, next.z, dt)) {
         observingStation = next;
         hold += dt;
         if (hold >= 4) {
@@ -9251,6 +9373,7 @@ TF-NAV-01 / AU · X +1.2846 · Y −0.0821 · Z +0.4368
   position.x = MathUtils.clamp(position.x, -1550, PRESERVE_X - 6);
   position.z = MathUtils.clamp(position.z, 3100, 3410);
   applyVehicleState();
+  updateEnergy(dt);
   placeRover(dt);
   recordSeenGround(dt);
   if (state.seconds - saveAt >= 2) {
@@ -9386,7 +9509,24 @@ function render(dt = 0, vehicleStateReady = false) {
     );
   }
   const ridgeDecision = finalPhases.has(state.phase);
-  const surveyLens = (innerWidth < 700 ? 54 : 46) + 16 * boundaryView;
+  // Close to the rover while it stands without energy. Afterwards the eye draws back to its course.
+  const resting = state.phase === "survey" && energy.closeUp;
+  if (resting) {
+    // Turning the phone changes the distance that fits the frame.
+    if (restEye?.aspect !== camera.aspect)
+      restEye = Object.assign(findRestEye(), { aspect: camera.aspect });
+    restLens = 1;
+    eyeFloor = 0.5;
+  } else {
+    restEye = null;
+    restLens = Math.max(0, restLens - dt / 2.4);
+    eyeFloor = Math.min(3, eyeFloor + dt * 1.6);
+  }
+  const surveyLens = MathUtils.lerp(
+    (innerWidth < 700 ? 54 : 46) + 16 * boundaryView,
+    40,
+    MathUtils.smoothstep(restLens, 0, 1),
+  );
   const uplinking = state.phase === "uplink";
   const replying = state.phase === "decision" && state.phaseTime < 2.86;
   const signalTime = uplinking
@@ -9492,9 +9632,13 @@ function render(dt = 0, vehicleStateReady = false) {
     );
     initialTarget.set(landing.x, lander.site.y + height + MathUtils.lerp(3, 2.5, near), landing.z);
   }
+  if (resting) {
+    offset.copy(restEye);
+    target.set(position.x, roverGround + 0.72, position.z);
+  }
   const first = initialCamera,
     look = initialTarget;
-  if (ridgeDecision || shieldShot || uplinking) {
+  if (ridgeDecision || shieldShot || uplinking || resting) {
     // Do not apply the rover follow damping to this timed camera movement.
     camera.position.copy(offset);
     cameraTarget.copy(target);
@@ -9509,7 +9653,7 @@ function render(dt = 0, vehicleStateReady = false) {
   }
   camera.position.y = Math.max(
     camera.position.y,
-    surface.heightAt(camera.position.x, camera.position.z) + 3,
+    surface.heightAt(camera.position.x, camera.position.z) + eyeFloor,
   );
   camera.lookAt(cameraTarget);
   // Keep the original near and far planes for the terrain and vehicles.
@@ -9844,7 +9988,7 @@ try {
     );
     groundHeat = BTKGroundHeat.create(HEAT_TOOLS, surface.material, {
       sites: [{ x: lander.site.x, z: lander.site.z }],
-      crust: [0.6, 0.68, 0.8],
+      crust: [0.65, 0.69, 0.755],
       water: [0.45, 0.54, 0.64],
       tier,
     });
@@ -9898,6 +10042,11 @@ try {
     tier,
     SURVEY_DESCENT_OUTLETS,
   );
+  energy = window.BTKRoverEnergy.create({
+    world: "candidate",
+    strip: document.querySelector(".matte.bottom"),
+    nav: document.querySelector("footer nav"),
+  });
   restoreRover();
   applyVehicleState();
   if (window.BTKWheelTracks) {
@@ -9994,6 +10143,7 @@ try {
       shadows: shadowBudget.snapshot(),
       phaseTime: state.phaseTime,
       roverMotion: roverMotion.snapshot(),
+      energy: { ...energy.snapshot(), panel: panelAngle, closeUp: energy.closeUp },
       roverContact: roverContact?.snapshot(),
       roverPosition: rover.group.position.toArray(),
       roverQuaternion: rover.group.quaternion.toArray(),

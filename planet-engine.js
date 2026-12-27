@@ -50806,12 +50806,14 @@ var<${access}> ${name} : ${structName};`;
     };
     return (carried(ms) + carried(ms - 80) + carried(ms - 160)) / 3;
   }
-  // Jet scour exposure: integral of p^2 / (1 + alt/1.2)^2 dt over a nominal powered
+  // Jet scour exposure: integral of p^2 / (1 + alt/SCOUR_HEIGHT)^2 dt over a nominal powered
   // descent (P4 law, p from VoyageSequence._engineThrust) and the second in which the engines
-  // run down on the ground. Same on all three planets to within 12 % (terra 1.01, desert 0.93, granite 1.16).
+  // run down on the ground: 1.95 on planet 2 and 2.14 on planet 3, in seconds of full thrust at the ground.
+  // The marks are scaled to SCOUR_LAND, the mat of planet 1 as it lies at the start.
   var SCOUR_LAND = 1.04,
-    SCOUR_REACH = 13,
-    SCOUR_HEIGHT = 1.2;
+    SCOUR_REACH = 24, // m, the film of dust is gone as far as this
+    SCOUR_NEAR = 6.5, // m, beyond it the five wall jets run together into one
+    SCOUR_HEIGHT = 3;
   // Bay door after touchdown. "settle" ends when the legs carry the whole weight and stand
   // still, 2 to 2.3 s after the contact; the lander then rests HATCH.hold ms before the door (the ramp, hinged at
   // the hatch) lowers, latches, and the ramp plates slide out. setRamp folds over
@@ -51013,7 +51015,7 @@ var<${access}> ${name} : ${structName};`;
           camY: 0.92,
           camZ: -0.7,
           lidMax: 1.2,
-          lidRate: 0.85,
+          lidRate: 0.6,
         },
       },
       headlight: {
@@ -51037,15 +51039,10 @@ var<${access}> ${name} : ${structName};`;
         segments: pick({ high: 22, mid: 18, low: 12 }),
         rings: pick({ high: 14, mid: 12, low: 8 }),
       },
+      // Battery, panel and motors: assets/runtime/rover-energy-*.js.
       power: {
-        array: 6.2,
-        base: 0.16,
-        lamps: 0.26,
-        drive: 0.22,
-        slam: 0.34,
         deckHeight: 1,
         horizon: [2, 5, 10, 18, 30, 46, 62, 80],
-        deadHold: 3e4,
         lampBus: {
           sag: 0.45,
           flickerAt: 0.14,
@@ -51054,7 +51051,6 @@ var<${access}> ${name} : ${structName};`;
           duty: 0.26,
           attack: 90,
           release: 7,
-          brownout: 0.16,
         },
       },
       atmosphere: { fogDensity: 0.0165, skyRadius: 900, far: 2200, fov: 46 },
@@ -51892,6 +51888,8 @@ var<${access}> ${name} : ${structName};`;
                 let c = site.z,
                   s = site.w,
                   q = vec22(d.x.mul(c).sub(d.y.mul(s)), d.x.mul(s).add(d.y.mul(c))).toVar(),
+                  r0 = length2(q).toVar(),
+                  er = q.div(r0.add(1e-4)).toVar(),
                   mx = float2(0).toVar(),
                   mz = float2(0).toVar(),
                   tsum = float2(0).toVar(),
@@ -51907,71 +51905,107 @@ var<${access}> ${name} : ${structName};`;
                   burn = float2(0).toVar(),
                   I = this.scourI,
                   sand = this.soilSand.greaterThan(0.5);
-                for (let i = 0; i < LANDER_NOZZLES.length; i++) {
-                  let [nx, nz, width] = LANDER_NOZZLES[i],
-                    main = i === 0,
-                    a = 0.44 * width,
-                    b = a + 0.26 * SCOUR_HEIGHT,
-                    e = q.sub(vec22(nx, nz)).toVar(),
-                    rr = e.dot(e).add(1e-4),
-                    r = sqrt2(rr).toVar(),
-                    U = r.mul((2 * a) / 0.74).div(rr.add(b * b)),
-                    U2 = U.mul(U),
-                    ex = e.x.div(r).toVar(),
-                    ez = e.y.div(r).toVar();
-                  (mx.addAssign(U2.mul(ex)),
-                    mz.addAssign(U2.mul(ez)),
-                    tsum.addAssign(U2),
-                    stag.addAssign(exp3(rr.mul(-1 / (b * b))).mul((a / 0.88) ** 2)),
-                    rock ||
-                      burn.addAssign(
-                        exp3(rr.mul(main ? -1 / 1.56 : -1 / 0.3)).mul(main ? 1 : 0.6),
-                      ));
-                  if (main || full) {
-                    // theta_i and its gradient (-e.z, e.x) / r^2, weighted by the streak count.
-                    let th = atan2(e.y, e.x),
-                      [nA, nB, nC] = main ? [64, 23, 151] : [10, 4, 24],
-                      tx = e.y.negate().div(rr),
-                      tz = e.x.div(rr);
-                    (main && th0.assign(th),
-                      pA.addAssign(th.mul(nA)),
-                      pB.addAssign(th.mul(nB)),
+                const underBells = () => {
+                  for (let i = 0; i < LANDER_NOZZLES.length; i++) {
+                    let [nx, nz, width] = LANDER_NOZZLES[i],
+                      main = i === 0,
+                      a = 0.44 * width,
+                      b = a + 0.312,
+                      e = q.sub(vec22(nx, nz)).toVar(),
+                      rr = e.dot(e).add(1e-4),
+                      r = sqrt2(rr).toVar(),
+                      U = r.mul((2 * a) / 0.74).div(rr.add(b * b)),
+                      U2 = U.mul(U),
+                      ex = e.x.div(r).toVar(),
+                      ez = e.y.div(r).toVar();
+                    (mx.addAssign(U2.mul(ex)),
+                      mz.addAssign(U2.mul(ez)),
+                      tsum.addAssign(U2),
+                      stag.addAssign(exp3(rr.mul(-1 / (b * b))).mul((a / 0.88) ** 2)),
                       rock ||
-                        (pC.addAssign(th.mul(nC)),
-                        // Under a bell the jet stands still: no groove starts there.
-                        bX.addAssign(tx.mul(nB).mul(rr.div(rr.add(0.09)))),
-                        bZ.addAssign(tz.mul(nB).mul(rr.div(rr.add(0.09))))));
-                  }
-                  // Sand: a bowl under each bell, h = -D (1 - (r/R)^2)^2.
-                  rock ||
-                    If2(sand, () => {
-                      let D = main ? 0.12 : 0.05,
-                        R = main ? 1.9 : 0.75,
-                        u = r.div(R),
-                        inside = float2(1).sub(step2(1, u)),
-                        dh = u
-                          .mul(float2(1).sub(u.mul(u)))
-                          .mul((4 * D) / R)
-                          .mul(inside)
-                          .mul(I);
-                      (hX.addAssign(dh.mul(ex)), hZ.addAssign(dh.mul(ez)));
-                      if (main) {
-                        // Low rim of thrown sand, h = H exp(-((r - Rr)/w)^2).
-                        let w = 0.45,
-                          t = r.sub(2.35).div(w),
-                          dr = exp3(t.mul(t).negate())
-                            .mul(t)
-                            .mul((-2 * 0.035) / w)
+                        burn.addAssign(
+                          exp3(rr.mul(main ? -1 / 4.2 : -1 / 1.1)).mul(main ? 1 : 0.6),
+                        ));
+                    if (main || full) {
+                      // theta_i and its gradient (-e.z, e.x) / r^2, weighted by the streak count.
+                      let th = atan2(e.y, e.x),
+                        [nA, nB, nC] = main ? [64, 23, 151] : [10, 4, 24],
+                        tx = e.y.negate().div(rr),
+                        tz = e.x.div(rr);
+                      (main && th0.assign(th),
+                        pA.addAssign(th.mul(nA)),
+                        pB.addAssign(th.mul(nB)),
+                        rock ||
+                          (pC.addAssign(th.mul(nC)),
+                          // Under a bell the jet stands still: no groove starts there.
+                          bX.addAssign(tx.mul(nB).mul(rr.div(rr.add(0.09)))),
+                          bZ.addAssign(tz.mul(nB).mul(rr.div(rr.add(0.09))))));
+                    }
+                    // Sand: a bowl under each bell, h = -D (1 - (r/R)^2)^2.
+                    rock ||
+                      If2(sand, () => {
+                        let D = main ? 0.21 : 0.1,
+                          R = main ? 2.2 : 0.95,
+                          u = r.div(R),
+                          inside = float2(1).sub(step2(1, u)),
+                          dh = u
+                            .mul(float2(1).sub(u.mul(u)))
+                            .mul((4 * D) / R)
+                            .mul(inside)
                             .mul(I);
-                        (hX.addAssign(dr.mul(ex)), hZ.addAssign(dr.mul(ez)));
-                      }
-                    });
-                }
+                        (hX.addAssign(dh.mul(ex)), hZ.addAssign(dh.mul(ez)));
+                        if (main) {
+                          // Low rim of thrown sand, h = H exp(-((r - Rr)/w)^2).
+                          let w = 0.45,
+                            t = r.sub(2.75).div(w),
+                            dr = exp3(t.mul(t).negate())
+                              .mul(t)
+                              .mul((-2 * 0.07) / w)
+                              .mul(I);
+                          (hX.addAssign(dr.mul(ex)), hZ.addAssign(dr.mul(ez)));
+                        }
+                      });
+                  }
+                };
+                // Farther out the sum of the five jets is that of one, to within 1 %: the first terms
+                // of its series in 1 / r carry the rectangle in which the small bells stand.
+                const farOut = () => {
+                  const rr = r0.mul(r0),
+                    th = atan2(q.y, q.x),
+                    flux = float2(0).toVar();
+                  let turnsA = 0,
+                    turnsB = 0,
+                    turnsC = 0,
+                    bent = 0;
+                  LANDER_NOZZLES.forEach(([nx, nz, width], i) => {
+                    const a = 0.44 * width,
+                      b = a + 0.312,
+                      U = r0.mul((2 * a) / 0.74).div(rr.add(b * b));
+                    flux.addAssign(U.mul(U));
+                    if (i && !full) return;
+                    const [nA, nB, nC] = i ? [10, 4, 24] : [64, 23, 151];
+                    ((turnsA += nA), (turnsB += nB), (turnsC += nC));
+                    bent += (nx * nx - nz * nz) / 2;
+                  });
+                  flux.mulAssign(float2(1).add(float2(0.85).div(rr)));
+                  mx.assign(flux.mul(er.x));
+                  mz.assign(flux.mul(er.y));
+                  tsum.assign(flux);
+                  th0.assign(th);
+                  const bend = sin2(th.mul(2)).mul(bent).div(rr);
+                  pA.assign(th.mul(turnsA).add(bend.mul(10)));
+                  pB.assign(th.mul(turnsB).add(bend.mul(4)));
+                  if (rock) return;
+                  pC.assign(th.mul(turnsC).add(bend.mul(24)));
+                  bX.assign(er.y.negate().mul(turnsB).div(r0));
+                  bZ.assign(er.x.mul(turnsB).div(r0));
+                };
+                If2(r0.lessThan(SCOUR_NEAR), underBells).Else(farOut);
                 let tau = sqrt2(mx.mul(mx).add(mz.mul(mz))).toVar(),
                   kap = tau.div(tsum.add(1e-4)),
                   zeta = tau.add(stag.mul(0.6)).mul(this.scour).toVar(),
-                  r0 = length2(q).toVar(),
-                  er = q.div(r0.add(1e-4)).toVar(),
+                  // The marks thin out before the end of their reach.
+                  rim = float2(1).sub(smoothstep3(SCOUR_REACH - 7, SCOUR_REACH, r0)).toVar(),
                   // Streak lines thinner than ~1.5 px fade out (spacing 2 pi / |grad psi|).
                   aaA = float2(1)
                     .sub(smoothstep3(0.6, 1.5, pix.mul(64).div(max2(r0, float2(0.4)))))
@@ -51983,11 +52017,20 @@ var<${access}> ${name} : ${structName};`;
                     smoothstep3(0.5, 1.3, pix.mul(151).div(max2(r0, float2(0.4)))),
                   ),
                   phA = pA.add(r0.mul(0.8)).toVar(),
+                  // Noise read along the direction only: streaks that run outward, and no seam.
+                  fan = (full
+                    ? vnoise(er.mul(6).add(r0.mul(0.11)))
+                        .add(vnoise(er.mul(17).add(r0.mul(0.23)).add(5.1)).mul(0.6))
+                        .sub(0.8)
+                    : vnoise(er.mul(8).add(r0.mul(0.13))).mul(1.3).sub(0.65)
+                  ).toVar(),
                   // Sand gives way unevenly: the grooves wander, merge and stop.
                   loosened =
-                    entryPlanet === "desert"
-                      ? vnoise(q.mul(0.85).add(11.3)).sub(0.5).toVar()
-                      : float2(0),
+                    entryPlanet !== "desert"
+                      ? float2(0)
+                      : full
+                        ? vnoise(q.mul(0.85).add(11.3)).sub(0.5).toVar()
+                        : fan.mul(0.6),
                   phB = pB.sub(r0.mul(1.3)).add(1.7).add(loosened.mul(9)).toVar(),
                   // Ray strength varies by sector (periodic in angle, so no seam): strong
                   // clusters and quiet gaps instead of an even sunburst.
@@ -52008,9 +52051,23 @@ var<${access}> ${name} : ${structName};`;
                   reach = float2(1)
                     .add(rays.mul(0.25).add(sector.sub(0.5).mul(0.35)).mul(edge))
                     .toVar(),
-                  // Rock: a crisper, rounder sweep line (the grit goes or stays).
-                  reachRock = float2(1)
-                    .add(rays.mul(0.1).add(sector.sub(0.5).mul(0.2)).mul(edge))
+                  // The dust that lies on the ground goes first and farthest, in broken rays.
+                  reachDust = float2(1)
+                    .add(fan.mul(1.5).add(sector.sub(0.5).mul(0.5)).mul(edge))
+                    .max(0.1)
+                    .toVar(),
+                  // While the engines run, dust streams outward over the ground in ribbons.
+                  stream = smoothstep3(
+                    0.1,
+                    0.95,
+                    sin2(phB.add(sin2(r0.mul(0.8).sub(time2.mul(5))).mul(1.1)))
+                      .mul(0.6)
+                      .add(sin2(r0.mul(1.7).sub(time2.mul(17)).add(th0.mul(5))).mul(0.5)),
+                  )
+                    .mul(this.blast.w)
+                    .mul(smoothstep3(1.5, 4, r0))
+                    .mul(rim)
+                    .mul(aaB)
                     .toVar(),
                   // Fountain seams: the wall jets of two bells meet head-on.
                   seam = float2(1)
@@ -52024,43 +52081,56 @@ var<${access}> ${name} : ${structName};`;
                 // P2 sand: stripped, darker unsorted grains in grooves; settled fines downwind.
                 rock ||
                   If2(sand, () => {
-                    let strip = smoothstep3(0.12, 0.4, zeta.mul(reach)).mul(I).toVar(),
+                    let strip = smoothstep3(0.06, 0.24, zeta.mul(reach)).mul(I).toVar(),
+                      // As round the landers on Mars: without its film of bright dust the ground
+                      // is up to a third darker, some twenty metres out.
+                      bared = smoothstep3(0.015, 0.027, zeta.mul(reachDust)).mul(I).mul(rim),
                       // Shallow grooves along the coarse streamlines, between crater and halo edge.
                       groove = strip
-                        .mul(0.0075)
+                        .mul(0.017)
                         .mul(
                           entryPlanet === "desert"
                             ? smoothstep3(0.3, 0.72, vnoise(q.mul(vec22(1.3, 1.1)).add(3.7)))
                             : 1,
                         )
                         .mul(smoothstep3(0.9, 1.6, r0))
-                        .mul(float2(1).sub(smoothstep3(3.5, 6, r0))),
+                        .mul(float2(1).sub(smoothstep3(5.5, 10, r0))),
                       cb = cos2(phB).mul(aaB),
                       wx = D2.windCos,
                       wz = D2.windSin,
-                      u = d.x.mul(wx).add(d.y.mul(wz)).sub(4.5).div(5),
-                      v = d.y.mul(wx).sub(d.x.mul(wz)).div(3.4),
+                      u = d.x.mul(wx).add(d.y.mul(wz)).sub(14).div(6),
+                      v = d.y.mul(wx).sub(d.x.mul(wz)).div(6),
                       apron = exp3(u.mul(u).add(v.mul(v)).negate())
                         .mul(float2(1).sub(strip))
                         .mul(I);
                     this.swept?.assign(max2(this.swept, vec22(strip.mul(0.75), strip.mul(0.92))));
                     (gx.addAssign(groove.mul(cb).mul(bX.sub(er.x.mul(1.3)))),
                       gz.addAssign(groove.mul(cb).mul(bZ.sub(er.y.mul(1.3)))),
-                      tone.mulAssign(float2(1).sub(strip.mul(float2(0.15).add(rays.mul(0.06))))),
-                      tone.mulAssign(float2(1).add(apron.mul(0.07)).add(seam.mul(0.05))));
+                      tone.mulAssign(float2(1).sub(strip.mul(float2(0.19).add(rays.mul(0.1))))),
+                      tone.mulAssign(float2(1).sub(bared.mul(float2(0.27).add(fan.mul(0.2))))),
+                      tone.mulAssign(
+                        float2(1).add(apron.mul(0.1)).add(seam.mul(0.08)).add(stream.mul(0.34)),
+                      ));
                   });
                 // P1 fibre: strands laid along the streamlines, charred under the bells;
                 // along the seams the opposed jets stand them up instead.
                 rock ||
                   If2(this.soilFibre.greaterThan(0.5), () => {
-                    let laid = smoothstep3(0.2, 0.5, zeta.mul(reach))
+                    let laid = smoothstep3(0.05, 0.17, zeta.mul(reach))
                         .mul(I)
                         .mul(float2(1).sub(seam)),
+                      // Charred through under the bells, singed as far as the hot gas ran.
+                      patchy = vnoise(q.mul(1.9)).mul(0.6).add(vnoise(q.mul(6.3)).mul(0.4)),
                       comb = sin2(pC.add(sin2(r0.mul(7)).mul(1.4))).mul(aaC),
                       fl = max2(tau, float2(1e-4)),
                       fx = mx.div(fl),
                       fz = mz.div(fl),
-                      burnt = min2(burn, float2(1)).mul(I),
+                      burnt = smoothstep3(0.22, 0.75, burn.mul(patchy.add(0.55))).mul(I),
+                      singed = smoothstep3(
+                        0.1,
+                        0.5,
+                        zeta.mul(reachDust).mul(patchy.add(0.3)).mul(exp3(r0.mul(r0).mul(-1 / 60))),
+                      ).mul(I),
                       // Laid strands show their flanks when they point away from the viewer
                       // and their cut ends when they point toward it (mown-lawn striping).
                       look = normalize3(position.xz.sub(cameraPosition2.xz).add(vec22(1e-4, 0))),
@@ -52069,29 +52139,32 @@ var<${access}> ${name} : ${structName};`;
                         .add(fz.mul(s))
                         .mul(look.x)
                         .add(fz.mul(c).sub(fx.mul(s)).mul(look.y));
-                    (tone.mulAssign(float2(1).add(laid.mul(sheen).mul(0.24))),
-                      tone.mulAssign(float2(1).sub(laid.mul(float2(0.06).add(comb.mul(0.08))))),
-                      tone.mulAssign(float2(1).sub(burnt.mul(0.7))),
-                      gx.addAssign(fz.negate().mul(comb).mul(laid).mul(0.1)),
-                      gz.addAssign(fx.mul(comb).mul(laid).mul(0.1)));
+                    (tone.mulAssign(float2(1).add(laid.mul(sheen).mul(0.34))),
+                      tone.mulAssign(float2(1).sub(laid.mul(float2(0.08).add(comb.mul(0.12))))),
+                      tone.mulAssign(float2(1).sub(singed.mul(0.42))),
+                      tone.mulAssign(float2(1).sub(burnt.mul(0.82))),
+                      tone.mulAssign(float2(1).add(stream.mul(0.5))),
+                      gx.addAssign(fz.negate().mul(comb).mul(laid).mul(0.13)),
+                      gz.addAssign(fx.mul(comb).mul(laid).mul(0.13)));
                   });
                 // P3 granite: grit skin swept to bare rock; piled pale at the edge and in seams.
                 // In 0.1 g the engines throttle low and rock leads the heat away: some 50 to 110 K
                 // warmer for a few seconds, far below what cracks, melts or colours it.
                 If2(this.soilRock.greaterThan(0.5), () => {
-                  let z = zeta.mul(reachRock),
-                    bare = smoothstep3(0.42, 0.56, z)
+                  let z = zeta.mul(reachDust).toVar(),
+                    gone = smoothstep3(0.02, 0.06, z).toVar(),
+                    bare = gone
                       .mul(I)
-                      .mul(float2(1).sub(seam.mul(0.85))),
-                    piled = smoothstep3(0.26, 0.4, z)
-                      .sub(smoothstep3(0.42, 0.56, z))
-                      .mul(I);
-                  this.swept?.assign(vec22(bare.sub(piled.mul(0.6)), 0));
+                      .mul(float2(1).sub(seam.mul(0.85)))
+                      .toVar(),
+                    piled = smoothstep3(0.008, 0.03, z).sub(gone).mul(I).mul(rim).max(0).toVar();
+                  this.swept?.assign(vec22(bare.sub(piled.mul(0.7)), 0));
                   tone.mulAssign(
                     float2(1)
-                      .sub(bare.mul(float2(0.3).add(rays.mul(0.1))))
-                      .add(piled.mul(0.15))
-                      .add(seam.mul(0.1)),
+                      .sub(bare.mul(float2(0.44).add(fan.mul(0.35))))
+                      .add(piled.mul(0.42))
+                      .add(seam.mul(0.16))
+                      .add(stream.mul(0.5)),
                   );
                 });
                 // Back to world: lander-local gradient rotated by the lander's yaw.
@@ -52114,7 +52187,7 @@ var<${access}> ${name} : ${structName};`;
               site = this.scourSite,
               d = position.xz.sub(site.xy).toVar();
             return (
-              If2(this.scourI.greaterThan(0.01).and(d.dot(d).lessThan(16)), () => {
+              If2(this.scourI.greaterThan(0.01).and(d.dot(d).lessThan(42)), () => {
                 let c = site.z,
                   s = site.w,
                   q = vec22(d.x.mul(c).sub(d.y.mul(s)), d.x.mul(s).add(d.y.mul(c))).toVar(),
@@ -52123,7 +52196,7 @@ var<${access}> ${name} : ${structName};`;
                   let [nx, nz] = LANDER_NOZZLES[i],
                     e = q.sub(vec22(nx, nz));
                   hot.addAssign(
-                    exp3(e.dot(e).mul(i === 0 ? -1 / 2.6 : -1 / 0.4)).mul(i === 0 ? 1 : 0.6),
+                    exp3(e.dot(e).mul(i === 0 ? -1 / 7.5 : -1 / 1.5)).mul(i === 0 ? 1 : 0.6),
                   );
                 }
                 let baked = smoothstep3(
@@ -52136,7 +52209,7 @@ var<${access}> ${name} : ${structName};`;
                       .add(0.2),
                   ),
                 ).mul(this.scourI);
-                tint.assign(mix2(vec32(1, 1, 1), vec32(1.0, 0.82, 0.71), baked));
+                tint.assign(mix2(vec32(1, 1, 1), vec32(0.93, 0.63, 0.47), baked));
               }),
               tint
             );
@@ -52148,7 +52221,7 @@ var<${access}> ${name} : ${structName};`;
               d = position.xz.sub(site.xy).toVar(),
               pix = length2(fwidth2(position.xz)).toVar();
             return (
-              If2(this.scourHeat.greaterThan(0.003).and(d.dot(d).lessThan(9)), () => {
+              If2(this.scourHeat.greaterThan(0.003).and(d.dot(d).lessThan(25)), () => {
                 let c = site.z,
                   s = site.w,
                   q = vec22(d.x.mul(c).sub(d.y.mul(s)), d.x.mul(s).add(d.y.mul(c))).toVar(),
@@ -52157,19 +52230,25 @@ var<${access}> ${name} : ${structName};`;
                   let [nx, nz] = LANDER_NOZZLES[i],
                     e = q.sub(vec22(nx, nz));
                   spot.addAssign(
-                    exp3(e.dot(e).mul(i === 0 ? -1 / 0.6 : -1 / 0.09)).mul(i === 0 ? 1 : 0.55),
+                    exp3(e.dot(e).mul(i === 0 ? -1 / 2.4 : -1 / 0.4)).mul(i === 0 ? 1 : 0.55),
                   );
                 }
-                // Embers sit in single tufts (~6 cm cells); finer than a pixel they average.
-                let cell = floor2(position.xz.mul(16)),
+                // Embers sit in single tufts (~5 cm); finer than a pixel they average. The mat is
+                // uneven, so its thin places go dark first and the glow breaks up from the rim.
+                let h = spot
+                    .mul(this.scourHeat)
+                    .mul(float2(0.35).add(vnoise(position.xz.mul(1.9)).mul(1.1)))
+                    .toVar(),
+                  cold = float2(0.92).sub(h.mul(0.5)),
                   speck = smoothstep3(
-                    0.3,
-                    0.95,
-                    fract2(sin2(cell.dot(vec22(12.9898, 78.233))).mul(43758.5453)),
+                    cold,
+                    cold.add(0.22),
+                    vnoise(position.xz.mul(19))
+                      .mul(0.6)
+                      .add(vnoise(position.zx.mul(43)).mul(0.5)),
                   ),
-                  grain = mix2(float2(0.5), speck, float2(1).sub(smoothstep3(0.04, 0.12, pix))),
-                  h = this.scourHeat;
-                out.assign(vec32(1, 0.24, 0.05).mul(spot.mul(h).mul(h).mul(grain).mul(1.1)));
+                  grain = mix2(h.mul(0.3), speck, float2(1).sub(smoothstep3(0.04, 0.12, pix)));
+                out.assign(vec32(1, 0.24, 0.05).mul(h.mul(grain).mul(1.6)));
               }),
               out
             );
@@ -52408,10 +52487,10 @@ var<${access}> ${name} : ${structName};`;
               If2(this.soilFibre.greaterThan(0.5).and(this.blast.z.greaterThan(0.002)), () => {
                 let q = p.xz.sub(this.blast.xy),
                   rr = q.dot(q);
-                If2(rr.lessThan(100), () => {
+                If2(rr.lessThan(289), () => {
                   let r = sqrt2(rr.add(1e-4)),
-                    gust = float2(0.78).add(sin2(time2.mul(19).sub(r.mul(2.3))).mul(0.22)),
-                    jet = this.blast.z.mul(float2(1).sub(smoothstep3(1.6, 9.5, r))).mul(gust);
+                    gust = float2(0.72).add(sin2(time2.mul(19).sub(r.mul(2.3))).mul(0.28)),
+                    jet = this.blast.z.mul(float2(1).sub(smoothstep3(4, 17, r))).mul(gust);
                   If2(jet.greaterThan(out.z), () => {
                     out.assign(vec42(q.div(r), jet, out.w));
                   });
@@ -52422,14 +52501,14 @@ var<${access}> ${name} : ${structName};`;
               If2(this.soilFibre.greaterThan(0.5).and(this.scourI.greaterThan(0.001)), () => {
                 let q = p.xz.sub(this.scourSite.xy),
                   rr = q.dot(q);
-                If2(rr.lessThan(64), () => {
+                If2(rr.lessThan(196), () => {
                   let r = sqrt2(rr.add(1e-4)),
                     R = this.scourLay,
                     lay = float2(1)
                       .sub(smoothstep3(R.mul(0.55), R, r))
                       .mul(this.scourI)
                       .mul(0.9),
-                    crush = exp3(rr.mul(-1 / 1.56)).mul(this.scourI);
+                    crush = exp3(rr.mul(-1 / 4.5)).mul(this.scourI);
                   If2(lay.greaterThan(out.z), () => {
                     out.assign(vec42(q.div(r), lay, max2(out.w, crush)));
                   });
@@ -52503,7 +52582,13 @@ var<${access}> ${name} : ${structName};`;
           Math.cos(lander.group.rotation.y),
           Math.sin(lander.group.rotation.y),
         ),
-          impact || this.setScour(Math.max(this.scourExposure, SCOUR_LAND)));
+          impact ||
+            this.setScour(
+              Math.max(
+                this.scourExposure,
+                { desert: 1.95, granite: 2.14 }[entryPlanet] ?? SCOUR_LAND,
+              ),
+            ));
         this.stamped = !0;
       }
       update(dt) {
@@ -52533,13 +52618,13 @@ var<${access}> ${name} : ${structName};`;
             rest + (this.sinkDepth.value - rest) * Math.exp(-Math.max(0, dt) / 0.9);
           this.pressRatio.value = this.sinkDepth.value / this.pressFinal;
         }
-        // Smouldering fibre cools once the jets leave it (time constant 3 s).
+        // Smouldering fibre cools once the jets leave it (time constant 6 s).
         this.scourHeat.value > 0 &&
           this.blastAge > 0.15 &&
           (this.scourHeat.value =
             this.scourHeat.value < 0.003
               ? 0
-              : this.scourHeat.value * Math.exp(-Math.max(0, dt) / 3));
+              : this.scourHeat.value * Math.exp(-Math.max(0, dt) / 6));
         // Fibre springs back once the jet stops (time constant 0.35 s).
         ((this.blastAge += Math.max(0, dt)),
           this.blastAge > 0.15 &&
@@ -52547,7 +52632,12 @@ var<${access}> ${name} : ${structName};`;
             (this.blast.value.z =
               this.blast.value.z < 0.004
                 ? 0
-                : this.blast.value.z * Math.exp(-Math.max(0, dt) / 0.35)));
+                : this.blast.value.z * Math.exp(-Math.max(0, dt) / 0.35)),
+          this.blastAge > 0.15 &&
+            (this.blast.value.w =
+              this.blast.value.w < 0.004
+                ? 0
+                : this.blast.value.w * Math.exp(-Math.max(0, dt) / 0.35)));
       }
       setBlast(x, z, power, yaw = 0, altitude = 0) {
         // Scour exposure, integrated on the wall clock like the flight itself, so a slow
@@ -52567,7 +52657,7 @@ var<${access}> ${name} : ${structName};`;
                 1,
                 this.scourHeat.value + (p * p * near * near * gap) / 1.2,
               ))));
-        (this.blast.value.set(x, z, p, 0),
+        (this.blast.value.set(x, z, p, p * near),
           (this.blastAge = 0),
           (this.blastAlt = altitude),
           // Before touchdown the footprint follows the lander; after it, it is fixed.
@@ -52579,7 +52669,7 @@ var<${access}> ${name} : ${structName};`;
         let s = (this.scourExposure = Math.max(0, exposure)) / SCOUR_LAND;
         ((this.scour.value = s),
           (this.scourI.value = 1 - Math.exp(-1.4 * s)),
-          (this.scourLay.value = 3.2 * Math.sqrt(s / 0.35)));
+          (this.scourLay.value = 5.6 * Math.sqrt(s / 0.35)));
       }
       // Takes over how the toe of the ramp stands in the sand. Wheels that cross the heap press it flat;
       // sand pushed up again later is loose again.
@@ -52667,7 +52757,7 @@ var<${access}> ${name} : ${structName};`;
             flight: !1,
           }));
       }
-      update(v, now2, { world, charge, dead, scanning, records, flight, stowed, metal }) {
+      update(v, now2, { world, charge, dead, charging, scanning, records, flight, stowed, metal }) {
         let s = this.state;
         s.recordCue = !1;
         let changed = world !== this.world;
@@ -52704,19 +52794,21 @@ var<${access}> ${name} : ${structName};`;
           (this.roughGround = this.rough > (this.roughGround ? 0.32 : 0.46)),
           (s.status = dead
             ? "POWER LOST"
-            : flight
-              ? "TRANSFER"
-              : stowed
-                ? "SECURED"
-                : scanning
-                  ? "SCANNING"
-                  : stopped
-                    ? "STANDBY"
-                    : metal
-                      ? "DECK"
-                      : this.roughGround
-                        ? "ROUGH GROUND"
-                        : "TRAVERSING"),
+            : charging
+              ? "CHARGING"
+              : flight
+                ? "TRANSFER"
+                : stowed
+                  ? "SECURED"
+                  : scanning
+                    ? "SCANNING"
+                    : stopped
+                      ? "STANDBY"
+                      : metal
+                        ? "DECK"
+                        : this.roughGround
+                          ? "ROUGH GROUND"
+                          : "TRAVERSING"),
           (s.motorHz =
             (scanning && stopped ? 82 : 36 + moving * 31 + this.rough * 5) * material.motor),
           (s.motorGain = level * (stopped ? (scanning ? 0.0015 : 0) : 0.002 + moving * 0.006)),
@@ -56227,8 +56319,8 @@ var<${access}> ${name} : ${structName};`;
           x = jet.x + cs * r,
           z = jet.z + sn * r,
           floor = this.heightAt(x, z),
-          vr = (2 + 4.5 * hash4(seed + 2)) * (0.45 + 0.55 * jet.power);
-        this.v.set([cs * vr, 1.8 + 3.2 * hash4(seed + 3), sn * vr], k * 3);
+          vr = (3.5 + 6.5 * hash4(seed + 2)) * (0.45 + 0.55 * jet.power);
+        this.v.set([cs * vr, 2.4 + 4 * hash4(seed + 3), sn * vr], k * 3);
         this.a.set([x, floor + 0.06, z, 0], k * 4);
         this.size[k] = 0.11 + 0.17 * hash4(seed + 4);
         this.life[k] = 2.6 + 2.2 * hash4(seed + 6);
@@ -56335,7 +56427,7 @@ var<${access}> ${name} : ${structName};`;
       cameraPosition,
     } = TSL;
     const INNER = 1.1,
-      OUTER = 19,
+      OUTER = 24,
       STEP = 1 / 30,
       PAST = 84, // 2.8 s: by then every grain has landed or crossed the rim
       // Speed (m/s), launch angle (rad) and share of the grit, one layer each. The first also
@@ -56437,9 +56529,10 @@ var<${access}> ${name} : ${structName};`;
           const facing = saturate(dot(ray, vec3(sun.x, sun.y, sun.z))),
             light = facing.mul(facing).mul(0.6).add(0.95);
           return vec4(
-            vec3(0.108, 0.108, 0.107)
+            vec3(0.2, 0.2, 0.198)
               .mul(light)
-              .add(vec3(0.05, 0.044, 0.036).mul(this.glow.mul(trait.y))),
+              // The finest grains are as hot as the gas within milliseconds and glow near the bells.
+              .add(vec3(0.17, 0.108, 0.058).mul(this.glow.mul(trait.y))),
             float(1).sub(exp(depth.negate())),
           );
         })();
@@ -56476,7 +56569,7 @@ var<${access}> ${name} : ${structName};`;
           this.mesh.position.set(x, 0, z);
         }
         // Grit lifted: jet load near the ground times what earlier blasts have left there.
-        jet.power = (power / (1 + altitude / 2.4)) * Math.exp(-0.55 * swept);
+        jet.power = jet.drift ? 0 : (power / (1 + altitude / 5)) * Math.exp(-0.4 * swept);
         jet.reach = power;
         jet.swept = swept;
       }
@@ -56577,7 +56670,7 @@ var<${access}> ${name} : ${structName};`;
               flying = path ? Math.min(1, Math.max(0, height / 0.09)) : 1,
               rim = Math.min(1, (OUTER - r) / 7),
               given = 1 - Math.exp(-((r / bare) ** 2)),
-              amount = (2.05 / r) * share * flying * rim * given * this.emission(age);
+              amount = (4.2 / r) * share * flying * rim * given * this.emission(age);
             this.depth[j * this.ringCount + k] += j ? amount * (1 - merge) : amount;
             if (j) this.depth[k] += amount * merge;
             this.rings[j * this.ringCount + k].set(0, 0.05 + Math.max(0, height), age, 1);
@@ -56908,26 +57001,26 @@ var<${access}> ${name} : ${structName};`;
     } = TSL;
     const AIR = {
       desert: {
-        share: { high: [110, 40], mid: [84, 32], low: [46, 20] }, // dust, vapour
+        share: { high: [110, 40], mid: [84, 32], low: [28, 20] }, // dust, vapour
         wind: [1.78, 0.246], // 1.8 m/s along the dunes' wind (D2)
         settle: 0,
         heavy: 1.2, // cold tank gas in thin air, 0.3 g, m/s2
         mouth: [0.24, 0.34], // half-width and amount of a parcel of vapour as it leaves
-        loft: [0.08, 0.2],
-        mass: [0.35, 0.85],
+        loft: [0.13, 0.27],
+        mass: [0.75, 1.6],
         life: [5, 1.4],
         lit: [0.23, 0.15, 0.092],
         shade: [0.08, 0.051, 0.032],
         vapour: { lit: [0.5, 0.44, 0.38], shade: [0.24, 0.185, 0.145] },
       },
       terra: {
-        share: { high: [90, 40], mid: [70, 32], low: [38, 20] },
+        share: { high: [90, 40], mid: [70, 32], low: [25, 20] },
         wind: [0.5, 0.15],
         settle: 0.16, // lint, m/s
         heavy: 0.8, // the same gas at 0.2 g
         mouth: [0.38, 0.27],
-        loft: [0.05, 0.13],
-        mass: [0.4, 0.9],
+        loft: [0.08, 0.2],
+        mass: [0.58, 1.2],
         life: [4, 1.4],
         lit: [0.2, 0.028, 0.042],
         shade: [0.04, 0.006, 0.012],
@@ -57008,6 +57101,7 @@ var<${access}> ${name} : ${structName};`;
             ),
             depth = puff.z
               .mul(axis.w)
+              .mul(mix(puff.z.mul(1.7).min(1.1), float(1), state.z)) // thick dust, soft rim
               .mul(smoothstep(-0.04, 0.42, state.x))
               .mul(2)
               .toVar(),
@@ -57055,7 +57149,7 @@ var<${access}> ${name} : ${structName};`;
           r = 2.1 + 1.5 * hash4(k + 0.31),
           x = this.jet.x + c * r,
           z = this.jet.z + s * r,
-          v = (5.5 + 4.5 * hash4(k + 0.57)) * (0.4 + 0.6 * load),
+          v = (7 + 6 * hash4(k + 0.57)) * (0.4 + 0.6 * load),
           w = 0.42 + 0.3 * hash4(k + 0.83),
           { loft, mass, life } = this.air;
         this.parcels.add(
@@ -61302,12 +61396,6 @@ body.ti-memory-tableau #fh-mission,
 body.ti-epilogue #fh-mission {
   opacity: 0;
 }
-body.fh-dead #fh-hud {
-  opacity: .28;
-}
-body.fh-dead #fh-keys {
-  opacity: .25;
-}
 body.tx-active #fh-keys {
   opacity: 0;
 }
@@ -61708,6 +61796,10 @@ body.tx-active #fh-keys {
           (this.forcedUntil = 0),
           this.el.classList.remove("amber"),
           this.el.classList.remove("on"));
+      }
+      release(now2) {
+        this.forcedUntil = 0;
+        this.hideAt = now2;
       }
       force(line, now2 = performance.now(), hold = 14e3) {
         (this.show(line, now2), (this.forcedUntil = now2 + hold), (this.hideAt = now2 + hold));
@@ -63317,7 +63409,7 @@ body.ti-voyage #ti-transfer-trigger {
       this.onExhaust?.(
         this.lander.group.position.x,
         this.lander.group.position.z,
-        intensity * (1 - smooth4(Math.max(0, altitude) / 7)),
+        intensity * (1 - smooth4(Math.max(0, altitude) / 16)),
         this.lander.group.rotation.y,
         Math.max(0, altitude),
       );
@@ -64778,6 +64870,7 @@ body.ti-voyage #ti-transfer-trigger {
       TELE: "03 · TELEPHOTO / MATERIAL FACE",
       RETURN: "04 · LOW SIDE / RETURN + STOW",
       ASCENT: "05 · UNDERSIDE / ASCENT + TRANSIT",
+      HALT: "06 · STILL / ROVER + SOLAR PANEL",
     }),
     CSS5 = `
 #ti-shot-dissolve {
@@ -64849,6 +64942,9 @@ body.ti-voyage #ti-transfer-trigger {
           (this.forceDissolveOnce = !1),
           (this.introActive = !1),
           (this.openingActive = !1),
+          // Set by the frame loop while the rover is out of energy, turns to the sun and charges.
+          (this.rest = !1),
+          (this.restEye = null),
           (this.lastCutAt = -1 / 0),
           (this.focus = new Vector3()),
           (this._camera = new Vector3()),
@@ -65000,6 +65096,7 @@ body.ti-voyage #ti-transfer-trigger {
           return "macro";
         if (this.manualShot && this.availableManualShots().includes(this.manualShot))
           return this.manualShot;
+        if (this.rest) return "halt";
         let missionDistance = this.mission?.lastDistance ?? 1 / 0;
         return this.mission?.active && missionDistance <= 7 ? "macro" : "wide";
       }
@@ -65009,6 +65106,7 @@ body.ti-voyage #ti-transfer-trigger {
           to === "macro" ||
           to === "tele" ||
           to === "ascent" ||
+          to === "halt" ||
           (from === "ascent" && to === "return")
           ? "cut"
           : "dissolve";
@@ -65022,6 +65120,7 @@ body.ti-voyage #ti-transfer-trigger {
           !this.availableManualShots().includes(this.manualShot) &&
           (this.manualShot = null);
         let desired = this.desiredShot();
+        if (desired !== "halt" && this.rendered !== "halt") this.restEye = null;
         if (
           (this.transition &&
             desired !== this.transition.to &&
@@ -65074,6 +65173,7 @@ body.ti-voyage #ti-transfer-trigger {
           this.rear(now2);
         else if (shot === "macro") this.macro(now2);
         else if (shot === "tele") this.telephoto(now2);
+        else if (shot === "halt") this.halt();
         else if (shot === "return")
           if (this.docking.phase === "returning") {
             let blend = smooth5(
@@ -65280,6 +65380,39 @@ body.ti-voyage #ti-transfer-trigger {
         (this._camera.set(x, this.heightAt(x, z) + 0.76 + 0.38 * focus, z),
           this._aim.set(targetX, this.heightAt(targetX, targetZ) + 0.3 - 0.25 * focus, targetZ),
           (this.camera.fov = 39));
+      }
+      // In front of the raised panel, a quarter to the side, and still: the rover alone moves.
+      halt() {
+        const { x, z } = this.rover.pos;
+        this.restEye ??= this.findRestEye(x, z);
+        this._camera.copy(this.restEye);
+        // Held sideways, a phone has its caption where the wheels would be.
+        this._aim.set(x, this.heightAt(x, z) + (innerHeight < 480 ? 0.35 : 0.72), z);
+        this.camera.fov = 40;
+      }
+      findRestEye(x, z) {
+        const facing = window.BTKRoverEnergy.sunHeading(cfg().sun),
+          ground = this.heightAt(x, z),
+          { x: lx, z: lz } = this.lander.group.position,
+          distance = 7.6;
+        let best = null;
+        for (const side of [-40, 40, -62, 62, -20, 20]) {
+          const bearing = facing + (side * Math.PI) / 180,
+            ex = x - Math.sin(bearing) * distance,
+            ez = z - Math.cos(bearing) * distance,
+            ey = Math.max(this.heightAt(ex, ez) + 0.5, ground + 1.5);
+          // The eye keeps clear of the lander, and no ground rises into the view of the wheels.
+          let room = Math.min(0, Math.hypot(ex - lx, ez - lz) - 7);
+          for (let t = 0.12; t < 0.9; t += 0.06)
+            room = Math.min(
+              room,
+              MathUtils.lerp(ey, ground + 0.35, t) -
+                this.heightAt(MathUtils.lerp(ex, x, t), MathUtils.lerp(ez, z, t)),
+            );
+          if (!best || room > best.room + 0.02) best = { room, eye: new Vector3(ex, ey, ez) };
+          if (room >= 0) break;
+        }
+        return best.eye;
       }
       applyPortraitSafeFrame(shot) {
         if (
@@ -65523,34 +65656,35 @@ body.ti-voyage #ti-transfer-trigger {
           this.cue.classList.remove("on", "locked"));
       }
     };
+  // Electrical side of the rover: whether the sun reaches the deck and what the lamps get. The
+  // battery, the panel and the visitor's control are shared with planet 4 (rover-energy runtime).
   var Power = class {
-    constructor(heightAt, solarAccess = () => 1) {
-      ((this.h = heightAt),
-        (this.solarAccess = solarAccess),
-        (this.charge = 1),
-        (this.solar = 0),
-        (this.blueshiftGain = 1),
-        (this.load = 0),
-        (this.sunlit = !0),
-        (this.dead = !1),
-        (this.deadAt = 0),
-        (this.bus = 1),
-        (this.clock = 0));
+    constructor(heightAt, solarAccess, unit) {
+      this.h = heightAt;
+      this.solarAccess = solarAccess;
+      this.unit = unit;
+      this.blueshiftGain = 1;
+      this.sunlit = true;
+      this.bus = 1;
+      this.clock = 0;
     }
-    reset(charge = 1) {
-      ((this.charge = Math.max(0, Math.min(1, charge))),
-        (this.dead = !1),
-        (this.deadAt = 0),
-        (this.bus = 1),
-        (this.clock = 0),
-        (this.blueshiftGain = 1));
+    get charge() {
+      return this.unit.charge;
+    }
+    get dead() {
+      return this.unit.empty;
+    }
+    reset(charge) {
+      this.unit.reset(charge);
+      this.bus = 1;
+      this.clock = 0;
+      this.blueshiftGain = 1;
     }
     busLevel(dt, severity) {
       let L = cfg().power.lampBus;
       this.clock += dt;
-      let want = 1 - L.sag * Math.min(1, severity),
-        b = Math.min(1, Math.max(0, this.charge / L.brownout));
-      if (((want *= b * b * (3 - 2 * b)), severity > L.flickerAt)) {
+      let want = this.unit.panelUp ? 0 : 1 - L.sag * Math.min(1, severity);
+      if (((want *= window.BTKRoverEnergy.lampShare(this.charge)), severity > L.flickerAt)) {
         let tick2 = Math.floor(this.clock * L.flickerHz),
           h = Math.abs(Math.sin(tick2 * 12.9898 + 78.233) * 43758.5453) % 1,
           bite = Math.min(1, (severity - L.flickerAt) / (1 - L.flickerAt));
@@ -65569,53 +65703,46 @@ body.ti-voyage #ti-transfer-trigger {
       for (let d of P.horizon) if (this.h(x + ax * d, z + az * d) - y > d * tanE) return !1;
       return !0;
     }
-    update(dt, v) {
-      let P = cfg().power;
-      if (this.dead) return ((this.solar = 0), (this.load = 0), (this.bus = 0), this.report());
-      this.busLevel(dt, v.slam ?? 0);
-      let arrayPitch = v.pitch - (v.lidTilt ?? 0),
-        cp = Math.cos(arrayPitch),
-        sp = Math.sin(arrayPitch),
-        cr = Math.cos(v.roll),
-        sr = Math.sin(v.roll),
-        fx = -Math.sin(v.heading),
-        fz = -Math.cos(v.heading),
-        sx = fz,
-        sz = -fx,
-        n = [-fx * sp * cr - sx * sr * cp, cp * cr, -fz * sp * cr - sz * sr * cp],
-        s = cfg().sun,
-        sl = Math.hypot(...s),
-        ndl = Math.max(0, (n[0] * s[0] + n[1] * s[1] + n[2] * s[2]) / sl),
+    // v: pose and speed of the rover. seconds: time passed on the wall. route: heading to go on with.
+    update(dt, v, { seconds, surveying, busy, route }) {
+      const { unit } = this,
+        { panelLight, panelTilt, sunHeading } = window.BTKRoverEnergy,
+        { sun, power } = cfg(),
+        pose = { heading: v.heading, pitch: v.pitch, roll: v.roll, tilt: v.lidTilt },
         access = this.solarAccess(v.x, v.z);
-      return (
-        (this.sunlit = this.lit(v.x, v.z, v.ground + P.deckHeight) && access > 0.05),
-        (this.blueshiftGain = blueshiftGainCPU(1e7, v.radius)),
-        (this.solar = P.array * ndl * (this.sunlit ? access : 0) * this.blueshiftGain),
-        (this.load =
-          P.base +
-          (v.lamps ? P.lamps : 0) +
-          P.drive * Math.min(1, v.speed / cfg().vehicle.cruise) * (2 - v.traction) +
-          P.slam * (v.slam ?? 0)),
-        (this.charge = Math.min(
-          1,
-          Math.max(0, this.charge + (this.solar - this.load) * dt * 0.01),
-        )),
-        this.charge <= 0 && !this.dead && ((this.dead = !0), (this.deadAt = performance.now())),
-        this.report()
+      this.busLevel(dt, v.slam ?? 0);
+      this.sunlit = this.lit(v.x, v.z, v.ground + power.deckHeight) && access > 0.05;
+      this.blueshiftGain = blueshiftGainCPU(1e7, v.radius);
+      const up = unit.panelUp,
+        off = (up ? sunHeading(sun) : route) - v.heading;
+      unit.step(
+        seconds,
+        dt,
+        {
+          speed: v.speed,
+          slope: v.pitch,
+          lamps: v.lamps ? this.bus : 0,
+          light: this.sunlit ? access * panelLight(pose, sun) * this.blueshiftGain : 0,
+          off: Math.atan2(Math.sin(off), Math.cos(off)),
+          lift: Math.abs((up ? panelTilt(pose, sun, v.lidMax) : 0) - v.lidTilt),
+          busy,
+        },
+        surveying,
       );
+      return this.report();
     }
     report() {
-      let net = this.solar - this.load;
+      const { charge, solar, load, empty, endurance, panelUp } = this.unit;
       return {
-        charge: this.charge,
-        solar: this.solar,
-        load: this.load,
+        charge,
+        solar,
+        load,
+        endurance,
+        charging: panelUp,
         bus: this.bus,
         blueshiftGain: this.blueshiftGain,
         sunlit: this.sunlit,
-        dead: this.dead,
-        net,
-        endurance: net < -1e-4 ? (this.charge * 100) / -net : 1 / 0,
+        dead: empty,
       };
     }
   };
@@ -66464,30 +66591,6 @@ body.ti-voyage #ti-transfer-trigger {
       rear: { yaw: 0.05, pitch: 0.3, dist: 28.5 },
       front: { yaw: Math.PI, pitch: 0.16, dist: 6.6 },
     };
-  function automaticLidTarget(pitch, roll, heading, maxLid) {
-    let sun = cfg().sun,
-      fx = -Math.sin(heading),
-      fz = -Math.cos(heading),
-      sx = fz,
-      sz = -fx,
-      cr = Math.cos(roll),
-      sr = Math.sin(roll),
-      A = -cr * (fx * sun[0] + fz * sun[2]),
-      B22 = -sr * (sx * sun[0] + sz * sun[2]) + cr * sun[1],
-      lo = pitch - maxLid,
-      hi = pitch,
-      bestA = lo,
-      bestDot = A * Math.sin(lo) + B22 * Math.cos(lo),
-      test = (a) => {
-        if (a < lo || a > hi) return;
-        let value = A * Math.sin(a) + B22 * Math.cos(a);
-        value > bestDot && ((bestDot = value), (bestA = a));
-      };
-    test(hi);
-    let optimum = Math.atan2(A, B22);
-    for (let turn = -2; turn <= 2; turn++) test(optimum + turn * Math.PI * 2);
-    return clamp10(pitch - bestA, 0, maxLid);
-  }
   var Rover = class {
     constructor(camera, dom, heightAt, wheelSoil = null) {
       ((D = { ...cfg().vehicle.chassis, ...B2 }),
@@ -66519,6 +66622,9 @@ body.ti-voyage #ti-transfer-trigger {
         (this._want = new Vector3()),
         (this.lamps = !0),
         (this.lidTilt = 0),
+        (this.panelUp = !1),
+        // Yaw rate in rad/s while the rover turns on the spot, else 0.
+        (this.pivot = 0),
         (this.disabled = !1),
         (this.transmitting = !1),
         (this.metricEnabled = !0),
@@ -66574,7 +66680,11 @@ body.ti-voyage #ti-transfer-trigger {
         this.group.add(this.acquisitionGlow),
         (this.acquisitionGlowStart = -1 / 0),
         addEventListener("keydown", (e) => {
-          e.code === "KeyL" && !this.mobileMode && !this.disabled && (this.lamps = !this.lamps);
+          e.code === "KeyL" &&
+            !this.mobileMode &&
+            !this.disabled &&
+            !this.panelUp &&
+            (this.lamps = !this.lamps);
         }));
     }
     poseInstruments(deployment, targetWorld = null, dt = 0, calibrate = !1) {
@@ -66667,14 +66777,13 @@ body.ti-voyage #ti-transfer-trigger {
       let V = cfg().vehicle,
         throttle = 0,
         steer = 0;
-      if (this.disabled) this.lamps = !1;
       if (!this.disabled && !this.transmitting) {
         if (this.scriptedDrive) ({ throttle = 0, steer = 0 } = this.scriptedDrive);
         else if (this.auto && !this.missionHold) ((throttle = 1), (steer = this.autoSteer));
-        let error2 =
-          automaticLidTarget(this.pitch, this.roll, this.heading, D.lidMax) - this.lidTilt;
-        Math.abs(error2) > Math.PI / 90 &&
-          (this.lidTilt += clamp10(error2, -D.lidRate * dt, D.lidRate * dt));
+        const goal = this.panelUp ? window.BTKRoverEnergy.panelTilt(this, cfg().sun, D.lidMax) : 0,
+          left = goal - this.lidTilt;
+        if (!this.panelUp || Math.abs(left) > Math.PI / 90)
+          this.lidTilt += clamp10(left, -D.lidRate * dt, D.lidRate * dt);
       }
       if ((this.lid && (this.lid.rotation.x = -this.lidTilt), this.wings))
         for (let wing of this.wings) wing.rotation.z = wing.userData.side * this.lidTilt * 0.78;
@@ -66689,7 +66798,7 @@ body.ti-voyage #ti-transfer-trigger {
       ((this.speed += (target - this.speed) * Math.min(1, dt * 3.2)),
         Math.abs(this.speed) < 1e-4 && (this.speed = 0));
       let authority = 0.3 + 0.7 * Math.min(1, Math.abs(this.speed) / Math.max(V.cruise, 0.001)),
-        yawDelta = steer * D.turnRate * authority * dt;
+        yawDelta = (this.pivot || steer * D.turnRate * authority) * dt;
       this.heading += yawDelta;
       let fx = -Math.sin(this.heading),
         fz = -Math.cos(this.heading);
@@ -66938,6 +67047,8 @@ body.ti-voyage #ti-transfer-trigger {
         (this.orbitYaw = 0),
         (this.orbitPitch = 0.3),
         (this.lidTilt = 0),
+        (this.panelUp = !1),
+        (this.pivot = 0),
         (this.transmitting = !1),
         (this.missionHold = !1),
         (this.auto = !0),
@@ -71487,7 +71598,6 @@ body.ti-voyage #ti-transfer-trigger {
           start: BH.start,
           mode: "terra",
           metric: !0,
-          initialCharge: 1,
           lines: LINES,
           survey: TERRA_SURVEY,
           next: "desert",
@@ -71501,7 +71611,6 @@ body.ti-voyage #ti-transfer-trigger {
           start: DESERT_START,
           mode: "desert",
           metric: !1,
-          initialCharge: 0.86,
           lines: DESERT_LINES,
           survey: DESERT_SURVEY,
           next: "granite",
@@ -71515,7 +71624,6 @@ body.ti-voyage #ti-transfer-trigger {
           start: G.start,
           mode: "granite",
           metric: !1,
-          initialCharge: 0.9,
           lines: GRANITE_LINES,
           survey: GRANITE_SURVEY,
           next: null,
@@ -71843,7 +71951,6 @@ body.ti-voyage #ti-transfer-trigger {
       archiveRecordTimer = 0,
       openingShot = null,
       completionTableau = null,
-      failureResetAt = 0,
       driveReleaseAt = 0,
       dockedHoldUntil = 0,
       pendingArrival = null,
@@ -72054,7 +72161,16 @@ body.ti-voyage #ti-transfer-trigger {
           heightAt: heightCPU,
         })),
         (animeRituals = new AnimeRituals()),
-        (power = new Power(heightCPU, solarAccessCPU)),
+        (power = new Power(
+          heightCPU,
+          solarAccessCPU,
+          window.BTKRoverEnergy.create({
+            world: entryPlanet,
+            strip: document.querySelector(".bar.b"),
+            nav: document.getElementById("journey-links"),
+            onPhase: announceEnergy,
+          }),
+        )),
         (optics = new Optics()),
         (survey = new Survey(heightCPU, TERRA_SURVEY)),
         WHEEL_MARKS[entryPlanet] &&
@@ -72671,7 +72787,11 @@ body.ti-voyage #ti-transfer-trigger {
         : location.assign(transferDestination(transit).href);
     }
     function toggleHeadlights() {
-      return !released || authoredExperienceLock() || rover.disabled || rover.transmitting
+      return !released ||
+        authoredExperienceLock() ||
+        rover.disabled ||
+        rover.panelUp ||
+        rover.transmitting
         ? !1
         : ((rover.lamps = !rover.lamps),
           syncRoverUtilityControls(),
@@ -72695,7 +72815,7 @@ body.ti-voyage #ti-transfer-trigger {
         setControlAttribute(lightControl, "data-light-state", on ? "on" : "off");
         setControlAttribute(lightControl, "aria-pressed", String(on));
         setControlAttribute(lightControl, "aria-label", on ? "헤드라이트 끄기" : "헤드라이트 켜기");
-        const disabled = !!(locked || rover.disabled || rover.transmitting);
+        const disabled = !!(locked || rover.disabled || rover.panelUp || rover.transmitting);
         if (lightControl.disabled !== disabled) lightControl.disabled = disabled;
       }
       if (cameraControl) {
@@ -72965,6 +73085,7 @@ body.ti-voyage #ti-transfer-trigger {
       rover.missionHold = true;
       rover.scriptedDrive = { throttle: 0, steer: 0 };
       rover.setViewMode("rear");
+      power.reset(terraStartCharge());
       const now2 = performance.now();
       openingShot = { t0: now2 };
       shotDirector.setOpening(true);
@@ -73044,8 +73165,6 @@ body.ti-voyage #ti-transfer-trigger {
         setExperienceControlsReady(!0),
         revealPlanet(),
         voyage.resumeArrival(PLANETS[entryPlanet]));
-      let incoming = readTransfer();
-      incoming?.target === entryPlanet && (power.charge = incoming.environment.energy);
     } else
       location.search.includes("embed") && !freshPlanetStart
         ? ((released = !0),
@@ -73073,8 +73192,7 @@ body.ti-voyage #ti-transfer-trigger {
         !released ||
         driveReleaseAt ||
         (authoredExperienceLock() && finalTableau?.phase !== "compare" && !selected) ||
-        rover.disabled ||
-        power.dead ||
+        !["run", "hold"].includes(power.unit.phase) ||
         power.charge <= 0.001 ||
         waterMission.event ||
         geologicalMemory.event ||
@@ -73159,7 +73277,6 @@ body.ti-voyage #ti-transfer-trigger {
       for (let timer of [openingShot, completionTableau, finalTableau]) shift(timer, ["t0"]);
       (shift(pendingArrival, ["at"]),
         (driveReleaseAt = later(driveReleaseAt)),
-        (failureResetAt = later(failureResetAt)),
         (dockedHoldUntil = later(dockedHoldUntil)),
         (nextVehicleProbe = later(nextVehicleProbe)),
         shift(restoration?.event, ["t0"]),
@@ -73542,16 +73659,99 @@ body.ti-voyage #ti-transfer-trigger {
       }
       return v;
     }
+    // Heading, steering and pace of the automatic drive for a rover at `pose` on its way to `target`.
+    function routeSteer(pose, target, phaseIndex) {
+      const { x, z } = pose.pos,
+        start = PLANETS[world].start,
+        distance = target ? Math.hypot(x - target.x, z - target.z) : Infinity;
+      let base = target ? Math.atan2(x - target.x, z - target.z) : Math.atan2(start[0], start[1]);
+      // Round the lander's legs, not through them.
+      const reach = Math.min(distance, 60),
+        detour = landerDetour(lander, x, z, x - Math.sin(base) * reach, z - Math.cos(base) * reach);
+      if (detour) base = Math.atan2(x - detour.x, z - detour.z);
+      const curve = detour ? 0 : target ? Math.min(0.12, distance * 0.0012) : 0.34,
+        heading = base + Math.sin(pose.odometer * 0.017 + phaseIndex * 1.31) * curve,
+        error = Math.atan2(Math.sin(heading - pose.heading), Math.cos(heading - pose.heading)),
+        approach = target ? MathUtils.smoothstep(distance - surveyStopRadius(target), 0, 5.5) : 1;
+      return {
+        heading,
+        steer: Math.max(-0.38, Math.min(0.38, error * 1.18)),
+        pace: MathUtils.lerp(0.32, 1, approach),
+      };
+    }
+    // Planet 1 has new ground on every visit. Drive the survey once in numbers and choose the start
+    // charge that runs out in the sun, on the move, before the first shade.
+    function terraStartCharge() {
+      const { startCharge, drivePower, panelLight, ROVER } = window.BTKRoverEnergy,
+        { cruise, chassis } = CFG.vehicle,
+        { wheelBase, track } = chassis,
+        { turnRate } = B2,
+        side = KEEP_DETOUR.side,
+        pose = { pos: { ...rover.pos }, heading: rover.heading, odometer: 0 },
+        drive = [],
+        dt = 0.12;
+      let speed = 0;
+      restoration.stations.forEach((site, index) => {
+        for (let i = 0; i < 900; i++) {
+          const { x, z } = pose.pos,
+            radius = Math.hypot(x, z),
+            { steer, pace } = routeSteer(pose, site, index),
+            away = Math.hypot(x - site.x, z - site.z),
+            stopping = away <= site.radius;
+          const pull = stopping ? 0 : cruise * pace * lapseAt(radius);
+          speed += (pull - speed) * Math.min(1, dt * 3.2);
+          pose.heading += steer * turnRate * (0.3 + (0.7 * speed) / cruise) * dt;
+          const fx = -Math.sin(pose.heading),
+            fz = -Math.cos(pose.heading),
+            slope = (dx, dz) =>
+              Math.atan2(
+                heightCPU(x + dx, z + dz) - heightCPU(x - dx, z - dz),
+                2 * Math.hypot(dx, dz),
+              ),
+            pitch = slope(fx * wheelBase, fz * wheelBase),
+            roll = slope(-fz * track, fx * track);
+          pose.pos.x += fx * speed * dt;
+          pose.pos.z += fz * speed * dt;
+          pose.odometer += speed * dt;
+          const lit = power.lit(x, z, heightCPU(x, z) + CFG.power.deckHeight),
+            light = panelLight({ heading: pose.heading, pitch, roll }, CFG.sun),
+            sun = lit ? light * blueshiftGainCPU(1e7, radius) : 0;
+          drive.push({
+            metres: pose.odometer,
+            seconds: dt,
+            watts: ROVER.electronics + drivePower("terra", speed, pitch) - ROVER.panel * sun,
+            lit,
+            clear: speed > 0.6 * cruise && away > surveyStopRadius(site) + 7,
+          });
+          if (stopping && speed < 0.1) break;
+        }
+        // Scan and the pause for the photograph.
+        drive.push({ ...drive.at(-1), seconds: 4.6, clear: false });
+      });
+      KEEP_DETOUR.side = side;
+      return startCharge("terra", drive);
+    }
+    const ENERGY_LINES = {
+      empty: { r: 0, ko: "축전지 방전 · 탐사 중단", en: "BATTERY DEPLETED · SURVEY HALTED" },
+      turn: { r: 0, ko: "태양전지판 전개 · 발전 중", en: "SOLAR ARRAY RAISED · CHARGING" },
+    };
+    function announceEnergy(phase, last) {
+      const now2 = performance.now();
+      if (ENERGY_LINES[phase]) captions.force(ENERGY_LINES[phase], now2, 12e4);
+      else if (
+        ["empty", "turn", "charge", "full"].includes(last) &&
+        phase !== "charge" &&
+        phase !== "full"
+      )
+        captions.release(now2);
+    }
     async function frame() {
       let now2 = performance.now();
       const observed = discovery?.sample(now2);
       saveMissionCheckpoint(now2);
       let dt = Math.min(0.05, (now2 - tPrev) / 1e3),
         frameMs = now2 - tPrev;
-      if (((tPrev = now2), failureResetAt && now2 >= failureResetAt)) {
-        ((failureResetAt = 0), await returnToStart());
-        return;
-      }
+      tPrev = now2;
       (driveReleaseAt &&
         now2 >= driveReleaseAt &&
         ((driveReleaseAt = 0),
@@ -73585,36 +73785,34 @@ body.ti-voyage #ti-transfer-trigger {
             : activeSurvey.shouldHold(rover.pos) || (world === "desert" && waterMission.complete),
         onRoute = !completionTableau && !docking.started && !voyage.active && !missionEnding,
         distance3 = target ? Math.hypot(rover.pos.x - target.x, rover.pos.z - target.z) : Infinity,
-        approach = target ? MathUtils.smoothstep(distance3 - surveyStopRadius(target), 0, 5.5) : 1;
+        approach = target ? MathUtils.smoothstep(distance3 - surveyStopRadius(target), 0, 5.5) : 1,
+        route = routeSteer(
+          rover,
+          target,
+          world === "terra"
+            ? restoration.count
+            : world === "granite"
+              ? geologicalMemory.current + 9
+              : 2,
+        ),
+        surveying =
+          released && onRoute && rover.auto && !!target && !driveReleaseAt && !pendingArrival;
       // Hold the throttle only. Never lock checkpointing.
       const readingStop = observed && onRoute && rover.auto;
-      rover.missionHold = surveyHold || !!readingStop || !!completionTableau || missionEnding;
+      rover.missionHold =
+        surveyHold ||
+        !!readingStop ||
+        !!completionTableau ||
+        missionEnding ||
+        (surveying && power.unit.halted);
+      rover.panelUp = surveying && power.unit.panelUp;
+      rover.pivot = surveying
+        ? power.unit.pivot(rover.heading, window.BTKRoverEnergy.sunHeading(CFG.sun), route.heading)
+        : 0;
+      shotDirector.rest = surveying && power.unit.closeUp;
       if (rover.auto && onRoute) {
-        let start = PLANETS[world].start,
-          base = target
-            ? Math.atan2(rover.pos.x - target.x, rover.pos.z - target.z)
-            : Math.atan2(start[0], start[1]),
-          // Round the lander's legs, not through them.
-          reach = Math.min(distance3, 60),
-          detour = landerDetour(
-            lander,
-            rover.pos.x,
-            rover.pos.z,
-            rover.pos.x - Math.sin(base) * reach,
-            rover.pos.z - Math.cos(base) * reach,
-          );
-        detour && (base = Math.atan2(rover.pos.x - detour.x, rover.pos.z - detour.z));
-        rover.autoSpeedScale = MathUtils.lerp(0.32, 1, approach);
-        let curve = detour ? 0 : target ? Math.min(0.12, distance3 * 0.0012) : 0.34,
-          phaseIndex =
-            world === "terra"
-              ? restoration.count
-              : world === "granite"
-                ? geologicalMemory.current + 9
-                : 2,
-          desired = base + Math.sin(rover.odometer * 0.017 + phaseIndex * 1.31) * curve,
-          error2 = Math.atan2(Math.sin(desired - rover.heading), Math.cos(desired - rover.heading));
-        rover.autoSteer = Math.max(-0.38, Math.min(0.38, error2 * 1.18));
+        rover.autoSpeedScale = route.pace;
+        rover.autoSteer = route.steer;
       } else ((rover.autoSteer = 0), (rover.autoSpeedScale = 1));
       let mastOpen = 1;
       voyage.active
@@ -73845,11 +74043,17 @@ body.ti-voyage #ti-transfer-trigger {
         ? await kiosk.update(now2, returnToStart)
         : (kiosk.last = now2),
         adaptive.sample(frameMs, now2) === "critical" && activateArchive("measured"));
-      let pw = power.update(dt, {
-          ...v,
-          radius: PLANETS[world].metric ? v.radius : 1e7,
-          lamps: rover.lamps,
-        }),
+      let pw = power.update(
+          dt,
+          { ...v, radius: PLANETS[world].metric ? v.radius : 1e7, lamps: rover.lamps },
+          {
+            seconds: frameMs / 1e3,
+            surveying,
+            // No empty battery while the rover brakes for a station or measures.
+            busy: surveyHold || !!readingStop || approach < 1,
+            route: route.heading,
+          },
+        ),
         scanFocus =
           world === "terra"
             ? restoration.scanFocus
@@ -73861,6 +74065,7 @@ body.ti-voyage #ti-transfer-trigger {
           world,
           charge: pw.charge,
           dead: pw.dead,
+          charging: pw.charging,
           scanning:
             !completionTableau &&
             !voyage.active &&
@@ -73900,26 +74105,7 @@ body.ti-voyage #ti-transfer-trigger {
                   : null,
           ),
           survey.update(v, now2, pw.charge, world === "desert" ? waterMission.exposureMs : null)),
-        !completionTableau &&
-          !docking.started &&
-          !voyage.active &&
-          !missionEnding &&
-          pw.dead &&
-          world === "terra" &&
-          !restoration.complete &&
-          !failureResetAt &&
-          ((failureResetAt = now2 + CFG.power.deadHold),
-          document.body.classList.add("fh-dead"),
-          captions.force(
-            {
-              r: 0,
-              ko: "축전지 방전 · 탐사 중단",
-              en: "BATTERY DEPLETED · SURVEY HALTED",
-            },
-            now2,
-            CFG.power.deadHold,
-          )),
-        (rover.disabled = pw.dead && !docking.active && !voyage.active),
+        (rover.disabled = pw.dead),
         (rover.transmitting = !!fleetUplink.active),
         syncRoverUtilityControls(),
         (uLampPower.value = rover.lamps
@@ -73972,18 +74158,18 @@ body.ti-voyage #ti-transfer-trigger {
             pw.dead ? "EMPTY" : `${(pw.charge * 100).toFixed(1)} %`,
             pw.charge < 0.25,
           ),
-          hud.set("array", pw.sunlit ? `${pw.solar.toFixed(2)} %/s` : "shadowed", !pw.sunlit),
+          hud.set("array", pw.sunlit ? `${pw.solar.toFixed(0)} W` : "shadowed", !pw.sunlit),
           hud.set(
             "lid",
             `AUTO · ${(v.lidTilt * 57.29578).toFixed(0)}° / ${(v.lidMax * 57.29578).toFixed(0)}°`,
           ),
-          hud.set("load", `${pw.load.toFixed(2)} %/s`),
+          hud.set("load", `${pw.load.toFixed(0)} W`),
           hud.set(
             "endur",
             pw.dead
               ? "—"
               : pw.endurance === 1 / 0
-                ? `charging +${pw.net.toFixed(2)} %/s`
+                ? `charging +${(pw.solar - pw.load).toFixed(0)} W`
                 : `${Math.floor(pw.endurance / 60)}m ${Math.round(pw.endurance % 60)}s`,
             pw.endurance < 90,
           ),
@@ -74506,12 +74692,11 @@ body.ti-voyage #ti-transfer-trigger {
         (rover.metricEnabled = planet.metric),
         document.body.classList.toggle("ti-desert", world === "desert"),
         document.body.classList.toggle("ti-granite", world === "granite"),
-        document.body.classList.remove("fh-dead"),
         landmark.position.set(-230, heightCPU(-230, -340) + 8, -340),
         (landmark.visible = !1));
       for (let mesh of scatter.meshes) mesh.visible = !1;
       for (let mesh of beam.meshes) mesh.visible = !1;
-      (waterMission.reset(), geologicalMemory.reset(), power.reset(planet.initialCharge));
+      (waterMission.reset(), geologicalMemory.reset(), power.reset());
       let heading = Math.atan2(planet.start[0], planet.start[1]);
       (rover.reset(planet.start[0], planet.start[1], heading),
         (rover.auto = !1),
@@ -74574,7 +74759,6 @@ body.ti-voyage #ti-transfer-trigger {
         (pendingArrival = null),
         (driveReleaseAt = 0),
         (dockedHoldUntil = 0),
-        (failureResetAt = 0),
         document.body.classList.remove("ti-completion-tableau", "ti-memory-tableau"),
         (openingShot = null),
         shotDirector.setOpening(!1),
@@ -74583,7 +74767,7 @@ body.ti-voyage #ti-transfer-trigger {
         setWorldMode("terra"),
         (landerPresent = !0),
         (rover.metricEnabled = !0),
-        document.body.classList.remove("fh-dead", "ti-desert", "ti-granite"),
+        document.body.classList.remove("ti-desert", "ti-granite"),
         waterMission.reset(),
         geologicalMemory.reset(),
         (shotDirector.mission = waterMission),
