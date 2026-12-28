@@ -7,7 +7,7 @@
     <script defer src="assets/runtime/journey-audio-bc447fcf5a546d8d.js"></script>
     <script defer src="assets/runtime/libraries-539740ce1c828cb3.js"></script>
     <script defer src="assets/runtime/clear-view-461030a1eb532fb3.js"></script>
-    <script src="venue.js?v=4dc4e437f4506f52"></script><script src="site-ui.js?v=7777f81ae93d8a58" defer></script>
+    <script src="venue.js?v=4d481fd4e0e3795e"></script><script src="site-ui.js?v=7777f81ae93d8a58" defer></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" sizes="any" />
@@ -90,6 +90,11 @@
         font-size: var(--ui-caption, 13px);
         line-height: 1.75;
         color: #c0cbd0;
+        /* The basin floor is white snow: a soft dark halo keeps the small type legible. */
+        text-shadow:
+          0 0 2px #000c,
+          0 1px 4px #000c,
+          0 0 12px #0007;
       }
       /* The picture itself ends 7 % above the lower edge of the screen. */
       .matte #ti-charge {
@@ -8232,6 +8237,7 @@ var decisionCopy = document.getElementById("decision-copy");
 var status = "";
 var uiPhase = "";
 var introOpacity = -1;
+var headerOpacity = -1;
 var bayPhases = /* @__PURE__ */ new Set([
   "landing",
   "deploy",
@@ -9717,7 +9723,13 @@ function render(dt = 0, vehicleStateReady = false) {
   if (opacity !== introOpacity) {
     introOpacity = opacity;
     intro.style.opacity = String(opacity);
-    chapterHeader && (chapterHeader.style.opacity = String(1 - opacity));
+  }
+  // On a narrow screen the title reaches the two side labels: they wait until it has gone
+  // (it reaches zero at 9 s and its CSS fade trails by 1.8 s).
+  const labels = innerWidth <= 640 ? MathUtils.smoothstep(state.seconds, 10.8, 12) : 1 - opacity;
+  if (chapterHeader && labels !== headerOpacity) {
+    headerOpacity = labels;
+    chapterHeader.style.opacity = String(labels);
   }
   discovery?.draw(camera, state.seconds * 1000);
 }

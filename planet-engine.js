@@ -53799,9 +53799,10 @@ var<${access}> ${name} : ${structName};`;
             : { high: [1024, 1024], mid: [512, 1024], low: [512, 512] }
         )[C.tier],
         sun = [this.toSun[0] * c + this.toSun[1] * s, this.toSun[1] * c - this.toSun[0] * s];
-      const tiles = shear
-        ? globalThis.BTKPlanet1Ground.open(size, sun)
-        : globalThis.BTKGroundRelief.open(rock ? "rock" : "sand", size, sun);
+      const call = shear ? [size, sun] : [rock ? "rock" : "sand", size, sun],
+        tiles =
+          globalThis.BTKGroundAhead?.take("open", ...call) ??
+          (shear ? globalThis.BTKPlanet1Ground : globalThis.BTKGroundRelief).open(...call);
       // The third tile, on planet 1 only, is the felt under the strands.
       [this.relief, this.skin, this.felt] = tiles.map(({ data, size, period, slope, horizon }) => {
         const map = new DataTexture(data, size, size);
@@ -53900,7 +53901,7 @@ var<${access}> ${name} : ${structName};`;
       this.high = 0.076;
       this.air = [0.021, 0.041, 0.052];
       this.glow = [0.12, 0.092, 0.06];
-      const strip = globalThis.BTKPlanet1Ground.range({
+      const job = {
         W,
         H,
         fine: C.tier !== "low",
@@ -53916,7 +53917,9 @@ var<${access}> ${name} : ${structName};`;
           glow: this.glow,
           sun: LAND_LIGHT.terra.sunGain,
         },
-      });
+      };
+      const strip =
+        globalThis.BTKGroundAhead?.take("range", job) ?? globalThis.BTKPlanet1Ground.range(job);
       this.map = new DataTexture(strip.data, W, H);
       this.map.wrapS = RepeatWrapping;
       this.map.magFilter = this.map.minFilter = LinearFilter;
@@ -61295,7 +61298,8 @@ var<${access}> ${name} : ${structName};`;
   transition: opacity .45s ease;
 }
 #fh-hud.hidden {
-  opacity: 0;
+  /* The entry reveal fades every instrument in; a closed table stays closed. */
+  opacity: 0 !important;
   pointer-events: none;
 }
 #fh-mission {
@@ -61622,7 +61626,11 @@ body.tx-active #fh-keys {
           addEventListener(
             "pointermove",
             (e) => {
-              !this.gallery || this.pinned || this._setVisible(e.clientX <= 34);
+              // A finger has no hover: a swipe along the left edge would leave the table open.
+              e.pointerType === "touch" ||
+                !this.gallery ||
+                this.pinned ||
+                this._setVisible(e.clientX <= 34);
             },
             { passive: !0 },
           ),
@@ -61914,8 +61922,20 @@ body.tx-active #fh-keys {
           : this.started && this.needsGesture && !this.muted && this.activateFromGesture();
       });
     }
-    start() {
-      return this.activateFromGesture();
+    // Sound turned on in an earlier scene, or by the projector (venue.js), carries on here.
+    startIfChosen() {
+      if (this.manual || this.started || this.muted) return;
+      try {
+        if (
+          (globalThis.BTKScenePreview?.session ?? globalThis.sessionStorage).getItem(
+            "ti_audio_muted",
+          ) !== "0"
+        )
+          return;
+      } catch {
+        return;
+      }
+      this.activateFromGesture();
     }
     activateFromGesture({ forceAudible = !1 } = {}) {
       if (this.manual && (!forceAudible || this.lifecycleSuspended || document.hidden)) return;
@@ -62304,7 +62324,7 @@ body.tx-active #fh-keys {
         this.muted
           ? (this._setMuted(!1), this.activateFromGesture({ forceAudible: !0 }))
           : !this.ctx || this.ctx.state !== "running" || this.needsGesture
-            ? this.activateFromGesture()
+            ? this.activateFromGesture({ forceAudible: !0 }) // also stores the choice for later scenes
             : this._setMuted(!0),
         this.muted
       );
@@ -71905,6 +71925,8 @@ body.ti-voyage #ti-transfer-trigger {
     renderer.toneMapping = ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.02;
     captureDeviceErrors(renderer, handleGpuFault);
+    // Ground pictures stored by the scene before (assets/runtime/ground-ahead-*.js), computers only.
+    await globalThis.BTKGroundAhead?.ready;
     window.TI_BOOT?.beat("world");
     let scene,
       ground,
@@ -72864,8 +72886,89 @@ body.ti-voyage #ti-transfer-trigger {
       returnMapLine = 0;
     const START_HEADING = Math.atan2(BH.start[0], BH.start[1]);
     const resumeCheckpoint = entryCheckpoint?.world === entryPlanet ? entryCheckpoint : null;
+    // WebGL2 (phones, tablets): three.js links one program, waits for it, then starts the next. Here
+    // every link is started first and waited for once, so the driver builds them side by side. The
+    // programs, and the order in which they run, stay the same. Without the extension nothing changes.
+    const linker = ((backend) => {
+      if (backend.isWebGPUBackend || !backend.parallel) return null;
+      const { gl } = backend;
+      let waiting = [];
+      function finish() {
+        for (const complete of waiting.splice(0)) complete();
+      }
+      // The backend as createComputePipeline sees it: it neither asks for the result nor uses it yet.
+      const early = Object.create(backend, {
+        gl: {
+          value: new Proxy(gl, {
+            get: (target, key) =>
+              key === "getProgramParameter"
+                ? () => true
+                : typeof target[key] === "function"
+                  ? target[key].bind(target)
+                  : target[key],
+          }),
+        },
+        state: { value: { useProgram() {} } },
+        _setupBindings: {
+          value: (bindings, program) =>
+            waiting.push(() => {
+              if (gl.getProgramParameter(program, gl.LINK_STATUS) === false) {
+                const vertex = (shader) =>
+                    gl.getShaderParameter(shader, gl.SHADER_TYPE) === gl.VERTEX_SHADER,
+                  shaders = gl.getAttachedShaders(program);
+                backend._logProgramError(
+                  program,
+                  shaders.find((shader) => !vertex(shader)),
+                  shaders.find(vertex),
+                );
+              }
+              backend.state.useProgram(program);
+              backend._setupBindings(bindings, program);
+            }),
+        },
+      });
+      return {
+        // Start the programs of these passes. The first pass that really runs waits for all of them.
+        passes(nodes) {
+          backend.createComputePipeline = (...args) =>
+            Object.getPrototypeOf(backend).createComputePipeline.apply(early, args);
+          backend.compute = () => {};
+          try {
+            for (const node of nodes) renderer.compute(node);
+          } finally {
+            delete backend.createComputePipeline;
+            backend.compute = (...args) => {
+              delete backend.compute;
+              finish();
+              backend.compute(...args);
+            };
+          }
+        },
+        // Go through one frame without drawing: three.js skips an object whose program is not ready.
+        frame(draw) {
+          backend._completeCompile = (...args) =>
+            waiting.push(() => backend._completeCompile(...args));
+          try {
+            draw();
+          } finally {
+            delete backend._completeCompile;
+            finish();
+          }
+        },
+      };
+    })(renderer.backend);
     window.TI_BOOT?.beat("first-compute");
     try {
+      // While the ground tiles are still being computed.
+      linker?.passes(
+        [
+          ground.passHeight,
+          ground.passNormal,
+          ...(entryPlanet === "terra"
+            ? [field?.pass, ...scatter.rings.map((ring) => ring.pass)]
+            : [tracksWheels() && wake.passStep]),
+        ].filter(Boolean),
+      );
       if (entryPlanet === "terra") {
         rover.reset(BH.start[0], BH.start[1], START_HEADING);
         lander.place(BH.start[0], BH.start[1], START_HEADING, !0, findTerraLandingSite);
@@ -73068,6 +73171,7 @@ body.ti-voyage #ti-transfer-trigger {
         (soundControl.disabled = !ready),
         soundControl.setAttribute("aria-hidden", String(!ready)),
         syncRoverUtilityControls());
+      if (ready && !location.search.includes("embed")) ambient.startIfChosen();
     }
     window.TI_PROLOGUE = () => ({
       phase: prologuePhase,
@@ -73981,6 +74085,7 @@ body.ti-voyage #ti-transfer-trigger {
       } else if (!mapCovers) {
         if (fieldView) {
           if (fieldView.area.measure()) lockArchive();
+          if (firstDraw) linker?.frame(() => fieldView.render());
           fieldView.render();
         } else renderer.render(scene, camera);
       }
@@ -74216,6 +74321,16 @@ body.ti-voyage #ti-transfer-trigger {
       }
       DEV && now2 - tProbe > 1200 && ((tProbe = now2), probeDivergence().catch(() => {}));
     }
+    // On a narrow screen the notice shares its row with the mission text: put it underneath.
+    function placeArchiveCue(cue) {
+      cue.classList.remove("under-mission");
+      let mission = document.getElementById("fh-mission")?.getBoundingClientRect(),
+        box = cue.getBoundingClientRect();
+      if (!mission?.width || box.left >= mission.right + 8) return;
+      // One more line may be added to the mission text while the notice is on screen.
+      cue.style.setProperty("--cue-top", `${Math.ceil(mission.bottom + 28)}px`);
+      cue.classList.add("under-mission");
+    }
     function showArchiveCue() {
       let cue = document.getElementById("ti-terminal-cue");
       (cue &&
@@ -74226,6 +74341,7 @@ body.ti-voyage #ti-transfer-trigger {
           '<b>Mission Archive</b><span style="text-transform:none;letter-spacing:.02em">이 기기에서는 지표 해상도를 낮춰 탐사를 계속합니다.</span><br />Reduced terrain resolution · Archive mode')),
         cue &&
           (cue.setAttribute("aria-hidden", "false"),
+          placeArchiveCue(cue),
           cue.classList.add("on"),
           clearTimeout(archiveCueTimer),
           (archiveCueTimer = setTimeout(

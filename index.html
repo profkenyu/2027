@@ -2,7 +2,7 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
-    <script src="venue.js?v=4dc4e437f4506f52"></script>
+    <script src="venue.js?v=4d481fd4e0e3795e"></script>
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0, viewport-fit=cover"
@@ -1256,6 +1256,7 @@ html.ti-venue #opening-links {
     <div id="opening-error" role="alert" hidden></div>
 
     <script src="assets/runtime/start-planet-356b794fec99d3a3.js"></script>
+    <script src="assets/runtime/ground-ahead-c96fca9ef2defb4b.js"></script>
     <script type="module">
       /* ═══════════ 20회 개인전 《BEYOND THE KNOWN》 · index.html ═══════════
        *
@@ -6153,7 +6154,7 @@ html.ti-venue #opening-links {
         )
           return;
         engineRequested = true;
-        const url = journeyURL("planet-engine.js?v=e5f2a913fa1e949f");
+        const url = journeyURL("planet-engine.js?v=29d0f3b47a56d4c2");
         const link = document.createElement("link");
         if (link.relList?.supports?.("prefetch")) {
           link.rel = "prefetch";
@@ -6171,6 +6172,16 @@ html.ti-venue #opening-links {
           });
           if (response.ok) await response.blob();
         }
+      }
+      // On a computer, the ground pictures of planet 1 are computed on one quiet thread meanwhile.
+      function prepareGround() {
+        const ahead = window.BTKGroundAhead;
+        if (!ahead || window.BTKScenePreview?.active || nextPage() !== PLANET_PAGES.terra) return;
+        ahead.prepare(
+          "planet-01",
+          journeyURL("assets/runtime/planet1-ground-1b13874b38b5bc0b.js").href,
+          checkpoint?.seed,
+        );
       }
       function start(fresh = false, approved = false) {
         if (phase !== "start" || leaving || missionCheck.open) return;
@@ -6259,6 +6270,7 @@ html.ti-venue #opening-links {
               blueprints.start(ready),
               startPlanet?.prepare(),
               document.hidden ? blueprints.suspend() : warmPlanetEngine().catch(() => {}),
+              prepareGround(),
               skipTimer && landOnStart());
           }
         }

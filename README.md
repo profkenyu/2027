@@ -83,7 +83,7 @@ index ─ planet-01 ─ space-01 ─ planet-02 ─ space-02 ─ planet-03 ─ sp
 
 2026-12-24부터 휴대폰과 태블릿에서는 소리를 내지 않고 소리 버튼도 보이지 않습니다. 본편 11개 장면과 독립 작품 7점이 모두 같습니다. `venue.js`의 마지막 부분이 기기를 판별해 `html`에 `ti-silent`를 붙이고 `#sound`와 `#ti-sound`를 감춥니다. 이 기기들에서는 버튼을 눌러야만 소리가 시작되었으므로 버튼이 없으면 소리도 나지 않습니다. 외장 키보드의 M 키도 막습니다.
 
-기기 판별은 `planet-engine.js`의 `isPhoneOrTablet()`과 같은 기준이며, 바꿀 때는 함께 고칩니다. 터치 화면이 달린 노트북은 컴퓨터로 보고 버튼을 그대로 둡니다. 전시장 모드(`?venue=1`)는 기기와 관계없이 전과 같습니다. 데스크톱의 재생 방식도 그대로입니다.
+기기 판별은 `planet-engine.js`의 `isPhoneOrTablet()`과 같은 기준이며, 바꿀 때는 함께 고칩니다. 터치 화면이 달린 노트북은 컴퓨터로 보고 버튼을 그대로 둡니다. 전시장 모드(`?venue=1`)는 기기와 관계없이 전과 같습니다. 데스크톱의 재생 방식도 그대로입니다. 2026-12-28에 바뀐 프로젝터와 데스크톱의 소리는 "정기 점검에서 고친 여섯 곳"에 적었습니다.
 
 ### 항행에서 달라지는 빛과 시점 · r38
 
@@ -758,6 +758,33 @@ TR-Q1, TR-Q3, TR-Q4, H-01이 뜨고 내릴 때 분사구에서 나오는 가스�
 - 달리는 동안 태양을 따라 움직이던 전지판은 이제 접혀 있고 충전할 때만 섭니다. 축전지가 바닥나면 30초 뒤 시작 화면으로 돌아가던 행성 1의 동작은 뺐습니다.
 - 계산과 단어, 선은 `assets/runtime/rover-energy-0394e7fdf7845790.js`(`BTKRoverEnergy`)에 있고 `planet-engine.js`(행성 1~3)와 `planet-04.html`이 함께 씁니다. 관측 지점과 측정값, 관측 기록은 바뀌지 않았습니다.
 
+### 정기 점검에서 고친 여섯 곳 · 2026-12-28
+
+- **행성 1의 MISSION ARCHIVE 안내** (`planet-engine.js`의 `placeArchiveCue`, `planet-01.html`~`planet-03.html`의 `.under-mission`): 폭이 좁아 임무 표시와 겹칠 때는 안내를 임무 표시 아래에 놓습니다. 닫혀 있는 계기 표(`#fh-hud.hidden`)는 진입 연출 중에도 보이지 않습니다.
+- **프로젝터의 소리** (`venue.js`): 프로젝터 모드에서는 소리를 켠 상태로 시작합니다. 그 탭에서 직접 끈 선택(`ti_audio_muted`가 `1`)은 바꾸지 않습니다. 8절의 Chrome 실행 옵션이 필요합니다. 관람석(station)은 전과 같습니다.
+- **소리 선택의 유지** (`planet-engine.js`의 `startIfChosen`): 행성 1~3에서 켠 소리도 `ti_audio_muted`에 `0`으로 저장하고, 다음 장면이 이어서 재생합니다. 휴대폰과 태블릿, 가이드 미리보기는 해당하지 않습니다.
+- **행성 4의 제목** (`planet-04.html`): 폭 640px 이하에서는 제목이 사라진 뒤(10.8초부터) PLANET 04와 CANDIDATE BASIN이 나타납니다.
+- **행성 4의 안내 글자** (`#readout`): 흰 눈 위에서도 읽히도록 옅은 그림자를 넣었습니다. 글자색과 눈의 색은 그대로입니다.
+- **왼쪽 끝의 계기 표**: 마우스로만 열립니다. 손가락으로 화면 왼쪽 끝을 문질러도 열리지 않습니다. H 키는 그대로입니다.
+
+### 행성 1~3을 여는 시간 줄이기 · 2026-12-28
+
+화면과 관측값은 바뀌지 않습니다. 첫 그림이 나오기 전의 준비만 줄였습니다.
+
+- **휴대폰과 태블릿: 셰이더를 한꺼번에 준비** (`planet-engine.js`의 `linker`): 이전에는 셰이더를 하나 만들고 끝날 때까지 기다린 다음에 다음 것을 만들었습니다. 이제 모두 시작해 두고 한 번만 기다립니다. three.js 구역은 고치지 않고 전시 코드에서 WebGL2 렌더러의 준비 단계만 바꿔 부릅니다. 브라우저가 동시 준비(`KHR_parallel_shader_compile`)를 지원하지 않으면 이전 방식 그대로입니다.
+- **컴퓨터(MID, HIGH): 땅의 그림을 앞 장면에서 계산** (`assets/runtime/ground-ahead-c96fca9ef2defb4b.js`, `BTKGroundAhead`): 오프닝이 재생되는 동안 행성 1의 땅 무늬와 산줄기를, 항행 1과 2가 재생되는 동안 행성 2와 3의 땅 무늬를 Worker 하나에서 계산해 브라우저 저장소(IndexedDB `btk-ground-v1`, 관측 기록과 별개, 모두 약 38MB)에 둡니다. 계산식은 `planet1-ground-*.js`와 `ground-relief-*.js`를 그대로 불러 씁니다.
+  - 파일 이름과 계산에 쓴 값이 모두 같을 때만 저장한 그림을 씁니다. 앞 장면을 건너뛰었거나 저장소를 쓸 수 없으면 이전처럼 행성 페이지가 직접 계산합니다. 오프닝을 일찍 건너뛰면 끝난 그림만 쓰고 나머지를 계산합니다.
+  - 산줄기는 유니버스 번호마다 다르므로 컴퓨터에서는 오프닝이 번호를 먼저 정합니다(`universe_next`). 행성 1이 이어받아 `universe_seed`로 저장합니다.
+  - `GroundSkin`이나 `FarRange`가 넘기는 값을 바꾸면 이 파일의 `recipe`도 함께 고칩니다. 맞지 않아도 화면은 정상이지만 시간이 줄지 않습니다.
+- 첫 그림까지의 시간(Apple M4 Pro, Chrome, 이전 판과 번갈아 세 번씩 잰 중앙값):
+
+| | 행성 1 | 행성 2 | 행성 3 |
+| --- | --- | --- | --- |
+| 휴대폰 크기, 처음 여는 조건 | 7.2초에서 2.8초 | 3.9초에서 1.4초 | 4.2초에서 1.4초 |
+| 컴퓨터 HIGH, 앞 장면을 거쳐 온 경우 | 1.46초에서 0.65초 | 1.17초에서 0.45초 | 1.55초에서 0.45초 |
+
+- 확인: 같은 시각의 화면을 이전 판과 비교했습니다. 휴대폰 크기에서 행성 1과 3은 모든 픽셀이 같고, 행성 2의 차이(약 2%의 픽셀이 256단계 중 1단계)는 이전 판을 거듭 그릴 때와 같습니다. 컴퓨터에서도 이전 판을 거듭 그릴 때와 같은 정도의 차이만 있었고, 저장한 그림은 행성 페이지가 계산한 그림과 모든 값이 같았습니다(행성 1). 계산하는 동안 오프닝과 두 항행은 초당 60장을 유지했습니다. 실제 휴대폰과 태블릿, 전시장 PC에서는 재지 않았습니다.
+
 ### 쓰지 않는 코드 정리 · 2026-12-26
 
 - 수동 운행과 SCOPE 화면을 삭제한 뒤 남은 함수, 상수, 스타일과 예전 판에서 쓰이지 않게 된 코드를 뺐습니다. 약 4,800줄입니다. 가장 많은 곳은 `planet-01.html`~`planet-03.html`의 스타일(각각 약 960줄)이며, 시작 화면에서 복사된 뒤 이 페이지들에는 나타나지 않던 요소의 것입니다.
@@ -875,6 +902,7 @@ TR-Q1, TR-Q3, TR-Q4, H-01이 뜨고 내릴 때 분사구에서 나오는 가스�
 - `assets/opening/<high|mid|low>-<해시>.js|.json` 은 오프닝의 화질 단계별 선 그림입니다. 같은 내용이 `.json`(웹에서 읽음)과 `.js`(file:// 에서 읽음) 두 벌로 있습니다. 예전 모델을 담던 `assets/transit/`, `assets/candidate/`, `assets/arrival/`은 2026-12-24에 폴더째 지웠습니다.
 - `assets/runtime/units-<해시>.js` 의 16자리도 내용의 SHA-256 앞부분입니다. 내용을 바꾸면 이름을 바꾸고, 이 파일을 부르는 17개 페이지의 주소를 함께 고칩니다.
 - `assets/runtime/clear-view-<해시>.js`, `assets/runtime/wheel-tracks-<해시>.js`, `assets/runtime/pad-marks-<해시>.js`, `assets/runtime/landing-load-<해시>.js`, `assets/runtime/landing-exhaust-<해시>.js`, `assets/runtime/ramp-toe-<해시>.js`(planet-02, planet-04), `assets/runtime/rover-energy-<해시>.js`(planet-01~04), `assets/runtime/ground-heat-<해시>.js`, `assets/runtime/ground-relief-<해시>.js`, `assets/runtime/planet1-ground-<해시>.js`(`planet-01.html`), `assets/runtime/planet4-ground-<해시>.js`, `assets/runtime/sun-shadow-<해시>.js`, `assets/runtime/planet-surface-<해시>.js`, `assets/runtime/start-planet-<해시>.js`(`index.html`), `assets/runtime/settlement-<해시>.js`, `assets/transit-runtime/runtime-<해시>.js` 의 16자리는 내용의 SHA-256 앞부분입니다. 내용을 바꾸면 이름도 바꾸고, 그 이름을 부르는 페이지(arrival·terraform·end 또는 space-01~03, `landing-load`와 `landing-exhaust`는 planet-01~04도)를 함께 고칩니다.
+- `assets/runtime/ground-ahead-<해시>.js`의 주소는 `index.html`, `planet-01.html`~`planet-03.html`, `space-01.html`, `space-02.html`에 있습니다. `planet1-ground-*.js`나 `ground-relief-*.js`의 이름이 바뀌면 `index.html`(`prepareGround`)과 `space-01.html`, `space-02.html` 끝의 주소도 함께 고칩니다.
 - `planet-engine.js`의 SHA-256 앞 16자리가 바뀌면 `index.html`에서 미리 읽는 주소와 `planet-01.html`~`planet-03.html`의 스크립트 주소에 같은 `?v=<해시>` 값을 넣습니다.
 - `assets/transit-runtime/` 은 three.js 와 Tone.js 만 묶은 라이브러리 파일이라 정리 대상에서 뺐습니다.
 - `assets/runtime/libraries-<해시>.js` 는 planet-04, migration, arrival, terraform, end가 함께 쓰는 three.js와 Tone.js입니다. 이 파일을 장면 코드보다 먼저 불러야 하며, 빠지면 화면에 새로고침 안내가 나옵니다. 장면 코드에서 새 기능이 필요하면 파일 끝의 목록에 이름을 더하고 해시와 다섯 페이지의 주소를 함께 고칩니다.

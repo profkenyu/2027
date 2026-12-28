@@ -151,6 +151,14 @@
   if (!config || (config.role !== "projector" && config.role !== "station")) return;
 
   const role = config.role;
+  // The projector has no visitor to press the sound button, so its scenes start with sound.
+  // A mute chosen by hand on this tab is kept. Chrome needs the autoplay option (README, 8).
+  if (role === "projector") {
+    try {
+      if (sessionStorage.getItem("ti_audio_muted") === null)
+        sessionStorage.setItem("ti_audio_muted", "0");
+    } catch {}
+  }
   const root = document.documentElement;
   const onMainPiece = MAIN.test(page) && !sub;
   // The projector loop belongs to the main piece; anything else behaves like a station.

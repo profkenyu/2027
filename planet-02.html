@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <script defer src="assets/runtime/journey-audio-bc447fcf5a546d8d.js"></script>
-    <script src="venue.js?v=4dc4e437f4506f52"></script><script src="site-ui.js?v=7777f81ae93d8a58" defer></script>
+    <script src="venue.js?v=4d481fd4e0e3795e"></script><script src="site-ui.js?v=7777f81ae93d8a58" defer></script>
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0, viewport-fit=cover"
@@ -726,6 +726,17 @@
       body.ti-mobile #ti-terminal-cue.on {
         transform: translate(-50%, 0);
       }
+      body.ti-mobile #ti-terminal-cue.under-mission,
+      body.ti-mobile #ti-terminal-cue.under-mission.on,
+      body #ti-terminal-cue.under-mission {
+        left: max(14px, env(safe-area-inset-left));
+        right: auto;
+        top: var(--cue-top);
+        width: min(300px, 58vw);
+        text-align: left;
+        transform: none;
+        transition: opacity 0.7s ease;
+      }
       @media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
         body.ti-mobile #ti-rover-tools > button,
         body.ti-mobile #ti-rover-tools > a {
@@ -1209,7 +1220,8 @@ body[data-return-base] .topbar {
     <script defer src="assets/runtime/clear-view-461030a1eb532fb3.js"></script>
     <script defer src="assets/runtime/wheel-tracks-25a9aab677b668e2.js"></script>
     <script defer src="assets/runtime/ground-relief-710626b07fd55478.js"></script>
-    <script defer src="./planet-engine.js?v=e5f2a913fa1e949f"></script>
+    <script defer src="assets/runtime/ground-ahead-c96fca9ef2defb4b.js" data-planet="planet-02"></script>
+    <script defer src="./planet-engine.js?v=29d0f3b47a56d4c2"></script>
     <nav id="journey-links" aria-label="소리 설정과 기체 도감"
       ><button id="ti-sound" type="button" aria-pressed="false" data-audio-state="start">
         <svg class="ti-utility-icon" viewBox="0 0 24 24" aria-hidden="true">
