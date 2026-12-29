@@ -4,9 +4,9 @@
     <meta charset="utf-8" />
     <script defer src="assets/runtime/journey-audio-bc447fcf5a546d8d.js"></script>
     <script defer src="assets/runtime/libraries-539740ce1c828cb3.js"></script>
-    <script defer src="assets/runtime/units-45e63de03596d94f.js"></script>
+    <script defer src="assets/runtime/units-b3be4e8e298fd90a.js"></script>
     <script defer src="assets/runtime/landing-load-1316feeb587db9e9.js"></script>
-    <script defer src="assets/runtime/landing-exhaust-c54160a886f49d8b.js"></script>
+    <script defer src="assets/runtime/landing-exhaust-97dcc87e09e635d6.js"></script>
     <script defer src="assets/runtime/ground-relief-710626b07fd55478.js"></script>
     <script defer src="assets/runtime/planet4-ground-a379201c6fc514cc.js"></script>
     <script defer src="assets/runtime/ground-heat-90e099d2438fffc1.js"></script>
@@ -9911,77 +9911,9 @@ const { createQ4ServiceRun } = (() => {
   return { createQ4ServiceRun };
 })();
 
-// One upward beam from the cap of the first boundary marker. Read the
-// installed marker's pose so the beam stays seated at every terrain resolution.
-function createSettlementBeacon(scene, surface, renderer) {
-  const posts = surface.group.getObjectByName("preservation-survey-stakes");
-  const mount = new Matrix4();
-  posts.getMatrixAt(0, mount);
-  const tip = new Vector3(0, posts.geometry.parameters.height / 2, 0).applyMatrix4(mount);
-  posts.localToWorld(tip);
-  const geometry = new PlaneGeometry(2, 1);
-  const viewport = { value: new Vector2(1, 1) };
-  const clock = { value: 0 };
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const material = new ShaderMaterial({
-    name: "settlement-beacon-light",
-    uniforms: { clock, viewport, quiet: { value: reduced ? 1 : 0 } },
-    transparent: true,
-    depthWrite: false,
-    depthTest: true,
-    blending: AdditiveBlending,
-    toneMapped: false,
-    vertexShader: `
-      uniform vec2 viewport;
-      uniform float clock, quiet;
-      varying vec3 vRay;
-      void main() {
-        float power = smoothstep(0., mix(.55,3.,quiet), clock);
-        float height = 5000. * mix(smoothstep(0., 1.72, clock), 1., quiet);
-        // Clip at y = w before projecting the ribbon. Its distant end can
-        // otherwise pass behind the climbing camera and drop the entire ray.
-        vec4 root = projectionMatrix * modelViewMatrix * vec4(0., 0., 0., 1.);
-        vec4 axis = projectionMatrix * modelViewMatrix * vec4(0., 1., 0., 0.);
-        float ceiling = max(0., root.w - root.y) / max(.0001, axis.y - axis.w);
-        float h = (position.y + .5) * min(height, ceiling);
-        vec4 clip = root + h * axis;
-        // A small screen-space footprint keeps the core legible in the long shot.
-        float radius = .8 * clamp(viewport.y / 215., 3.3, 7.5);
-        clip.x += (position.x * radius * 2. / viewport.x) * clip.w;
-        vRay = vec3(position.x * clip.w, h, power * (1. - .59 * smoothstep(22.,34.,clock)));
-        gl_Position = clip;
-      }`,
-    fragmentShader: `
-      varying vec3 vRay;
-      void main() {
-        float r = vRay.x * gl_FragCoord.w, h = vRay.y;
-        float aa = max(.015, .48 * fwidth(r));
-        float core = 1. - smoothstep(max(0., .125 - aa), .125 + aa, abs(r));
-        float source = exp(-.085 * h);
-        float beam = exp(-h * .00059) * (1. - smoothstep(3200., 4950., h));
-        float falloff = exp(-6.4 * r * r);
-        vec3 blue = vec3(.075, .41, 1.) * (.81 * core + .21 * falloff);
-        blue += vec3(.38, .65, 1.) * source * falloff;
-        gl_FragColor = vec4(blue, vRay.z * beam);
-      }`,
-  });
-  const column = new Mesh(geometry, material);
-  column.name = "settlement-beacon";
-  column.position.copy(tip);
-  column.frustumCulled = false;
-  column.renderOrder = 2;
-  column.visible = false;
-  scene.add(column);
-  return (seconds) => {
-    clock.value = Math.max(0, seconds - 28);
-    column.visible = posts.visible && clock.value > 0;
-    if (column.visible) renderer.getDrawingBufferSize(viewport.value);
-  };
-}
-
 // Lamps follow actual doors and the power inlet. Keep their spill in the
 // ground pass so it follows the relief and existing cables occlude it.
-function createOutpostLamps(scene, habitat, surface, installation, renderer) {
+function createOutpostLamps(scene, habitat, surface, installation) {
   if (!habitat.model.equipped) return () => {};
   const emitters = [],
     pools = [];
@@ -10072,13 +10004,11 @@ function createOutpostLamps(scene, habitat, surface, installation, renderer) {
       );
   };
   ground.needsUpdate = true;
-  const beacon = createSettlementBeacon(scene, surface, renderer);
   // These lights belong to the epilogue only. Preserve recorded survey views.
   return (time) => {
     const live = habitat.group.visible && habitat.displayModel.state.eventAt !== null;
     level.value = live ? MathUtils.smootherstep(time, 9, 24) : 0;
     bulbs.visible = level.value > 0;
-    beacon(live ? time : 0);
   };
 }
 
@@ -10954,13 +10884,7 @@ try {
     ).update(Infinity);
   }
   const setEndingTerrain = prepareEndingTerrain(environment.surface, state.endingView?.position);
-  const outpostLamps = createOutpostLamps(
-    scene,
-    habitat,
-    environment.surface,
-    installation,
-    renderer,
-  );
+  const outpostLamps = createOutpostLamps(scene, habitat, environment.surface, installation);
   const hardware = scene.children.filter((item) => !naturalRoots.has(item));
   const stakes = environment.surface.group.getObjectByName("preservation-survey-stakes");
   if (stakes) hardware.push(stakes);

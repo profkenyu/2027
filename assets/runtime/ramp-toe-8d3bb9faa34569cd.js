@@ -1,18 +1,19 @@
 /*
- * 경사로 끝이 땅에 박히며 멈추는 움직임 · 행성 2의 모래, 행성 4의 눈
+ * 경사로 끝이 땅에 닿아 멈추는 움직임 · 행성 1의 섬유, 2의 모래, 3의 암석, 4의 눈
  *
  * 탐사선의 경사로는 구동 장치가 비탈 방향으로 밀어냅니다. 끝이 땅에 닿으면 흙이나 눈이 버티므로 느려지고,
  * 한 번 걸렸다가 조금 더 밀려 들어간 뒤 멈춥니다. 거둘 때에도 묻힌 끝이 잠깐 붙들렸다가 빠집니다.
+ * 섬유는 끝을 받아 눌리고, 암석은 받자마자 세웁니다. 이 둘에서는 한 번에 멈추고 더 밀지 않습니다.
  * 그림은 그리지 않습니다. 시각을 받아 판이 나온 길이, 끝이 들린 높이, 묻힌 정도를 돌려줍니다.
  *
- * 쓰는 곳   planet-engine.js (행성 2), planet-04.html
+ * 쓰는 곳   planet-engine.js (행성 1~3), planet-04.html
  *
  * 물리: 판이 움직이는 방향의 힘의 균형 m a = 구동 장치의 힘 - 지면의 저항. 저항은 깊이 들어갈수록 커지고,
  *       멈춘 뒤 다시 움직이려면 미끄러질 때보다 큰 힘이 듭니다. 눈은 껍질이 깨지는 순간 저항이 떨어집니다.
  * 근사: 판의 앞날만 저항을 받는 1차원 계산입니다. 압력과 깊이는 착륙 발판과 같은 Bekker 식을 씁니다.
  *       끝이 들리는 양은 경첩과 판을 용수철 하나로 본 값입니다.
  * 가정: 판의 질량 160kg, 구동 장치의 힘(처음 3kN에서 한 번 쉬고 6kN에서 멈춤)과 단단한 정도, 껍질의 강도,
- *       정지 저항의 비율, 밀려난 모래와 눈이 앞에 쌓이는 비율.
+ *       정지 저항의 비율, 섬유와 암석의 단단한 정도, 밀려난 모래와 눈이 앞에 쌓이는 비율.
  * 연출: 없습니다. 밀려난 모래와 깨진 눈의 무늬는 쓰는 쪽에서 그립니다.
  */
 (() => {
@@ -51,6 +52,23 @@
           ? (4.37 / PLATE.thick + 1500) * Math.pow(Math.max(0, z - 0.05), 1.6) + 5
           : 17 * Math.min(1, z / 0.03),
     }),
+    // once: the drive stops as soon as it feels this force, kN, instead of pushing again.
+    fibre: Object.freeze({
+      hold: 1.15,
+      heaped: 0,
+      grip: 0.5,
+      once: 3,
+      wedge: 0.2,
+      pressure: (z) => 24 * Math.pow(z / 0.055, 1.3),
+    }),
+    rock: Object.freeze({
+      hold: 1.05,
+      heaped: 0,
+      grip: 0.1,
+      once: 1.5,
+      wedge: 0.12,
+      pressure: (z) => 8000 * z,
+    }),
   });
   const RATE = 120,
     SUB = 10,
@@ -77,6 +95,7 @@
       // The lower edge touches first.
       touch = out - (PLATE.thick * Math.cos(slant) - above) / down,
       face = PLATE.width * PLATE.thick,
+      wedge = ground.wedge ?? DRIVE.wedge,
       speed = out / (PACE * seconds),
       rows = [];
     let x = 0,
@@ -98,7 +117,8 @@
         const q = depth > 0 ? ground.pressure(depth, broken) * face : 0;
         const to = (s) => ((stage = s), (since = 0));
         since += H;
-        if (stage === "run" && force > DRIVE.feel && q > 0) to("wait");
+        if (stage === "run" && ground.once && force > ground.once && q > 0) to("off");
+        else if (stage === "run" && force > DRIVE.feel && q > 0) to("wait");
         else if (stage === "wait" && since > DRIVE.pause) to("seat");
         else if (stage === "seat" && force > DRIVE.push) to("off");
         let run = 0;
@@ -112,7 +132,7 @@
           v = Math.max(0, v + ((force - q) / PLATE.mass) * H);
           x += v * H;
         }
-        const rest = (DRIVE.wedge * Math.min(q * ground.hold, Math.max(force, 0))) / DRIVE.toe;
+        const rest = (wedge * Math.min(q * ground.hold, Math.max(force, 0))) / DRIVE.toe;
         liftSpeed += ((q > 0 ? rest : 0) - lift) * 420 * H - 16 * liftSpeed * H;
         lift += liftSpeed * H;
       }
@@ -150,7 +170,7 @@
           }
           // Held at the toe, the plate is bent down a little.
           const rest =
-            left > 0 ? (-DRIVE.wedge * clamp(pull, 0, ground.grip) * left) / DRIVE.toe : 0;
+            left > 0 ? (-wedge * clamp(pull, 0, ground.grip) * left) / DRIVE.toe : 0;
           liftSpeed += (rest - lift) * 420 * H - 16 * liftSpeed * H;
           lift += liftSpeed * H;
         }

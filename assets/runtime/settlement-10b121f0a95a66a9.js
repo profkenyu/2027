@@ -10416,16 +10416,19 @@ function createPlantShip(tier, kit) {
     );
 
   // 3. The lander, in metres of the ground scene: feet folded along the deck, engine arms
-  // swung in, portal crane standing.
+  // swung in, portal crane standing. It is an object of its own: over planet 4 the ship lets
+  // it go (createCargoRelease).
   const missionPayloads = [],
     metre = new Matrix4().makeScale(M, M, M);
-  at(move(0, foot + 1.5, mid).multiply(metre), () => {
+  const cradle = formKit(tier);
+  cradle.at(move(0, foot + 1.5, mid).multiply(metre), () => {
+    const { turn, tube, bar, box, at, pane, tile } = cradle;
     const put = (x, y, z, w, h, d, colour, bin = "frame") =>
       box(bin, [x, y, z], [w, h, d], colour, null, bin === "skin" ? [0.5, 0.5, 1, 0] : null);
     for (const s of sides) {
       put(s * 12.54, 5.4, 0, 5.22, 2.02, 44, T.frameDark);
       for (const z of [-17.3, -8.65, 0, 8.65, 17.3])
-        K.tile(
+        tile(
           "skin",
           [
             [s * 15.6, 4.07, z - 4.1],
@@ -10441,7 +10444,7 @@ function createPlantShip(tier, kit) {
     }
     for (let i = 0; i < 6; i++)
       for (let j = 0; j < 4; j++)
-        K.tile(
+        tile(
           "skin",
           [
             [-15.35 + j * 7.7, 6.76, -22.1 + i * 7.38],
@@ -10621,14 +10624,28 @@ function createPlantShip(tier, kit) {
     size: [113, 102, 164],
   });
 
+  const lander = new Group();
+  lander.name = "cradle-aboard";
+  lander.add(
+    ...[
+      cradle.mesh("jacket", kit.bellMetal, "cradle-nozzles"),
+      cradle.mesh("liner", kit.refractory, "cradle-nozzle-liners"),
+      cradle.mesh("skin", kit.armour, "cradle-panels"),
+      cradle.mesh("frame", kit.frameMetal, "cradle-frame"),
+      cradle.mesh("frameFine", kit.frameMetal, "cradle-crane-cables", { fine: true }),
+      cradle.mesh("void", kit.dark, "cradle-recesses", { shadow: false }),
+      cradle.mesh("glass", kit.glazing, "cradle-level-window", { shadow: false }),
+    ].filter(Boolean),
+  );
+  root.add(lander);
   const deckY = foot + 1.5 + 6.76 * M,
     plant = [mid - 11 * M, mid + 9.5 * M];
-  fitCargoStencil(root, "REC-01", [
+  fitCargoStencil(lander, "REC-01", [
     [4.55 * M, deckY + 2.7 * M, plant[0], 1, 17],
     [-4.55 * M, deckY + 2.7 * M, plant[0] + 5.5, -1, 9.5],
   ]);
   fitCargoStencil(
-    root,
+    lander,
     "H2O-01",
     sides.map((s) => [s * 3.05 * M, deckY + 7.3 * M, plant[1], s, 13]),
   );
@@ -10797,6 +10814,14 @@ function createPlantShip(tier, kit) {
     spine: { payload: [z0, waist[1]], tank: { kind: "capsule", t0, t1, r: R }, bow: 500 },
     user: {
       payloadRole: "settlement-equipment",
+      cradle: {
+        object: lander,
+        middle: new Vector3(0, -8, mid),
+        nozzles: sides.flatMap((x) =>
+          sides.map((z) => [x * 13.2 * M, mid + z * 23 * M, foot + 1.5 + 0.78 * M]),
+        ),
+        nozzleRadius: 1.45 * M,
+      },
       missionPayloads,
       payloadFrames: [
         { position: [0, foot, mid], rotation: [0, 0, 0, 1], size: [2 * W, z1 - z0], footprint: [] },
@@ -17599,7 +17624,118 @@ function placeArrivalFleet(fleet, seconds, surfaceHeightAt) {
     ship.scale.setScalar(f[3] * arrivalScale);
     ship.rotation.set(pitch, flightYaw, 0.015 * (i - 2) * (0.4 + 0.6 * slope), "YXZ");
     for (const jet of ship.userData.jets) jet.visible = false;
+    if (ship.userData.cradle) placeReleasedCradle(ship, seconds);
   }
+}
+
+// ── TR-X01 lets CRADLE go ───────────────────────────────────────────────────
+// The bay is open below. CRADLE falls free for a moment, until it is clear of the ship, then its
+// four engines take up its weight, turn it upright and brake its forward speed. The braking comes
+// from the lean of the hull: tan(lean) = forward braking / vertical thrust, as for every lander.
+// It is the lander that comes down in terraform (CARGO_ENTRY).
+//
+// Accurate: free fall, and that a craft brakes sideways only by leaning.
+// Approximate: no air drag; each engine force settles in along an exponential.
+// Artistic: the fleet is drawn 2.19 times as large as the ground scene, and gravity (0.8 g) with
+// it, so that the fall looks right beside the ships; the moment of release and the rate of descent.
+const CRADLE_RELEASE = {
+  at: 107.5,
+  freeFall: 2.2,
+  gravity: 0.8 * 9.81 * 2.19,
+  descent: 14,
+  settle: 1.15,
+  braking: 4.6,
+  brakingRise: 0.6,
+  upright: 2.4,
+  gone: 14,
+};
+function cradleFlight(seconds) {
+  const { at, freeFall, gravity: g, descent, settle, braking, brakingRise } = CRADLE_RELEASE;
+  const t = Math.max(0, seconds - at),
+    fall = Math.min(t, freeFall),
+    b = t - fall;
+  // Speed downward after ignition: descent + (k + c b) e^(-b / settle). It starts with the speed
+  // and the acceleration of the fall, so the thrust grows from nothing.
+  const k = g * freeFall - descent,
+    c = g + k / settle,
+    e = Math.exp(-b / settle),
+    r = brakingRise,
+    f = Math.exp(-b / r);
+  const drop =
+    0.5 * g * fall * fall +
+    descent * b +
+    k * settle * (1 - e) +
+    c * settle * (settle * (1 - e) - b * e);
+  const lift = b > 0 ? g - (c - (k + c * b) / settle) * e : 0;
+  // The braking follows the thrust with a short delay, so the hull turns without a jerk.
+  const push = braking * (1 - (1 + b / r) * f);
+  return {
+    drop,
+    behind: braking * (0.5 * b * b - 2 * r * b + 3 * r * r * (1 - f) - r * b * f),
+    lean: b > 0 ? Math.atan2(push, Math.max(lift, 1e-6)) : 0,
+    thrust: Math.hypot(lift, push) / g,
+    engines: b,
+  };
+}
+const cradleTurn = new Quaternion(),
+  cradleHull = new Quaternion(),
+  cradleAxis = new Vector3(),
+  cradleMiddle = new Vector3();
+function placeReleasedCradle(ship, seconds) {
+  const { object, middle } = ship.userData.cradle,
+    t = seconds - CRADLE_RELEASE.at;
+  // Aboard before the release. Out of the picture at the end it returns to its place unseen, so
+  // that the shadow frame, which measures the ships, does not grow with the fall.
+  object.visible = t < CRADLE_RELEASE.gone;
+  object.position.set(0, 0, 0);
+  object.quaternion.identity();
+  if (t <= 0 || !object.visible) return;
+  const flight = cradleFlight(seconds),
+    held = 1 - MathUtils.smootherstep(flight.engines, 0, CRADLE_RELEASE.upright);
+  cradleHull.copy(ship.quaternion).invert();
+  // The turning order of the ship: heading, pitch, roll.
+  object.quaternion
+    .copy(cradleHull)
+    .multiply(cradleTurn.setFromAxisAngle(cradleAxis.set(0, 1, 0), ship.rotation.y))
+    .multiply(
+      cradleTurn.setFromAxisAngle(cradleAxis.set(1, 0, 0), ship.rotation.x * held - flight.lean),
+    )
+    .multiply(cradleTurn.setFromAxisAngle(cradleAxis.set(0, 0, 1), ship.rotation.z * held));
+  object.position
+    .set(-flightX * flight.behind, -flight.drop, -flightZ * flight.behind)
+    .applyQuaternion(cradleHull)
+    .divideScalar(ship.scale.x)
+    .add(middle)
+    .sub(cradleMiddle.copy(middle).applyQuaternion(object.quaternion));
+}
+
+// The gas of its four engines: the law that all landers on planet 4 share.
+function createCradleExhaust(scene, ship, tier) {
+  const { object, nozzles, nozzleRadius } = ship.userData.cradle;
+  const jets = window.BTKLandingExhaust.jets({
+    ...DESCENT_EXHAUST,
+    outlets: nozzles.map(([x, z, y]) => [
+      x,
+      z,
+      (nozzleRadius * arrivalFormation[4][3] * arrivalScale) / 0.44,
+      y,
+    ]),
+    site: new Vector3(),
+    heightAt: () => -3000, // far below: these jets never reach the ground
+    tier,
+  });
+  jets.mesh.name = "cradle-release-exhaust";
+  scene.add(jets.mesh);
+  return {
+    update(seconds) {
+      const flight = cradleFlight(seconds);
+      if (!object.visible || flight.engines <= 0) {
+        jets.mesh.visible = false;
+        return;
+      }
+      jets.update(seconds, 0.72 * Math.min(1.25, flight.thrust), object);
+    },
+  };
 }
 
 // works/first_dawn/camera.js
@@ -21337,6 +21473,7 @@ function budgetPixelRatio(ratio, w, h) {
 var shadowBudget;
 var sunlightOffset = new Vector3(...TERRAIN_SUN);
 var arrivalFrost = null;
+var cradleExhaust = null;
 var underpassLightOffset = new Vector3(-1100, -1750, 2050);
 var title = document.getElementById("line");
 var cut = document.getElementById("cut");
@@ -21762,6 +21899,7 @@ function render2(t) {
   }
   if (surfacePhase && seconds >= ARRIVAL_FLEET_AT)
     placeArrivalFleet(fleet, seconds, environment.surfaceHeightAt);
+    cradleExhaust?.update(seconds);
   if (phase === "arrival" && seconds >= ARRIVAL_FLEET_AT && seconds < SUPPORT_PASS_END)
     frameSupportPass(camera, fleet[0], seconds, environment.surfaceHeightAt);
   if (habitat) {
@@ -21789,16 +21927,22 @@ function render2(t) {
     // Keep the close pass clear, including above the footer on a short screen.
     const groundTime = seconds - SUPPORT_PASS_END - 0.5;
     const orbitalCue = phase === "arrival" && groundTime >= 0 && groundTime < 8;
+    const releaseTime = seconds - CRADLE_RELEASE.at - 1;
+    const releaseCue = phase === "arrival" && releaseTime >= 0 && releaseTime < 7;
     const caption =
       phase === "terraform"
         ? installation.caption
         : orbitalCue
           ? "이주선 TR-X05·TR-X06은 궤도에서 대기합니다."
-          : "";
+          : releaseCue
+            ? "TR-X01에서 화물 착륙 플랫폼 CRADLE 분리"
+            : "";
     if (title.textContent !== caption) title.textContent = caption;
     const captionOpacity = orbitalCue
       ? String(0.88 * smooth6(groundTime) * (1 - smooth6(groundTime - 7)))
-      : caption
+      : releaseCue
+        ? String(0.88 * smooth6(releaseTime) * (1 - smooth6(releaseTime - 6)))
+        : caption
         ? "0.82"
         : "0";
     if (title.style.opacity !== captionOpacity) title.style.opacity = captionOpacity;
@@ -22068,6 +22212,7 @@ try {
   window.VOYAGE_AGEING = installVoyageAgeing(fleet, tier);
   if (phase === "arrival") window.VOYAGE_ENGINES = installVoyageEngineGlow(fleet, tier);
   if (phase === "arrival") arrivalFrost = createArrivalFrost(fleet, tier, sunlightOffset);
+  if (phase === "arrival") cradleExhaust = createCradleExhaust(scene, fleet[4], tier);
   if (surfacePhase)
     arrivalLight = createArrivalLight(
       keyLight,

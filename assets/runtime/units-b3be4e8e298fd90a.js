@@ -2675,23 +2675,111 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
         FIN.ti,
         "bay-turntable-deck",
       ),
-      mesh(table, both(box0(0.4, 0.008, 2.6, [x, -0.004, 0])), FIN.black, "bay-turntable-lanes"),
+      mesh(
+        table,
+        [
+          both(box0(0.4, 0.008, 2.6, [x, -0.004, 0])),
+          // slots that guide the clamps, and the sockets of their lock pins
+          [-0.98, 0.98].flatMap((k) => [
+            ...[-0.07, 0.07].flatMap((o) => both(box0(0.27, 0.008, 0.022, [1.025, -0.004, k + o]))),
+            ...both(drum(0.03, 0.008, "y", [0.974, -0.004, k], 16, 0)),
+          ]),
+        ].flat(),
+        FIN.black,
+        "bay-turntable-lanes",
+      ),
     );
     bridge.black.push(...both(box0(0.4, 0.008, 0.72, [x, y - 0.012, -3.2])));
     bridge.white.push(...both(box0(0.04, 0.05, 3.6, [1.67, 4.4, -1.6])));
-    // wheel clamps: jaws on a foot plate, one mesh per side because each side closes as one
-    const clamps = [-1, 1].map((s) => {
-      const jaw = [-0.98, 0.98].flatMap((k) => [
-        block(0.05, 0.3, 0.26, [0, 0.17, k], [0, 0, 0], 0.012),
-        block(0.17, 0.03, 0.3, [s * 0.055, 0.012, k], [0, 0, 0], 0.006),
-      ]);
-      const m = mesh(table, jaw, FIN.ti, "wheel-hold-down");
-      Object.assign(m.userData, { side: s, axle: 0, designRole: "wheel-hold-down" });
-      m.position.x = s * 1.15;
-      keep("bridge", m);
-      return m;
-    });
-    return { turntable: table, holdDowns: clamps, ramp: bayRamp(g, open, plates) };
+    // Wheel clamps, one mesh per side because each side closes as one: a triangular frame between a cup on
+    // the hub and two shoes under the tread, on a foot. The lock pins are separate, they drop through the
+    // foot and the deck. Drawn closed at x 0.927; index.html draws the same clamp (povHoldDowns).
+    const hub = 0.29,
+      upright = (pts, w, x, c = 0.004) =>
+        // outline [z, y] extruded across the axle, w wide around x
+        xform(prism(pts, -w / 2, w / 2, { c, corner: 0.004, n: 1 }), {
+          r: [0, Math.PI / 2, 0],
+          p: [x, 0, 0],
+        });
+    const clampParts = (s) => {
+      const parts = [
+        drum(0.062, 0.04, "x", [0, hub, 0], seg(24)),
+        drum(0.054, 0.042, "x", [-s * 0.107, hub, 0], seg(24), 0.004),
+        drum(0.026, 0.131, "x", [-s * 0.0205, hub, 0], seg(16), 0.003),
+        block(0.034, 0.044, 0.454, [0, 0.053, 0], [0, 0, 0], 0.004),
+        drum(0.027, 0.11, "y", [s * 0.047, 0.085, 0], seg(16), 0.003),
+        xform(
+          prism(
+            [
+              [-0.055, -0.12],
+              [0.02, -0.1],
+              [0.078, -0.042],
+              [0.078, 0.042],
+              [0.02, 0.1],
+              [-0.055, 0.12],
+            ].map(([a, b]) => [s * a, b]),
+            -0.015,
+            0.015,
+            { c: 0.004, corner: 0.006, n: 1 },
+          ),
+          { r: [Math.PI / 2, 0, 0], p: [0, 0.0165, 0] },
+        ),
+      ];
+      for (const w of [-1, 1]) {
+        const [cz, cy] = [w * 0.227, 0.086],
+          l = Math.hypot(cz, cy - hub),
+          [nz, ny] = [(w * (hub - cy)) / l, Math.abs(cz) / l];
+        parts.push(
+          drum(0.055, 0.04, "x", [0, cy, cz], seg(20)),
+          upright(
+            [
+              [-nz * 0.062, hub + ny * 0.062],
+              [-(cz + nz * 0.055), cy + ny * 0.055],
+              [-(cz - nz * 0.012), cy - ny * 0.012],
+              [nz * 0.012, hub - ny * 0.012],
+            ],
+            0.034,
+            0,
+          ),
+        );
+        for (let i = 0; i < 3; i++) {
+          const at = (k, r) => {
+            const f = ((39 + 6 * k) * Math.PI) / 180;
+            return [-w * r * Math.sin(f), hub - r * Math.cos(f)];
+          };
+          parts.push(
+            upright(
+              [at(i, 0.293), at(i + 1, 0.293), at(i + 1, 0.317), at(i, 0.317)],
+              0.22,
+              -s * 0.13,
+              0,
+            ),
+          );
+        }
+      }
+      return parts;
+    };
+    const pinParts = (s) => [
+      drum(0.015, 0.29, "y", [s * 0.047, 0.015, 0], seg(12), 0.002),
+      drum(0.025, 0.022, "y", [s * 0.047, 0.171, 0], seg(16), 0.003),
+    ];
+    const perSide = (build, mat, name) =>
+      [-1, 1].map((s) => {
+        const m = mesh(
+          table,
+          [-0.98, 0.98].flatMap((k) => build(s).map((q) => q.translate(0, 0, k))),
+          mat,
+          name,
+        );
+        Object.assign(m.userData, { side: s, designRole: name });
+        m.position.x = s * 1.15;
+        keep("bridge", m);
+        return m;
+      });
+    const clamps = perSide(clampParts, FIN.ti, "wheel-hold-down"),
+      pins = perSide(pinParts, FIN.bright, "wheel-hold-down-pin");
+    for (const m of pins) m.position.y = 0.13;
+    return { turntable: table, holdDowns: clamps, holdDownPins: pins, ramp: bayRamp(g, open, plates) };
   }
   // Ramp in the portal: today's plate size and hinge, one ribbed panel per plate; the pages clone the first plate
   function bayRamp(g, open = 0, plates = 1) {

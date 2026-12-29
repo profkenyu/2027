@@ -50819,10 +50819,13 @@ var<${access}> ${name} : ${structName};`;
   // the hatch) lowers, latches, and the ramp plates slide out. setRamp folds over
   // progress 0-0.48 and slides over 0.52-1, easing each stage itself, so time maps
   // onto progress linearly here. Hold-downs release after the ramp is fully out.
+  // Wheel clamps of the bay: stroke and pin travel in metres, slide is the share of the closing spent on
+  // the stroke. While the turntable turns, the clamps stand at `turning` so that they clear the bay walls.
+  var HOLD_DOWN = Object.freeze({ stroke: 0.225, pinDrop: 0.13, slide: 0.7, turning: 0.19 });
   var HATCH = Object.freeze({ hold: 2e3, fold: 4200, latch: 450, slide: 3200, release: 550 }),
-    // Only planet 2 loads assets/runtime/ramp-toe-*.js: there the ramp runs on into loose sand, comes to a
-    // halt, is pushed once more and stays in. Fibre mat and bare rock carry the toe on their surface.
-    RAMP_SOIL = { desert: "sand" },
+    // assets/runtime/ramp-toe-*.js: on loose sand the ramp runs on, comes to a halt, is pushed once more and
+    // stays in. The fibre mat gives a little and holds it; bare rock stops it at the first touch.
+    RAMP_SOIL = { terra: "fibre", desert: "sand", granite: "rock" },
     RAMP_BACK = { pull: 1300, fold: 1250 };
   // Rover keep-out round the landed lander, in lander-local x/z (Lander.dockingLocal).
   // Contact: body disc (skipped in the ramp/bay corridor), each leg as a capsule from
@@ -51626,7 +51629,7 @@ var<${access}> ${name} : ${structName};`;
           (this.plume = uniform2(0.075)),
           (this.feet = Array.from({ length: LANDING_MOUNTS.length }, () => new Vector4())),
           (this.footNodes = uniformArray2(this.feet, "vec4")),
-          // Planet 2, the toe of the ramp in the sand. toe: x, z of the line where the running surface meets
+          // Planet 2, the toe of the ramp in the sand. (Planets 1 and 3: see toeLight.) toe: x, z of the line where the running surface meets
           // the ground, 1 when there is a mark, sand on the wheel lanes pressed flat 0 to 1. toeOut: away from
           // the lander. toeState: how far the toe has gone beyond that line, height of the heap, m; pulled 0 to 1.
           (this.toe = uniform2(new Vector4())),
@@ -51761,9 +51764,11 @@ var<${access}> ${name} : ${structName};`;
           // Height of the sand round the toe of the ramp. q: across the ramp, outward from the line.
           //   The toe pushes a heap in front of it that spills back over the plate; beside the plate it is
           //   lower. Drawn out, the plate leaves a slot with sides at the angle of repose.
-          (this.toeAt = Fn2(([q]) => {
+          //   state and driven come in as inputs: a function with a layout is built once per renderer and keeps
+          //   the uniform names of its first program, which are wrong when the ground is rebuilt later.
+          (this.toeShape = Fn2(([q, state, driven]) => {
             const { width } = BTKRampToe.PLATE,
-              tip = this.toeState.x,
+              tip = state.x,
               a = abs2(q.x).toVar(),
               e = q.y.sub(tip).toVar(),
               beside = a.sub(width / 2).toVar(),
@@ -51774,11 +51779,11 @@ var<${access}> ${name} : ${structName};`;
                 .add(sin2(q.x.mul(15.1).add(q.y.mul(9))).mul(0.12)),
               flank = exp3(d.mul(d).div(-0.0144)).mul(0.62).add(exp3(d.div(-0.2)).mul(0.38)),
               lane = float2(1).sub(smoothstep3(0.14, 0.24, abs2(a.sub(0.69)))),
-              h = this.toeState.y
+              h = state.y
                 .mul(lobe)
                 .mul(flank)
                 .mul(smoothstep3(-0.3, 0, e))
-                .mul(float2(1).sub(lane.mul(this.toe.w).mul(0.82)))
+                .mul(float2(1).sub(lane.mul(driven).mul(0.82)))
                 .toVar(),
               // The slot. Its sand has slid in unevenly, so neither its outline nor its floor is straight.
               slid = lobe.sub(1).toVar(),
@@ -51786,12 +51791,17 @@ var<${access}> ${name} : ${structName};`;
                 .mul(smoothstep3(0, 0.17, beside.negate().add(slid.mul(0.09))))
                 .mul(smoothstep3(-0.24, -0.02, q.y.sub(slid.mul(0.06))))
                 .mul(float2(0.058).sub(slid.mul(0.026)));
-            return mix2(h, h.mul(0.62).sub(slot), this.toeState.z);
+            return mix2(h, h.mul(0.62).sub(slot), state.z);
           }).setLayout({
             name: "rampToeAt",
             type: "float",
-            inputs: [{ name: "q", type: "vec2" }],
+            inputs: [
+              { name: "q", type: "vec2" },
+              { name: "state", type: "vec3" },
+              { name: "driven", type: "float" },
+            ],
           })),
+          (this.toeAt = (q) => this.toeShape(q, this.toeState, this.toe.w)),
           // World offset from the line to (across, outward).
           (this.toeFrame = (q) =>
             vec22(q.y.mul(this.toeOut.x).sub(q.x.mul(this.toeOut.y)), q.dot(this.toeOut))),
@@ -51848,6 +51858,55 @@ var<${access}> ${name} : ${structName};`;
                 ),
               );
               this.swept?.assign(max2(this.swept, vec22(smoothstep3(0.12, 0.5, turned).mul(near))));
+            });
+          }),
+          // Planet 1: the toe lies on the fibre, presses a strip of it down and lets it rise again by a little
+          // more than half. Planet 3: rock keeps no print; the edge only scrapes the thin grit off a narrow,
+          // broken line and leaves it in front. toeState: the edge beyond the line, m; pressed 0 to 1; pulled.
+          (this.toeLight = (out, position, pix) => {
+            const world = position.xz.sub(this.toe.xy).toVar();
+            If2(this.toe.z.greaterThan(0.5).and(world.dot(world).lessThan(8)), () => {
+              const q = this.toeFrame(world).toVar(),
+                e = q.y.sub(this.toeState.x).toVar(),
+                across = float2(1).sub(smoothstep3(1.5, 1.64, abs2(q.x))).toVar(),
+                shut = this.toeState.z,
+                under = float2(1)
+                  .sub(smoothstep3(-0.08, 0.02, e))
+                  .mul(exp3(e.div(0.5)))
+                  .mul(float2(1).sub(shut));
+              if (entryPlanet === "terra") {
+                const uneven = vnoise(q.mul(vec22(4, 9)).add(5)).sub(0.5),
+                  far = e.add(uneven.mul(0.07)).toVar(),
+                  strip = smoothstep3(-0.34, -0.1, far)
+                    .mul(float2(1).sub(smoothstep3(-0.01, 0.07, far)))
+                    .mul(across)
+                    .mul(this.toeState.y)
+                    .toVar(),
+                  // The outer wall of the strip faces the lander; the inner one rises gently.
+                  wall = smoothstep3(-0.02, 0.02, far)
+                    .mul(float2(1).sub(smoothstep3(0.03, 0.08, far)))
+                    .mul(across)
+                    .mul(this.toeState.y)
+                    .mul(0.55);
+                out.x.addAssign(wall.mul(this.toeOut.x).negate());
+                out.y.addAssign(wall.mul(this.toeOut.y).negate());
+                out.z.mulAssign(float2(1).sub(strip.mul(0.34)));
+                out.w.mulAssign(float2(1).sub(strip.mul(uneven.mul(0.3).add(0.34))));
+              } else {
+                const fine = float2(1).sub(smoothstep3(0.012, 0.05, pix)),
+                  patchy = smoothstep3(0.36, 0.62, vnoise(q.mul(vec22(2.3, 1.1)).add(11))),
+                  grit = vnoise(q.mul(vec22(19, 31)).add(3)).toVar(),
+                  held = this.toeState.y.mul(across).mul(patchy).toVar(),
+                  bared = smoothstep3(-0.15, -0.09, e.add(grit.mul(0.02)))
+                    .mul(float2(1).sub(smoothstep3(-0.012, 0.006, e.add(grit.mul(0.02)))))
+                    .mul(held),
+                  pushed = smoothstep3(-0.006, 0.01, e)
+                    .mul(float2(1).sub(smoothstep3(0.02, 0.085, e.add(grit.mul(0.03)))))
+                    .mul(held)
+                    .mul(mix2(0.45, smoothstep3(0.42, 0.7, grit), fine));
+                out.w.mulAssign(float2(1).sub(bared.mul(0.4)).add(pushed.mul(1.0)));
+              }
+              out.z.mulAssign(float2(1).sub(under.mul(across).mul(0.42)));
             });
           }),
           // World offset q from foot i, turned so that x points away from the hull.
@@ -52447,7 +52506,9 @@ var<${access}> ${name} : ${structName};`;
                 );
               }),
               this.scourInto(out, position, pix),
-              entryPlanet === "desert" && this.toeInto(out, position, pix),
+              entryPlanet === "desert"
+                ? this.toeInto(out, position, pix)
+                : this.toeLight(out, position, pix),
               out
             );
           })),
@@ -52482,6 +52543,27 @@ var<${access}> ${name} : ${structName};`;
                   }
                 },
               ),
+              // The toe of the ramp lays the fibre forward, the way it slides out; under the plate
+              // the strands bend less and less toward the hatch, where it stands higher.
+              entryPlanet === "terra" &&
+                If2(this.toe.z.greaterThan(0.5), () => {
+                  const world = p.xz.sub(this.toe.xy).toVar();
+                  If2(world.dot(world).lessThan(8), () => {
+                    const q = this.toeFrame(world).toVar(),
+                      e = q.y.sub(this.toeState.x).toVar(),
+                      across = float2(1).sub(smoothstep3(1.52, 1.66, abs2(q.x))),
+                      down = this.toeState.y.mul(across).toVar(),
+                      lay = down
+                        .mul(smoothstep3(-0.5, -0.2, e))
+                        .mul(float2(1).sub(smoothstep3(0.02, 0.17, e))),
+                      crush = down
+                        .mul(smoothstep3(-0.3, -0.12, e))
+                        .mul(float2(1).sub(smoothstep3(-0.01, 0.05, e)));
+                    If2(lay.greaterThan(out.z), () => {
+                      out.assign(vec42(this.toeOut, lay, max2(out.w, crush)));
+                    });
+                  });
+                }),
               // Exhaust wall jet: the ground flow spreads radially from the plume axis and
               // lays the fibre outward; a pulsing front travels out at about 8 m/s.
               If2(this.soilFibre.greaterThan(0.5).and(this.blast.z.greaterThan(0.002)), () => {
@@ -52618,6 +52700,10 @@ var<${access}> ${name} : ${structName};`;
             rest + (this.sinkDepth.value - rest) * Math.exp(-Math.max(0, dt) / 0.9);
           this.pressRatio.value = this.sinkDepth.value / this.pressFinal;
         }
+        // Fibre freed from the ramp rises again to a little over half its height.
+        if (this.soilWorld === "terra" && this.toeState.value.z >= 1 && this.toeState.value.y > 0.57)
+          this.toeState.value.y =
+            0.56 + (this.toeState.value.y - 0.56) * Math.exp(-Math.max(0, dt) / 1.1);
         // Smouldering fibre cools once the jets leave it (time constant 6 s).
         this.scourHeat.value > 0 &&
           this.blastAge > 0.15 &&
@@ -56745,7 +56831,7 @@ var<${access}> ${name} : ${structName};`;
       this.floor[i] = this.world.heightAt(x, z);
     }
     step(dt) {
-      const { wind, settle, heavy, heightAt, hull } = this.world,
+      const { wind, settle, heavy, heightAt, hull, free } = this.world,
         { place, speed } = this;
       this.beat++;
       let alive = 0;
@@ -56760,8 +56846,9 @@ var<${access}> ${name} : ${structName};`;
           vx = speed[s] - wind[0],
           vy = speed[s + 1],
           vz = speed[s + 2] - wind[1];
-        const grown = 0.1 * Math.hypot(vx, vy, vz) + 0.05,
-          keep = Math.exp((-grown * dt) / w);
+        // Air taken in widens a parcel and slows it; without air it only opens (free).
+        const grown = (free ? 0.3 : 0.1) * Math.hypot(vx, vy, vz) + 0.05,
+          keep = free ? 1 : Math.exp((-grown * dt) / w);
         vx = vx * keep + wind[0];
         vy *= keep;
         vz = vz * keep + wind[1];
@@ -57003,6 +57090,19 @@ var<${access}> ${name} : ${structName};`;
       positionGeometry: corner,
     } = TSL;
     const AIR = {
+      // Planet 3 only blows nitrogen over the ramp (BayPurge): with next to no air round it the
+      // gas opens at once, is not slowed and has thinned out after a few metres.
+      granite: {
+        share: { high: [0, 30], mid: [0, 24], low: [0, 18] },
+        wind: [0, 0],
+        settle: 0,
+        heavy: 0.98,
+        free: true,
+        life: [1, 0],
+        lit: [0, 0, 0],
+        shade: [0, 0, 0],
+        vapour: { lit: [0.4, 0.42, 0.45], shade: [0.12, 0.13, 0.15] },
+      },
       desert: {
         share: { high: [110, 40], mid: [84, 32], low: [28, 20] }, // dust, vapour
         wind: [1.78, 0.246], // 1.8 m/s along the dunes' wind (D2)
@@ -57039,12 +57139,13 @@ var<${access}> ${name} : ${structName};`;
           wind: air.wind,
           settle: air.settle,
           heavy: air.heavy,
+          free: air.free,
           heightAt,
           hull: null,
           round: cfg().tier === "low" ? 0 : 1, // few parcels: only wisps join up into one cloud
         });
         this.dustRate = dust / (air.life[0] + air.life[1]);
-        this.laden = Math.sqrt(air.share.high[0] / dust); // fewer parcels carry more dust each
+        this.laden = dust ? Math.sqrt(air.share.high[0] / dust) : 0; // fewer parcels carry more dust each
         this.ventRate = vapour / 2.5;
         const n = dust + vapour,
           geometry = (this.geometry = new InstancedBufferGeometry()),
@@ -57189,6 +57290,11 @@ var<${access}> ${name} : ${structName};`;
           4 + 1.6 * hash4(k + 0.5),
         );
       }
+      // Nitrogen from the sill of the bay: a parcel at the mouth, its speed and half-width.
+      blow(x, y, z, vx, vy, vz, width, mass, life) {
+        this.count++;
+        this.parcels.add(true, x, y, z, vx, vy, vz, width, mass, life);
+      }
       update(dt, camera) {
         dt = Math.min(0.1, Math.max(0, dt));
         this.mesh.visible = true;
@@ -57238,6 +57344,101 @@ var<${access}> ${name} : ${structName};`;
       }
     };
   })();
+  // What the ramp has picked up, and the three short gusts of nitrogen at the sill that clear it while the
+  // ramp comes in (assets/runtime/bay-purge-*.js moves the pieces). The gas spreads by the air of the planet:
+  // opens freely on planet 3, broad on planet 1, slender on planet 2.
+  //   spread  share of its speed that goes sideways and up    mouth  half-width, m    mass  how dense it is drawn
+  const PURGE_GAS = {
+      terra: { spread: 0.2, mouth: 0.15, mass: 0.02, speed: 7, life: 1.1 },
+      desert: { spread: 0.09, mouth: 0.1, mass: 0.032, speed: 7, life: 1.3 },
+      granite: { spread: 0.3, mouth: 0.12, mass: 0.028, speed: 8, life: 0.8 },
+    },
+    RESIDUE = {
+      terra: [0.4, 0.1, 0.13],
+      desert: [0.18, 0.12, 0.073],
+      granite: [0.3, 0.29, 0.27],
+    };
+  class BayPurge {
+    constructor(heightAt, gas) {
+      this.gas = gas;
+      // Planet 3 has no other vapour of this kind on its page.
+      this.own = gas ? null : new DustAndVapour(heightAt, () => this.lander);
+      this.residue = globalThis.BTKBayPurge?.create({
+        soil: RAMP_SOIL[entryPlanet],
+        gravity: PAD_SOILS[entryPlanet].gravity * 9.81,
+        heightAt,
+        tier: cfg().tier,
+      });
+      this.pieces = new InstancedMesh(
+        new IcosahedronGeometry(1, 0),
+        shaded(RESIDUE[entryPlanet], 0.02, 12),
+        this.residue?.count ?? 1,
+      );
+      this.pieces.name = "ramp-residue";
+      this.pieces.frustumCulled = false;
+      this.pieces.instanceMatrix.setUsage(DynamicDrawUsage);
+      this.pieces.count = 0;
+      this.pieces.visible = false;
+      this.mesh = new Group();
+      this.mesh.add(this.pieces);
+      this.own && this.mesh.add(this.own.mesh);
+      this.at = new Vector3();
+      this.way = new Vector3();
+      this.told = null;
+    }
+    update(dt, camera, lander, carried, inSpace) {
+      this.lander = lander;
+      this.mesh.visible = !inSpace;
+      if (!this.residue || !lander.rampPivot) return;
+      if (inSpace) {
+        this.residue.clear();
+        this.pieces.visible = false;
+        return;
+      }
+      const shut = lander.shutting === this.told ? null : (lander.shutting ?? null),
+        pivot = lander.rampPivot;
+      this.told = lander.shutting;
+      if (shut !== null) pivot.updateWorldMatrix(true, false);
+      const { shown, puffs } = this.residue.step(dt, {
+        shut,
+        plates: { count: lander.rampLeafCount, step: lander.rampStep ?? 0 },
+        theta: pivot.rotation.x,
+        world: pivot.matrixWorld.elements,
+        carried,
+      });
+      this.pieces.visible = shown > 0;
+      this.pieces.count = shown;
+      if (shown) {
+        this.pieces.instanceMatrix.array.set(this.residue.matrices.subarray(0, shown * 16));
+        this.pieces.instanceMatrix.needsUpdate = true;
+      }
+      const { spread, mouth, mass, speed, life } = PURGE_GAS[entryPlanet],
+        jets = cfg().tier === "low" ? 5 : 7;
+      for (const at of puffs)
+        for (let i = 0; i < jets; i++) {
+          const side = (2 * i) / (jets - 1) - 1,
+            k = i + at * 31,
+            v = speed * (0.75 + 0.4 * hash4(k));
+          this.at.set(side * 1.32, 0.1, -0.12 - 0.3 * hash4(k + 0.4)).applyMatrix4(pivot.matrixWorld);
+          this.way
+            .set(side * spread + (hash4(k + 0.2) - 0.5) * 0.08, 0.03 + 0.4 * spread * hash4(k + 0.6), -1)
+            .transformDirection(pivot.matrixWorld)
+            .multiplyScalar(v);
+          (this.gas ?? this.own).blow(
+            this.at.x,
+            this.at.y,
+            this.at.z,
+            this.way.x,
+            this.way.y,
+            this.way.z,
+            mouth,
+            mass * (0.7 + 0.6 * hash4(k + 0.8)),
+            life,
+          );
+        }
+      this.own?.update(dt, camera);
+    }
+  }
   var PARTS = ["signal", "panel", "wheel", "body"],
     DEPART = { signal: [0, 0.25], panel: [0.18, 0.5], wheel: [0.44, 0.76], body: [0.68, 1] },
     ARRIVE = { body: [0, 0.34], wheel: [0.22, 0.58], panel: [0.5, 0.82], signal: [0.74, 1] },
@@ -62772,6 +62973,7 @@ body.tx-active #fh-keys {
           // hold-downs close, so the next egress drives straight down the ramp.
           ((this.rover.scriptedDrive = { throttle: 0, steer: 0 }),
             this.lander.setDockLights(1),
+            this.lander.setHoldDown(HOLD_DOWN.turning * smooth3(elapsed / 500)),
             this.lander.setTurntable(Math.PI * (1 + smooth3((elapsed - 500) / 6300))),
             elapsed >= 7200 &&
               (this.lander.setTurntable(0),
@@ -62784,9 +62986,15 @@ body.tx-active #fh-keys {
           ((this.rover.scriptedDrive = { throttle: 0, steer: 0 }),
             this.lander.setDockLights(1 - smooth3((elapsed - 2100) / 500)));
           let local2 = this.lander.dockingLocal(this.rover.pos.x, this.rover.pos.z);
-          (this.lander.setHoldDown(smooth3((elapsed - 600) / 1500), local2.z),
+          (this.lander.setHoldDown(
+            HOLD_DOWN.turning + (1 - HOLD_DOWN.turning) * smooth3((elapsed - 600) / 1500),
+            local2.z,
+          ),
             elapsed >= 2700 &&
-              (this.lander.setDockLights(0), (this.phase = "closing"), (this.t0 = now2)));
+              (this.lander.setDockLights(0),
+              (this.phase = "closing"),
+              (this.t0 = now2),
+              this.onCue?.("closing", now2)));
           return;
         }
         this.phase === "closing" &&
@@ -62830,6 +63038,7 @@ body.tx-active #fh-keys {
         descentMs: 11700,
         height: 32,
         lateral: [0, 0],
+        way: [0.8, -0.6],
         camera: [-26, 17, 3],
         fov: 48,
       }),
@@ -62839,7 +63048,8 @@ body.tx-active #fh-keys {
         liftMs: 5700,
         descentMs: 11200,
         height: 29,
-        lateral: [17.8, 2.46],
+        lateral: [8.92, 1.23],
+        way: [0.991, 0.137],
         camera: [-34, -23, 5],
         fov: 43,
       }),
@@ -62849,12 +63059,51 @@ body.tx-active #fh-keys {
         liftMs: 4400,
         descentMs: 13000,
         height: 42,
-        lateral: [-5, 11],
+        lateral: [-2.52, 5.54],
+        way: [-0.414, 0.91],
         camera: [19, 24, 24],
         fov: 51,
       }),
     }),
     flightProfile = (key3) => PROFILES[key3] ?? PROFILES.terra;
+  // Attitude in flight. The engines push along the hull, so the craft can only gain or lose speed
+  // sideways by leaning. Accelerations and angles follow from each other: tan(lean) = ax / (g + ay).
+  // Assumed: one thrust per kilogram on planets 1-3, the start and rate of the turn, no drag, and a
+  // height and a time shortened for the scene (profile.way: where the climb heads, x and z).
+  var CLIMB = Object.freeze({ thrust: 5.4, ramp: 0.8, turnAfter: 1.3, turnRate: 0.69 });
+  // Metres risen, metres along the way and lean, seconds after release. The hull never slows down.
+  function climbAt(seconds, gravity) {
+    let t = Math.max(0, seconds),
+      { thrust, ramp, turnAfter, turnRate } = CLIMB,
+      a = thrust - gravity,
+      turn = Math.max(0, t - turnAfter);
+    return {
+      y:
+        t < ramp
+          ? (a * t ** 3) / (6 * ramp)
+          : a * (0.5 * t * t - 0.5 * t * ramp + (ramp * ramp) / 6),
+      along: (turnRate * turn ** 3) / 6,
+      lean: Math.atan2(turnRate * turn, thrust),
+    };
+  }
+  // The approach comes in sideways and loses that speed on the first 80 % of the descent, braking
+  // less and less, so the hull stands up by itself and the last half metre is a vertical drop.
+  function approachAt(t, seconds, height, offset, gravity) {
+    let left = 1 - Math.min(1, t / 0.8),
+      ax = (6 * offset * left) / (0.8 * seconds) ** 2,
+      ay = (3.75 * height * Math.sqrt(Math.max(0, 1 - t))) / seconds ** 2;
+    return { away: left ** 3, lean: Math.atan2(ax, gravity + ay) };
+  }
+  // Pitch and roll of a hull with this yaw that leans towards the direction (x, z) on the ground.
+  function leanPose(yaw, x, z, lean) {
+    let c = Math.cos(yaw),
+      s = Math.sin(yaw),
+      reach = Math.hypot(x, z) || 1,
+      side = (Math.sin(lean) * (x * c - z * s)) / reach,
+      fore = (Math.sin(lean) * (x * s + z * c)) / reach,
+      roll = -Math.asin(side);
+    return { pitch: Math.asin(fore / Math.cos(roll)), roll };
+  }
   var easeEdit = (x) => (
     (x = Math.max(0, Math.min(1, x))),
     Math.max(0, Math.min(1, x * x * x * (x * (x * 6 - 15) + 10)))
@@ -63182,32 +63431,30 @@ body.ti-voyage #ti-transfer-trigger {
         return;
       }
       if (this.phase === "lift") {
-        let { ignitionMs: buildMs, liftMs: flightMs, height, lateral } = this.departureProfile,
+        let { ignitionMs: buildMs, liftMs: flightMs, height, way } = this.departureProfile,
           spool = liftoffThrust(elapsed, buildMs),
           // The legs stretch as the engines take the weight; the pads stay in their pits until
           // the hull has risen by the whole stroke.
           { gear } = this.lander,
-          p = smooth4((elapsed - buildMs) / flightMs),
+          climb = climbAt((elapsed - buildMs) / 1e3, dustGravity()),
           pose = {
-            y: gear.relief(liftoffRelief(elapsed, buildMs)) + p * (height - gear.rest),
-            pitch: 0,
-            roll: 0,
+            y: gear.relief(liftoffRelief(elapsed, buildMs)) + climb.y,
+            ...leanPose(this.lander.group.rotation.y, way[0], way[1], climb.lean),
             press: 1,
           };
         ((this.lander.group.position.y = this.baseY + pose.y),
-          (this.lander.group.position.x = this.flightOrigin.x + lateral[0] * p * p),
-          (this.lander.group.position.z = this.flightOrigin.z + lateral[1] * p * p));
+          (this.lander.group.position.x = this.flightOrigin.x + way[0] * climb.along),
+          (this.lander.group.position.z = this.flightOrigin.z + way[1] * climb.along));
         !this.liftReleased &&
           elapsed >= buildMs &&
           ((this.liftReleased = !0),
           this.ambient?.transferCue("release"),
           this.onCue?.("lift", now2, this.destination));
         let fold = smooth4((elapsed - buildMs - 450) / 3100),
-          ignition = spool,
-          cutoff = 1 - smooth4((elapsed - buildMs - flightMs + 500) / 500);
+          altitude = this.lander.group.position.y - this.baseY;
         if (
-          (this._engineThrust(ignition * cutoff, this.lander.group.position.y - this.baseY, now2),
-          this.lander.setGearPose(pose, 1, fold),
+          (this.lander.setGearPose(pose, 1, fold),
+          this._engineThrust(spool, altitude),
           (this.besideFeet = elapsed < buildMs + 500),
           !this.foldCued &&
             elapsed >= buildMs + 450 &&
@@ -63222,6 +63469,7 @@ body.ti-voyage #ti-transfer-trigger {
             return;
           }
           ((this.lander.group.position.y = this.baseY + height),
+            this.lander.group.rotation.set(0, this.lander.group.rotation.y, 0, "YXZ"),
             this.lander.setLegFold(1),
             (this.phase = "transit"),
             this.lander.setFlightThrust?.(0),
@@ -63282,22 +63530,26 @@ body.ti-voyage #ti-transfer-trigger {
               : gear.at((elapsed - descentMs) / 1e3),
           altitude = pose.y,
           p = 1 - altitude / height,
-          // Cross-range nulled first; the last ~20% of height is a vertical drop.
-          traverse = 1 - smooth4(Math.min(1, t / 0.47));
-        ((this.lander.group.position.x = this.flightOrigin.x + lateral[0] * traverse),
-          (this.lander.group.position.z = this.flightOrigin.z + lateral[1] * traverse),
+          offset = Math.hypot(...lateral),
+          { away, lean } = approachAt(t, descentMs / 1e3, height, offset, dustGravity());
+        ((this.lander.group.position.x = this.flightOrigin.x + lateral[0] * away),
+          (this.lander.group.position.z = this.flightOrigin.z + lateral[1] * away),
           (this.lander.group.position.y = this.baseY + altitude));
+        if (lean > 0) {
+          let tilt = leanPose(this.lander.group.rotation.y, lateral[0], lateral[1], lean);
+          pose = { ...pose, pitch: pose.pitch + tilt.pitch, roll: pose.roll + tilt.roll };
+        }
         let ignition = smooth4(elapsed / 320);
-        (this._engineThrust(ignition * (0.56 + 0.44 * (1 - altitude / height)), altitude, now2),
+        (this.lander.setGearPose(
+          pose,
+          smooth4(1 - (altitude - gear.contact) / 0.65),
+          1 - smooth4((p - 0.42) / 0.5),
+        ),
+          this._engineThrust(ignition * (0.56 + 0.44 * (1 - altitude / height)), altitude),
           this.lander.setLandingContactLight?.(
             ignition * (1 - smooth4(altitude / 9)),
             altitude,
             this.baseY,
-          ),
-          this.lander.setGearPose(
-            pose,
-            smooth4(1 - (altitude - gear.contact) / 0.65),
-            1 - smooth4((p - 0.42) / 0.5),
           ),
           (this.besideFeet = elapsed > descentMs - 2200),
           elapsed >= descentMs &&
@@ -63314,8 +63566,8 @@ body.ti-voyage #ti-transfer-trigger {
           pose = gear.at(elapsed / 1e3);
         (this.lander.setLandingContactLight?.(1 - smooth4(elapsed / 1100), pose.y, this.baseY),
           (this.lander.group.position.y = this.baseY + pose.y),
-          this._engineThrust(pose.thrust, pose.y, now2),
           this.lander.setGearPose(pose),
+          this._engineThrust(pose.thrust, pose.y),
           elapsed >= gear.seconds * 1e3 &&
             ((this.lander.group.position.y = this.baseY),
             this.lander.setLegFold(0),
@@ -63424,11 +63676,13 @@ body.ti-voyage #ti-transfer-trigger {
           ? (this.phase === "deploy" || this.phase === "egress") && (this.rover.group.visible = !0)
           : (this.rover.group.visible = !1));
     }
-    _engineThrust(intensity, altitude, now) {
+    // The jets of a leaning hull meet the ground beside it.
+    _engineThrust(intensity, altitude) {
       this.lander.setFlightThrust?.(intensity, altitude, this.baseY);
+      let [dx, dz] = jetDrift(this.lander.group.rotation, altitude);
       this.onExhaust?.(
-        this.lander.group.position.x,
-        this.lander.group.position.z,
+        this.lander.group.position.x + dx,
+        this.lander.group.position.z + dz,
         intensity * (1 - smooth4(Math.max(0, altitude) / 16)),
         this.lander.group.rotation.y,
         Math.max(0, altitude),
@@ -67473,6 +67727,15 @@ body.ti-voyage #ti-transfer-trigger {
     desert: { air: 700, cool: [0.44, 0.38, 0.31], gain: 0.72 },
     granite: { air: 1, cool: [0.24, 0.31, 0.36], gain: 0.85 },
   };
+  // Where the axis of a leaning hull (rotation order YXZ) meets a plane `drop` metres below it,
+  // as metres along x and z of the world, or of the craft's own yaw when `yaw` is 0.
+  function jetDrift({ x: pitch, y, z: roll }, drop, yaw = y) {
+    let across = Math.tan(roll) / Math.cos(pitch),
+      along = -Math.tan(pitch),
+      c = Math.cos(yaw),
+      s = Math.sin(yaw);
+    return [drop * (across * c + along * s), drop * (along * c - across * s)];
+  }
   var LanderExhaust = (() => {
     const {
       Discard,
@@ -67530,8 +67793,9 @@ body.ti-voyage #ti-transfer-trigger {
           y: 0,
           radius: 0.44 * width,
         }));
-        // The uneven ground round the landing place, in the frame of the craft: a small height map
-        // read once per landing. The layer of gas rests on it.
+        // The uneven ground round the landing place, in the frame of the craft: a small height map,
+        // read again while the craft moves sideways or leans near the ground. The layer of gas rests
+        // on it.
         this.relief = new DataTexture(new Uint8Array(side * side * 4), side, side);
         this.relief.magFilter = this.relief.minFilter = LinearFilter;
         this.reliefLow = uniform(0);
@@ -67546,6 +67810,12 @@ body.ti-voyage #ti-transfer-trigger {
         this.power = uniform(0);
         this.heat = uniform(0);
         this.bodyY = uniform(0);
+        // The mesh stands upright even when the craft leans, so that the layer lies on the ground;
+        // these are the three axes of the leaning hull as seen from it.
+        const hull = [0, 1, 2].map((k) => uniform(new Vector3().setComponent(k, 1)));
+        this.hull = hull;
+        this.lean = new Quaternion();
+        const inHull = (v) => vec3(dot(v, hull[0]), dot(v, hull[1]), dot(v, hull[2]));
         this.lastUpdate = null;
 
         // Lengths in exit radii: edge of the jet, width of its dense middle, how far the glow carries.
@@ -67583,18 +67853,21 @@ body.ti-voyage #ti-transfer-trigger {
           const bell = attribute("exhaustBell", "vec4"),
             floor = attribute("exhaustGround", "vec2");
           const eye = modelWorldMatrixInverse.mul(vec4(cameraPosition, 1)).xyz.toVar();
-          const mouth = bell.xyz,
+          const mouth = hull[0]
+              .mul(bell.x)
+              .add(hull[1].mul(bell.y))
+              .add(hull[2].mul(bell.z))
+              .toVar(),
             a = bell.w,
             groundY = floor.x.sub(this.bodyY).toVar(),
-            clear = mouth.y.sub(groundY).max(0.02).toVar(),
+            clear = mouth.y.sub(groundY).div(hull[1].y).max(0.02).toVar(),
             x = clear.div(a).toVar(),
             u = positionGeometry.x.mul(2).toVar(),
             v = positionGeometry.y.add(0.5).toVar();
-          const facing = eye.xz.sub(mouth.xz).add(vec2(1e-4, 0)).normalize().toVar(),
-            side = vec3(facing.y.negate(), 0, facing.x).toVar();
+          const side = cross(eye.sub(mouth).add(vec3(1e-4, 0, 0)), hull[1]).normalize().toVar();
           const at = vec3(0).toVar();
           If(floor.y.lessThan(0.5), () => {
-            // An upright strip through the axis of the jet, as wide as the gas.
+            // A strip through the axis of the jet, turned to the eye, as wide as the gas.
             const down = v
                 .mul(mix(v, 1, 0.3))
                 .mul(x.min(S.longest))
@@ -67604,7 +67877,7 @@ body.ti-voyage #ti-transfer-trigger {
               mouth.add(
                 side
                   .mul(across)
-                  .sub(vec3(0, down, 0))
+                  .sub(hull[1].mul(down))
                   .mul(a),
               ),
             );
@@ -67616,7 +67889,7 @@ body.ti-voyage #ti-transfer-trigger {
               // the bell the plate stands up, in front of it lies on the ground.
               const wide = coreAt(x).mul(1.2).add(0.5).mul(a).toVar(),
                 flat = wide.mul(S.foot).min(clear.mul(0.5).add(0.1)).toVar(),
-                foot = vec3(mouth.x, groundY, mouth.z).toVar(),
+                foot = mouth.sub(hull[1].mul(clear)).toVar(),
                 look = eye.sub(foot).normalize().toVar(),
                 w = v.mul(2).sub(1).toVar();
               at.assign(
@@ -67641,7 +67914,12 @@ body.ti-voyage #ti-transfer-trigger {
             })
             .Else(() => {
               place.assign(vec3(u, 0, v.mul(2).sub(1)));
-              at.assign(mouth.add(vec3(u.mul(a), 0.02, v.mul(2).sub(1).mul(a))));
+              at.assign(
+                mouth
+                  .add(hull[0].mul(u.mul(a)))
+                  .add(hull[1].mul(0.02))
+                  .add(hull[2].mul(v.mul(2).sub(1).mul(a))),
+              );
               size.assign(vec4(0));
             });
           way.assign(at.sub(eye));
@@ -67668,14 +67946,15 @@ body.ti-voyage #ti-transfer-trigger {
         };
         material.colorNode = Fn(() => {
           const ray = way.normalize().toVar(),
-            slant = ray.xz.length().max(0.3),
+            slant = cross(ray, hull[1]).length().max(0.3),
             tint = vec4(0).toVar();
           If(spot.z.greaterThan(1.5), () => {
             const r2 = place.xz.dot(place.xz).toVar();
             Discard(r2.greaterThan(1));
             // The throat lies deeper than the mouth and shifts with the eye. The wall round it
             // stays hot for a while after the gas has stopped, hottest near the throat.
-            const deep = place.xz.add(ray.xz.div(ray.y.max(0.12)).mul(0.75)).toVar(),
+            const seen = inHull(ray).toVar(),
+              deep = place.xz.add(seen.xz.div(seen.y.max(0.12)).mul(0.75)).toVar(),
               d2 = deep.dot(deep).toVar(),
               throat = exp(d2.mul(-5)).toVar(),
               ember = this.heat.mul(this.heat),
@@ -67785,6 +68064,17 @@ body.ti-voyage #ti-transfer-trigger {
         const x = body?.position.x ?? 0,
           z = body?.position.z ?? 0,
           yaw = body?.rotation.y ?? 0;
+        // The lean of the hull, without its yaw.
+        if (body) {
+          this.lean.setFromEuler(new Euler(body.rotation.x, 0, body.rotation.z, "YXZ"));
+          this.hull.forEach((axis, k) =>
+            axis.value.set(0, 0, 0).setComponent(k, 1).applyQuaternion(this.lean),
+          );
+          this.mesh.quaternion.copy(this.lean).invert();
+        }
+        const [driftX, driftZ] = body
+          ? jetDrift(body.rotation, altitude + LANDER_EXIT_Y, 0)
+          : [0, 0];
         const near = !!heightAt && altitude < 12;
         const prior = this.terrainKey;
         if (
@@ -67793,14 +68083,17 @@ body.ti-voyage #ti-transfer-trigger {
           z === prior.z &&
           yaw === prior.yaw &&
           near === prior.near &&
+          driftX === prior.driftX &&
+          driftZ === prior.driftZ &&
           groundY === prior.groundY
         )
           return;
-        this.terrainKey = { x, z, yaw, near, groundY };
+        this.terrainKey = { x, z, yaw, near, groundY, driftX, driftZ };
         const c = Math.cos(yaw),
           s = Math.sin(yaw);
         for (let i = 0; i < this.outlets.length; i++) {
-          const [dx, dz] = LANDER_NOZZLES[i],
+          const dx = LANDER_NOZZLES[i][0] + driftX,
+            dz = LANDER_NOZZLES[i][1] + driftZ,
             port = this.outlets[i];
           port.x = x + dx * c + dz * s;
           port.z = z - dx * s + dz * c;
@@ -68639,6 +68932,7 @@ body.ti-voyage #ti-transfer-trigger {
         (this.ramp = null),
         (this.dockLights = []),
         (this.holdDowns = []),
+        (this.holdDownPins = []),
         (this.holdProgress = 0),
         (this.dock = {
           hatchZ: -3.78,
@@ -68713,6 +69007,7 @@ body.ti-voyage #ti-transfer-trigger {
         (this.uplink = unit.uplink),
         (this.turntable = unit.turntable),
         (this.holdDowns = unit.holdDowns),
+        (this.holdDownPins = unit.holdDownPins),
         this.setHoldDown(0),
         (this.rampPivot = unit.ramp.pivot),
         // the plate alone, without its side rails, is what stops the headlight
@@ -68928,7 +69223,7 @@ body.ti-voyage #ti-transfer-trigger {
       if (this.toeMotion?.out !== out || this.toeMotion.angle !== angle) {
         const above = 0.032 - (0.018 * this.rampLeafCount) / Math.cos(angle),
           solve = (seconds) => BTKRampToe.motion({ soil, out, angle, above, seconds });
-        this.toeMotion = { out, angle, first: solve(2.9), again: solve(1.7) };
+        this.toeMotion = { out, angle, first: solve(2.9), again: solve(1.7), loose: soil === "sand" };
       }
       return this.toeMotion;
     }
@@ -68952,21 +69247,25 @@ body.ti-voyage #ti-transfer-trigger {
     }
     // True once the door is shut.
     closeHatch(ms, total, ease2) {
+      this.shutting = ms / 1e3; // read by BayPurge
       const toe = this.rampToe?.first;
       if (!toe) this.setRamp(1 - ease2(ms / total));
       else if (ms < RAMP_BACK.pull) this.slideRamp(toe.pull(ms / 1e3, RAMP_BACK.pull / 1e3));
       else this.setRamp(0.52 * (1 - (ms - RAMP_BACK.pull) / RAMP_BACK.fold));
       return ms >= (toe ? RAMP_BACK.pull + RAMP_BACK.fold : total);
     }
-    // Planet 2: plates `slide` m out in all, the toe `lift` m above the straight ramp.
+    // Plates `slide` m out in all, the toe `lift` m above the straight ramp.
     slideRamp({ slide, lift, dug, pulled }) {
-      const { out, first } = this.toeMotion;
+      const { out, first, loose } = this.toeMotion,
+        beyond =
+          (Math.max(slide, pulled ? first.reach : 0) - out) * Math.cos(this.dock.openAngle);
       this.setRamp(0.52 + 0.48 * Math.min(1, slide / out), slide, lift);
       if (dug > 0)
         this.toeMark = {
           // Where the running surface meets untouched ground, and how far beyond it the toe has come.
-          tip: Math.max(0, (Math.max(slide, pulled ? first.reach : 0) - out) * Math.cos(this.dock.openAngle)),
-          heap: first.heap * Math.min(1, dug * 1.05) ** 1.5,
+          // Planets 1 and 3 heap nothing up: how hard the toe lies on the ground, 0 to 1.
+          tip: loose ? Math.max(0, beyond) : beyond,
+          heap: loose ? first.heap * Math.min(1, dug * 1.05) ** 1.5 : dug,
           pulled,
         };
     }
@@ -68975,6 +69274,8 @@ body.ti-voyage #ti-transfer-trigger {
       if (!this.rampToe) return;
       this.slideRamp({ ...this.toeMotion.first.pull(9), pulled: 1 });
       this.toeMark.driven = true;
+      entryPlanet === "terra" && (this.toeMark.heap = 0.56);
+      this.shutting = null;
       this.setRamp(0);
     }
     setRamp(progress = 0, slideOut = null, lift = null) {
@@ -69085,14 +69386,18 @@ body.ti-voyage #ti-transfer-trigger {
       }
       this.legFold = p;
     }
+    // The clamps slide in and take the end wheels, then the lock pins drop into the floor.
+    // Opening runs the other way round. index.html draws the same closed position and stroke (HD).
     setHoldDown(progress = 0, localZ = this.dock.turntableZ) {
       this.holdProgress = Math.max(0, Math.min(1, progress));
       let { track, wheelW } = cfg().vehicle.chassis,
-        closedX = track + wheelW * 0.69 + 0.04,
-        jawX = closedX + (1 - this.holdProgress) * 0.225;
-      for (let clamp12 of this.holdDowns)
-        ((clamp12.position.x = clamp12.userData.side * jawX),
-          (clamp12.position.z = localZ - this.dock.turntableZ + clamp12.userData.axle));
+        slide = Math.min(1, this.holdProgress / HOLD_DOWN.slide),
+        pin = Math.max(0, (this.holdProgress - HOLD_DOWN.slide) / (1 - HOLD_DOWN.slide)),
+        x = track + wheelW * 0.69 + 0.04 + (1 - slide) * HOLD_DOWN.stroke,
+        z = localZ - this.dock.turntableZ;
+      for (let part of [...this.holdDowns, ...this.holdDownPins])
+        ((part.position.x = part.userData.side * x), (part.position.z = z));
+      for (let part of this.holdDownPins) part.position.y = (1 - pin) * HOLD_DOWN.pinDrop;
     }
     setTurntable(yaw = 0) {
       ((this.bayYaw = yaw), this.turntable && (this.turntable.rotation.y = yaw));
@@ -70522,9 +70827,9 @@ body.ti-voyage #ti-transfer-trigger {
             i = new Uint16Array(432);
           for (let q = 0; q < 72; q++) {
             let a = q * 2,
-              b = (q + 1) % 72,
-              c = a + 2,
-              d = (b + 2) % 144,
+              b = a + 1,
+              c = (a + 2) % 144,
+              d = (a + 3) % 144,
               o = q * 6;
             i.set([a, c, b, b, c, d], o);
           }
@@ -70537,6 +70842,9 @@ body.ti-voyage #ti-transfer-trigger {
           });
           m.colorNode = vec42(vec32(0.46, 0.68, 0.54), 0.18);
           let mesh = new Mesh(g, m);
+          // The vertices move with each station, so a bounding sphere kept from
+          // the first one would hide the rings at every later station.
+          mesh.frustumCulled = !1;
           ((mesh.visible = !1), this.group.add(mesh), this.rings.push({ mesh, m, p, n: 72 }));
         }
         ((this.log = document.getElementById("survey-log")), this.reset(objectives));
@@ -70689,7 +70997,7 @@ body.ti-voyage #ti-transfer-trigger {
           ((it.mesh.geometry.attributes.position.needsUpdate = !0),
             (it.mesh.visible = !0),
             (it.m.opacity =
-              (this.focus ? 0.055 : 0.024 - j * 0.005) * (1 - u) * (1 - u) * (1 - this.transfer)));
+              (this.focus ? 0.275 : 0.024 - j * 0.005) * (1 - u) * (1 - u) * (1 - this.transfer)));
         });
       }
     };
@@ -71562,6 +71870,11 @@ body.ti-voyage #ti-transfer-trigger {
           ko: "먼지 차폐 전극 작동 · 센서창과 방열 루버 청소 중",
           en: "DUST SHIELD ACTIVE · CLEANING OPTICS AND RADIATOR LOUVRES",
         },
+        closing: {
+          r: 0,
+          ko: "문턱 질소 분사 · 경사로에 묻은 이물질 제거",
+          en: "NITROGEN PURGE AT THE SILL · CLEARING THE RAMP",
+        },
         docked: {
           r: 0,
           ko: "로버 격납 완료 · 발사 안전 잠금 유지",
@@ -71934,6 +72247,7 @@ body.ti-voyage #ti-transfer-trigger {
       wake,
       wheelMarks = null,
       jetDebris,
+      bayPurge,
       scatter,
       beam,
       sky,
@@ -72049,6 +72363,7 @@ body.ti-voyage #ti-transfer-trigger {
         // Touch screens: narrow layout, and the lamps stay on.
         touchTerminal && (document.body.classList.add("ti-mobile"), rover.setMobileMode(!0)),
         (lander = new Lander(heightCPU)),
+        (bayPurge = new BayPurge(heightCPU, entryPlanet === "granite" ? null : jetDebris)),
         (rover.keepOut = (vehicle, fx, fz) => landerContact(lander, vehicle, fx, fz)),
         entryPlanet === "terra" && keepStationsReachable(),
         lander.setRestorationLevel(lander.structureCount),
@@ -72211,6 +72526,7 @@ body.ti-voyage #ti-transfer-trigger {
           geologicalMemory.group,
           voyage.group,
           jetDebris.mesh,
+          bayPurge.mesh,
           rover.group,
           survey.group,
           transferFx.group,
@@ -72974,6 +73290,7 @@ body.ti-voyage #ti-transfer-trigger {
         lander.place(BH.start[0], BH.start[1], START_HEADING, !0, findTerraLandingSite);
         field?.centreOn(lander.group.position.x, lander.group.position.z);
         surfaceTraces.stamp(lander, heightCPU);
+        lander.leaveToeMark();
         rover.auto = !1;
         rover.setViewMode("rear");
         uObserverR.value = Math.hypot(...BH.start);
@@ -73489,6 +73806,7 @@ body.ti-voyage #ti-transfer-trigger {
       include(lander.exhaust?.mesh);
       include(lander.purge?.mesh);
       include(jetDebris.mesh);
+      include(bayPurge.mesh);
       if (!rover.group.visible) include(rover.group);
       include(transferFx.group);
     }
@@ -74044,6 +74362,8 @@ body.ti-voyage #ti-transfer-trigger {
       (surfaceTraces.update(dt),
         surfaceTraces.markToe(lander, v),
         ground.seatPads(),
+        // The rover has been out and back when the docking closes the ramp.
+        bayPurge.update(dt, camera, lander, docking.started, voyage.inSpace),
         voyage.inSpace ? (jetDebris.mesh.visible = !1) : jetDebris.update(dt, camera, PAD_WORLD),
         lander.update(now2, landerPresent || voyage.active),
         contactOcclusion.update(rover, lander, v, camera, heightCPU, now2, voyage.inSpace),
@@ -74902,6 +75222,7 @@ body.ti-voyage #ti-transfer-trigger {
         field?.centreOn(lander.group.position.x, lander.group.position.z),
         surfaceTraces.reset("terra"),
         surfaceTraces.stamp(lander, heightCPU),
+        lander.leaveToeMark(),
         restoration.reset(),
         (restoration.group.visible = !0),
         (rover.auto = location.search.includes("embed")),

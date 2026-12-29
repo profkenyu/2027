@@ -92,31 +92,32 @@
   attribute vec4 bell;   // place in the craft, exit radius
   attribute vec4 ground; // height under the bell, slope along x and z, part to draw
   uniform mat4 uHull;
-  varying vec3 vPlace, vWay;
+  varying vec3 vPlace, vWay, vAxis;
   varying vec4 vSize;
   varying vec2 vPlate;
   varying float vPart;
   ${constants(s)}
   void main() {
     vec3 mouth = (uHull*vec4(bell.xyz,1.)).xyz, toEye = cameraPosition - mouth, place;
-    float a = bell.w, clear = max(mouth.y - ground.x, .02), x = clear/a;
-    vec2 facing = normalize(toEye.xz + vec2(1e-4,0.));
-    vec3 side = vec3(-facing.y,0.,facing.x);
+    vec3 axis = normalize(mat3(uHull)*vec3(0.,1.,0.)); // a leaning hull carries its jets with it
+    float a = bell.w, clear = max((mouth.y - ground.x)/axis.y, .02), x = clear/a;
+    vec3 side = normalize(cross(toEye + vec3(1e-4,0.,0.), axis));
+    vAxis = axis;
     vPart = ground.w;
     vPlate = vec2(position.x*2., uv.y*2. - 1.);
     if (vPart < .5) {
-      // The column: an upright strip through its axis, as wide as the gas.
+      // The column: a strip through its axis, turned to the eye, as wide as the gas.
       float down = uv.y*mix(uv.y,1.,.3)*min(x, LONGEST);
       float across = vPlate.x*min(1.1*edgeAt(down), 2.*coreAt(down) + 1.2);
       vPlace = vec3(across, down, 0.);
       vSize = vec4(x, a, 0., 0.);
-      place = mouth + a*(side*across - vec3(0.,down,0.));
+      place = mouth + a*(side*across - axis*down);
     } else if (vPart < 1.5) {
       // Where it meets the ground: a flat cushion under the bell and a thinner, wider layer
       // running outward. Behind the bell the plate stands up, in front of it lies on the ground.
       float wide = a*(.5 + 1.2*coreAt(x)), flat_ = min(FOOT*wide, .1 + .5*clear);
       vSize = vec4(wide, flat_, 2.6*wide, x);
-      vec3 foot = vec3(mouth.x, ground.x, mouth.z), look = normalize(cameraPosition - foot);
+      vec3 foot = mouth - axis*clear, look = normalize(cameraPosition - foot);
       place = foot + PLATE*wide*(side*vPlate.x + cross(side,look)*vPlate.y*look.y)
         + vec3(0.,3.*flat_*vPlate.y,0.);
       vec3 way = place - cameraPosition;
@@ -137,7 +138,7 @@
   uniform float uPower, uHeat, uClock;
   uniform vec3 uCool, uHot;
   uniform float uGain;
-  varying vec3 vPlace, vWay;
+  varying vec3 vPlace, vWay, vAxis;
   varying vec4 vSize;
   varying float vPart;
   varying vec2 vPlate;
@@ -152,7 +153,7 @@
   }
   void main() {
     vec3 way = normalize(vWay);
-    float gas = 0., heat = 0., slant = max(length(way.xz), .3);
+    float gas = 0., heat = 0., slant = max(length(cross(way, vAxis)), .3);
     if (vPart < .5) {
       float x = vPlace.y, b = abs(vPlace.x);
       // Taking up dense air frays the edge; thin air leaves it smooth.

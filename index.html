@@ -1301,7 +1301,8 @@ html.ti-venue #opening-links {
           return n * n * (3 - 2 * n);
         },
         POV_DURATION = 7900,
-        // group ids: 0-5 wheels, 6 rover body, 7 mast, 8 lander core, 9 legs, 10 hull, 11 bay + ramp, 12 hold-downs, 13 turntable
+        // group ids: 0-5 wheels, 6 rover body, 7 mast, 8 lander core, 9 legs, 10 hull, 11 bay + ramp,
+        // 12 wheel clamps, 13 turntable, 14 lock pins, 15 clamp slots, pin sockets and floor beams
         POV_COLORS = [
           "#789c9f",
           "#789c9f",
@@ -1317,11 +1318,16 @@ html.ti-venue #opening-links {
           "#a7c4c8",
           "#d6f4f1",
           "#86aeb2",
+          "#d6f4f1",
+          "#9cc6c9",
         ].map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)),
         POV_NEAR = 0.03,
         POV_LENS = { k1: 0.18, k2: 0.02, shoulder: 1.7 },
         // Turntable centre as in planet-engine.js: the rover is turned 180 degrees after stowing, then clamped.
         TT_Z = -1.2,
+        // Wheel clamps: the end wheels stand at x 0.69, z 0.98 from the turntable centre, radius 0.29.
+        // Closed position and stroke of the clamp plate as in planet-engine.js (setHoldDown).
+        HD = { floor: 2.04, z: 0.98, hub: 0.29, x: 0.927, stroke: 0.225, pinDrop: 0.13 },
         // Camera keys in bay space (rover stowed nose-out on the turntable, facing the ramp).
         POV_KEYS = [
           { t: 0, p: [17.5, 9.2, -20.5], a: [0, 3.7, -1.6], fov: 34 },
@@ -1329,6 +1335,136 @@ html.ti-venue #opening-links {
           { t: 5160, p: [2.1, 4.38, 1.6], a: [0, 3.12, -1.6], fov: 52 },
           { t: 6340, p: null, a: null, fov: 72 },
         ];
+      // Four wheel clamps, one at each end wheel. The load goes from the wheel into the clamp plate (a cup on the hub,
+      // two shoes on the tread), through the foot and the lock pin into the floor beam, and from there to the bay walls.
+      // Drawn closed and locked; the shader moves groups 12 and 14 (see _holdDown).
+      function povHoldDowns(push) {
+        let TAU = Math.PI * 2,
+          { floor, hub, x: plateX } = HD,
+          // one line in clamp space: x from the clamp plate, y from the deck, z from the wheel centre
+          put = (group, side, end, a, b) => {
+            for (let p of [a, b])
+              push(side * (plateX + p[0]), floor + p[1], TT_Z + end * HD.z + p[2], group);
+          },
+          loop = (draw, pts) => pts.forEach((p, i) => draw(pts.at(i - 1), p)),
+          circle = (n, point) =>
+            Array.from({ length: n }, (_, i) =>
+              point(Math.cos((i * TAU) / n), Math.sin((i * TAU) / n)),
+            ),
+          // rings around the hub axis (upright) and around the lock pin (level)
+          upright = (r, x) => circle(12, (c, s) => [x, hub + r * s, r * c]),
+          level = (r, y) => circle(10, (c, s) => [0.047 + r * c, y, r * s]),
+          // outline around a row of circles [z, y, radius], listed clockwise
+          around = (circles, x) =>
+            circles.flatMap(([z, y, r], i) => {
+              let [z0, y0, r0] = circles.at(i - 1),
+                [z1, y1, r1] = circles[(i + 1) % circles.length],
+                normal = (za, ya, ra, zb, yb, rb) =>
+                  Math.atan2(yb - ya, zb - za) +
+                  Math.acos((ra - rb) / Math.hypot(zb - za, yb - ya)),
+                from = normal(z0, y0, r0, z, y, r),
+                turn = (((from - normal(z, y, r, z1, y1, r1)) % TAU) + TAU) % TAU,
+                n = Math.max(1, Math.ceil(turn / 0.6));
+              return Array.from({ length: n + 1 }, (_, k) => {
+                let f = from - (turn * k) / n;
+                return [x, y + r * Math.sin(f), z + r * Math.cos(f)];
+              });
+            }),
+          shift = (pts, x, y = 0) => pts.map((p) => [p[0] + x, p[1] + y, p[2]]),
+          // two equal outlines and every nth edge between them
+          solid = (draw, a, b, every) => {
+            (loop(draw, a), loop(draw, b));
+            for (let i = 0; i < a.length; i += every) draw(a[i], b[i]);
+          };
+        for (let side of [-1, 1])
+          for (let end of [-1, 1]) {
+            let clamp = (a, b) => put(12, side, end, a, b),
+              pin = (a, b) => put(14, side, end, a, b),
+              deck = (a, b) => put(15, side, end, a, b);
+            // clamp plate: a triangle between the hub and the two shoes, standing on its foot
+            let face = around(
+              [
+                [0, hub, 0.062],
+                [0.227, 0.086, 0.055],
+                [0.1, 0.04, 0.012],
+                [-0.1, 0.04, 0.012],
+                [-0.227, 0.086, 0.055],
+              ],
+              0.02,
+            );
+            solid(clamp, face, shift(face, -0.04), 4);
+            loop(
+              clamp,
+              around(
+                [
+                  [0, 0.196, 0.014],
+                  [0.132, 0.092, 0.014],
+                  [-0.132, 0.092, 0.014],
+                ],
+                0.02,
+              ),
+            );
+            // cup over the hub nose, on a short spindle through the plate
+            solid(clamp, upright(0.054, -0.128), upright(0.054, -0.086), 3);
+            solid(clamp, upright(0.026, -0.086), upright(0.026, 0.045), 6);
+            // shoes: curved pads below the hub, ahead of and behind the wheel, reaching across the tread
+            for (let way of [-1, 1]) {
+              let arc = (r, x) =>
+                  Array.from({ length: 5 }, (_, i) => {
+                    let f = ((39 + 4.5 * i) * Math.PI) / 180;
+                    return [x, hub - r * Math.cos(f), way * r * Math.sin(f)];
+                  }),
+                pad = (x) => [...arc(0.293, x), ...arc(0.317, x).reverse()];
+              loop(clamp, pad(-0.24));
+              for (let i of [0, 4, 5, 9]) clamp(pad(-0.24)[i], pad(-0.02)[i]);
+            }
+            // foot on the deck, tapered to stay on the disc when the clamp is open
+            let foot = [
+              [-0.055, 0.03, -0.12],
+              [0.02, 0.03, -0.1],
+              [0.078, 0.03, -0.042],
+              [0.078, 0.03, 0.042],
+              [0.02, 0.03, 0.1],
+              [-0.055, 0.03, 0.12],
+            ];
+            solid(clamp, foot, shift(foot, 0, -0.03), 1);
+            // guide sleeve and lock pin: the pin drops through foot and deck into the floor beam
+            solid(clamp, level(0.027, 0.03), level(0.027, 0.14), 5);
+            solid(pin, level(0.015, -0.13), level(0.015, 0.16), 5);
+            solid(pin, level(0.025, 0.16), level(0.025, 0.182), 5);
+            // slots that guide the foot, and the pin socket between deck and beam
+            for (let z of [-0.07, 0.07]) {
+              let half = (x, turn) =>
+                Array.from({ length: 5 }, (_, i) => {
+                  let f = turn + (i * Math.PI) / 4;
+                  return [x + 0.011 * Math.cos(f), 0, z + 0.011 * Math.sin(f)];
+                });
+              loop(deck, [...half(0.262, -Math.PI / 2), ...half(-0.12, Math.PI / 2)]);
+            }
+            solid(deck, level(0.03, 0), level(0.03, -0.06), 5);
+          }
+        // floor beams under the bay floor, one below each pair of clamps, tied to the side sills
+        for (let end of [-1, 1]) {
+          let z = TT_Z + end * HD.z,
+            beam = (a, b) => {
+              for (let p of [a, b]) push(...p, 15);
+            };
+          for (let w of [-0.05, 0.05]) {
+            for (let y of [1.88, 1.98]) beam([-1.62, y, z + w], [1.62, y, z + w]);
+            for (let s of [-1, 1]) {
+              beam([s * 1.62, 1.88, z + w], [s * 1.7, 2.03, z + w]);
+              beam([s * 1.62, 1.88, z + w], [s * 1.62, 1.98, z + w]);
+            }
+          }
+          for (let s of [-1, 1])
+            for (let [x, y] of [
+              [1.62, 1.88],
+              [1.62, 1.98],
+              [1.7, 2.03],
+            ])
+              beam([s * x, y, z - 0.05], [s * x, y, z + 0.05]);
+        }
+      }
       function povHermite(keys, t) {
         // monotone cubic time -> key index (zero slope at both ends: camera eases in and out)
         let n = keys.length;
@@ -1458,18 +1594,22 @@ html.ti-venue #opening-links {
           ((head[0] /= hn || 1), (head[2] /= hn || 1), (head[1] = headY + 2.61 - 0.07));
           this.head = head;
           let lc = lander.coords;
-          // parts 0-5: core, legs, hull, bay + ramp, wheel hold-downs, turntable
-          for (let i = 0; i < lander.segmentParts.length; i++)
+          // parts 0-5: core, legs, hull, bay + ramp, plain hold-down plates, turntable
+          for (let i = 0; i < lander.segmentParts.length; i++) {
+            // the plain plates are replaced by the wheel clamps drawn below
+            if (lander.segmentParts[i] === 4) continue;
             for (let e = 0; e < 2; e++) {
               let j = i * 6 + e * 3;
               push(lc[j], lc[j + 1], lc[j + 2], 8 + lander.segmentParts[i]);
             }
+          }
+          povHoldDowns(push);
           // The bay stays visible longest. Pack the remaining groups in reveal order
           // so each frame can submit a single prefix of this static line buffer.
           const data = new Float32Array(groups.reduce((sum, group) => sum + group.length, 0));
           this.groupEnds = new Uint32Array(groups.length);
           let offset = 0;
-          for (const g of [11, 8, 9, 10, 0, 3, 13, 1, 4, 6, 2, 5, 7, 12]) {
+          for (const g of [11, 8, 9, 10, 0, 3, 13, 15, 1, 4, 6, 2, 5, 7, 12, 14]) {
             data.set(groups[g], offset);
             offset += groups[g].length;
             this.groupEnds[g] = offset / 4;
@@ -1477,9 +1617,11 @@ html.ti-venue #opening-links {
           this.count = data.length / 4;
           this.seg = data;
           let vs =
-            "attribute vec4 a;uniform mat4 m;uniform float lens;uniform float asp;uniform float al[14];uniform vec3 co[14];varying vec4 c;" +
-            "void main(){int g=int(a.w+.5);float k=0.;vec3 col=vec3(0.);for(int i=0;i<14;i++){if(i==g){k=al[i];col=co[i];}}" +
-            "vec4 p=m*vec4(a.xyz,1.);c=vec4(col,k);" +
+            `attribute vec4 a;uniform mat4 m;uniform float lens;uniform float asp;uniform vec2 hd;uniform float al[${groups.length}];uniform vec3 co[${groups.length}];varying vec4 c;` +
+            `void main(){int g=int(a.w+.5);float k=0.;vec3 col=vec3(0.);for(int i=0;i<${groups.length};i++){if(i==g){k=al[i];col=co[i];}}` +
+            // hd: how far the clamps still stand off the wheels, and how far the pins are still raised
+            "vec3 q=a.xyz;if(g==12||g==14)q.x+=sign(q.x)*hd.x;if(g==14)q.y+=hd.y;" +
+            "vec4 p=m*vec4(q,1.);c=vec4(col,k);" +
             // Keep the mast warp in frame. Ease extreme radii into a bounded tail
             // and scale clip coordinates directly, including lines crossing the near plane.
             "if(lens>0.){vec2 z=p.xy*vec2(asp,1.)*(.5/max(p.w," +
@@ -1516,7 +1658,7 @@ html.ti-venue #opening-links {
             throw new Error(gl.getProgramInfoLog(prog));
           ((this.prog = prog),
             (this.u = Object.fromEntries(
-              ["m", "lens", "asp", "al", "co"].map((k) => [
+              ["m", "lens", "asp", "hd", "al", "co"].map((k) => [
                 k,
                 gl.getUniformLocation(prog, k === "al" || k === "co" ? k + "[0]" : k),
               ]),
@@ -1531,7 +1673,7 @@ html.ti-venue #opening-links {
             gl.vertexAttribPointer(loc, 4, gl.FLOAT, !1, 0, 0),
             gl.enable(gl.BLEND),
             gl.blendFunc(gl.SRC_ALPHA, gl.ONE),
-            (this.alpha = new Float32Array(14)),
+            (this.alpha = new Float32Array(groups.length)),
             (this.matrix = new Float32Array(16)));
           // The virtual lens arrives just off-axis. A final 12° turn centres the hatch.
           POV_KEYS[3].p = head.slice();
@@ -1768,9 +1910,23 @@ html.ti-venue #opening-links {
           let lock = smooth(3600, 4150, t) * (1 - smooth(4700, 5160, t)),
             rest = (0.44 + 0.56 * smooth(3850, 5570, t)) * (1 - 0.45 * lock);
           for (let w = 0; w < 8; w++) A[w] *= rest;
-          ((A[13] = smooth(1950, 3040, t) * 0.42 * (1 - enter)),
-            (A[12] = smooth(3560, 4070, t) * (0.62 + 0.38 * lock) * (1 - enter)));
+          // The clamps stand open first, then close. What carries the load lights up in the order it is loaded:
+          // clamp, pin, floor beam.
+          let near = 1 - enter,
+            clamps = smooth(2700, 3150, t) * near;
+          ((A[12] = clamps * (0.62 + 0.38 * lock)),
+            (A[14] = clamps * (0.62 + 0.38 * smooth(3700, 3950, t))),
+            (A[15] = smooth(2500, 3100, t) * (0.22 + 0.48 * smooth(3800, 4250, t)) * near),
+            (A[13] = smooth(1950, 3040, t) * (0.42 + 0.2 * lock) * near));
           return A;
+        }
+        // Metres the clamps still stand off the wheels, and the lock pins are still raised.
+        _holdDown(t) {
+          if (this.reduced) return [0, 0];
+          return [
+            HD.stroke * (1 - smooth(3080, 3640, t)),
+            HD.pinDrop * (1 - smooth(3640, 3880, t)),
+          ];
         }
         start(done) {
           ((this.done = done),
@@ -1803,6 +1959,7 @@ html.ti-venue #opening-links {
             gl.uniformMatrix4fv(this.u.m, !1, this._matrix(cam, aspect)),
             gl.uniform1f(this.u.lens, cam.lens),
             gl.uniform1f(this.u.asp, aspect),
+            gl.uniform2f(this.u.hd, ...this._holdDown(t)),
             gl.uniform1fv(this.u.al, alpha),
             gl.drawArrays(gl.LINES, 0, this._visibleCount(alpha)),
             (this.lens.style.opacity = cam.lens.toFixed(3)));
@@ -6154,7 +6311,7 @@ html.ti-venue #opening-links {
         )
           return;
         engineRequested = true;
-        const url = journeyURL("planet-engine.js?v=29d0f3b47a56d4c2");
+        const url = journeyURL("planet-engine.js?v=84283fc7fbf8ecd8");
         const link = document.createElement("link");
         if (link.relList?.supports?.("prefetch")) {
           link.rel = "prefetch";

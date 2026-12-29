@@ -528,11 +528,12 @@ body #intro p {
       </nav>
     </footer>
     <script defer src="assets/runtime/rover-energy-0394e7fdf7845790.js"></script>
-    <script defer src="assets/runtime/units-45e63de03596d94f.js"></script>
+    <script defer src="assets/runtime/units-b3be4e8e298fd90a.js"></script>
     <script defer src="assets/runtime/landing-load-1316feeb587db9e9.js"></script>
-    <script defer src="assets/runtime/ramp-toe-01c474ad6d05db48.js"></script>
+    <script defer src="assets/runtime/ramp-toe-8d3bb9faa34569cd.js"></script>
+    <script defer src="assets/runtime/bay-purge-a284c286d15eafe4.js"></script>
     <script defer src="assets/runtime/sun-shadow-26e1686d17f63d72.js"></script>
-    <script defer src="assets/runtime/landing-exhaust-c54160a886f49d8b.js"></script>
+    <script defer src="assets/runtime/landing-exhaust-97dcc87e09e635d6.js"></script>
     <script defer src="assets/runtime/ground-relief-710626b07fd55478.js"></script>
     <script defer src="assets/runtime/planet4-ground-a379201c6fc514cc.js"></script>
     <script defer src="assets/runtime/ground-heat-90e099d2438fffc1.js"></script>
@@ -1461,6 +1462,11 @@ function createPowderAndVapour(scene, landerGroup, heightAt, tier, site) {
   return {
     parcels,
     mesh,
+    // Nitrogen from the sill of the bay: a parcel at the mouth, its speed, half-width, density, life.
+    blow(...parcel) {
+      count++;
+      parcels.add(true, ...parcel);
+    },
     // load: how hard the jets work the snow, 0..1
     update(seconds, load, venting) {
       const y = landerGroup.position.y;
@@ -1580,6 +1586,7 @@ function createDescentGas(
     power = 0;
   return {
     face: powder.face,
+    blow: powder.blow,
     update(seconds, phase, phaseTime, altitude) {
       const time = Math.max(0, phaseTime || 0);
       currentAltitude = Math.max(0, altitude || 0);
@@ -5865,7 +5872,9 @@ const createSurveyRamp = (() => {
     }
 
     // out: how far the plates slide to the solved toe; drop: the last plate lies this much below it.
-    return { pose, height, extend, out: nominalLength - PLATE, drop: (STEP * nominalCount) / Math.cos(dock.openAngle) };
+    // plates: the slides as they stand now, for what lies on them (createRampResidue).
+    const plates = () => ({ count: nominalCount, step: Math.max(0, -(sections[1]?.position.z ?? 0)) });
+    return { pivot, plates, pose, height, extend, out: nominalLength - PLATE, drop: (STEP * nominalCount) / Math.cos(dock.openAngle) };
   }
 
   return createSurveyRamp;
@@ -5988,7 +5997,7 @@ function createSurveyLander(tier2) {
     const key = pose.y + 7 * pose.pitch + 11 * pose.roll + 13 * pose.press + 17 * reach;
     if (key === standing) return;
     standing = key;
-    group.position.y = site.y + pose.y;
+    group.position.set(site.x + (pose.x ?? 0), site.y + pose.y, site.z + (pose.z ?? 0));
     landerLift.value = Math.max(0, pose.y);
     group.rotation.set(pose.pitch, 0, pose.roll, "YXZ");
     poseLandingGear(legs, pose, SURVEYOR_GEAR.rest, reach);
@@ -8268,7 +8277,8 @@ var BAY_HATCH = {
 // How the toe of the ramp goes into the snow (assets/runtime/ramp-toe-*.js): it is caught by the wind
 // crust, breaks it, is pushed on and stays in. Solved for the ramp of this landing site.
 let rampToe = null,
-  toeMark = null;
+  toeMark = null,
+  rampResidue = null;
 function solveRampToe() {
   const { ramp, site } = lander,
     { dock } = site,
@@ -8315,6 +8325,67 @@ function markToe(phase, ramp) {
           ? MathUtils.smoothstep(front, -1.35, -0.85)
           : 1,
   });
+}
+// Snow that the ramp has picked up, and the three short gusts of nitrogen at the sill that clear it
+// while the ramp comes in. assets/runtime/bay-purge-*.js moves the pieces; the gas is drawn with the
+// vapour of the tanks, slender and soon held back in the denser air of this planet.
+function createRampResidue(tier) {
+  const residue = BTKBayPurge.create({
+      soil: "snow",
+      gravity: 9.81 * 0.8,
+      heightAt: surface.heightAt,
+      tier,
+    }),
+    mesh = new InstancedMesh(
+      new IcosahedronGeometry(1, 0),
+      new MeshStandardMaterial({ color: new Color(0.8, 0.83, 0.87), roughness: 1, flatShading: true }),
+      residue.count,
+    ),
+    { pivot } = lander.ramp,
+    at = new Vector3(),
+    way = new Vector3();
+  mesh.name = "ramp-residue";
+  mesh.frustumCulled = false;
+  mesh.instanceMatrix.setUsage(35048);
+  mesh.count = 0;
+  scene.add(mesh);
+  let last = null;
+  return {
+    mesh,
+    residue,
+    update(seconds, phase, t) {
+      const dt = last === null ? 0 : seconds - last,
+        shut = phase === "stow" ? t : null;
+      last = seconds;
+      if (dt < 0 || dt > 2) residue.clear();
+      if (shut !== null) pivot.updateWorldMatrix(true, false);
+      const { shown, puffs } = residue.step(Math.max(0, dt), {
+        shut,
+        plates: lander.ramp.plates(),
+        theta: pivot.rotation.x,
+        world: pivot.matrixWorld.elements,
+        carried: true,
+      });
+      mesh.count = shown;
+      if (shown) {
+        mesh.instanceMatrix.array.set(residue.matrices.subarray(0, shown * 16));
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+      const jets = tier === "low" ? 4 : 7;
+      for (const when of puffs)
+        for (let i = 0; i < jets; i++) {
+          const side = (2 * i) / (jets - 1) - 1,
+            k = i + when * 31,
+            v = 7 * (0.75 + 0.4 * powderRand(k));
+          at.set(side * 1.32, 0.09, -0.12 - 0.3 * powderRand(k + 0.4)).applyMatrix4(pivot.matrixWorld);
+          way
+            .set(side * 0.05 + (powderRand(k + 0.2) - 0.5) * 0.06, 0.03, -1)
+            .transformDirection(pivot.matrixWorld)
+            .multiplyScalar(v);
+          descentGas?.blow(at.x, at.y, at.z, way.x, way.y, way.z, 0.09, 0.03 * (0.7 + 0.6 * powderRand(k + 0.8)), 1.3);
+        }
+    },
+  };
 }
 function bayHatchProgress(t) {
   const s = t - BAY_HATCH.start,
@@ -9158,6 +9229,22 @@ function liftAltitude(t) {
     ? (3.6 * u ** 3) / (6 * ramp)
     : 3.6 * (0.5 * u ** 2 - 0.5 * u * ramp + ramp ** 2 / 6);
 }
+// The same turn as on planets 1-3 (CLIMB in planet-engine.js): 1.3 s after release the hull begins to
+// lean to gain speed sideways. The push along the way grows by 0.69 m/s^2 each second; the gravity
+// is higher here, so the hull leans less. The rate and the way are chosen for the scene.
+function liftLean(t) {
+  const u = Math.max(0, t - 1.76 - 1.3),
+    [x, z] = [-0.85, 0.53],
+    lean = Math.atan2(0.69 * u, 9.81 * 0.8 + 3.6),
+    along = (0.69 * u ** 3) / 6,
+    roll = -Math.asin(x * Math.sin(lean));
+  return {
+    x: x * along,
+    z: z * along,
+    pitch: Math.asin((z * Math.sin(lean)) / Math.cos(roll)),
+    roll,
+  };
+}
 function beginLiftOff() {
   if (
     window.BTKScenePreview?.active ||
@@ -9203,8 +9290,9 @@ function renderLiftOff(t) {
   // The hull rises by the stroke of the legs while the engines take the weight, then it climbs.
   const altitude = SURVEYOR_GEAR.relief(MathUtils.smootherstep(t, 1.08, 2.5)) + liftAltitude(t),
     site = lander.site;
-  lander.liftGear({ y: altitude, pitch: 0, roll: 0, press: 1 });
+  lander.liftGear({ y: altitude, ...liftLean(t), press: 1 });
   lander.setRamp(0);
+  if (rampResidue) rampResidue.mesh.count = 0;
   rover.group.visible = false;
   rover.group.position.y = lander.group.position.y + site.dock.floorY + 0.57;
   uplink.update(3 * (1 - MathUtils.smootherstep(t, 0.18, 1.32)), false);
@@ -9338,7 +9426,7 @@ function update(dt, draw = true) {
       setPhase("stow");
     }
   } else if (state.phase === "stow") {
-    message("로버 고정 · 격납실 문 닫는 중", "관측 자료 확인 · 전송 준비");
+    message("로버 고정 · 격납실 문 닫는 중", "문턱 질소 분사 · 경사로에 묻은 눈 제거");
     if (state.phaseTime >= 4) setPhase("uplink");
   } else if (state.phase === "uplink") {
     const step = uplink.progress(state.phaseTime);
@@ -9457,6 +9545,7 @@ function applyVehicleState() {
   if (typeof ramp === "number") lander.setRamp(ramp);
   else lander.ramp.extend(ramp.slide, ramp.lift);
   markToe(p, ramp);
+  rampResidue?.update(state.seconds, p, t);
   rover.group.visible = !hiddenRoverPhases.has(p);
 }
 // The first pass over render only sets the scene up. Drawing it would link every
@@ -10047,6 +10136,7 @@ try {
   scene.add(rover.group, lander.group);
   uplink = createUplink(lander.group, lander.uplink, tier);
   uplink.setRhythm(state.observationSeconds);
+  rampResidue = createRampResidue(tier);
   descentGas = createDescentGas(
     scene,
     lander.group,
