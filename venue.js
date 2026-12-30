@@ -190,7 +190,58 @@ html.ti-venue.ti-venue-autonomous :is(#hint, footer, #opening-links, .series-nav
   pointer-events: none;
   transition: opacity 2s ease;
 }
-#ti-venue-veil.on { opacity: 1; pointer-events: auto; }`;
+#ti-venue-veil.on { opacity: 1; pointer-events: auto; }
+/* Projector: seen from a distance, and nobody operates it. Captions 1.5 times the size
+   on a computer; links, tools and key hints leave the picture but keep their place. */
+html.ti-venue-projector body :is(footer nav, #journey-links, #ti-sound, #ti-rover-tools, #ti-ending-archive, #controls) {
+  visibility: hidden !important;
+}
+html.ti-venue-projector body #fh-cap-line { width: min(86vw, 1080px); }
+/* The seen-ground map leaves 196 px free below itself. */
+html.ti-venue-projector body.ti-seen-map #fh-cap-line { margin-bottom: -26px; }
+html.ti-venue-projector body #fh-cap-line .ko { font-size: 18px; }
+html.ti-venue-projector body #fh-cap-line .en { font-size: 13.5px; }
+html.ti-venue-projector body #fh-mission { transform: scale(1.5); transform-origin: 0 0; }
+html.ti-venue-projector body #ti-yardang-spectra {
+  transform: translateY(-50%) scale(1.5);
+  transform-origin: 0 50%;
+}
+html.ti-venue-projector body #readout { max-width: 520px; font-size: 17.25px; }
+html.ti-venue-projector body #intro p { font-size: 16.5px; }
+html.ti-venue-projector body #decision p { font-size: 17.25px; }
+html.ti-venue-projector body #decision h1 { font-size: clamp(24.75px, 3.3vw, 36.75px); }
+html.ti-venue-projector body #decision .ground-maps { font-size: 17.25px; }
+html.ti-venue-projector body #decision:is([data-view="review"], [data-view="complete"]) #decision-copy {
+  width: min(1470px, 100%);
+}
+html.ti-venue-projector body #decision button { display: none; }
+html.ti-venue-projector body #line { font-size: clamp(18.75px, 1.65vw, 27px); }
+html.ti-venue-projector body :is(#line, #arrival-intro) span[lang="en"] {
+  font-size: clamp(24px, 2.775vw, 39px);
+}
+html.ti-venue-projector body :is(#line, #arrival-intro) span[lang="ko"] {
+  font-size: clamp(15.75px, 1.3125vw, 21px);
+}
+#ti-venue-place {
+  position: fixed;
+  z-index: 21;
+  top: 0;
+  left: max(24px, 4vw);
+  right: max(24px, 4vw);
+  height: max(48px, 7vh);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2em;
+  pointer-events: none;
+  font: 400 17px/1.4 Arial, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  color: #98a5ab;
+}
+#ti-venue-place b { margin-right: 1.1em; font-weight: 500; color: #e2e8ea; }
+html.ti-venue-projector body:has(#ti-venue-place) > header { visibility: hidden; }
+body[data-lift-off] > #ti-venue-place { visibility: hidden; }`;
   (document.head || root).appendChild(style);
 
   let veil = null;
@@ -353,6 +404,24 @@ html.ti-venue.ti-venue-autonomous :is(#hint, footer, #opening-links, .series-nav
       if (!onMainPiece && now - lastInput > RETURN_MS) leave(new URL("index.html", siteRoot).href);
     }, 2000);
   }
+
+  // Planets 1-4 carry their number and the purpose of the survey in the upper black band,
+  // so that a visitor who comes in halfway can follow.
+  const planet = role === "projector" && onMainPiece && /^planet-0([1-4])\.html$/.exec(page)?.[1];
+  if (planet)
+    addEventListener(
+      "DOMContentLoaded",
+      () => {
+        const place = document.createElement("div");
+        place.id = "ti-venue-place";
+        place.setAttribute("aria-hidden", "true");
+        place.innerHTML =
+          `<span lang="ko"><b>행성 ${planet} / 4</b>로버가 사람이 살 곳을 찾는다</span>` +
+          `<span lang="en">Planet ${planet} of 4 · A rover looks for a place to live</span>`;
+        document.body.append(place);
+      },
+      { once: true },
+    );
 
   let endingCalled = false;
   window.TIVenue = Object.freeze({

@@ -7,7 +7,7 @@
     <script defer src="assets/runtime/journey-audio-bc447fcf5a546d8d.js"></script>
     <script defer src="assets/runtime/libraries-539740ce1c828cb3.js"></script>
     <script defer src="assets/runtime/clear-view-461030a1eb532fb3.js"></script>
-    <script src="venue.js?v=4d481fd4e0e3795e"></script><script src="site-ui.js?v=7777f81ae93d8a58" defer></script>
+    <script src="venue.js?v=7e49e589ffa971da"></script><script src="site-ui.js?v=7777f81ae93d8a58" defer></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" sizes="any" />
@@ -176,22 +176,60 @@
         background: rgb(3 5 7 / 86%);
       }
       #decision[data-view="review"] #decision-copy, #decision[data-view="complete"] #decision-copy {
-        width: min(590px, 100%);
+        width: min(980px, 100%);
+        max-width: none;
         max-height: calc(100dvh - 2 * var(--cinema-matte, 0px) - 32px);
         overflow-y: auto;
         text-align: left;
         padding: 12px 14px;
       }
-      #decision .survey-comparison {
+      /* Four maps at one scale. The type of the whole block is set on the list. */
+      #decision .ground-maps {
         display: grid;
-        grid-template-columns: max-content minmax(0,1fr);
-        gap: .75rem 1rem;
-        margin: 1.2rem 0;
-        font-size: 13px;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 1.6em 1.4em;
+        margin: 1.8em 0 1.4em;
+        padding: 0;
+        list-style: none;
+        font-size: 11.5px;
         line-height: 1.55;
+        word-break: keep-all;
       }
-      #decision .survey-comparison dt { color: #a6d9dc; }
-      #decision .survey-comparison dd { margin: 0; overflow-wrap: anywhere; }
+      #decision .ground-maps li > * { display: block; }
+      #decision .ground-maps strong { font-weight: 500; color: #a6d9dc; }
+      #decision .ground-maps .unknown { color: #97a3a9; }
+      #decision .ground-maps .ground-map {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 11em;
+        margin-bottom: 0.9em;
+        color: #97a3a9;
+      }
+      #decision .ground-map canvas { position: static; max-width: 100%; }
+      #decision p.review-legend { margin: 0 0 0.9em; color: #97a3a9; }
+      #decision[data-view="review"] p, #decision[data-view="complete"] p { line-height: 1.6; word-break: keep-all; }
+      #decision p.review-en { margin: 0.2em 0 0; color: #97a3a9; }
+      #decision p + p { margin-top: 0; }
+      #decision p.review-actions { margin: 0; }
+      /* The two answers stay in reach while the text above them scrolls. */
+      @media (max-width: 600px), (max-height: 520px) {
+        #decision p.review-actions {
+          position: sticky;
+          bottom: -12px;
+          margin: 0 0 -12px;
+          padding: 6px 0 10px;
+          background: #06090b;
+        }
+      }
+      #readout small,
+      #decision small {
+        display: block;
+        font-size: max(10px, 0.87em);
+        letter-spacing: 0.02em;
+        opacity: 0.82;
+      }
+      #decision button small { line-height: 1.3; }
       #decision button {
         min-height: 44px;
         margin: 4px 8px 0 0;
@@ -284,6 +322,15 @@
         }
         #decision p {
           font-size: 13px;
+        }
+        #decision .ground-maps {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 1.1em 1em;
+          margin: 1.1em 0 0.9em;
+          font-size: 10.5px;
+        }
+        #decision .ground-maps .ground-map {
+          margin-bottom: 0.5em;
         }
       }
       body[data-limb-entry] #intro { opacity: 0; transition: none; }
@@ -8409,18 +8456,21 @@ var audio = createCandidateAudio(
   },
   { tier, passage: 3, inspect: test },
 );
-function message(title, detail) {
+function message(title, detail, en = "") {
   if (state.completionRequested && entryPhases.has(state.phase)) {
     const remaining = CANDIDATE_STATIONS.length - state.observations.length;
     detail += "\n하차 후 남은 " + remaining + "곳을 자동 관측하고 복귀합니다.";
   }
-  const text = title + "\n" + detail;
+  const text = title + "\n" + detail + "\n" + en;
   if (text === status) return;
   status = text;
   readout.replaceChildren();
   const strong = document.createElement("strong");
   strong.textContent = title;
   readout.append(strong, document.createTextNode(detail));
+  if (en) {
+    readout.append(english(en));
+  }
 }
 function roverCheckpoint() {
   return {
@@ -8772,7 +8822,11 @@ function complete() {
     // A request during touchdown must survive a page reload or a trip to the guide.
     state.completionRequested = true;
     persist();
-    message("자동 관측 예약", "로버가 지면에 내려설 때까지 기다려 주세요.");
+    message(
+      "자동 관측 예약",
+      "로버가 지면에 내려설 때까지 기다려 주세요.",
+      "Automatic survey set · waiting for the rover to reach the ground",
+    );
     return true;
   }
   if (state.phase !== "survey") return false;
@@ -8983,12 +9037,17 @@ function placeRover(dt = 0, snap = false) {
 function captureMissing() {
   return CANDIDATE_STATIONS.find((s) => !state.observations.includes(s.id));
 }
+const STATIONS_EN = {
+  "P04-001": "possible source of water",
+  "P04-002": "possible source of carbon and nitrogen",
+  "P04-003": "possible nutrients for crops",
+};
 const ENERGY_LINES = {
-  empty: ["축전지 방전 · 탐사 중단", "바퀴를 굴릴 전력이 남아 있지 않습니다."],
-  turn: ["태양전지판 전개 · 발전 중", "로버가 태양 쪽으로 돌아 전지판을 세웁니다."],
-  charge: ["태양전지판 전개 · 발전 중", "충전을 마치면 다음 지점으로 이동합니다."],
-  full: ["충전 완료", "전지판을 접고 다음 지점으로 이동합니다."],
-  fold: ["충전 완료", "전지판을 접고 다음 지점으로 이동합니다."],
+  empty: ["축전지 방전 · 탐사 중단", "바퀴를 굴릴 전력이 남아 있지 않습니다.", "Battery empty · survey paused"],
+  turn: ["태양전지판 전개 · 발전 중", "로버가 태양 쪽으로 돌아 전지판을 세웁니다.", "Solar panel up · turning to the sun"],
+  charge: ["태양전지판 전개 · 발전 중", "충전을 마치면 다음 지점으로 이동합니다.", "Solar panel up · charging"],
+  full: ["충전 완료", "전지판을 접고 다음 지점으로 이동합니다.", "Charged · moving on to the next site"],
+  fold: ["충전 완료", "전지판을 접고 다음 지점으로 이동합니다.", "Charged · moving on to the next site"],
 };
 function reportObservation(next) {
   const line = state.phase === "survey" && next && ENERGY_LINES[energy.phase];
@@ -9007,14 +9066,76 @@ function reportObservation(next) {
         : automatic
           ? "남은 " + remaining + "곳 자동 관측 중"
           : (energy.phase === "hold" ? "로버 정지 · " : "자동 관측 중 · ") + progress;
+  const site = next && STATIONS_EN[next.id];
   if (lastConfirmed && state.seconds < lastConfirmed.until) {
     const { station, slope } = lastConfirmed;
-    message(title, station.ko + " 관측 완료 · 경사 " + slope.toFixed(1) + "°");
+    message(title, station.ko + " 관측 완료 · 경사 " + slope.toFixed(1) + "°",
+      `${count}/${CANDIDATE_STATIONS.length} surveyed · slope ${slope.toFixed(1)}°`);
   } else if (next && remaining > 0) {
-    message(title, next.ko + (automatic ? " · 관측을 마치면 탐사선으로 복귀합니다." : ""));
+    message(title, next.ko + (automatic ? " · 관측을 마치면 탐사선으로 복귀합니다." : ""),
+      (energy.phase === "hold" ? "Rover stopped · " : "Surveying · ") + site);
   } else {
-    message(title, "관측 영상과 지표 분석 자료를 싣고 돌아갑니다.");
+    message(
+      title,
+      "관측 영상과 지표 분석 자료를 싣고 돌아갑니다.",
+      "Survey complete · returning to the lander",
+    );
   }
+}
+// Ground the rover camera has seen on the four planets, all at one scale.
+// The records come from planets 1–3 and from this survey (assets/runtime/seen-ground-*.js).
+const GROUND_BODIES = ["terra", "desert", "granite", "candidate"];
+let groundMaps = null;
+const groundDrawings = new Map();
+function readGroundMaps() {
+  if (groundMaps) return groundMaps;
+  try {
+    seenGround?.save();
+    groundMaps =
+      window.BTKSeenGround?.read(globalThis.BTKScenePreview?.session ?? sessionStorage) ?? {};
+  } catch {
+    groundMaps = {};
+  }
+  return groundMaps;
+}
+// The size of the frame in em. Every map is turned the way that fills it best.
+const MAP_FRAME = { w: 17, h: 11 };
+function groundMapSizes() {
+  const maps = readGroundMaps();
+  const sizes = GROUND_BODIES.filter((body) => maps[body]).map((body) => {
+    const { w, h, cell } = maps[body];
+    const fit = (a, b) => Math.min(MAP_FRAME.w / a, MAP_FRAME.h / b);
+    const turned = fit(h, w) > fit(w, h);
+    return { body, w: (turned ? h : w) * cell, h: (turned ? w : h) * cell };
+  });
+  const scale = Math.min(...sizes.map(({ w, h }) => Math.min(MAP_FRAME.w / w, MAP_FRAME.h / h)));
+  return new Map(sizes.map(({ body, w, h }) => [body, { w: w * scale, h: h * scale }]));
+}
+function drawGroundMap(body) {
+  if (groundDrawings.has(body)) return groundDrawings.get(body);
+  const map = readGroundMaps()[body];
+  if (!map) return null;
+  const size = groundMapSizes().get(body);
+  const canvas = document.createElement("canvas");
+  // Enough pixels for the largest frame, a projector or a dense phone screen.
+  const px = 34;
+  canvas.width = Math.round(size.w * px);
+  canvas.height = Math.round(size.h * px);
+  canvas.style.width = size.w.toFixed(2) + "em";
+  canvas.style.height = size.h.toFixed(2) + "em";
+  window.BTKSeenGround.createDrawing(canvas, [map], { pixel: 1.5 }).draw(1);
+  groundDrawings.set(body, canvas);
+  return canvas;
+}
+function prepareGroundMaps() {
+  const waiting = [...GROUND_BODIES];
+  const next = () => {
+    try {
+      drawGroundMap(waiting.shift());
+    } catch {}
+    if (waiting.length) setTimeout(next, 300);
+  };
+  setTimeout(next, 600);
 }
 function showCandidateReview() {
   const heading = document.createElement("h1");
@@ -9023,29 +9144,60 @@ function showCandidateReview() {
       ? state.settlementAttempt
         ? "첫 정착을 시도할 곳 · 행성 4"
         : "후보지 조사 기록"
-      : "전송 완료 · 행성 4에서 첫 정착을 시도할까요?";
-  const list = document.createElement("dl");
-  list.className = "survey-comparison";
-  const add = (name, text) => {
-    const term = document.createElement("dt");
-    term.textContent = name;
-    const value = document.createElement("dd");
-    value.textContent = text;
-    list.append(term, value);
+      : "행성 4에서 첫 정착을 시도할까요?";
+  const headingEn = document.createElement("p");
+  headingEn.className = "review-en";
+  headingEn.lang = "en";
+  headingEn.textContent =
+    state.phase === "complete"
+      ? state.settlementAttempt
+        ? "The place for the first settlement · planet 4"
+        : "Record of the survey"
+      : "Shall we try the first settlement on planet 4?";
+  const list = document.createElement("ul");
+  list.className = "ground-maps";
+  // What was found, what is still unknown, and the ground the camera has seen.
+  const add = (body, name, found, unknown = "") => {
+    const item = document.createElement("li");
+    const frame = document.createElement("span");
+    frame.className = "ground-map";
+    let drawing = null;
+    try {
+      drawing = drawGroundMap(body);
+    } catch {}
+    const map = drawing && readGroundMaps()[body];
+    if (map) {
+      const share = Math.round(map.share * 100);
+      drawing.setAttribute("role", "img");
+      drawing.setAttribute("aria-label", `${name} · 로버의 카메라가 본 땅 ${share}%`);
+      frame.append(drawing);
+    } else frame.textContent = "지도 기록 없음";
+    const title = document.createElement("strong");
+    title.textContent = name + (map ? ` · 본 땅 ${Math.round(map.share * 100)}%` : "");
+    const result = document.createElement("span");
+    result.textContent = found;
+    item.append(frame, title, result);
+    if (unknown) {
+      const open = document.createElement("span");
+      open.className = "unknown";
+      open.textContent = unknown;
+      item.append(open);
+    }
+    list.append(item);
   };
   // Report only what this journey measured, including incomplete transects.
-  const labels = { terra: "01 · 지표", desert: "02 · 수화 신호", granite: "03 · 기반암" };
+  const labels = { terra: "행성 1", desert: "행성 2", granite: "행성 3" };
   const required = { terra: 4, desert: 6, granite: 5 };
   const finite = (rows, key) => rows.map((row) => row[key]).filter(Number.isFinite);
   for (const [body, label] of Object.entries(labels)) {
     const entry = surveyEvidence.survey[body];
     const rows = entry.observations;
     if (!rows.length) {
-      add(label, "이번 여정의 비교 기록 없음");
+      add(body, label, "이번 여정의 비교 기록 없음");
       continue;
     }
     if (rows.length < required[body] || entry.status !== "observed") {
-      add(label, `${rows.length}/${required[body]}곳 관측 · 조사 미완료`);
+      add(body, label, `${rows.length}/${required[body]}곳 관측 · 조사 미완료`);
       continue;
     }
     if (body === "terra") {
@@ -9062,24 +9214,29 @@ function showCandidateReview() {
       else if (rows.some((row) => Number.isFinite(row.insolation) && row.insolation < 0.3))
         gaps.push("일조 부족");
       const relief = Math.max(0, ...finite(rows, "reliefM"));
-      if (relief > 0.5) gaps.push(`부지 높이 차 ${relief.toFixed(1)} m`);
+      if (relief > 0.5) gaps.push(`높이 차 ${relief.toFixed(1)} m`);
       if (rows.some((row) => row.laminaM > 0.05)) gaps.push("지층 어긋남");
-      add(
-        label,
-        `${rows.length}곳 관측 · ${gaps.length ? gaps.join(" · ") : "후속 조사 필요"} · 설비 부지 적합성 미확인`,
-      );
+      add(body, label, gaps.length ? gaps.join(" · ") : "후속 조사 필요", "설비 부지 적합성 미확인");
     } else if (body === "desert") {
       const depths = finite(rows, "bandDepth");
-      const signal = depths.length
-        ? " · 흡수대 깊이 최대 " + (Math.max(...depths) * 100).toFixed(1) + "%"
-        : "";
-      add(label, rows.length + "곳 관측" + signal + " · 물 공급원 미확인");
+      add(
+        body,
+        label,
+        depths.length
+          ? "수화 신호 · 흡수대 깊이 최대 " + (Math.max(...depths) * 100).toFixed(1) + "%"
+          : `${rows.length}곳 관측`,
+        "물 공급원 미확인",
+      );
     } else {
       const gaps = finite(rows, "traceGaps");
-      const breaks = gaps.length
-        ? " · 균열이 끊긴 곳 " + gaps.reduce((sum, v) => sum + v, 0) + "곳"
-        : "";
-      add(label, rows.length + "곳 관측" + breaks + " · 지반 지지력 미확인");
+      add(
+        body,
+        label,
+        gaps.length
+          ? "기반암 · 균열이 끊긴 곳 " + gaps.reduce((sum, v) => sum + v, 0) + "곳"
+          : `${rows.length}곳 관측`,
+        "지반 지지력 미확인",
+      );
     }
   }
   const observed = CANDIDATE_STATIONS.filter((station) => state.observations.includes(station.id));
@@ -9095,14 +9252,21 @@ function showCandidateReview() {
       : slopes.length
         ? ` · 경사 ${slopes[0].toFixed(1)}°`
         : "";
-  add(
-    "04 · 후보 분지",
-    observed.length === CANDIDATE_STATIONS.length
-      ? `세 지점에서 정착 자원의 흔적 발견${slopeText} · 회수 가능량 미확인`
-      : observed.length
-        ? observed.map((s) => s.need).join(" · ") + " · 남은 지점 미관측"
-        : "지표 관측 기록 없음",
-  );
+  if (observed.length === CANDIDATE_STATIONS.length)
+    add("candidate", "행성 4", `정착 자원의 흔적 발견${slopeText}`, "회수 가능량 미확인");
+  else
+    add(
+      "candidate",
+      "행성 4",
+      observed.length ? observed.map((s) => s.need).join(" · ") : "지표 관측 기록 없음",
+      observed.length ? "남은 지점 미관측" : "",
+    );
+  const legend = document.createElement("p");
+  legend.className = "review-legend";
+  legend.hidden = !groundDrawings.size;
+  legend.textContent = `밝은 곳은 로버가 본 땅, 검은 곳은 보지 못한 땅입니다. 비율은 경로에서 ${window.BTKSeenGround?.RANGE ?? 50} m 안을 기준으로 하며, 지도의 축척은 모두 같습니다.`;
+  const planLine = document.createElement("p");
+  planLine.hidden = true;
   if (state.phase === "decision" && !window.BTKScenePreview?.active) {
     const plan = currentTestPlan();
     const siteCheck = {
@@ -9113,10 +9277,8 @@ function showCandidateReview() {
       cross: "부지 전반",
     }[plan.site];
     const foundation = { along: "종단", across: "횡단", cross: "교차" }[plan.foundation];
-    add(
-      "현지 시험 계획",
-      `${siteCheck} 점검 · 기초 ${foundation} 측량 · 펌프 유량 ${plan.flow}% · ${plan.stableSeconds}초간 안정 확인`,
-    );
+    planLine.hidden = false;
+    planLine.textContent = `앞선 탐사 기록에 따른 현지 시험 · ${siteCheck} 점검 · 기초 ${foundation} 측량 · 펌프 유량 ${plan.flow}% · ${plan.stableSeconds}초간 안정 확인`;
   }
   const note = document.createElement("p");
   const hasRecords = state.observations.every((id) =>
@@ -9127,10 +9289,11 @@ function showCandidateReview() {
       ? hasRecords
         ? "이번 여정의 관측 자료를 탐사 기록실에 저장했습니다."
         : "후보지 조사를 마쳤습니다. 탐사 기록실에서 남아 있는 자료를 확인할 수 있습니다."
-      : "새 정착지의 시험 절차는 앞선 탐사 기록에 따라 달라집니다. 동쪽 지층은 보존합니다. 저지대에서 전력·기밀·환기와 물 회수 시험을 통과해야 첫 대원이 착륙합니다.";
-  decisionCopy.replaceChildren(heading, list, note);
+      : "저지대에서 전력·기밀·환기와 물 회수 시험을 통과해야 첫 대원이 착륙합니다. 동쪽 지층은 보존합니다.";
+  decisionCopy.replaceChildren(heading, headingEn, list, legend, planLine, note);
   if (window.BTKScenePreview?.active) {
     heading.textContent = "행성 4 · 후보지 조사";
+    headingEn.textContent = "Planet 4 · survey of the candidate site";
     note.textContent = "‘장면만 보기’에서 관측한 내용은 본편 탐사 기록에 남지 않습니다.";
     const link = document.createElement("a");
     link.href = window.BTKScenePreview.returnURL;
@@ -9166,12 +9329,17 @@ function showCandidateReview() {
   const choose = document.createElement("button");
   choose.type = "button";
   choose.textContent = "이곳에 정착해 보기";
+  choose.append(english("Settle here"));
   choose.addEventListener("click", () => go(true));
   const finish = document.createElement("button");
   finish.type = "button";
   finish.textContent = "기록만 남기고 떠나기";
+  finish.append(english("Leave with the record only"));
   finish.addEventListener("click", () => go(false));
-  decisionCopy.append(choose, finish);
+  const answers = document.createElement("p");
+  answers.className = "review-actions";
+  answers.append(choose, finish);
+  decisionCopy.append(answers);
   if (failedChoice !== null) {
     note.setAttribute("role", "alert");
     note.textContent = "저장하지 못했습니다. 현재 기록을 유지한 채 다시 시도할 수 있습니다.";
@@ -9179,6 +9347,13 @@ function showCandidateReview() {
     retry.textContent = failedChoice ? "정착 결정 저장 재시도" : "기록 저장 재시도";
     retry.focus();
   }
+}
+
+function english(text) {
+  const line = document.createElement("small");
+  line.lang = "en";
+  line.textContent = text;
+  return line;
 }
 
 function updateDecision() {
@@ -9203,7 +9378,16 @@ function updateDecision() {
         view === "site"
           ? "전송 완료 · 이주선 함대 수신 확인\n물과 탄소·질소, 작물에 필요한 양분을 얻을 단서를 찾았습니다."
           : "수화광물 관측 지점에서 동쪽으로 10m.\n그 너머의 지층은 그대로 남겨 둡니다.";
+      p.append(
+        english(
+          view === "site"
+            ? "The fleet has the data · signs of water, carbon, nitrogen and crop nutrients"
+            : "10 m east of the hydrated minerals · the strata beyond stay untouched",
+        ),
+      );
       decisionCopy.replaceChildren(p);
+      // The maps are drawn while the view rests on the strata, one after another.
+      if (view === "strata") prepareGroundMaps();
     }
   }
   if (galleryPlayback && failedChoice === null && view === "review" && state.phaseTime >= 27)
@@ -9344,6 +9528,7 @@ function update(dt, draw = true) {
     message(
       "\uD589\uC131 4 \xB7 \uD0D0\uC0AC\uC120 \uCC29\uB959",
       "\uAC10\uC18D \uD558\uAC15 \xB7 \uC9C0\uD45C \uACE0\uB3C4 \uD655\uC778",
+      "Landing on planet 4",
     );
     const since = state.phaseTime - 16;
     if (since >= 0) {
@@ -9357,6 +9542,7 @@ function update(dt, draw = true) {
       opening
         ? "착륙 다리 지면 접촉 확인 \xB7 로버 하차 준비"
         : "착륙 다리 4개 지면 접촉 \xB7 침하 안정 대기",
+      opening ? "Opening the rover bay" : "Landed · checking that the legs hold",
     );
     position.x = landing.x;
     position.z = landing.z - 0.58;
@@ -9366,6 +9552,7 @@ function update(dt, draw = true) {
     message(
       "\uB85C\uBC84 \uC9C0\uC0C1 \uC774\uB3D9",
       "세 지점에서 정착에 쓸 자원의 흔적을 찾습니다.",
+      "The rover sets out for three sites",
     );
     if (driveToward(start2.x, start2.z, dt, 0.9, 0.06)) setPhase("survey");
   } else if (surveyPhases.has(state.phase) && state.seconds < discoveryHoldUntil) {
@@ -9406,6 +9593,7 @@ function update(dt, draw = true) {
     message(
       "\uCD9C\uC785\uAD6C \uC815\uB82C",
       "\uACBD\uC0AC\uB85C \uC911\uC2EC\uC120 \uC815\uB82C \xB7 \uC800\uC18D \uC9C4\uC785 \uC900\uBE44",
+      "Lining up with the ramp",
     );
     const angle = alignmentAngle();
     forward.set(Math.sin(angle), 0, Math.cos(angle));
@@ -9413,12 +9601,13 @@ function update(dt, draw = true) {
     const t = state.phaseTime - turnDuration();
     updateDustShield(t);
     if (t >= 0)
-      message("먼지 차폐 전극 작동", "경사로에 오르기 전 센서창과 방열 루버의 먼지를 제거합니다.");
+      message("먼지 차폐 전극 작동", "경사로에 오르기 전 센서창과 방열 루버의 먼지를 제거합니다.", "Clearing dust before the ramp");
     if (t >= 4.2) setPhase("dock");
   } else if (state.phase === "dock") {
     message(
       "로버 격납실 진입",
       "\uAD00\uCE21 \uC790\uB8CC \uD1B5\uD569 \xB7 \uB85C\uBC84 \uACE0\uC815 \uC900\uBE44",
+      "The rover drives into its bay",
     );
     if (driveToward(landing.x, landing.z - 0.58, dt, 0.9, 0.06)) {
       position.x = landing.x;
@@ -9426,7 +9615,7 @@ function update(dt, draw = true) {
       setPhase("stow");
     }
   } else if (state.phase === "stow") {
-    message("로버 고정 · 격납실 문 닫는 중", "문턱 질소 분사 · 경사로에 묻은 눈 제거");
+    message("로버 고정 · 격납실 문 닫는 중", "문턱 질소 분사 · 경사로에 묻은 눈 제거", "Rover secured · closing the bay door");
     if (state.phaseTime >= 4) setPhase("uplink");
   } else if (state.phase === "uplink") {
     const step = uplink.progress(state.phaseTime);
@@ -9442,6 +9631,11 @@ function update(dt, draw = true) {
 관측 원소 · H · O · C · N · P · S
 TF-NAV-01 / AU · X +1.2846 · Y −0.0821 · Z +0.4368
 작품 내 항법 좌표`,
+      step === "sending"
+        ? "Sending the data to the migration fleet"
+        : step === "waiting"
+          ? "Waiting for the fleet to answer"
+          : "Receiving the answer of the fleet",
     );
     if (state.phaseTime >= UPLINK_DURATION) {
       archive.setTransmission({

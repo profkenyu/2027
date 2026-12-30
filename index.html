@@ -2,7 +2,7 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
-    <script src="venue.js?v=4d481fd4e0e3795e"></script>
+    <script src="venue.js?v=7e49e589ffa971da"></script>
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0, viewport-fit=cover"
@@ -273,6 +273,15 @@
         letter-spacing: 0.12em;
         color: #8b948e;
         text-transform: uppercase;
+      }
+      #ti-runtime {
+        margin-top: 8px;
+        font: 400 11px/1.6 "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", Arial, sans-serif;
+        color: #a9b0b7;
+        word-break: keep-all;
+      }
+      html.ti-venue-projector #ti-runtime {
+        display: none;
       }
       #ti-prologue .controls {
         position: absolute;
@@ -1205,6 +1214,7 @@ html.ti-venue #opening-links {
         <span class="mission"
           >Four-Planet Survey · Terrain / Hydration / Bedrock / Resources</span
         >
+        <p id="ti-runtime" lang="ko">약 45분 · 같은 탭에서 이어 보기 가능</p>
         <button id="ti-start" class="skip desktop-start" type="button" disabled>
           <span>START</span>
         </button>
@@ -6205,6 +6215,7 @@ html.ti-venue #opening-links {
           button.setAttribute("aria-label", action + " · " + detail);
         });
         restart.hidden = !canResume;
+        document.getElementById("ti-runtime").hidden = preview || canResume;
         restart.disabled = phase !== "start";
       }
       syncResume();

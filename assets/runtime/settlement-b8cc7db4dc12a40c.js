@@ -1000,6 +1000,9 @@ function stageInstallation(create, habitat, saved, inherited, elapsed) {
     get caption() {
       return active?.caption ?? "";
     },
+    get captionEn() {
+      return active?.captionEn ?? "";
+    },
     update(time, currentModel) {
       clock = Math.max(0, time);
       recordedClock = Math.max(clock, recordedClock);
@@ -1041,11 +1044,15 @@ function checkBasinSite(plan, loads, heightAt, tier) {
   const grade = (Math.atan(Math.hypot(east - west, north - south) / 4) * 180) / Math.PI;
   const localRelief =
     Math.max(east, west, north, south, base) - Math.min(east, west, north, south, base);
-  let siteReading;
-  if (plan.site === "grade") siteReading = `회수 설비 부지 · 경사 ${grade.toFixed(1)}°`;
+  let siteReading, siteEn;
+  if (plan.site === "grade") {
+    siteReading = `회수 설비 부지 · 경사 ${grade.toFixed(1)}°`;
+    siteEn = `Recovery plant site · slope ${grade.toFixed(1)}°`;
+  }
   else if (plan.site === "shade") {
     const sun = terrainSunVisibility(heightAt, x, base, z, tier);
     siteReading = `회수 설비 부지 · ${sun >= 0.5 ? "직사광 도달" : "지형에 의한 그늘"}`;
+    siteEn = `Recovery plant site · ${sun >= 0.5 ? "in direct sunlight" : "shaded by the terrain"}`;
   } else if (plan.site === "seam") {
     const step = Math.max(
       Math.abs(east - base),
@@ -1054,11 +1061,16 @@ function checkBasinSite(plan, loads, heightAt, tier) {
       Math.abs(south - base),
     );
     siteReading = `회수 설비 부지 · 2 m 구간 최대 단차 ${step.toFixed(2)} m`;
+    siteEn = `Recovery plant site · largest step within 2 m: ${step.toFixed(2)} m`;
   } else if (plan.site === "pad") {
     const levels = [-4, 4].flatMap((i) => [-3, 3].map((j) => heightAt(x + i, z + j)));
-    siteReading = `회수 설비 부지 · 높이 차 ${(Math.max(...levels) - Math.min(...levels)).toFixed(2)} m`;
-  } else
+    const range = (Math.max(...levels) - Math.min(...levels)).toFixed(2);
+    siteReading = `회수 설비 부지 · 높이 차 ${range} m`;
+    siteEn = `Recovery plant site · height difference ${range} m`;
+  } else {
     siteReading = `부지 재측량 · 경사 ${grade.toFixed(1)}° · 높이 차 ${localRelief.toFixed(2)} m`;
+    siteEn = `Site surveyed again · slope ${grade.toFixed(1)}° · height difference ${localRelief.toFixed(2)} m`;
+  }
 
   let delta = 0;
   for (const { target } of loads.slice(0, 2)) {
@@ -1071,9 +1083,12 @@ function checkBasinSite(plan, loads, heightAt, tier) {
     }
   }
   const axis = { along: "종단", across: "횡단", cross: "교차" }[plan.foundation];
+  const axisEn = { along: "lengthwise", across: "crosswise", cross: "both ways" }[plan.foundation];
   return {
     siteReading,
+    siteEn,
     foundationReading: `거주 모듈 기초 ${axis} 측량 · 최대 높이 차 ${delta.toFixed(2)} m`,
+    foundationEn: `Habitat foundation surveyed ${axisEn} · largest height difference ${delta.toFixed(2)} m`,
   };
 }
 
@@ -1148,6 +1163,7 @@ function createInstallation(
     crewLanded = existing,
     hatchOpen = 0,
     caption = "",
+    captionEn = "",
     stage = "survey";
   const checks = { power: existing, seal: existing, ventilation: existing };
   const parts = habitat.installationParts;
@@ -2307,6 +2323,12 @@ function createInstallation(
     "물 회수 설비 REC-01",
     "저수조 H2O-01",
   ];
+  const loadNamesEn = [
+    "Habitat module HAB-01",
+    "Habitat module HAB-02",
+    "Water recovery plant REC-01",
+    "Water tank H2O-01",
+  ];
   // All rigging, hauling and deployment stays on the original site clock.
   // Ellipses only replace empty travel. Later returns overlap Q4 and the cable cart.
   const emptyReturns = placements.slice(0, 2).map((p) => ({
@@ -3158,94 +3180,126 @@ function createInstallation(
       hatchOpen = phase(t, crewAt + HATCH, crewAt + OPEN);
     }
     poseMaintenance(crewAt === null ? null : t - crewAt);
+    // Every caption has one short English line under the Korean one.
     if (t < 142) {
       stage = "survey";
-      caption = "";
+      say("", "");
     } else if (t < CARGO_ENTRY) {
       stage = "support-landing";
-      caption =
-        !siteChecks || t < 150
-          ? "정착 지원 기체 TR-Q3·TR-Q4 착륙"
-          : t < 156
-            ? siteChecks.siteReading
-            : siteChecks.foundationReading;
+      if (!siteChecks || t < 150)
+        say("정착 지원 기체 TR-Q3·TR-Q4 착륙", "Support craft TR-Q3 and TR-Q4 landing");
+      else if (t < 156) say(siteChecks.siteReading, siteChecks.siteEn);
+      else say(siteChecks.foundationReading, siteChecks.foundationEn);
     } else if (t < CARGO_TOUCHDOWN) {
       stage = "cargo-landing";
-      caption = "TR-X01·TR-X02의 화물을 실은 CRADLE 하강 중";
+      say(
+        "TR-X01·TR-X02의 화물을 실은 CRADLE 하강 중",
+        "CRADLE descending with cargo from TR-X01 and TR-X02",
+      );
     } else if (t < placements[0].start) {
       stage = "carrier-deployment";
-      caption = t < CARRIER_RELEASE ? "CRADLE 착륙" : "운반차 PORTER 전개";
+      if (t < CARRIER_RELEASE) say("CRADLE 착륙", "CRADLE has landed");
+      else say("운반차 PORTER 전개", "The carrier PORTER rolls out");
     } else if (t < connectionAt) {
       stage = "placement";
-      if (q4Run.framing(t)) caption = q4Run.caption(t);
-      else if (!active) caption = "PORTER · 다음 화물 인수 준비";
+      if (q4Run.framing(t)) say(q4Run.caption(t), q4Run.captionEn(t));
+      else if (!active) say("PORTER · 다음 화물 인수 준비", "PORTER · ready for the next load");
       else {
-        const load = loadNames[active.index];
-        if (t < active.haulAt) caption = load + " · PORTER에 인계";
-        else if (t < active.settleAt) caption = load + " 운반";
-        else if (t < active.releaseAt + 3) caption = load + " 설치";
-        else if (t >= cableStart) caption = "회수 설비까지 전력선 연결 중";
-        else if (t >= q4Run.start) caption = q4Run.caption(t);
-        else caption = "PORTER · 다음 화물을 받으러 복귀 중";
+        const load = loadNames[active.index],
+          loadEn = loadNamesEn[active.index];
+        if (t < active.haulAt) say(load + " · PORTER에 인계", loadEn + " · handed to PORTER");
+        else if (t < active.settleAt) say(load + " 운반", loadEn + " · on the move");
+        else if (t < active.releaseAt + 3) say(load + " 설치", loadEn + " · being set in place");
+        else if (t >= cableStart)
+          say("회수 설비까지 전력선 연결 중", "Laying the power line to the recovery plant");
+        else if (t >= q4Run.start) say(q4Run.caption(t), q4Run.captionEn(t));
+        else say("PORTER · 다음 화물을 받으러 복귀 중", "PORTER · going back for the next load");
       }
     } else if (!ready) {
       stage = "connection";
-      caption = !checks.power
-        ? "배관과 전력선 연결 중"
-        : !connected || hold === 0
-          ? "전력 공급 확인 · 기밀 시험 준비"
-          : !checks.seal
-            ? "거주 모듈 기밀 시험 중"
-            : "기밀 시험 통과 · 환기 시험 중";
+      if (!checks.power) say("배관과 전력선 연결 중", "Connecting pipes and power lines");
+      else if (!connected || hold === 0)
+        say("전력 공급 확인 · 기밀 시험 준비", "Power is on · preparing the air-tightness test");
+      else if (!checks.seal)
+        say("거주 모듈 기밀 시험 중", "Testing whether the habitat is airtight");
+      else
+        say(
+          "기밀 시험 통과 · 환기 시험 중",
+          "Air-tightness test passed · testing the ventilation",
+        );
     } else if (crewAt === null || t < crewAt) {
       stage = "commissioning";
       // Convert the live grid sum with the same cell area used by the archive.
       // A coarse readout stays quiet as the pump starts and stops.
       const kilograms = model.state.stored * (SITE.size / (GRID - 1)) ** 2;
       const tenths = Math.floor(kilograms / 100);
-      caption =
-        kilograms <= 0
-          ? "환기 시험 통과 · 물 회수 설비 시험 가동"
-          : tenths < 3
-            ? "물 회수 시작 · 저수조로 유입 중"
-            : `저수량 ${(tenths / 10).toFixed(1)} t · ${model.state.stableFor > 0 ? "축전지 충전율·가열 구역 온도 확인 중" : "물 회수 설비 시험 중"}`;
+      const tonnes = (tenths / 10).toFixed(1);
       if (plan && model.state.time < COMMISSIONING_START + 6) {
-        const reason =
+        const [reason, reasonEn] =
           plan.water === "repeat"
-            ? "수화 신호 편차"
+            ? ["수화 신호 편차", "Uneven hydration signal"]
             : plan.water === "unknown"
-              ? "비교 자료 부족"
-              : "물 회수 설비 시험";
-        caption = `${reason} · 펌프 유량 ${plan.flow}% 설정`;
+              ? ["비교 자료 부족", "Too little data to compare"]
+              : ["물 회수 설비 시험", "Testing the water recovery plant"];
+        say(
+          `${reason} · 펌프 유량 ${plan.flow}% 설정`,
+          `${reasonEn} · pump flow set to ${plan.flow}%`,
+        );
       } else if (plan && model.state.stableFor > 0) {
-        caption = `저수량 ${(tenths / 10).toFixed(1)} t · 축전지 충전율·가열 구역 온도 확인 중 ${Math.min(plan.stableSeconds, Math.floor(model.state.stableFor + 1e-7))}/${plan.stableSeconds}초`;
-      }
+        const held = `${Math.min(plan.stableSeconds, Math.floor(model.state.stableFor + 1e-7))}/${plan.stableSeconds}`;
+        say(
+          `저수량 ${tonnes} t · 축전지 충전율·가열 구역 온도 확인 중 ${held}초`,
+          `${tonnes} t of water stored · checking battery and heater ${held} s`,
+        );
+      } else if (kilograms <= 0)
+        say(
+          "환기 시험 통과 · 물 회수 설비 시험 가동",
+          "Ventilation test passed · trial run of the water recovery plant",
+        );
+      else if (tenths < 3)
+        say("물 회수 시작 · 저수조로 유입 중", "Water recovery begins · filling the tank");
+      else if (model.state.stableFor > 0)
+        say(
+          `저수량 ${tonnes} t · 축전지 충전율·가열 구역 온도 확인 중`,
+          `${tonnes} t of water stored · checking battery and heater`,
+        );
+      else
+        say(
+          `저수량 ${tonnes} t · 물 회수 설비 시험 중`,
+          `${tonnes} t of water stored · testing the recovery plant`,
+        );
     } else if (!crewLanded) {
       stage = "crew-landing";
-      caption =
-        t < crewAt + CREW_SHOT
-          ? "생명유지 설비 시험 통과"
-          : t < crewAt + 6.5
-            ? "H-01 · TR-X05에서 출발"
-            : "H-01 · 첫 정착 대원을 태우고 하강 중";
+      if (t < crewAt + CREW_SHOT) say("생명유지 설비 시험 통과", "Life support tests passed");
+      else if (t < crewAt + 6.5) say("H-01 · TR-X05에서 출발", "H-01 leaves TR-X05");
+      else
+        say(
+          "H-01 · 첫 정착 대원을 태우고 하강 중",
+          "H-01 descending with the first settlers on board",
+        );
     } else if (hatchOpen < 1) {
       stage = "crew-access";
-      caption =
-        t < crewAt + STAIRS
-          ? "H-01 착륙"
-          : t < crewAt + HATCH
-            ? "승하선 계단 전개 및 고정"
-            : "외부 기밀문 개방";
+      if (t < crewAt + STAIRS) say("H-01 착륙", "H-01 has landed");
+      else if (t < crewAt + HATCH)
+        say("승하선 계단 전개 및 고정", "The boarding stairs unfold and lock");
+      else say("외부 기밀문 개방", "The outer airlock door opens");
     } else if (serviceTime >= MAINTENANCE_SHOT.begin && serviceTime < MAINTENANCE_SHOT.end) {
       stage = "crew-maintenance";
-      caption =
-        serviceTime < MAINTENANCE_SHOT.parked
-          ? "TR-W01·TR-W02 · 거주 모듈로 이동"
-          : "TR-W01·TR-W02 · 외부 연결부 점검";
+      if (serviceTime < MAINTENANCE_SHOT.parked)
+        say("TR-W01·TR-W02 · 거주 모듈로 이동", "TR-W01 and TR-W02 drive to the habitat");
+      else
+        say(
+          "TR-W01·TR-W02 · 외부 연결부 점검",
+          "TR-W01 and TR-W02 check the outside connections",
+        );
     } else {
       stage = "operating";
-      caption = "";
+      say("", "");
     }
+  }
+  function say(ko, en) {
+    caption = ko;
+    captionEn = en;
   }
   const observer = new T.PerspectiveCamera(),
     aim = new T.Vector3(),
@@ -3477,6 +3531,9 @@ function createInstallation(
     },
     advanceEndingService(seconds) {
       if (!existing && crewAt !== null) poseMaintenance(clock - crewAt + seconds);
+    },
+    get captionEn() {
+      return captionEn;
     },
     get caption() {
       return caption;
@@ -21356,6 +21413,13 @@ const { createQ4ServiceRun } = (() => {
             ? "TR-Q4 · 회수 설비로 이동"
             : "TR-Q4 · 차체 고정 및 설비 연결";
       },
+      captionEn(t) {
+        return t < depart
+          ? "TR-Q4 · landing legs switch to driving mode"
+          : t < stop
+            ? "TR-Q4 · driving to the recovery plant"
+            : "TR-Q4 · locked in place and connected";
+      },
       snapshot(t) {
         if (!unit || t < start) return null;
         return {
@@ -21476,6 +21540,8 @@ var arrivalFrost = null;
 var cradleExhaust = null;
 var underpassLightOffset = new Vector3(-1100, -1750, 2050);
 var title = document.getElementById("line");
+// The Korean words of the caption on the screen, without the English line below them.
+var shownCaption = "";
 var cut = document.getElementById("cut");
 var loading = document.getElementById("loading");
 var arrivalIntro = document.getElementById("arrival-intro");
@@ -21937,7 +22003,23 @@ function render2(t) {
           : releaseCue
             ? "TR-X01에서 화물 착륙 플랫폼 CRADLE 분리"
             : "";
-    if (title.textContent !== caption) title.textContent = caption;
+    const captionEn =
+      phase === "terraform"
+        ? installation.captionEn
+        : orbitalCue
+          ? "TR-X05 and TR-X06 wait in orbit"
+          : releaseCue
+            ? "TR-X01 releases the cargo lander CRADLE"
+            : "";
+    if (shownCaption !== caption) {
+      shownCaption = caption;
+      if (caption) {
+        const en = document.createElement("small");
+        en.lang = "en";
+        en.textContent = captionEn;
+        title.replaceChildren(caption, en);
+      } else title.replaceChildren();
+    }
     const captionOpacity = orbitalCue
       ? String(0.88 * smooth6(groundTime) * (1 - smooth6(groundTime - 7)))
       : releaseCue
