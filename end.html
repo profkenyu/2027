@@ -13,6 +13,7 @@
     <script defer src="assets/runtime/wheel-tracks-25a9aab677b668e2.js"></script>
     <script defer src="assets/runtime/pad-marks-5769d0a746a5d91f.js"></script>
     <script defer src="assets/runtime/sun-shadow-26e1686d17f63d72.js"></script>
+    <script defer src="assets/runtime/aurora-323fb4ea6b57ed57.js"></script>
     <script src="venue.js?v=7e49e589ffa971da"></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#030507" />
@@ -588,7 +589,8 @@ body[data-return-base] .topbar {
  * 무엇   엔딩 — 정착 이후의 전경. 전시장 모드에서는 끝난 뒤 검은 화면을 거쳐 처음으로 돌아간다.
  * 순서   terraform → [end] → index
  * 함께   assets/runtime/libraries-*.js (three.js r185, Tone.js 15.1), assets/runtime/units-*.js (기체 모델),
- *        assets/runtime/planet4-ground-*.js (행성 4의 협곡과 공기), assets/canyon-light/*, venue.js
+ *        assets/runtime/planet4-ground-*.js (행성 4의 협곡과 공기), assets/runtime/aurora-*.js (밤하늘의
+ *        오로라), assets/canyon-light/*, venue.js
  *
  * 구성   전부 이 작품을 위해 쓴 코드다. three.js와 Tone.js는 위의 공용 파일에 있다.
  *        "// works/…/파일.js" 같은 줄은 원래 소스 파일이 시작하는 자리다.
@@ -3805,7 +3807,7 @@ function createInstallation(
 // works/first_dawn/ending-vista.js
 var ENDING_VISTA_DURATION = 78;
 // Reconstruct the same world ray as a camera-centred sky sphere at every
-// pixel. Neither the daylight nor the aurora needs to clip large triangles
+// pixel. Neither the daylight nor the night sky needs to clip large triangles
 // across the viewport. The terrain keeps its own depth and hides both passes.
 const endingSkyVertex = `
   varying vec3 skyDirection;
@@ -3852,12 +3854,13 @@ function createEndingVista(scene, surface, tier2, savedView, revisit = false) {
   const direction2 = new Vector3();
   const observer = new PerspectiveCamera();
   const startRotation = new Quaternion();
+  // The aurora itself: thin sheets of light along the magnetic field, summed along each line
+  // of sight (assets/runtime/aurora-*.js).
+  const aurora = window.BTKAurora?.create({ DataTexture, RGBAFormat, FloatType }, tier2);
+  const show = { bearing: 0, emergence: 0, opening: 0, glow: 0 };
   const skyUniforms = {
-    time: { value: 0 },
     night: { value: 0 },
-    emergence: { value: 0 },
-    opening: { value: 0 },
-    bearing: { value: 0 },
+    ...aurora?.uniforms,
   };
   const dome = new Mesh(
     new PlaneGeometry(2, 2),
@@ -3869,16 +3872,11 @@ function createEndingVista(scene, surface, tier2, savedView, revisit = false) {
       vertexShader: endingSkyVertex,
       fragmentShader: `
         varying vec3 skyDirection;
-        uniform float time;
         uniform float night;
-        uniform float emergence;
-        uniform float opening;
-        uniform float bearing;
+        ${aurora?.glsl ?? "vec3 aurora(vec3 d) { return vec3(0.); }"}
         void main() {
           vec3 direction = normalize(skyDirection);
           float h = direction.y;
-          // Integer azimuth frequencies keep the spherical seam continuous.
-          float az = atan(direction.x, direction.z);
           float elevation = max(0.0, h);
           vec3 color = mix(vec3(.018,.031,.053), vec3(.002,.005,.015),
             smoothstep(0.0,.42,elevation));
@@ -3893,48 +3891,16 @@ function createEndingVista(scene, surface, tier2, savedView, revisit = false) {
             dot(id,vec3(113.5,271.9,124.6))))*43758.5453);
           float star = (1.0 - smoothstep(.02,.085,length(fract(cell)-.25-.5*seat))) * step(.955,seat.x);
           color += vec3(.42,.50,.60) * star * (.25 + seat.y*seat.y) * smoothstep(.01,.16,h);
-          // Two overlapping folds share a slow drift. The lower border
-          // dissolves into the veil, with a much fainter high violet return.
-          float a = az - bearing;
-          float drift = (time - 48.0) * .013 + .30;
-          float bend = .18 * sin(2.0 * a - drift) + .042 * sin(5.0 * a + drift);
-          float sweep = a + bend + .026 * sin(2.0 * a - time * .091);
-          float arch = exp(-8.0 * (1.0 - cos(a + .29 - drift * .22)));
-          float sway = sin(3.0 * a - .027 * time + bend);
-          float base = .071 + .114 * arch + .036 * sin(2.0 * a + drift) + .014 * sway;
-          float clearAir = smoothstep(.012, .105, elevation);
-          for (int i = 0; i < 2; i++) {
-            float layer = float(i);
-            float offset = layer * (.109 + .045 * sin(3.0 * a - drift * .7 + .5));
-            float y = h - base - offset;
-            float rise = max(0.0, y);
-            float lift = .165 + .145 * opening + .06 * arch;
-            float edge = .029 + .015 * (.5 + .5 * sway);
-            float veil = smoothstep(-edge, edge * 1.7, y)
-              * exp(-rise * 5.12) * (1.0 - smoothstep(lift * .48, lift, rise));
-            // Filaments lean with height. Filter out detail smaller than a pixel.
-            float axis = sweep - rise * (.32 + .16 * sway) + .07 * layer;
-            float phase = axis * 69.0 + 2.8 * sin(11.0 * axis + drift) - drift * 3.0;
-            float silk = .85 + .15 * sin(phase) * (1.0 - smoothstep(.7, 2.9, fwidth(phase)));
-            ${
-              tier2 === "low"
-                ? ""
-                : `float fine = 139.0 * axis + 1.4 * sin(phase) + drift;
-            silk += .048 * sin(fine) * (1.0 - smoothstep(.55, 2.7, fwidth(fine)));`
-            }
-            float weave = .70 + .18 * sin(5.0 * sweep + .022 * time + layer)
-              + .12 * sin(9.0 * a - .017 * time - layer);
-            float span = exp(-(1.25 + .9 * layer) * (1.0 - cos(a + .19 - .82 * layer)));
-            float gap = 1.0 - .79 * exp(-57.0 * (1.0 - cos(a - .105 - .035 * sway)));
-            float arrival = smoothstep(-.08,.55, opening - .30 * (.5 + .5 * sin(a - .7 + layer)));
-            vec3 tint = mix(vec3(.073,.235,.205), vec3(.151,.122,.285),
-              smoothstep(.031,.195,rise + layer * .112));
-            color += tint * veil * (.62 - .40 * layer) * silk * weave
-              * emergence * arrival * span * gap * clearAir;
+          // The lower the aurora stands, the more air dims it, the green less than the violet.
+          if (h > -.035) {
+            float air = 1.0 / (elevation + .045);
+            color += aurora(direction) * exp(-vec3(.045,.055,.085) * air) * smoothstep(-.035,.03,h);
           }
           gl_FragColor = vec4(color, night);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
+          // Half a step of grain keeps the slow gradients of the dark sky free of bands.
+          gl_FragColor.rgb += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715)))) - .5) / 255.;
         }
       `,
     }),
@@ -4006,7 +3972,7 @@ function createEndingVista(scene, surface, tier2, savedView, revisit = false) {
     }
     aim.copy(center);
     aim.y = camera.position.y + Math.tan(pitch) * distance;
-    skyUniforms.bearing.value = Math.atan2(center.x - start2.x, center.z - start2.z);
+    show.bearing = Math.atan2(center.x - start2.x, center.z - start2.z);
     observer.position.copy(camera.position);
     observer.lookAt(aim);
     camera.quaternion.slerpQuaternions(
@@ -4033,24 +3999,36 @@ function createEndingVista(scene, surface, tier2, savedView, revisit = false) {
     camera.near = 0.5;
     camera.updateProjectionMatrix();
     ridgeWeight = eastRidge ? 1 - movement : 0;
-    skyUniforms.time.value = reducedMotion ? Math.min(seconds2, 78) * 0.3 : seconds2;
     skyUniforms.night.value = ease((seconds2 - 12) / 38);
-    skyUniforms.emergence.value = ease((seconds2 - 22) / 24);
-    skyUniforms.opening.value = ease((seconds2 - 28) / 38);
+    show.emergence = ease((seconds2 - 22) / 24);
+    show.opening = ease((seconds2 - 26) / 30);
     dome.visible = skyUniforms.night.value > 0;
+    if (dome.visible && aurora) {
+      // Reduced motion keeps one quiet moment of it, after the first brightening.
+      const time = reducedMotion ? 74 + Math.min(seconds2, 78) * 0.05 : seconds2;
+      const surge = aurora.surgeAt(time);
+      show.glow = show.emergence * surge.weight * surge.size;
+      // The nearest part of the arc stands to the left, 33 degrees from the canyon: the sun went
+      // down on the right, so the arc runs that way to the horizon. As the night deepens the
+      // sunlight that turns the top violet leaves it, last on that side.
+      aurora.update(time, show.bearing + 0.95, show.emergence, show.opening, 1.7 + 1.6 * ease((seconds2 - 40) / 70));
+    }
   }
   return {
     frame,
+    // How far the aurora has brightened just now, 0 to 1.
+    glow: () => show.glow,
     snapshot: () => ({
       progress,
       night: skyUniforms.night.value,
-      aurora: skyUniforms.emergence.value,
-      unfurled: skyUniforms.opening.value,
+      aurora: show.emergence,
+      unfurled: show.opening,
+      brightening: show.glow,
       reducedMotion,
       ridgeWeight,
       duration: ENDING_VISTA_DURATION,
-      composition: "single-fold / dark-gap / ridge-held",
-      bearing: skyUniforms.bearing.value,
+      composition: "arc to the horizon / dark gap / ridge-held",
+      bearing: show.bearing,
     }),
   };
 }
@@ -5002,6 +4980,13 @@ var FramePacer = class {
     this.changes = 0;
     this.p95 = 0;
     this.cooldown = 0;
+    this.reset();
+  }
+  // Another rate from the next frame on.
+  pace(fps) {
+    if (this.fps === fps) return;
+    this.fps = fps;
+    this.interval = 1e3 / fps;
     this.reset();
   }
   reset() {
@@ -10152,6 +10137,8 @@ function makeBasinStudy({
   }
   function paint() {
     if (!active || !selected || paused || recovery?.lost || document.hidden) return;
+    // The comparison is a daylight picture, seen at rest.
+    setDetail(1);
     const live = mode === "now" && selected === habitat.displayModel;
     // The original terrain and lens are shared by all three exposures. All
     // human-made roots, including lights and their shadows, are isolated.
@@ -10419,11 +10406,24 @@ var pacer = new FramePacer(tier, pixelRatio, (value) => {
 });
 // Pixel budget (12-11): this tier's DPR on a 1728x1117 view (16-inch MacBook default).
 // Laptops and phones keep their resolution; a larger screen (4K at DPR 1) renders at most as many pixels.
+// In the dark the ground is drawn with fewer pixels (12-30): it is most of the work and shows least.
+var DARK_DETAIL = 0.8;
+var detail = 1;
+function setDetail(value) {
+  if (detail === value) return;
+  detail = value;
+  renderer.setPixelRatio(budgetPixelRatio(pixelRatio));
+}
 function budgetPixelRatio(ratio, w, h) {
   const c = renderer?.domElement;
   w = w || c?.clientWidth || innerWidth;
   h = h || c?.clientHeight || innerHeight;
-  return Math.min(ratio, Math.sqrt((1728 * 1117 * quality.dpr * quality.dpr) / Math.max(1, w * h)));
+  const full = Math.min(
+    ratio,
+    Math.sqrt((1728 * 1117 * quality.dpr * quality.dpr) / Math.max(1, w * h)),
+  );
+  // A device that has already gone down on its own is not taken below 0.6.
+  return Math.max(full * detail, Math.min(full, 0.6));
 }
 var audio = createJourneyAudio({
   phase: "ending",
@@ -10629,6 +10629,10 @@ try {
         return;
       }
       seconds = Math.max(0, t);
+      setDetail(seconds >= 44 ? DARK_DETAIL : 1);
+      // The words are gone and the camera has come to rest: half the frames are enough.
+      // The projector goes on to the comparison and keeps its rate.
+      if (tier !== "low") pacer.pace(seconds >= 85 && !window.TIVenue?.projector ? 30 : 60);
       recordedSeconds = Math.max(recordedSeconds, seconds);
       const reviewing = seconds < recordedSeconds - 1e-7;
       const habitatTime = origin + seconds;
@@ -10638,7 +10642,7 @@ try {
       vista.frame(camera, seconds);
       environment.update(habitatTime, true, camera, 108);
       const dusk = smooth4((seconds - 12) / 40);
-      setDay(dusk);
+      setDay(dusk, vista.glow());
       study?.showButton(seconds);
       const captionOpacity = String(
         smooth4((seconds - 54) / 8) * (1 - smooth4((seconds - 74) / 10)),
@@ -11008,15 +11012,18 @@ try {
   const dayFill = fill.color.clone(),
     nightFill = new Color(0x84aadb);
   const daySky = surfaceSkylight?.color.clone(),
-    nightSky = new Color(0x7fb6d2);
-  function setDay(dusk) {
+    nightSky = new Color(0x7fb6d2),
+    auroraSky = new Color(0x7fd8b0);
+  function setDay(dusk, glow = 0) {
     key.color.copy(dayKey).lerp(nightKey, dusk);
     fill.color.copy(dayFill).lerp(nightFill, dusk);
-    if (surfaceSkylight) surfaceSkylight.color.copy(daySky).lerp(nightSky, dusk);
+    if (surfaceSkylight)
+      surfaceSkylight.color.copy(daySky).lerp(nightSky, dusk).lerp(auroraSky, 0.6 * glow);
     key.intensity = MathUtils.lerp(2.45, 1.05, dusk);
     fill.intensity = MathUtils.lerp(0.27, 0.05, dusk);
     hemisphere.intensity = MathUtils.lerp(0.16, 0.12, dusk);
-    if (surfaceSkylight) surfaceSkylight.intensity = MathUtils.lerp(0.58, 0.3, dusk);
+    if (surfaceSkylight)
+      surfaceSkylight.intensity = MathUtils.lerp(0.58, 0.28, dusk) + 0.16 * glow;
     scene.environmentIntensity = MathUtils.lerp(0.55, 0.12, dusk);
     if (scene.fog) {
       scene.fog.color.copy(dayFog).lerp(fogColor, dusk);
