@@ -330,7 +330,8 @@ body[data-return-base] .topbar {
       </nav>
     </footer>
 
-    <script defer src="assets/runtime/units-b3be4e8e298fd90a.js"></script>
+    <script defer src="assets/runtime/units-852a733ad0ab975a.js"></script>
+    <script defer src="assets/runtime/transfer-nozzle-510efa02d3f781dd.js"></script>
     <script defer src="assets/runtime/ground-ahead-c96fca9ef2defb4b.js"></script>
     <script defer src="assets/runtime/planet-surface-fcabcd91ca7216b8.js"></script>
     <script type="application/json" id="transit-runtime" data-src="assets/transit-runtime/runtime-d5dceccfb8b8971e.js"></script>
@@ -1587,7 +1588,8 @@ vHullPosition=position;`,
   //     so the lighter probe does most of the moving. Mode frequencies and
   //     damping are assumed. The observer keeps Q1's pre-contact frame.
   // (B) Cruise distances and engine timing are compressed for the shot.
-  // (C) The violet plume is a reading aid: hot hydrogen is nearly invisible.
+  // (C) The pale plume is a reading aid: hydrogen in vacuum is nearly invisible. The light
+  //     that belongs there is the hot nozzle wall (BTKTransferNozzle, its heat balance).
   // (C) At the artist's request the stack never rotates: no 180 degree turnover
   //     before arrival and no tilt at separation. A real stack would turn its
   //     nozzle forward to brake; here the closing speed simply runs down to rest
@@ -1710,60 +1712,6 @@ vHullPosition=position;`,
     const geometry = new BoxGeometry(w, h, d);
     geometry.translate(x, y, z);
     return geometry;
-  }
-  function stackGlow(kind) {
-    const uniforms = { heat: { value: 0 } };
-    if (kind === "plume") uniforms.tailHeat = { value: 0 };
-    return new ShaderMaterial({
-      uniforms,
-      transparent: true,
-      depthWrite: false,
-      blending: 2,
-      side: DoubleSide,
-      toneMapped: false,
-      vertexShader: `
-      varying vec3 local; varying vec3 viewNormal; varying vec3 viewRay;
-      varying float along;
-      void main(){
-        local = position;
-        along = uv.y;
-        vec4 p = modelViewMatrix*vec4(position,1.);
-        viewRay = normalize(-p.xyz);
-        viewNormal = normalize(normalMatrix*normal);
-        gl_Position = projectionMatrix*p;
-      }`,
-      fragmentShader: `
-      uniform float heat;
-      ${kind === "plume" ? "uniform float tailHeat;" : ""}
-      varying vec3 local; varying vec3 viewNormal; varying vec3 viewRay;
-      varying float along;
-      void main(){
-        ${
-          kind === "plume"
-            ? `
-        // Hydrogen exhaust: a reading aid that fades as the gas expands. The
-        // exit region stays brighter and whiter; the expanded flow is violet.
-        float facing = abs(dot(normalize(viewNormal), normalize(viewRay)));
-        float core = pow(along, 7.0);
-        // The nozzle responds first. The extended tail follows more slowly.
-        float flow = mix(tailHeat, heat, smoothstep(.15, .98, along));
-        float a = flow * (.15 * pow(along, 2.2) + .16 * core) * pow(facing, 2.0);
-        gl_FragColor = vec4(mix(vec3(.48,.54,1.), vec3(.80,.84,1.), core)*a, 1.);`
-            : kind === "bell"
-              ? `
-        // Radiatively heated nozzle wall: bright near the throat, dull at the lip.
-        float s = clamp((local.z-.10)/3.0, 0., 1.);
-        float t = heat*pow(1.-s, 2.6);
-        vec3 c = mix(vec3(.55,.10,.02), vec3(1.,.62,.30), smoothstep(.15,.9,t));
-        gl_FragColor = vec4(c*t*1.4, 1.);`
-              : `
-        // Core exit face seen through the throat (about 2,700 K at full power).
-        float r = length(local.xy)/.30;
-        vec3 c = mix(vec3(.9,.22,.05), vec3(1.,.88,.66), smoothstep(.2,.95,heat));
-        gl_FragColor = vec4(c*(.15+2.6*heat)*heat*(1.-.55*r*r), 1.);`
-        }
-      }`,
-    });
   }
   // A visual cue for venting the small trapped volume at the joint.
   // Oxygen itself is colourless. The visible mist and its speed are artistic.
@@ -2007,44 +1955,17 @@ vHullPosition=position;`,
     // Everything behind the docking mechanism, with the nozzle gimballed about its throat.
     const { group: hull, engine, jets: outlets } = units.transfer();
     group.add(hull);
-    // Inner wall of the nozzle from lip to throat: the light of the hot metal.
-    const inner = stackRevolve(
-      [
-        [0.97, 3.08],
-        [0.86, 2.4],
-        [0.68, 1.6],
-        [0.48, 0.8],
-        [0.32, 0.2],
-      ].map(([r, z]) => [r * 0.975, z]),
-      segments,
-    );
-    const uvs = new Float32Array(inner.attributes.position.count * 2);
-    inner.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
-    const wall = new Mesh(inner, stackGlow("bell"));
-    wall.name = "t1-nozzle-heat";
-    engine.add(wall);
-    const throatDisk = stackRevolve(
-      [
-        [0, 0.11],
-        [0.3, 0.11],
-      ],
-      segments,
-    );
-    throatDisk.setAttribute(
-      "uv",
-      new Float32BufferAttribute(new Float32Array(throatDisk.attributes.position.count * 2), 2),
-    );
-    const throat = new Mesh(throatDisk, stackGlow("throat"));
-    throat.name = "t1-core-glow";
-    engine.add(throat);
-    const plumeGeometry = new CylinderGeometry(1.0, 6.5, 22, segments, 1, true);
-    plumeGeometry.rotateX(-Math.PI / 2);
-    plumeGeometry.translate(0, 0, 11);
-    const plume = new Mesh(plumeGeometry, stackGlow("plume"));
-    plume.position.z = 3.1;
-    plume.name = "t1-hydrogen-plume";
-    plume.renderOrder = 2;
-    engine.add(plume);
+    // Bell, coolant lines, wall temperature and exhaust (assets/runtime/transfer-nozzle-*.js).
+    const nozzle = window.BTKTransferNozzle.create({
+      lib: window.BTKTransitLibraries,
+      engine,
+      tier,
+      part,
+      metal: flightMaterial([0.2, 0.19, 0.185], "metal", tier, "titanium"),
+      fitting: titanium,
+      thrust: (since) => stackThrust(STACK.cut + since, Math.min(since, STACK.flight)),
+      seconds: STACK.flight + STACK.hold + STACK.post,
+    });
 
     // Cold-gas jets of the forward quads, with their pulses on clock T / f / e.
     const jetVolume = new BoxGeometry(0.9, 1, 0.9);
@@ -2252,7 +2173,7 @@ vHullPosition=position;`,
         const thrust = stackThrust(T, f);
         state.thrust = thrust;
         heat = reactorHeat(T, f, thrust);
-        // Clock-based response: nozzle first, expanding flow next, hot metal last.
+        // Clock-based response: nozzle first, expanding flow next. The wall follows its own heat balance.
         // Bring the delayed flow to the exact cutoff before the latch opens.
         const pulse = stackPlumePulse(f);
         const tailF = Math.max(
@@ -2261,22 +2182,12 @@ vHullPosition=position;`,
         );
         const tail = stackPlumePulse(tailF);
         const flow = MathUtils.lerp(thrust, stackThrust(T, tailF), 0.82);
-        const wallT = T - 0.95,
-          wallF = stackFlight(wallT);
-        const wallHeat = reactorHeat(wallT, wallF, stackThrust(wallT, wallF));
-        wall.material.uniforms.heat.value = wallHeat * (1 + 0.12 * stackPlumePulse(wallF));
-        throat.material.uniforms.heat.value = heat * (1 + 0.1 * pulse);
         // The silhouette affects only the diffuse tail, never the self-lit exit.
         const exhaustGain =
           0.55 + 0.45 * MathUtils.smootherstep(Math.abs(tailF - ECLIPSE_MID), 0.8, ECLIPSE_HALF);
-        plume.material.uniforms.heat.value = thrust * (1 + pulse);
         const speed = cruiseSpeed(tailF);
-        plume.material.uniforms.tailHeat.value =
-          flow * (1 + tail) * (0.42 + 0.58 * speed) * exhaustGain;
-        plume.visible = thrust > 0;
-        const reach = Math.sqrt(flow);
-        const width = 0.75 + 0.25 * reach;
-        plume.scale.set(width, width, reach * (0.36 + 0.64 * speed) * (1 + 0.46 * tail));
+        // In vacuum the shape of the jet does not follow the thrust. Only its density does.
+        nozzle.update(T - STACK.cut, heat, thrust * (1 + pulse), flow * (1 + tail) * (0.42 + 0.58 * speed) * exhaustGain);
         for (const { gas, pulses } of jets) {
           let age = -1,
             duration = 1;
@@ -2323,8 +2234,7 @@ vHullPosition=position;`,
       },
       snapshot: () => ({
         ...state,
-        plumeLight: plume.material.uniforms.heat.value,
-        plumeLength: plume.visible ? plumeGeometry.parameters.height * plume.scale.z : 0,
+        nozzle: nozzle.snapshot(),
         rock: { ...(rock.active ? rock : noRock) },
         heat,
         approachSpeed: approach.speed(0),
@@ -2368,7 +2278,7 @@ vHullPosition=position;`,
   // thins, so there are no rolling billows. (B) A fan square to the docking axis, uneven
   // around the ring. (C) 1-4 m/s, far below the real speed, and the amount and opacity.
   // Same fan and amount as in space-03, a little dimmer: no sun stands behind it here.
-  const VAPOUR = Object.freeze({ lead: 0.25, burst: 1.9, life: 6, amount: 190, light: 1.55 });
+  const VAPOUR = Object.freeze({ lead: 0.25, burst: 1.9, life: 6, amount: 60, light: 1.55 });
   function createSeparationVapour() {
     // Same count on every tier: with fewer parcels the cloud breaks up into dots.
     const rays = 40,

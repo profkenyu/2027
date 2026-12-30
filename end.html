@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <script defer src="assets/runtime/journey-audio-bc447fcf5a546d8d.js"></script>
     <script defer src="assets/runtime/libraries-539740ce1c828cb3.js"></script>
-    <script defer src="assets/runtime/units-b3be4e8e298fd90a.js"></script>
+    <script defer src="assets/runtime/units-852a733ad0ab975a.js"></script>
     <script defer src="assets/runtime/landing-load-1316feeb587db9e9.js"></script>
     <script defer src="assets/runtime/landing-exhaust-97dcc87e09e635d6.js"></script>
     <script defer src="assets/runtime/ground-relief-710626b07fd55478.js"></script>
@@ -1392,6 +1392,29 @@ const LANDER_PADS = { radius: 0.9, mass: 18e3, stop: 0.6 };
 const FERRY_MASS = 20e3;
 // The four engine pods of CRADLE, from its middle.
 const CARGO_PODS = [-18, 18].flatMap((x) => [-23, 23].map((z) => [x, z]));
+// Weights of CRADLE as it comes down, kg, with their middles in metres from the middle of its deck.
+// The total is the 300 t of the pads. How it divides is assumed: a habitat of 8 x 24 m with its
+// fittings 80 t, REC-01 25 t, H2O-01 empty 5 t, PORTER 30 t, the platform with propellant 80 t.
+const CARGO_SLOTS = [
+  [0, 10.9, -7],
+  [10.0, 10.9, -7],
+  [0, 6.16, 10],
+  [9.6, 6.9, 10],
+];
+const CARGO_WEIGHTS = [
+  ...[80e3, 80e3, 25e3, 5e3].map((mass, i) => ({ mass, x: CARGO_SLOTS[i][0], z: CARGO_SLOTS[i][2] })),
+  { mass: 30e3, x: 0, z: -7 },
+  { mass: 80e3, x: 0, z: 0 },
+];
+// Share of each engine, 1 = a quarter of the thrust. The four forces carry the weight and leave
+// no moment about the centre of mass; of all such sets this one differs least from equal thrust.
+const CARGO_BALANCE = (() => {
+  const total = CARGO_WEIGHTS.reduce((sum, { mass }) => sum + mass, 0),
+    middle = (axis) => CARGO_WEIGHTS.reduce((sum, w) => sum + w.mass * w[axis], 0) / total,
+    [x, z] = [middle("x"), middle("z")];
+  return { x, z, share: (px, pz) => 1 + x / px + z / pz };
+})();
+const CARGO_SHARES = CARGO_PODS.map(([x, z]) => CARGO_BALANCE.share(x, z));
 const landerSink = () =>
   globalThis.BTKPadMarks?.padSinkage(LANDER_PADS.mass, 4, LANDER_PADS.radius, LANDER_PADS.stop) ??
   0;
@@ -1444,10 +1467,10 @@ function createPadSite(surface, surveyor, tier) {
         radius: 2.13,
         mass: 300e3,
         feet: place(LANDING_SITES.cargo, [
-          [-20.7, -21.1],
-          [-20.7, 21.1],
-          [20.7, -21.1],
-          [20.7, 21.1],
+          [-22.2, -20.6],
+          [-22.2, 20.6],
+          [22.2, -20.6],
+          [22.2, 20.6],
         ]),
       },
       // Half of an 80 t load each while a module hangs over the side.
@@ -1468,7 +1491,11 @@ function createPadSite(surface, surveyor, tier) {
   return {
     ...marks,
     heat(name, state) {
-      if (name === "cargo") CARGO_PODS.forEach((_, i) => heat?.set(heated.length + i, state));
+      // Each engine of CRADLE warms the ground by its share of the thrust.
+      if (name === "cargo")
+        CARGO_SHARES.forEach((share, i) =>
+          heat?.set(heated.length + i, { ...state, melted: state.melted * share }),
+        );
       else heat?.set(heated.indexOf(name), state);
     },
   };
@@ -1704,7 +1731,7 @@ function createInstallation(
     maintenance?.update(serviceTime);
   }
   const cargo = new T.Group();
-  cargo.name = "X01-X02-cargo-descent-platform";
+  cargo.name = "X01-cargo-descent-platform";
   root.add(cargo);
   // The six bearing plates and the port-side handoff sit on the alluvial terrace.
   const [cx, cz] = LANDING_SITES.cargo,
@@ -1743,8 +1770,8 @@ function createInstallation(
     platePose.updateMatrix();
     return platePose.position.y;
   }
-  const feet = [-20.7, 20.7].flatMap((x) =>
-    [-21.1, 21.1].map((z) => {
+  const feet = [-22.2, 22.2].flatMap((x) =>
+    [-20.6, 20.6].map((z) => {
       seatPlate(cx + x, cz + z, 2.13);
       platePose.position.y -= pads?.sink.cargo ?? 0;
       platePose.updateMatrix();
@@ -1783,12 +1810,14 @@ function createInstallation(
     varying vec2 vUv;
     varying float vLength;
     varying float vSeed;
+    varying float vShare;
     #include <common>
     #include <fog_pars_vertex>
     void main() {
       vUv = uv;
       vLength = instanceMatrix[1].y;
       vSeed = instanceColor.r;
+      vShare = instanceColor.g;
       float along = 1.0 - uv.y;
       // Keep the sheet vertical and its upper edge fixed to the nozzle.
       vec2 horizontal = vec2(modelViewMatrix[0].x, modelViewMatrix[2].x);
@@ -1807,11 +1836,13 @@ function createInstallation(
     uniform float uFreeLength;
     varying float vLength;
     varying float vSeed;
+    varying float vShare;
     uniform float uStrength;
     #include <common>
     #include <fog_pars_fragment>
     ${noiseGLSL}
     void main() {
+      float strength = uStrength * vShare;
       float along = 1.0 - vUv.y;
       float depth = along * vLength;
       float scroll = depth * 0.54 - uClock * (4.1 + 0.0565 * vSeed);
@@ -1828,10 +1859,10 @@ function createInstallation(
       #ifdef FINE_FLOW
         cloud = mix(cloud, noise(vec2(x * 13.0 - vSeed, scroll * 1.91)), 0.26);
       #endif
-      float hot = exp(-radius * radius * 5.0 - depth / (1.05 + 2.6 * uStrength));
+      float hot = exp(-radius * radius * 5.0 - depth / (1.05 + 2.6 * strength));
       float mixing = mix(1.0, 0.4 + cloud, spread * (1.0 - hot));
-      float fade = 1.0 - smoothstep(0.30, 1.0, depth / uFreeLength);
-      float alpha = uStrength * fade * chord * (0.36 * mixing * 0.30 / width + 0.68 * hot);
+      float fade = 1.0 - smoothstep(0.30, 1.0, depth / (4.0 + (uFreeLength - 4.0) * vShare));
+      float alpha = strength * fade * chord * (0.36 * mixing * 0.30 / width + 0.68 * hot);
       gl_FragColor = vec4(mix(uColor, uCore, hot), alpha);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -1863,7 +1894,7 @@ function createInstallation(
   exhaust.frustumCulled = false;
   exhaust.visible = false;
   for (let i = 0; i < descentPods.length; i++)
-    exhaust.setColorAt(i, new T.Color().setRGB(i * 2.83, 0, 0));
+    exhaust.setColorAt(i, new T.Color().setRGB(i * 2.83, CARGO_SHARES[i], 0));
   cargo.add(exhaust);
   // One draw for all four recessed emitters. Above the cargo deck only the
   // gas can be seen. Looking up, the bell occludes the warm chamber edge.
@@ -1874,10 +1905,12 @@ function createInstallation(
     uniforms: { ...fogUniforms(), uStrength: { value: 0 } },
     vertexShader: `
       varying vec2 vUv;
+      varying float vShare;
       #include <common>
       #include <fog_pars_vertex>
       void main() {
         vUv = uv;
+        vShare = instanceColor.r;
         vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
@@ -1885,6 +1918,7 @@ function createInstallation(
     `,
     fragmentShader: `
       varying vec2 vUv;
+      varying float vShare;
       uniform float uStrength;
       #include <common>
       #include <fog_pars_fragment>
@@ -1892,7 +1926,7 @@ function createInstallation(
         vec2 q = vUv * 2.0 - 1.0;
         float r2 = dot(q, q);
         float hot = exp(-3.9 * r2);
-        float alpha = uStrength * (1.0 - smoothstep(0.56, 0.98, r2));
+        float alpha = uStrength * vShare * (1.0 - smoothstep(0.56, 0.98, r2));
         gl_FragColor = vec4(mix(vec3(.34,.22,.13), vec3(.98,.88,.73), hot), alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -1907,6 +1941,7 @@ function createInstallation(
   chamberLight.name = "cargo-descent-chambers";
   descentPods.forEach(([x, z], i) => {
     chamberLight.setMatrixAt(i, matrix.makeTranslation(x, cradle.chamberY, z));
+    chamberLight.setColorAt(i, new T.Color().setRGB(CARGO_SHARES[i], 0, 0));
   });
   chamberLight.visible = false;
   cargo.add(chamberLight);
@@ -2020,6 +2055,7 @@ function createInstallation(
     throttle: 0,
     pods: descentPods.map(([x, z], index) => ({
       index,
+      share: CARGO_SHARES[index],
       x,
       z,
       worldX: 0,
@@ -2071,8 +2107,9 @@ function createInstallation(
     }
     for (let i = 0; i < propulsion.pods.length; i++) {
       const state = propulsion.pods[i];
-      const length = Math.min(nominalLength, Math.max(0, state.clearance - 0.18));
-      state.strength = throttle;
+      const reach = 4 + 17 * support * state.share,
+        length = Math.min(reach, Math.max(0, state.clearance - 0.18));
+      state.strength = throttle * state.share;
       state.length = length * phase(throttle, 0, 0.12);
       if (exhaust.visible) {
         matrix.makeScale(1, state.length, 1);
@@ -2082,9 +2119,12 @@ function createInstallation(
 
       // Dust only lifts where the jet approaches the ground. It outlasts
       // the nozzle briefly and keeps dispersing after the platform stops.
-      const contact = 1 - phase(state.clearance, 0.54 * nominalLength, nominalLength + 2);
-      state.washStrength = support * ignition * aftermath * contact;
-      state.washRadius = 3 + 12 * contact + 3 * phase(t, CARGO_TOUCHDOWN, CARGO_TOUCHDOWN + 3);
+      const contact = 1 - phase(state.clearance, 0.54 * reach, reach + 2);
+      state.washStrength = support * state.share * ignition * aftermath * contact;
+      // The momentum of a jet spreads over an area, so its radius grows with the root of the thrust.
+      state.washRadius =
+        Math.sqrt(state.share) *
+        (3 + 12 * contact + 3 * phase(t, CARGO_TOUCHDOWN, CARGO_TOUCHDOWN + 3));
       if (state.washStrength > 0.001) dust.visible = true;
     }
     if (exhaust.visible) exhaust.instanceMatrix.needsUpdate = true;
@@ -2135,7 +2175,8 @@ function createInstallation(
     shapeSuspension(hoist, 0, craneHeight - 1.05, Math.min(craneHeight - 1.08, bottom), z, slack);
     hook.position.set(0, bottom - 0.18, z);
   }
-  const stowLines = [];
+  const stowLines = [],
+    GIRDER = 4.9;
   for (const x of [-5.5, 5.5])
     for (const z of [-19.8, 5.8]) stowLines.push(supportBox(cargo, 0.07, 1, 0.07, x, 3, z, dark));
   const porter = units.porter(),
@@ -2287,12 +2328,7 @@ function createInstallation(
     [220, 220],
     [206, 218],
   ];
-  const cargoSlots = [
-    [0, 10.9, -7],
-    [10.0, 10.9, -7],
-    [0, 6.9, 10],
-    [9.6, 6.9, 10],
-  ];
+  const cargoSlots = CARGO_SLOTS;
   const placements = parts.payloads.map((p, i) => ({
     ...p,
     index: i,
@@ -2341,6 +2377,9 @@ function createInstallation(
         p.slot.z - cz,
       );
       cargo.add(jaw);
+      // The block that carries the hinge of the jaw stands on the deck.
+      const seat = jaw.position.y + 0.04 - 6.74;
+      box(cargo, 0.5, seat, 1.1, jaw.position.x, 6.74 + seat / 2, jaw.position.z, dark);
       box(jaw, 0.28, 0.94, 1.4, 0, 0.44, 0, mark);
       if (tier !== "low") {
         const id = ["HAB-01", "HAB-02", "REC-01", "H2O-01"][p.index];
@@ -3249,7 +3288,8 @@ function createInstallation(
     }
     for (const line of stowLines) {
       line.visible = t < CARRIER_RELEASE;
-      const bottom = carrier.position.y - cargo.position.y + 2.3;
+      // They end on the girders, whose top lies GIRDER above the middle of the vehicle.
+      const bottom = carrier.position.y - cargo.position.y + GIRDER;
       line.position.y = (6.4 + bottom) / 2;
       line.scale.y = Math.max(0.02, 6.4 - bottom);
     }
@@ -3513,7 +3553,7 @@ function createInstallation(
       caption = "정착 지원 기체 TR-Q3·TR-Q4 착륙";
     } else if (t < CARGO_TOUCHDOWN) {
       stage = "cargo-landing";
-      caption = "TR-X01·TR-X02에서 보낸 화물 하강 중";
+      caption = "TR-X01에서 보낸 화물 하강 중";
     } else if (t < placements[0].start) {
       stage = "carrier-deployment";
       caption = t < CARRIER_RELEASE ? "" : "운반차 전개";

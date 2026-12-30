@@ -51616,6 +51616,8 @@ var<${access}> ${name} : ${structName};`;
       },
     },
     // gain, tau: how far and how long a wheel lays the fibres of planet 1 flat (class Wake).
+    // Share of the heap that slides back when the toe of the ramp is drawn out of the sand.
+    TOE_SLIDES = 0.38,
     TRACE_PROFILES = {
       terra: { gain: 0.55, tau: 70, plume: 0.075 },
       desert: { gain: 0, tau: 0, plume: 0.12 },
@@ -51631,10 +51633,11 @@ var<${access}> ${name} : ${structName};`;
           (this.footNodes = uniformArray2(this.feet, "vec4")),
           // Planet 2, the toe of the ramp in the sand. (Planets 1 and 3: see toeLight.) toe: x, z of the line where the running surface meets
           // the ground, 1 when there is a mark, sand on the wheel lanes pressed flat 0 to 1. toeOut: away from
-          // the lander. toeState: how far the toe has gone beyond that line, height of the heap, m; pulled 0 to 1.
+          // the lander. toeState: how far the toe has gone beyond that line, height of the heap, m; pulled 0 to 1;
+          // how far the slot stands open. Once open it stays open, also when the ramp lies in it again.
           (this.toe = uniform2(new Vector4())),
           (this.toeOut = uniform2(vec22(0, -1))),
-          (this.toeState = uniform2(new Vector3())),
+          (this.toeState = uniform2(new Vector4())),
           (this.point = new Vector3()),
           (this.tracks = { ax: 0, az: 0, bx: 0, bz: 0, left: 0, right: 0, tau: 70 }),
           (this.sinkDepth = uniform2(0)),
@@ -51791,13 +51794,13 @@ var<${access}> ${name} : ${structName};`;
                 .mul(smoothstep3(0, 0.17, beside.negate().add(slid.mul(0.09))))
                 .mul(smoothstep3(-0.24, -0.02, q.y.sub(slid.mul(0.06))))
                 .mul(float2(0.058).sub(slid.mul(0.026)));
-            return mix2(h, h.mul(0.62).sub(slot), state.z);
+            return h.mul(float2(1).sub(state.z.mul(TOE_SLIDES))).sub(slot.mul(state.w));
           }).setLayout({
             name: "rampToeAt",
             type: "float",
             inputs: [
               { name: "q", type: "vec2" },
-              { name: "state", type: "vec3" },
+              { name: "state", type: "vec4" },
               { name: "driven", type: "float" },
             ],
           })),
@@ -52620,7 +52623,8 @@ var<${access}> ${name} : ${structName};`;
                 (2 * (PAD_LOAD.radius + 0.17) * 0.21)
               : 0),
           (this.sinkRim.value = 0),
-          this.toe.value.set(0, 0, 0, 0));
+          this.toe.value.set(0, 0, 0, 0),
+          this.toeState.value.set(0, 0, 0, 0));
         ((this.profile = TRACE_PROFILES[world] ?? TRACE_PROFILES.terra),
           (this.plume.value = this.profile.plume),
           (this.strength.value = 0),
@@ -52757,8 +52761,9 @@ var<${access}> ${name} : ${structName};`;
           (this.scourI.value = 1 - Math.exp(-1.4 * s)),
           (this.scourLay.value = 5.6 * Math.sqrt(s / 0.35)));
       }
-      // Takes over how the toe of the ramp stands in the sand. Wheels that cross the heap press it flat;
-      // sand pushed up again later is loose again.
+      // Takes over how the toe of the ramp stands in the ground. Wheels that cross the heap press it flat.
+      // When the ramp comes down again, for the returning rover, it goes back into its own mark: the slot
+      // and the heap stay, and the toe pushes up again what had slid back. In the wheel lanes that part is loose.
       markToe(lander, probe = null) {
         const mark = lander.toeMark;
         if (!mark || !this.stamped) return;
@@ -52767,10 +52772,19 @@ var<${access}> ${name} : ${structName};`;
         if (mark !== this.toeSeen) {
           const line = lander.dockingPoint(dock.entryZ, 0),
             yaw = lander.group.rotation.y;
-          mark.pulled < this.toeState.value.z && (at.w = 0);
+          const state = this.toeState.value,
+            { x: tip, y: heap, z: slid, w: open } = state,
+            again = open > 0,
+            pulled = again ? Math.max(mark.pulled, 1 - mark.risen) : mark.pulled;
+          if (pulled < slid) at.w *= (1 - TOE_SLIDES * slid) / (1 - TOE_SLIDES * pulled);
           at.set(line.x, line.z, 1, at.w);
           this.toeOut.value.set(-Math.sin(yaw), -Math.cos(yaw));
-          this.toeState.value.set(mark.tip, mark.heap, mark.pulled);
+          state.set(
+            again ? Math.max(tip, mark.tip) : mark.tip,
+            Math.max(heap, mark.heap),
+            pulled,
+            Math.max(open, mark.pulled),
+          );
           mark.driven && (at.w = 1);
           this.toeSeen = mark;
         }
@@ -69251,7 +69265,11 @@ body.ti-voyage #ti-transfer-trigger {
       const toe = this.rampToe?.first;
       if (!toe) this.setRamp(1 - ease2(ms / total));
       else if (ms < RAMP_BACK.pull) this.slideRamp(toe.pull(ms / 1e3, RAMP_BACK.pull / 1e3));
-      else this.setRamp(0.52 * (1 - (ms - RAMP_BACK.pull) / RAMP_BACK.fold));
+      else {
+        // The page may have been in the background while the toe came out: the mark is whole all the same.
+        if (!(this.toeMark?.pulled >= 1)) this.slideRamp(toe.pull(9));
+        this.setRamp(0.52 * (1 - (ms - RAMP_BACK.pull) / RAMP_BACK.fold));
+      }
       return ms >= (toe ? RAMP_BACK.pull + RAMP_BACK.fold : total);
     }
     // Plates `slide` m out in all, the toe `lift` m above the straight ramp.
@@ -69260,14 +69278,17 @@ body.ti-voyage #ti-transfer-trigger {
         beyond =
           (Math.max(slide, pulled ? first.reach : 0) - out) * Math.cos(this.dock.openAngle);
       this.setRamp(0.52 + 0.48 * Math.min(1, slide / out), slide, lift);
-      if (dug > 0)
+      if (dug > 0) {
+        const risen = loose ? Math.min(1, dug * 1.05) ** 1.5 : dug;
         this.toeMark = {
           // Where the running surface meets untouched ground, and how far beyond it the toe has come.
           // Planets 1 and 3 heap nothing up: how hard the toe lies on the ground, 0 to 1.
           tip: loose ? Math.max(0, beyond) : beyond,
-          heap: loose ? first.heap * Math.min(1, dug * 1.05) ** 1.5 : dug,
+          heap: loose ? first.heap * risen : risen,
+          risen,
           pulled,
         };
+      }
     }
     // The mark of a ramp that has been down and is in again, for a page opened later.
     leaveToeMark() {

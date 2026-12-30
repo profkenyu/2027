@@ -767,6 +767,8 @@ function fitCargoStencil(parent, id, faces) {
     "0": "103041453616050110",
     "1": "052620 1030",
     "2": "0516364544010040",
+    "3": "05163645443313 334241301001",
+    "4": "30360242",
     O: "103041453616050110",
     "-": "0343",
   };
@@ -801,7 +803,7 @@ function fitCargoStencil(parent, id, faces) {
     }
     stripe(0, 3, width, 3, 10, 0, panel);
     stripe(0, 3, 2.7, 3, 10, 0.1, tab);
-    if (id === "HAB-02") stripe(3.6, 3, 4.7, 3, 10, 0.1, tab);
+    if (id === "HAB-02" || id === "HAB-04") stripe(3.6, 3, 4.7, 3, 10, 0.1, tab);
     for (let i = 0; i < id.length; i++) {
       const offset = i * 7 + 6;
       for (const path of strokes[id[i]].split(" ")) {
@@ -851,6 +853,29 @@ const LANDER_PADS = { radius: 0.9, mass: 18e3, stop: 0.6 };
 const FERRY_MASS = 20e3;
 // The four engine pods of CRADLE, from its middle.
 const CARGO_PODS = [-18, 18].flatMap((x) => [-23, 23].map((z) => [x, z]));
+// Weights of CRADLE as it comes down, kg, with their middles in metres from the middle of its deck.
+// The total is the 300 t of the pads. How it divides is assumed: a habitat of 8 x 24 m with its
+// fittings 80 t, REC-01 25 t, H2O-01 empty 5 t, PORTER 30 t, the platform with propellant 80 t.
+const CARGO_SLOTS = [
+  [0, 10.9, -7],
+  [10.0, 10.9, -7],
+  [0, 6.16, 10],
+  [9.6, 6.9, 10],
+];
+const CARGO_WEIGHTS = [
+  ...[80e3, 80e3, 25e3, 5e3].map((mass, i) => ({ mass, x: CARGO_SLOTS[i][0], z: CARGO_SLOTS[i][2] })),
+  { mass: 30e3, x: 0, z: -7 },
+  { mass: 80e3, x: 0, z: 0 },
+];
+// Share of each engine, 1 = a quarter of the thrust. The four forces carry the weight and leave
+// no moment about the centre of mass; of all such sets this one differs least from equal thrust.
+const CARGO_BALANCE = (() => {
+  const total = CARGO_WEIGHTS.reduce((sum, { mass }) => sum + mass, 0),
+    middle = (axis) => CARGO_WEIGHTS.reduce((sum, w) => sum + w.mass * w[axis], 0) / total,
+    [x, z] = [middle("x"), middle("z")];
+  return { x, z, share: (px, pz) => 1 + x / px + z / pz };
+})();
+const CARGO_SHARES = CARGO_PODS.map(([x, z]) => CARGO_BALANCE.share(x, z));
 const landerSink = () =>
   globalThis.BTKPadMarks?.padSinkage(LANDER_PADS.mass, 4, LANDER_PADS.radius, LANDER_PADS.stop) ??
   0;
@@ -903,10 +928,10 @@ function createPadSite(surface, surveyor, tier) {
         radius: 2.13,
         mass: 300e3,
         feet: place(LANDING_SITES.cargo, [
-          [-20.7, -21.1],
-          [-20.7, 21.1],
-          [20.7, -21.1],
-          [20.7, 21.1],
+          [-22.2, -20.6],
+          [-22.2, 20.6],
+          [22.2, -20.6],
+          [22.2, 20.6],
         ]),
       },
       // Half of an 80 t load each while a module hangs over the side.
@@ -927,7 +952,11 @@ function createPadSite(surface, surveyor, tier) {
   return {
     ...marks,
     heat(name, state) {
-      if (name === "cargo") CARGO_PODS.forEach((_, i) => heat?.set(heated.length + i, state));
+      // Each engine of CRADLE warms the ground by its share of the thrust.
+      if (name === "cargo")
+        CARGO_SHARES.forEach((share, i) =>
+          heat?.set(heated.length + i, { ...state, melted: state.melted * share }),
+        );
       else heat?.set(heated.indexOf(name), state);
     },
   };
@@ -1323,7 +1352,7 @@ function createInstallation(
     maintenance?.update(serviceTime);
   }
   const cargo = new T.Group();
-  cargo.name = "X01-X02-cargo-descent-platform";
+  cargo.name = "X01-cargo-descent-platform";
   root.add(cargo);
   // The six bearing plates and the port-side handoff sit on the alluvial terrace.
   const [cx, cz] = LANDING_SITES.cargo,
@@ -1362,8 +1391,8 @@ function createInstallation(
     platePose.updateMatrix();
     return platePose.position.y;
   }
-  const feet = [-20.7, 20.7].flatMap((x) =>
-    [-21.1, 21.1].map((z) => {
+  const feet = [-22.2, 22.2].flatMap((x) =>
+    [-20.6, 20.6].map((z) => {
       seatPlate(cx + x, cz + z, 2.13);
       platePose.position.y -= pads?.sink.cargo ?? 0;
       platePose.updateMatrix();
@@ -1402,12 +1431,14 @@ function createInstallation(
     varying vec2 vUv;
     varying float vLength;
     varying float vSeed;
+    varying float vShare;
     #include <common>
     #include <fog_pars_vertex>
     void main() {
       vUv = uv;
       vLength = instanceMatrix[1].y;
       vSeed = instanceColor.r;
+      vShare = instanceColor.g;
       float along = 1.0 - uv.y;
       // Keep the sheet vertical and its upper edge fixed to the nozzle.
       vec2 horizontal = vec2(modelViewMatrix[0].x, modelViewMatrix[2].x);
@@ -1426,11 +1457,13 @@ function createInstallation(
     uniform float uFreeLength;
     varying float vLength;
     varying float vSeed;
+    varying float vShare;
     uniform float uStrength;
     #include <common>
     #include <fog_pars_fragment>
     ${noiseGLSL}
     void main() {
+      float strength = uStrength * vShare;
       float along = 1.0 - vUv.y;
       float depth = along * vLength;
       float scroll = depth * 0.54 - uClock * (4.1 + 0.0565 * vSeed);
@@ -1447,12 +1480,12 @@ function createInstallation(
       #ifdef FINE_FLOW
         cloud = mix(cloud, noise(vec2(x * 13.0 - vSeed, scroll * 1.91)), 0.26);
       #endif
-      float hot = exp(-radius * radius * 4.2 - depth / (0.62 + 1.42 * uStrength));
+      float hot = exp(-radius * radius * 4.2 - depth / (0.62 + 1.42 * strength));
       float rim = exp(-depth*6.0);
       hot = min(1.0, hot + rim*0.64);
       float mixing = mix(1.0, 0.4 + cloud, spread * (1.0 - hot));
-      float fade = 1.0 - smoothstep(0.30, 1.0, depth / uFreeLength);
-      float alpha = uStrength * fade * chord * (0.36 * mixing * 0.30 / width + 0.68 * hot);
+      float fade = 1.0 - smoothstep(0.30, 1.0, depth / (4.0 + (uFreeLength - 4.0) * vShare));
+      float alpha = strength * fade * chord * (0.36 * mixing * 0.30 / width + 0.68 * hot);
       gl_FragColor = vec4(mix(uColor, uCore, hot), alpha);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -1484,7 +1517,7 @@ function createInstallation(
   exhaust.frustumCulled = false;
   exhaust.visible = false;
   for (let i = 0; i < descentPods.length; i++)
-    exhaust.setColorAt(i, new T.Color().setRGB(i * 2.83, 0, 0));
+    exhaust.setColorAt(i, new T.Color().setRGB(i * 2.83, CARGO_SHARES[i], 0));
   cargo.add(exhaust);
   // One draw for all four recessed emitters. Above the cargo deck only the
   // gas can be seen. Looking up, the bell occludes the warm chamber edge.
@@ -1495,10 +1528,12 @@ function createInstallation(
     uniforms: { ...fogUniforms(), uStrength: { value: 0 } },
     vertexShader: `
       varying vec2 vUv;
+      varying float vShare;
       #include <common>
       #include <fog_pars_vertex>
       void main() {
         vUv = uv;
+        vShare = instanceColor.r;
         vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
@@ -1506,6 +1541,7 @@ function createInstallation(
     `,
     fragmentShader: `
       varying vec2 vUv;
+      varying float vShare;
       uniform float uStrength;
       #include <common>
       #include <fog_pars_fragment>
@@ -1513,7 +1549,7 @@ function createInstallation(
         vec2 q = vUv * 2.0 - 1.0;
         float r2 = dot(q, q);
         float hot = exp(-3.9 * r2);
-        float alpha = uStrength * (1.0 - smoothstep(0.56, 0.98, r2));
+        float alpha = uStrength * vShare * (1.0 - smoothstep(0.56, 0.98, r2));
         gl_FragColor = vec4(mix(vec3(.34,.22,.13), vec3(.98,.88,.73), hot), alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -1528,6 +1564,7 @@ function createInstallation(
   chamberLight.name = "cargo-descent-chambers";
   descentPods.forEach(([x, z], i) => {
     chamberLight.setMatrixAt(i, matrix.makeTranslation(x, cradle.chamberY, z));
+    chamberLight.setColorAt(i, new T.Color().setRGB(CARGO_SHARES[i], 0, 0));
   });
   chamberLight.visible = false;
   cargo.add(chamberLight);
@@ -1641,6 +1678,7 @@ function createInstallation(
     throttle: 0,
     pods: descentPods.map(([x, z], index) => ({
       index,
+      share: CARGO_SHARES[index],
       x,
       z,
       worldX: 0,
@@ -1692,8 +1730,9 @@ function createInstallation(
     }
     for (let i = 0; i < propulsion.pods.length; i++) {
       const state = propulsion.pods[i];
-      const length = Math.min(nominalLength, Math.max(0, state.clearance - 0.18));
-      state.strength = throttle;
+      const reach = 4 + 17 * support * state.share,
+        length = Math.min(reach, Math.max(0, state.clearance - 0.18));
+      state.strength = throttle * state.share;
       state.length = length * phase(throttle, 0, 0.12);
       if (exhaust.visible) {
         matrix.makeScale(1, state.length, 1);
@@ -1703,9 +1742,12 @@ function createInstallation(
 
       // Dust only lifts where the jet approaches the ground. It outlasts
       // the nozzle briefly and keeps dispersing after the platform stops.
-      const contact = 1 - phase(state.clearance, 0.54 * nominalLength, nominalLength + 2);
-      state.washStrength = support * ignition * aftermath * contact;
-      state.washRadius = 3 + 12 * contact + 3 * phase(t, CARGO_TOUCHDOWN, CARGO_TOUCHDOWN + 3);
+      const contact = 1 - phase(state.clearance, 0.54 * reach, reach + 2);
+      state.washStrength = support * state.share * ignition * aftermath * contact;
+      // The momentum of a jet spreads over an area, so its radius grows with the root of the thrust.
+      state.washRadius =
+        Math.sqrt(state.share) *
+        (3 + 12 * contact + 3 * phase(t, CARGO_TOUCHDOWN, CARGO_TOUCHDOWN + 3));
       if (state.washStrength > 0.001) dust.visible = true;
     }
     if (exhaust.visible) exhaust.instanceMatrix.needsUpdate = true;
@@ -1757,7 +1799,8 @@ function createInstallation(
     shapeSuspension(hoist, 0, craneHeight - 1.05, Math.min(craneHeight - 1.08, bottom), z, slack);
     hook.position.set(0, bottom - 0.18, z);
   }
-  const stowLines = [];
+  const stowLines = [],
+    GIRDER = 4.9;
   for (const x of [-5.5, 5.5])
     for (const z of [-19.8, 5.8]) stowLines.push(supportBox(cargo, 0.07, 1, 0.07, x, 3, z, dark));
   const porter = units.porter(),
@@ -1909,12 +1952,7 @@ function createInstallation(
     [220, 220],
     [206, 218],
   ];
-  const cargoSlots = [
-    [0, 10.9, -7],
-    [10.0, 10.9, -7],
-    [0, 6.9, 10],
-    [9.6, 6.9, 10],
-  ];
+  const cargoSlots = CARGO_SLOTS;
   const placements = parts.payloads.map((p, i) => ({
     ...p,
     index: i,
@@ -1963,6 +2001,9 @@ function createInstallation(
         p.slot.z - cz,
       );
       cargo.add(jaw);
+      // The block that carries the hinge of the jaw stands on the deck.
+      const seat = jaw.position.y + 0.04 - 6.74;
+      box(cargo, 0.5, seat, 1.1, jaw.position.x, 6.74 + seat / 2, jaw.position.z, dark);
       box(jaw, 0.28, 0.94, 1.4, 0, 0.44, 0, mark);
       if (tier !== "low") {
         const id = ["HAB-01", "HAB-02", "REC-01", "H2O-01"][p.index];
@@ -2925,7 +2966,8 @@ function createInstallation(
     }
     for (const line of stowLines) {
       line.visible = t < CARRIER_RELEASE;
-      const bottom = carrier.position.y - cargo.position.y + 2.3;
+      // They end on the girders, whose top lies GIRDER above the middle of the vehicle.
+      const bottom = carrier.position.y - cargo.position.y + GIRDER;
       line.position.y = (6.4 + bottom) / 2;
       line.scale.y = Math.max(0.02, 6.4 - bottom);
     }
@@ -3194,8 +3236,8 @@ function createInstallation(
     } else if (t < CARGO_TOUCHDOWN) {
       stage = "cargo-landing";
       say(
-        "TR-X01·TR-X02의 화물을 실은 CRADLE 하강 중",
-        "CRADLE descending with cargo from TR-X01 and TR-X02",
+        "TR-X01의 화물을 실은 CRADLE 하강 중",
+        "CRADLE descending with cargo from TR-X01",
       );
     } else if (t < placements[0].start) {
       stage = "carrier-deployment";
@@ -10036,8 +10078,8 @@ function createHabitatShip(tier, kit) {
   // 2. Cage: six posts, seven hoops, diagonals on four faces. The side segments of the
   // hoops at the collars are gates.
   const berths = [
-      ["HAB-02", 210],
-      ["HAB-01", 376],
+      ["HAB-04", 210],
+      ["HAB-03", 376],
     ],
     reach = 8 * M;
   const hoops = [124, 210 - reach, 210 + reach, 293, 376 - reach, 376 + reach, 462],
@@ -10357,17 +10399,18 @@ function createPlantShip(tier, kit) {
       shoulder = t0 + 9;
     Y.pipe(
       "frame",
-      [[x * 9, y * 9, -128], p(R + 2.4, shoulder), p(R + 2.4, 34), [x * 62, y * 51, 90]],
+      [[x * 9, y * 9, -128], p(R + 2.4, shoulder), p(R + 2.4, 34), [x * 77, y * 51, 90]],
       2.6,
       T.frame,
     );
   }
 
-  // 2. Lander bay: two gates open below and one closed bulkhead, tied by four rails.
+  // 2. Lander bay: two gates open below and one closed bulkhead, tied by four rails. The
+  // engines of the lander stand outboard of its deck and pass between the lower rails.
   const z0 = 88,
     z1 = 272,
     mid = (z0 + z1) / 2,
-    W = 67,
+    W = 82,
     top = 55,
     foot = -57;
   const holes = (list) => list.map(([x, y, r]) => K.circle(x, y, r, pick(14, 10, 8)));
@@ -10392,10 +10435,10 @@ function createPlantShip(tier, kit) {
         gate,
         holes(
           sides.flatMap((s) => [
-            [s * 55.5, top - 13.5, 5],
-            [s * 63.2, 2, 2.4],
-            [s * 63.2, -18, 2.4],
-            [s * 63.2, -38, 2.4],
+            [s * (W - 11.5), top - 13.5, 5],
+            [s * (W - 3.8), 2, 2.4],
+            [s * (W - 3.8), -18, 2.4],
+            [s * (W - 3.8), -38, 2.4],
           ]),
         ),
         6,
@@ -10419,9 +10462,9 @@ function createPlantShip(tier, kit) {
       octagon,
       holes([
         ...sides.flatMap((s) => [
-          [s * 47, 30, 13],
-          [s * 47, -32, 13],
-          [s * 49, -1, 11],
+          [s * (W - 20), 30, 13],
+          [s * (W - 20), -32, 13],
+          [s * (W - 18), -1, 11],
         ]),
         [0, 38, 11],
         [0, -40, 11],
@@ -10477,213 +10520,278 @@ function createPlantShip(tier, kit) {
       1.6,
     );
 
-  // 3. The lander, in metres of the ground scene: feet folded along the deck, engine arms
-  // swung in, portal crane standing. It is an object of its own: over planet 4 the ship lets
-  // it go (createCargoRelease).
+  // 3. The lander, in metres of the ground scene. It is CRADLE as it comes down in terraform
+  // (buildCradle in the units script, cargoSlots in the installation): the same deck, cranes,
+  // outboard engines, cargo and PORTER under the deck. Only its legs are swung up beside the
+  // deck, and the bay is as wide as its engines need. It is an object of its own: over planet 4
+  // the ship lets it go (createCradleExhaust, placeReleasedCradle).
   const missionPayloads = [],
-    metre = new Matrix4().makeScale(M, M, M);
+    berth = mid - 7,
+    metre = new Matrix4().makeScale(M, M, M),
+    CARGO = { hab: [0, 10], rec: [0, 10], tank: [9.6, 10] },
+    BARE = 0xa9a498,
+    OLIVE = 0x8d8c76;
   const cradle = formKit(tier);
-  cradle.at(move(0, foot + 1.5, mid).multiply(metre), () => {
-    const { turn, tube, bar, box, at, pane, tile } = cradle;
+  cradle.at(move(0, foot + 1.5, berth).multiply(metre), () => {
+    const { turn, tube, bar, box, plate, at, pane } = cradle;
     const put = (x, y, z, w, h, d, colour, bin = "frame") =>
       box(bin, [x, y, z], [w, h, d], colour, null, bin === "skin" ? [0.5, 0.5, 1, 0] : null);
+    const stand = (x, y, z) => move(x, y, z).multiply(new Matrix4().makeRotationX(-Math.PI / 2));
+    const chamfered = (w, d, c) => [
+      [-w + c, -d],
+      [w - c, -d],
+      [w, -d + c],
+      [w, d - c],
+      [w - c, d],
+      [-w + c, d],
+      [-w, d - c],
+      [-w, -d + c],
+    ];
+    const round = pick(14, 10, 8);
+    // Deck, tie-down tracks, keels with their lightening holes, cross beams.
+    at(stand(0, 6.36, 0), () =>
+      plate("skin", chamfered(15.35, 22.15, 1.4), [], 0.4, BARE, { chamfer: 0.12 }),
+    );
+    for (const x of [-11, -5.5, 0, 5.5, 11])
+      pane("void", [x, 6.76, 0], [0, 1, 0], [0, 0, 1], 0.36, 38.4, T.frame, 0.03);
+    for (const s of sides)
+      pane("void", [0, 6.76, s * 19.2], [0, 1, 0], [0, 0, 1], 27.6, 0.36, T.frame, 0.03);
     for (const s of sides) {
-      put(s * 12.54, 5.4, 0, 5.22, 2.02, 44, T.frameDark);
-      for (const z of [-17.3, -8.65, 0, 8.65, 17.3])
-        tile(
-          "skin",
-          [
-            [s * 15.6, 4.07, z - 4.1],
-            [s * 15.6, 4.07, z + 4.1],
-            [s * 15.6, 6.5, z + 4.1],
-            [s * 15.6, 6.5, z - 4.1],
-          ],
-          T.skinAlt,
-          [s, 0, 0],
-        );
-      put(s * 15.05, 5.29, 0, 1, 2.45, 43.6, T.skinLow, "skin");
-      put(0, 5.28, s * 22.02, 30.3, 2.25, 0.65, T.skinLow, "skin");
+      put(s * 12.54, 5.7, 0, 3.4, 1.4, 27, BARE, "skin");
+      for (const e of sides) put(s * 12.54, 5.4, e * 17.85, 3.4, 2, 8.7, BARE, "skin");
+      for (const z of [-7.6, -2.55, 2.55, 7.6])
+        pane("void", [s * 14.24, 5.76, z], [s, 0, 0], [0, 1, 0], 3.9, 0.62, T.frame, 0.03);
     }
-    for (let i = 0; i < 6; i++)
-      for (let j = 0; j < 4; j++)
-        tile(
-          "skin",
-          [
-            [-15.35 + j * 7.7, 6.76, -22.1 + i * 7.38],
-            [-7.75 + j * 7.7, 6.76, -22.1 + i * 7.38],
-            [-7.75 + j * 7.7, 6.76, -14.82 + i * 7.38],
-            [-15.35 + j * 7.7, 6.76, -14.82 + i * 7.38],
-          ],
-          new Color((i + j) % 2 ? 0xc9cccb : 0xd4d6d3),
-          [0, 1, 0],
-        );
-    put(0, 6.33, 0, 20, 0.32, 44, T.frameDim);
-    put(0.05, 6.5, 0.04, 30.7, 0.4, 44.2, T.skinLow, "skin");
+    for (const z of [-19.6, -9.8, 0, 9.8, 19.6]) put(0, 6.22, z, 21.6, 0.36, 0.7, BARE, "skin");
     for (const x of sides)
       for (const z of sides) {
-        // Leg and foot pad, turned up beside the deck.
-        bar("frame", [x * 14.6, 4.6, z * 17.9], [x * 14.6, 4.6, z * 9.2], 0.95, 1.13, T.frame);
-        at(
-          new Matrix4()
-            .makeTranslation(x * 14.6, 4.6, z * 8.2)
-            .multiply(new Matrix4().makeRotationY(Math.PI / 2)),
-          () =>
-            turn(
-              "frame",
-              [
-                [0, -0.3],
-                [2.13, -0.3],
-                [2.13, -0.05],
-                [1.35, 0.3],
-                [0, 0.3],
-              ],
-              pick(14, 10, 8),
-              { colour: T.frameDim },
-            ),
+        // Nacelle and engine at the end of a forked arm.
+        at(stand(x * 18, 3.06, z * 23), () =>
+          plate("skin", chamfered(1.75, 1.75, 0.55), [], 4.88, T.skin, {
+            chamfer: 0.42,
+            tag: [0.5, 0.5, 1, 0],
+          }),
         );
-        // Descent engine under its pod, nozzle down.
-        at(
-          new Matrix4()
-            .makeTranslation(x * 13.2, 0, z * 23)
-            .multiply(new Matrix4().makeRotationX(-Math.PI / 2)),
-          () => {
-            turn(
-              "jacket",
-              [
-                [1.33, 0.78, 0x6d6a66],
-                [1.45, 0.78, 0x6d6a66],
-                [1.41, 1.06, 0x7d7874],
-                [1.09, 2.66, 0x898381],
-                [0.78, 4.82, 0x9c978e],
-              ],
-              pick(14, 10, 8),
-            );
-            turn(
-              "liner",
-              [
-                [0.65, 4.24, 0x47413d],
-                [1.01, 2.63, 0x665c53],
-                [1.33, 0.78, 0x83756c],
-              ],
-              pick(14, 10, 8),
-            );
-            turn(
-              "frame",
-              [
-                [0, 4.7],
-                [1.2, 4.7],
-                [1.5, 7.7],
-                [0.9, 7.8],
-                [0.65, 9],
-                [0, 9],
-              ],
-              pick(14, 10, 8),
-              { colour: T.frameDim },
-            );
-          },
+        at(stand(x * 18, 5.5, z * 23), () =>
+          plate("frame", chamfered(1.8, 1.8, 0.56), [], 0.36, T.frameDim),
         );
-      }
-    for (const s of sides) {
-      const z = s * 21.1;
-      put(0, 7.08, z, 4.2, 0.7, 2.72, T.skinLow, "skin");
-      put(0, 16.8, z, 1.82, 19.18, 1.65, T.frame);
-      for (const x of sides) {
-        put(x * 0.92, 16.1, z, 0.12, 14.2, 1.76, T.skin, "skin");
-        bar("frame", [x * 3.85, 6.83, z], [x * 0.56, 11.14, z], 0.48, 0.54, T.frame, {
-          up: [0, 0, 1],
-        });
-      }
-    }
-    put(0, 27.03, 0, 1.82, 1.51, 43.6, T.skin, "skin");
-    // Water plant aft, water tank forward; the crane already holds the tank.
-    const REC = -11,
-      H2O = 9.5,
-      deck = 6.76;
-    put(0, 26.0, H2O, 3.1, 1.2, 3.1, T.frame);
-    put(0, 25.2, H2O, 10.5, 0.9, 1.5, T.frameDim);
-    put(0, 24.4, H2O, 1.8, 0.78, 1.8, T.skinLow, "skin");
-    put(0, deck + 0.35, REC, 10.4, 0.7, 7.4, T.frameDark);
-    put(0, deck + 2.7, REC, 9, 4, 6, 0xc9cfd0, "skin");
-    put(0, deck + 5.8, REC, 8.2, 2.4, 5.2, T.frame, "void");
-    for (let i = 0; i < 6; i++) put(0, deck + 4.9 + i * 0.44, REC, 9, 0.18, 6, 0xb4bcbe, "skin");
-    at(
-      new Matrix4()
-        .makeTranslation(-4.5, deck + 2.7, REC)
-        .multiply(new Matrix4().makeRotationY(-Math.PI / 2)),
-      () => {
-        turn(
-          "frame",
-          [
-            [1.3, 0],
-            [1.3, 0.7],
-            [1.05, 0.7],
-            [1.05, 0.2],
-          ],
-          pick(16, 12, 8),
-          { colour: T.frameDark },
-        );
-        turn(
-          "void",
-          [
-            [1.05, 0.3],
-            [0, 0.3],
-          ],
-          pick(16, 12, 8),
-          { colour: T.frame },
-        );
-      },
-    );
-    put(0, deck + 0.35, H2O, 8, 0.7, 8, T.frameDark);
-    at(
-      new Matrix4()
-        .makeTranslation(0, deck + 0.7, H2O)
-        .multiply(new Matrix4().makeRotationX(-Math.PI / 2)),
-      () => {
-        turn(
-          "skin",
-          [
-            [0, 0],
-            [3, 0],
-            [3, 10],
-            [0, 10],
-          ],
-          pick(28, 20, 12),
-          { colour: 0xd3d8d8 },
-        );
-        for (const z of [1.2, 5, 8.8])
+        for (const o of [-0.62, 0, 0.62])
+          pane("void", [x * 18, 7.94, z * 23 + o], [0, 1, 0], [0, 0, 1], 1.7, 0.26, T.frame, 0.02);
+        at(stand(x * 18, 0, z * 23), () => {
+          turn(
+            "jacket",
+            [
+              [1.4, 0.78, 0x6d6a66],
+              [1.47, 0.78, 0x6d6a66],
+              [1.4, 1.15, 0x7d7874],
+              [1.08, 1.95, 0x898381],
+              [0.6, 2.8, 0x9c978e],
+            ],
+            pick(20, 14, 10),
+          );
+          turn(
+            "liner",
+            [
+              [0.4, 2.7, 0x47413d],
+              [1.01, 1.9, 0x665c53],
+              [1.4, 0.78, 0x83756c],
+            ],
+            pick(20, 14, 10),
+          );
           turn(
             "frame",
             [
-              [3, z - 0.16],
-              [3.14, z - 0.16],
-              [3.14, z + 0.16],
-              [3, z + 0.16],
+              [0.5, 2.7],
+              [1.42, 2.7],
+              [1.6, 3.08],
+              [0.5, 3.08],
             ],
-            pick(28, 20, 12),
+            round,
             { colour: T.frameDark },
           );
-      },
-    );
-    pane("glass", [0, deck + 5.7, H2O - 3.05], [0, 0, -1], [0, 1, 0], 0.4, 6, T.frame, 0.08);
-    for (const x of sides)
-      for (const z of sides)
+        });
+        bar("skin", [x * 12.94, 6.05, z * 19], [x * 17, 5.95, z * 21.7], 1.2, 0.6, BARE);
+        bar("skin", [x * 13.04, 4.75, z * 18.6], [x * 17, 4.4, z * 21.7], 1.2, 0.5, BARE);
+        // Leg: the piston is drawn in and the leg stands on its hinge beside the deck.
+        const hinge = [x * 14.6, 5.35, z * 18],
+          crown = [x * 17.5, 11.6, z * 18];
+        bar("skin", hinge, crown, 1.1, 0.9, BARE, { up: [0, 0, 1], taper: 0.75 });
         tube(
-          "frameFine",
-          [x * 0.7, 24.1, H2O + z * 0.7],
-          [x * 2.1, deck + 10.7, H2O + z * 2.1],
-          0.09,
-          4,
-          T.frame,
+          "frame",
+          [hinge[0], hinge[1], z * 18 - 0.95],
+          [hinge[0], hinge[1], z * 18 + 0.95],
+          0.5,
+          round,
+          T.frameDark,
+          { caps: true },
         );
+        at(move(...crown).multiply(new Matrix4().makeRotationX(-Math.PI / 2)), () =>
+          turn(
+            "skin",
+            [
+              [0, -0.45],
+              [0.7, -0.35],
+              [1.4, 0],
+              [2.13, 0.12],
+              [2.08, 0.3],
+              [0, 0.36],
+            ],
+            pick(24, 16, 10),
+            { colour: BARE },
+          ),
+        );
+      }
+    // An A-frame at each end, the header between them, winch and hook at rest in the middle.
+    for (const s of sides) {
+      const z = s * 21.1;
+      for (const e of sides) {
+        bar("skin", [e * 4.6, 6.6, z], [e * 0.62, 26.4, z], 1.7, 1.25, BARE, {
+          up: [1, 0, 0],
+          taper: 0.62,
+        });
+        put(e * 4.6, 6.9, z, 2.1, 0.4, 2, BARE, "skin");
+      }
+      put(0, 14.2, z, 6.4, 0.7, 0.62, BARE, "skin");
+      put(0, 26.8, z, 2.3, 1.7, 1.5, BARE, "skin");
+    }
+    put(0, 27.1, 0, 1.4, 1.2, 43.4, BARE, "skin");
+    for (const e of sides)
+      pane("void", [e * 0.7, 27.42, 0], [e, 0, 0], [0, 1, 0], 37.6, 0.24, T.frame, 0.03);
+    put(0, 26.38, 0, 2.5, 1.9, 2.9, T.frameDark);
+    put(0, 25.48, 0, 10.5, 0.98, 1.42, BARE, "skin");
+    put(0, 25, 0, 1.7, 0.8, 1.8, T.skin, "skin");
+
+    // HAB-01 and HAB-02 side by side, REC-01 and H2O-01 aft of them.
+    const girth = pick(32, 22, 14);
+    for (const x of CARGO.hab) {
+      at(move(x, 10.9, -7), () => {
+        turn(
+          "skin",
+          [
+            [4.12, -11.5],
+            [4.12, 11.5],
+          ],
+          girth,
+          { colour: T.skin },
+        );
+        for (const s of sides)
+          turn(
+            "skin",
+            s > 0
+              ? [
+                  [4.12, 11.5],
+                  [0, 11.5],
+                ]
+              : [
+                  [0, -11.5],
+                  [4.12, -11.5],
+                ],
+            girth,
+            { colour: OLIVE },
+          );
+        for (const z of [-7.75, 7.75])
+          turn(
+            "void",
+            [
+              [4.12, z - 0.3],
+              [4.2, z - 0.3],
+              [4.2, z + 0.3],
+              [4.12, z + 0.3],
+            ],
+            girth,
+            { colour: T.frame },
+          );
+        for (const s of sides) {
+          pane("void", [0, -0.4, s * 11.5], [0, 0, s], [0, 1, 0], 3.4, 5, T.frame, 0.06);
+          pane("skin", [0, -0.6, s * 11.5], [0, 0, s], [0, 1, 0], 2.4, 3.9, OLIVE, 0.12);
+          for (const z of [-4.9, 0, 4.9])
+            pane("glass", [s * 3.95, 1.1, z], [s, 0.28, 0], [0, 0, 1], 2, 1.9, T.frame, 0.12);
+        }
+        put(0, 4.18, 0, 6.6, 0.46, 15, T.frame, "void");
+      });
+      for (const z of [-15, 1]) put(x, 6.9, z, 5.4, 0.5, 1.2, T.frameDark);
+    }
+    const [recX, recZ] = CARGO.rec;
+    put(recX, 6.98, recZ, 7.6, 0.44, 4.8, T.frameDark);
+    put(recX, 9.16, recZ, 9, 4, 6, OLIVE, "skin");
+    put(recX, 12.2, recZ, 8.2, 2.4, 5.2, T.frame, "void");
+    for (let i = 0; i < 6; i++) put(recX, 11.16 + i * 0.5, recZ, 9, 0.18, 6, OLIVE, "skin");
+    tube("void", [recX - 4.2, 9.16, recZ], [recX - 4.95, 9.16, recZ], 1.3, round, T.frame, {
+      caps: true,
+    });
+    const [tankX, tankZ] = CARGO.tank;
+    at(stand(tankX, 6.76, tankZ), () =>
+      turn(
+        "skin",
+        [
+          [3, 0],
+          [3, 10.1],
+          [0, 10.1],
+        ],
+        pick(24, 18, 12),
+        { colour: OLIVE },
+      ),
+    );
+    pane("glass", [tankX, 11.8, tankZ - 3], [0, 0, -1], [0, 1, 0], 0.4, 6, T.frame, 0.08);
+
+    // PORTER, hung on four lines that end on its girders, cab aft.
+    for (const x of sides) {
+      put(x * 5.5, 4.24, -6.9, 1.1, 1.42, 26.4, BARE, "skin");
+      for (const z of [-12, -2])
+        pane("void", [x * 6.05, 4.24, z], [x, 0, 0], [0, 1, 0], 5, 0.6, T.frame, 0.03);
+      for (const z of [-19.8, 5.8])
+        tube("frameFine", [x * 5.5, 4.93, z], [x * 5.5, 6.4, z], 0.06, 4, T.frameDark);
+      for (const z of [-17, -10.33, -3.67, 3]) {
+        bar("skin", [x * 5.5, 4.6, z], [x * 9.3, 5.72, z], 0.9, 0.36, BARE);
+        tube("frame", [x * 7.9, 2.82, z], [x * 8.6, 2.82, z], 0.6, round, T.frameDark, {
+          caps: true,
+        });
+        at(move(x * 9.3, 2.82, z).multiply(new Matrix4().makeRotationY(Math.PI / 2)), () => {
+          turn(
+            "frame",
+            [
+              [1.75, -0.8],
+              [2.45, -0.85],
+              [2.66, -0.6],
+              [2.66, 0.6],
+              [2.45, 0.85],
+              [1.75, 0.8],
+            ],
+            pick(20, 14, 10),
+            { colour: 0x8d8577 },
+          );
+          for (const s of sides)
+            turn(
+              "frame",
+              s > 0
+                ? [
+                    [1.75, 0.62],
+                    [0, 0.5],
+                  ]
+                : [
+                    [0, -0.5],
+                    [1.75, -0.62],
+                  ],
+              pick(20, 14, 10),
+              { colour: T.frameDark },
+            );
+        });
+      }
+    }
+    for (const z of [-19.4, 5.6]) put(0, 4.24, z, 10.6, 1, 1.1, BARE, "skin");
+    put(0, 3.3, 8.4, 10.6, 2.9, 4.2, T.skin, "skin");
+    pane("glass", [0, 3.9, 10.5], [0, 0, 1], [0, 1, 0], 9.6, 0.6, T.frame, 0.05);
   });
-  // Clamps: four posts on the lower rails hold the edge of the deck until it is let down.
+  // Clamps: four arms from the lower rails hold the edge of the deck until it is let down.
   for (const s of sides)
-    for (const z of [mid - 60, mid + 60])
-      box("frame", [s * 60.4, foot + 16, z], [6.4, 19, 12], T.frame);
+    for (const z of [berth - 50, berth + 50]) {
+      box("frame", [s * (W - 4), foot + 14, z], [6.4, 18, 10], T.frame);
+      bar("frame", [s * (W - 4), foot + 22, z], [s * 57.2, foot + 24, z], 9, 5, T.frame);
+    }
   missionPayloads.push({
     role: "settlement-equipment",
-    position: [0, -8, mid],
-    size: [113, 102, 164],
+    position: [0, -4, berth],
+    size: [146, 104, 183],
   });
 
   const lander = new Group();
@@ -10701,20 +10809,26 @@ function createPlantShip(tier, kit) {
   );
   root.add(lander);
   const deckY = foot + 1.5 + 6.76 * M,
-    plant = [mid - 11 * M, mid + 9.5 * M];
+    plant = [berth + 10 * M, berth + 10 * M];
   fitCargoStencil(lander, "REC-01", [
-    [4.55 * M, deckY + 2.7 * M, plant[0], 1, 17],
-    [-4.55 * M, deckY + 2.7 * M, plant[0] + 5.5, -1, 9.5],
+    [0, deckY + 2.4 * M, plant[0] + 3.03 * M, 3, 11],
+    [-4.53 * M, deckY + 2.4 * M, plant[0] - 7.2, -1, 7],
   ]);
   fitCargoStencil(
     lander,
     "H2O-01",
-    sides.map((s) => [s * 3.05 * M, deckY + 7.3 * M, plant[1], s, 13]),
+    sides.map((s) => [(9.6 + s * 3.05) * M, deckY + 6.4 * M, plant[1], s, 9]),
   );
   missionPayloads.push(
     { role: "settlement-equipment", position: [0, deckY + 13, plant[0]], size: [33, 25, 22] },
-    { role: "settlement-equipment", position: [0, deckY + 21, plant[1]], size: [22, 37, 22] },
+    { role: "settlement-equipment", position: [9.6 * M, deckY + 21, plant[1]], size: [22, 37, 22] },
   );
+
+  for (const [i, x] of [0, 10].entries())
+    fitCargoStencil(lander, `HAB-0${i + 1}`, [
+      [x * M, deckY + 6.5 * M, berth - 18.62 * M, -3, 7],
+      [x * M, deckY + 6.5 * M, berth + 4.62 * M, 3, 7],
+    ]);
 
   // 4. Waist: a slim truss round the crew's way to the bay, and the leaves on its edges.
   const S = 13,
@@ -10878,11 +10992,11 @@ function createPlantShip(tier, kit) {
       payloadRole: "settlement-equipment",
       cradle: {
         object: lander,
-        middle: new Vector3(0, -8, mid),
+        middle: new Vector3(0, -8, berth),
         nozzles: sides.flatMap((x) =>
-          sides.map((z) => [x * 13.2 * M, mid + z * 23 * M, foot + 1.5 + 0.78 * M]),
+          sides.map((z) => [x * 18 * M, berth + z * 23 * M, foot + 1.5 + 0.78 * M]),
         ),
-        nozzleRadius: 1.45 * M,
+        nozzleRadius: 1.47 * M,
       },
       missionPayloads,
       payloadFrames: [
@@ -12766,15 +12880,17 @@ function createCrewShip(tier, kit) {
   const portFrame = new Matrix4()
     .makeBasis(new Vector3(0, 0, -1), new Vector3(-dir[1], dir[0], 0), new Vector3(...dir))
     .setPosition(...axisOf(30), portZ);
+  // H-01 is 6.8 m across and docks with a ring of 2.1 m; one unit of this hull is 0.232 m. The
+  // ring below has that size. It stands on a flat landing face as wide as the ferry.
   const ringSegs = pick(40, 28, 18);
   at(portFrame, () => {
     turn(
       "skin",
       [
-        [29, 12],
-        [29, 38],
-        [27.4, 40.4],
-        [24, 41],
+        [17.5, 12],
+        [17.5, 39.4],
+        [16.6, 40.6],
+        [6.6, 40.6],
       ],
       ringSegs,
       { colour: T.skin, crease: 0.5 },
@@ -12782,12 +12898,13 @@ function createCrewShip(tier, kit) {
     turn(
       "frame",
       [
-        [24, 39.5],
-        [24, 43],
-        [23, 44],
-        [20.4, 44],
-        [19.6, 43],
-        [19.6, 40],
+        [6.6, 40.2],
+        [6.6, 41.6],
+        [4.9, 43],
+        [4.55, 43.6],
+        [3.9, 43.6],
+        [3.7, 43.2],
+        [3.7, 41.8],
       ],
       ringSegs,
       { colour: T.frame },
@@ -12795,8 +12912,8 @@ function createCrewShip(tier, kit) {
     turn(
       "void",
       [
-        [19.6, 41],
-        [15.8, 41],
+        [3.7, 42.2],
+        [2.9, 42.2],
       ],
       ringSegs,
       { colour: T.frame },
@@ -12804,31 +12921,32 @@ function createCrewShip(tier, kit) {
     turn(
       "skin",
       [
-        [15.8, 40.6],
-        [15.8, 42.2],
-        [15, 42.8],
-        [0, 42.8],
+        [2.9, 42],
+        [2.9, 42.5],
+        [2.6, 42.7],
+        [0, 42.7],
       ],
       ringSegs,
       { colour: T.skinAlt, crease: 0.5 },
     );
-    for (let j = 0; j < 8; j++) {
-      const a = (j * Math.PI) / 4 + Math.PI / 8;
+    // Four stops on the rim of the face take the shoulder of the ferry.
+    for (let j = 0; j < 4; j++) {
+      const a = (j * Math.PI) / 2 + Math.PI / 4;
       box(
         "frame",
-        [22 * Math.cos(a), 22 * Math.sin(a), 44.4],
-        [4, 2, 1.6],
+        [13.6 * Math.cos(a), 13.6 * Math.sin(a), 41],
+        [3.4, 1.8, 1.2],
         T.frameDark,
         new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), a),
       );
     }
-    bar("frame", [-10, 0, 43.6], [10, 0, 43.6], 1.2, 2.4, T.frame);
+    bar("frame", [-1.7, 0, 42.8], [1.7, 0, 42.8], 0.25, 0.4, T.frame);
   });
   const label = new Group();
   label.name = "H-01-crew-transfer-port";
   portFrame.decompose(label.position, label.quaternion, label.scale);
   root.add(label);
-  fitCargoStencil(label, "H-01", [[0, -8.4, 43, 3, 6.2]]);
+  fitCargoStencil(label, "H-01", [[0, -9.8, 40.62, 3, 6.2]]);
 
   // 6. Shield bulkhead over the whole section, then the reactor bay.
   const hex = (r) =>
@@ -17775,28 +17893,29 @@ function placeReleasedCradle(ship, seconds) {
 // The gas of its four engines: the law that all landers on planet 4 share.
 function createCradleExhaust(scene, ship, tier) {
   const { object, nozzles, nozzleRadius } = ship.userData.cradle;
-  const jets = window.BTKLandingExhaust.jets({
-    ...DESCENT_EXHAUST,
-    outlets: nozzles.map(([x, z, y]) => [
-      x,
-      z,
-      (nozzleRadius * arrivalFormation[4][3] * arrivalScale) / 0.44,
-      y,
-    ]),
-    site: new Vector3(),
-    heightAt: () => -3000, // far below: these jets never reach the ground
-    tier,
-  });
-  jets.mesh.name = "cradle-release-exhaust";
-  scene.add(jets.mesh);
+  // Its cargo lies off the middle, so each engine has a thrust and a gas of its own.
+  const [, middleZ] = nozzles.reduce(([x, z], at) => [x + at[0] / 4, z + at[1] / 4], [0, 0]),
+    engines = nozzles.map(([x, z, y]) => {
+      const jets = window.BTKLandingExhaust.jets({
+        ...DESCENT_EXHAUST,
+        outlets: [[x, z, (nozzleRadius * arrivalFormation[4][3] * arrivalScale) / 0.44, y]],
+        site: new Vector3(),
+        heightAt: () => -3000, // far below: these jets never reach the ground
+        tier,
+      });
+      jets.mesh.name = "cradle-release-exhaust";
+      scene.add(jets.mesh);
+      return { jets, share: CARGO_BALANCE.share(Math.sign(x) * 18, Math.sign(z - middleZ) * 23) };
+    });
   return {
     update(seconds) {
       const flight = cradleFlight(seconds);
       if (!object.visible || flight.engines <= 0) {
-        jets.mesh.visible = false;
+        for (const { jets } of engines) jets.mesh.visible = false;
         return;
       }
-      jets.update(seconds, 0.72 * Math.min(1.25, flight.thrust), object);
+      for (const { jets, share } of engines)
+        jets.update(seconds, 0.72 * Math.min(1.25, flight.thrust) * share, object);
     },
   };
 }
@@ -19332,8 +19451,8 @@ const daybreak = (seconds) => {
 };
 function createDawnSky(tier) {
   const aurora = window.BTKAurora?.create({ DataTexture, RGBAFormat, FloatType }, tier, [
-    { at: 4.6, power: 1, thick: 0.035, seed: 0, fold: 1 },
-    { at: 7.8, power: 0.4, thick: 0.06, seed: 311, fold: 1.3 },
+    { at: 3.2, power: 1, thick: 0.024, seed: 0, fold: 1 },
+    { at: 6.5, power: 0.32, thick: 0.05, seed: 311, fold: 1.3 },
   ]);
   const day = { value: 1 },
     dusk = { value: 0 };
@@ -19406,7 +19525,7 @@ function createFirstDawn(sky, { scene, keyLight, fillLight, hemisphereLight, sky
       // It brightens as the fleet comes into view and is gone before the sun is.
       const light = 0.62 * (1 - MathUtils.smoothstep(seconds, 99, 115));
       if (light > 0 || sky.aurora.uniforms.auroraShow.value.x > 0)
-        sky.aurora.update(still ? 74 : seconds - 40, 2.68, light, 1, 1.7);
+        sky.aurora.update(still ? 74 : seconds - 40, 2.51, light, 1, 1.7);
     },
   };
 }
@@ -21631,11 +21750,24 @@ var pacer = new FramePacer(tier, pixelRatio, (value) => {
 });
 // Pixel budget (12-11): this tier's DPR on a 1728x1117 view (16-inch MacBook default).
 // Laptops and phones keep their resolution; a larger screen (4K at DPR 1) renders at most as many pixels.
+// In the dark the ground is drawn with fewer pixels (12-30): it is most of the work and shows least.
+var DARK_DETAIL = 0.8;
+var detail = 1;
+function setDetail(value) {
+  if (detail === value) return;
+  detail = value;
+  renderer.setPixelRatio(budgetPixelRatio(pixelRatio));
+}
 function budgetPixelRatio(ratio, w, h) {
   const c = renderer?.domElement;
   w = w || c?.clientWidth || innerWidth;
   h = h || c?.clientHeight || innerHeight;
-  return Math.min(ratio, Math.sqrt((1728 * 1117 * quality.dpr * quality.dpr) / Math.max(1, w * h)));
+  const full = Math.min(
+    ratio,
+    Math.sqrt((1728 * 1117 * quality.dpr * quality.dpr) / Math.max(1, w * h)),
+  );
+  // A device that has already gone down on its own is not taken below 0.6.
+  return Math.max(full * detail, Math.min(full, 0.6));
 }
 var shadowBudget;
 var sunlightOffset = new Vector3(...TERRAIN_SUN);
@@ -22254,6 +22386,8 @@ function render2(t) {
     keyLight,
     phase === "migration" ? 0 : settledLighting ? sunShadow.reach : 2000,
   );
+  // Before the sun is up, see DAYBREAK. Full detail is back as the ground becomes visible.
+  if (phase === "arrival") setDetail(seconds < 112 ? DARK_DETAIL : 1);
   if (!prepared) return;
   renderer.render(scene, camera);
   vehicleRecorder.sample({

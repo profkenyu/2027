@@ -3838,6 +3838,45 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
           ).translate(x, 0, z),
         );
       }
+    // Attitude thrusters: four pods between the legs, below the window line, on arms from the load
+    // ring. Each has four small bells: up, down, out and along the hull. Together they push and turn
+    // the craft both ways about every axis. The upper bells lean 30 degrees outward, so that their
+    // gas passes beside the ship it docks with; those along the hull lean as much, past the legs.
+    for (const s of [-1, 1])
+      for (const e of [-1, 1]) {
+        const z = e * 1.45;
+        white.push(block(0.68, 0.42, 0.5, [s * 3.27, 2.82, z], [0, 0, 0], 0.06));
+        for (const k of [-0.15, 0.15])
+          ti.push(
+            blade(
+              V3(s * 2.8, 2.24, z + k),
+              V3(s * 3.3, 2.66, z + k),
+              [0.06, 0.12],
+              [0.06, 0.09],
+              V3(0, 0, 1),
+              0.2,
+            ),
+          );
+        for (const [from, dir] of [
+          [[s * 3.42, 3.03, z], [s * 0.5, 0.866, 0]],
+          [[s * 3.38, 2.61, z], [s * 0.174, -0.985, 0]],
+          [[s * 3.61, 2.82, z], [s, 0, 0]],
+          [[s * 3.42, 2.82, z + e * 0.25], [s * 0.5, 0, e * 0.866]],
+        ]) {
+          const way = V3(...dir).normalize(),
+            turned = new Quaternion().setFromUnitVectors(V3(0, -1, 0), way),
+            put = (part, reach) =>
+              part.applyMatrix4(
+                new Matrix4().compose(
+                  V3(...from).addScaledVector(way, reach),
+                  turned,
+                  V3(1, 1, 1),
+                ),
+              );
+          bells.push(put(nozzle(0.11, 0.2, 0.36, 14), 0.17));
+          dark.push(put(drum(0.085, 0.05, "y", [0, 0, 0], 14, 0.01), 0.005));
+        }
+      }
     // roof: docking port, conformal radiators on the crown
     bright.push(
       turn(
@@ -5999,7 +6038,8 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
             ({ white, ti, dark, black, bright, bells })[k].push(w);
           }
     // legs: hinge on the keel, piston to the pad, one drag brace to the arm. Each reaches down to its own ground.
-    const PADS = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => [sx * 20.7, sz * 21.1])),
+    // The pads stand 1.2 m clear of the nozzle lips in plan, outside the exhaust.
+    const PADS = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => [sx * 22.2, sz * 20.6])),
       ribs = range(8, (i) =>
         xform(
           prism(
@@ -6183,7 +6223,8 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
     const SECTIONS = 8,
       REACH = 5.0,
       booms = [-1, 1].map((f) => {
-        const start = V3(-13.6, 5.1, f * 14),
+        // clear of the landing legs beside them on the way out
+        const start = V3(-13.6, 5.1, f > 0 ? 9 : -11.5),
           end = V3(-42, 4.94, f > 0 ? 40.5 : -31.8),
           dir = end.clone().sub(start),
           length = dir.length();
