@@ -575,7 +575,7 @@ body #intro p {
       </nav>
     </footer>
     <script defer src="assets/runtime/rover-energy-0394e7fdf7845790.js"></script>
-    <script defer src="assets/runtime/units-852a733ad0ab975a.js"></script>
+    <script defer src="assets/runtime/units-978f5b82cbae10c7.js"></script>
     <script defer src="assets/runtime/landing-load-1316feeb587db9e9.js"></script>
     <script defer src="assets/runtime/ramp-toe-8d3bb9faa34569cd.js"></script>
     <script defer src="assets/runtime/bay-purge-a284c286d15eafe4.js"></script>
@@ -5220,14 +5220,12 @@ function flightMaterial(rgb, kind, tier2 = "mid", profile = null) {
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
       roughnessFactor=clamp(roughnessFactor+grain*resolved*.012,.12,.95);
-      // Very faint returned exhaust film around the paired attitude outlets.
+      // Very faint returned exhaust film around the four swivelling thrusters.
       // Read the coverage from the existing roughness lookup, once per fragment.
       #ifdef USE_ROUGHNESSMAP
-      vec3 shoulder = abs(vHullPosition) - vec3(4.09, 4.35, 1.62);
-      vec3 bank = abs(vHullPosition) - vec3(2.30, 3.68, vHullPosition.z > 0. ? 3.93 : 3.60);
-      float shoulderDistance = dot(shoulder*vec3(.74, 1.25, .78), shoulder*vec3(.74, 1.25, .78));
-      float bankDistance = dot(bank*vec3(.82, 1.30, .78), bank*vec3(.82, 1.30, .78));
-      float proximity = 1.-smoothstep(.08, 2.30, min(shoulderDistance, bankDistance));
+      vec3 shoulder = abs(vHullPosition) - vec3(3.62, 4.40, 1.65);
+      float shoulderDistance = dot(shoulder*vec3(.78, 1.25, .78), shoulder*vec3(.78, 1.25, .78));
+      float proximity = 1.-smoothstep(.08, 2.30, shoulderDistance);
       float deposit = flightExposure * (.010+.038*proximity) * texelRoughness.b;
       diffuseColor.rgb *= mix(vec3(1.), vec3(.64,.56,.51), deposit);
       roughnessFactor = min(.98, roughnessFactor+deposit*.20);

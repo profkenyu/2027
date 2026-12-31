@@ -4222,14 +4222,12 @@ function flightMaterial(rgb, kind, tier2 = "mid", profile = null) {
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
       roughnessFactor=clamp(roughnessFactor+grain*resolved*.012,.12,.95);
-      // Very faint returned exhaust film around the paired attitude outlets.
+      // Very faint returned exhaust film around the four swivelling thrusters.
       // Read the coverage from the existing roughness lookup, once per fragment.
       #ifdef USE_ROUGHNESSMAP
-      vec3 shoulder = abs(vHullPosition) - vec3(4.09, 4.35, 1.62);
-      vec3 bank = abs(vHullPosition) - vec3(2.30, 3.68, vHullPosition.z > 0. ? 3.93 : 3.60);
-      float shoulderDistance = dot(shoulder*vec3(.74, 1.25, .78), shoulder*vec3(.74, 1.25, .78));
-      float bankDistance = dot(bank*vec3(.82, 1.30, .78), bank*vec3(.82, 1.30, .78));
-      float proximity = 1.-smoothstep(.08, 2.30, min(shoulderDistance, bankDistance));
+      vec3 shoulder = abs(vHullPosition) - vec3(3.62, 4.40, 1.65);
+      float shoulderDistance = dot(shoulder*vec3(.78, 1.25, .78), shoulder*vec3(.78, 1.25, .78));
+      float proximity = 1.-smoothstep(.08, 2.30, shoulderDistance);
       float deposit = flightExposure * (.010+.038*proximity) * texelRoughness.b;
       diffuseColor.rgb *= mix(vec3(1.), vec3(.64,.56,.51), deposit);
       roughnessFactor = min(.98, roughnessFactor+deposit*.20);
@@ -8560,30 +8558,258 @@ function attitudeOffset(seconds2, index, kind = "carrier") {
     (valveIntegral(phase2, p.valve) - valveIntegral(phase2 - p.response, p.valve));
   return cycle % 2 ? amplitude - angle : angle;
 }
+// ── Swivelling thruster ─────────────────────────────────────────────────────
+// A ball split by a plane through its centre that leans 35 degrees from the hull normal (y).
+// The lower half turns about the normal, the upper half about the plane's own normal. The bell
+// leans 35 degrees from that one, so two turns aim it anywhere within 70 degrees of the hull
+// normal, and the ball never opens. The feed lines are coiled inside: no pressurised ball joint.
+// Accurate: the two turns and their reach. Assumed: size, turning speed, and that seals and
+// bearings last. The lengths below are in ball radii.
+const SWIVEL_LEAN = (35 * Math.PI) / 180;
+// [{ turn: 0 fixed, 1 lower half, 2 upper half and bell; tone; position, normal }], as triangles
+function swivelParts(n) {
+  const parts = [],
+    lean = (q, a) => [
+      q[0],
+      q[1] * Math.cos(a) - q[2] * Math.sin(a),
+      q[1] * Math.sin(a) + q[2] * Math.cos(a),
+    ];
+  // rows[row][column] = [point, normal]; the bell is modelled on y and leans with the upper half
+  const skin = (turn, tone, rows, tilt = 0) => {
+    const position = [],
+      normal = [];
+    const face = (...corners) => {
+      const [a, b, c] = corners.map(([p]) => p),
+        u = b.map((x, i) => x - a[i]),
+        v = c.map((x, i) => x - a[i]),
+        w = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+      if (Math.hypot(...w) < 1e-9) return;
+      const away = w.reduce((sum, x, i) => sum + x * corners[0][1][i], 0) < 0;
+      for (const [p, q] of away ? [corners[0], corners[2], corners[1]] : corners)
+        (position.push(...lean(p, tilt)), normal.push(...lean(q, tilt)));
+    };
+    for (let i = 1; i < rows.length; i++)
+      for (let j = 1; j < rows[i].length; j++) {
+        const [a, b, c, d] = [rows[i - 1][j - 1], rows[i - 1][j], rows[i][j - 1], rows[i][j]];
+        (face(a, b, c), face(b, d, c));
+      }
+    parts.push({ turn, tone, position, normal });
+  };
+  // profile [radius, y] from the bottom up shows its outside, from the top down its inside
+  const ring = (turn, tone, profile, { tilt = 0, ball = false, m = n } = {}) => {
+    const around = Array.from({ length: m + 1 }, (_, j) => (j / m) * 2 * Math.PI),
+      at = ([r, y], [u, v]) =>
+        around.map((a) => [
+          [r * Math.sin(a), y, r * Math.cos(a)],
+          [u * Math.sin(a), v, u * Math.cos(a)],
+        ]);
+    for (let k = 1; k < profile.length; k++) {
+      const [p, q] = [profile[k - 1], profile[k]],
+        l = Math.hypot(q[0] - p[0], q[1] - p[1]),
+        flat = [(q[1] - p[1]) / l, (p[0] - q[0]) / l];
+      skin(turn, tone, [at(p, ball ? p : flat), at(q, ball ? q : flat)], tilt);
+    }
+  };
+  const arc = (a, b, steps) =>
+    Array.from({ length: steps + 1 }, (_, i) => {
+      const t = ((a + ((b - a) * i) / steps) * Math.PI) / 180;
+      return [Math.sin(t), Math.cos(t)];
+    });
+  ring(0, "collar", [
+    [1.54, -0.7],
+    [1.54, -0.46],
+    [1.3, -0.4],
+    [1.14, -0.12],
+    [1.0, -0.14],
+  ]);
+  ring(1, "ball", arc(140, 91, 4), { ball: true });
+  ring(1, "seam", [
+    [0.985, -0.03],
+    [0.985, 0.03],
+  ]);
+  // Upper half, from the round opening of the bell to the seam.
+  const open = (25 * Math.PI) / 180,
+    edge = (89 * Math.PI) / 180,
+    steps = 4;
+  skin(
+    2,
+    "ball",
+    Array.from({ length: steps + 1 }, (_, k) =>
+      Array.from({ length: n + 1 }, (_, j) => {
+        const t = (j / n) * 2 * Math.PI,
+          a = lean(
+            [Math.sin(open) * Math.sin(t), Math.cos(open), Math.sin(open) * Math.cos(t)],
+            -SWIVEL_LEAN,
+          ),
+          b = [Math.sin(edge) * Math.sin(t), Math.cos(edge), Math.sin(edge) * Math.cos(t)],
+          w = Math.acos(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]),
+          p = a.map(
+            (x, i) => (x * Math.sin((1 - k / steps) * w) + b[i] * Math.sin((k / steps) * w)) / Math.sin(w),
+          );
+        return [p, p];
+      }),
+    ),
+  );
+  const m = Math.max(8, Math.round(n * 0.7)),
+    bell = [0, 0.18, 0.5, 1].map((u) => [0.13 + 0.33 * u ** 0.6, 0.62 + 0.9 * u]),
+    tilt = -SWIVEL_LEAN;
+  ring(2, "collar", [[0.44, 0.88], [0.42, 0.97], [0.24, 0.98]], { tilt, m });
+  ring(2, "bell", [...bell, [0.42, 1.52]], { tilt, m });
+  ring(2, "throat", [[0.42, 1.52], [0.27, 1.0], [0.1, 0.7], [0, 0.7]], { tilt, m });
+  return parts;
+}
+// Direction of the bell for the two turns [lower, upper].
+function swivelDirection([a, b]) {
+  const s = Math.sin(SWIVEL_LEAN),
+    c = Math.cos(SWIVEL_LEAN),
+    x = -s * Math.sin(b),
+    z = s * c * (1 - Math.cos(b));
+  return [
+    x * Math.cos(a) + z * Math.sin(a),
+    c * c + s * s * Math.cos(b),
+    z * Math.cos(a) - x * Math.sin(a),
+  ];
+}
+// Turns that aim the bell along [x, y, z], y = hull normal: the shortest way from `from`.
+function swivelTurns([x, y, z], from = [0, 0]) {
+  const l = Math.hypot(x, y, z),
+    s = Math.sin(SWIVEL_LEAN),
+    c = Math.cos(SWIVEL_LEAN),
+    tilt = Math.max(-1, Math.min(1, (y / l - c * c) / (s * s))),
+    b = Math.acos(tilt);
+  if (b < 1e-3) return [from[0], 0];
+  let best = null,
+    least = Infinity;
+  for (const upper of [b, -b]) {
+    const [u, , v] = swivelDirection([0, upper]),
+      a = Math.atan2(x, z) - Math.atan2(u, v);
+    for (const lower of [a - 2 * Math.PI, a, a + 2 * Math.PI]) {
+      // Half a turn and a bit each way is all that the coiled lines allow.
+      if (Math.abs(lower) > 1.25 * Math.PI) continue;
+      const way = Math.max(Math.abs(lower - from[0]), Math.abs(upper - from[1]));
+      if (way < least - 1e-6) ((least = way), (best = [lower, upper]));
+    }
+  }
+  return best;
+}
+// Writes the triangles of `part` for the turns, in the frame of the swivel.
+function poseSwivel(part, [a, b], position, normal, offset = 0) {
+  const s = Math.sin(SWIVEL_LEAN),
+    c = Math.cos(SWIVEL_LEAN),
+    [ca, sa, cb, sb] = [Math.cos(a), Math.sin(a), Math.cos(b), Math.sin(b)];
+  for (const [from, to] of [
+    [part.position, position],
+    [part.normal, normal],
+  ])
+    for (let i = 0; i < from.length; i += 3) {
+      let x = from[i],
+        y = from[i + 1],
+        z = from[i + 2];
+      if (part.turn === 2) [x, z] = [x * cb + z * sb, z * cb - x * sb];
+      if (part.turn) {
+        [y, z] = [y * c - z * s, y * s + z * c];
+        [x, z] = [x * ca + z * sa, z * ca - x * sa];
+      }
+      ((to[offset + i] = x), (to[offset + i + 1] = y), (to[offset + i + 2] = z));
+    }
+}
+// Four swivelling thrusters, two a side, in place of twelve fixed nozzles. Hardware is one mesh:
+// collar, dark ball and bell differ only by vertex colour, and a turn rewrites the vertices of
+// that one thruster. The port's own y axis points out of the hull, its x axis along the hull's height.
+const SWIVEL_SIZE = 5.8, // radius of the ball in scene units
+  SWIVEL_SEAT = 4.6, // its centre above the port
+  SWIVEL_TONES = {
+    collar: 0x7d868e,
+    ball: 0x34383c,
+    seam: 0x0d0f11,
+    bell: 0x62696f,
+    throat: 0x070b0d,
+  };
+function createSwivelHardware(ship, tier2, ports, turns) {
+  const segments = { high: 20, mid: 16, low: 12 }[tier2] ?? 16,
+    parts = swivelParts(segments),
+    seat = new CylinderGeometry(SWIVEL_SIZE * 1.52, SWIVEL_SIZE * 1.7, 2.6, segments, 1, true),
+    base = new CylinderGeometry(5, 5, 3, segments, 1, true),
+    back = new CircleGeometry(SWIVEL_SIZE * 1.7, segments).rotateX(Math.PI / 2),
+    count = parts.reduce((sum, part) => sum + part.position.length, 0),
+    fixed = [
+      [seat, SWIVEL_SEAT - 0.7 * SWIVEL_SIZE - 1.2],
+      [base, -1.5],
+      [back, SWIVEL_SEAT - 0.7 * SWIVEL_SIZE - 2.5],
+    ].map(([g, y]) => g.toNonIndexed().translate(0, y, 0)),
+    total = count + fixed.reduce((sum, g) => sum + g.attributes.position.array.length, 0),
+    position = new Float32Array(total * ports.length),
+    normal = new Float32Array(total * ports.length),
+    colour = new Float32Array(total * ports.length),
+    geometry = new BufferGeometry(),
+    point = new Vector3(),
+    tone = new Color();
+  const local = new Float32Array(count),
+    facing = new Float32Array(count);
+  const paint = (hex, from, length) => {
+    tone.set(hex);
+    for (let i = from; i < from + length; i += 3) tone.toArray(colour, i);
+  };
+  const store = (port, length, p, q, at) => {
+    for (let i = 0; i < length; i += 3) {
+      point.fromArray(p, i).applyMatrix4(port.matrix).toArray(position, at + i);
+      point.fromArray(q, i).transformDirection(port.matrix).toArray(normal, at + i);
+    }
+  };
+  const pose = (index, pair) => {
+    let o = 0;
+    for (const part of parts) {
+      poseSwivel(part, pair, local, facing, o);
+      o += part.position.length;
+    }
+    for (let i = 0; i < count; i++) local[i] *= SWIVEL_SIZE;
+    for (let i = 1; i < count; i += 3) local[i] += SWIVEL_SEAT;
+    store(ports[index], count, local, facing, index * total);
+  };
+  ports.forEach((port, index) => {
+    let o = index * total;
+    for (const part of parts) {
+      paint(SWIVEL_TONES[part.tone], o, part.position.length);
+      o += part.position.length;
+    }
+    for (const g of fixed) {
+      const { position: p, normal: q } = g.attributes;
+      paint(SWIVEL_TONES.collar, o, p.array.length);
+      store(port, p.array.length, p.array, q.array, o);
+      o += p.array.length;
+    }
+    pose(index, turns[index]);
+  });
+  geometry.setAttribute("position", new BufferAttribute(position, 3));
+  geometry.setAttribute("normal", new BufferAttribute(normal, 3));
+  geometry.setAttribute("color", new BufferAttribute(colour, 3));
+  geometry.computeBoundingSphere();
+  // The bells swing out by less than one ball.
+  geometry.boundingSphere.radius += SWIVEL_SIZE;
+  [seat, base, back, ...fixed].forEach((g) => g.dispose());
+  const mesh = new Mesh(
+    geometry,
+    new MeshStandardMaterial({ vertexColors: true, metalness: 0.6, roughness: 0.55 }),
+  );
+  mesh.name = "attitude-port-hardware";
+  mesh.castShadow = mesh.receiveShadow = true;
+  mesh.userData = { blueprintPart: 3 };
+  ship.add(mesh);
+  return (index, pair) => {
+    pose(index, pair);
+    const { position: p, normal: q } = geometry.attributes;
+    for (const attribute of [p, q]) {
+      attribute.addUpdateRange(index * total, count);
+      attribute.needsUpdate = true;
+    }
+  };
+}
 function createAttitudeJets(ship, tier2, stations, kind = "carrier") {
   const segments = tier2 === "high" ? 20 : tier2 === "mid" ? 14 : 10;
-  const metal = new MeshStandardMaterial({ color: 6714235, metalness: 0.72, roughness: 0.48 });
-  const dark = new MeshStandardMaterial({ color: 461581, roughness: 0.92 });
-  const profile = [
-    [2.7, 0],
-    [2.7, 3],
-    [4.4, 8],
-    [3.4, 8],
-    [1.8, 3],
-    [1.8, 0],
-    [2.7, 0],
-  ];
-  const bell = new LatheGeometry(
-    profile.map(([r, y]) => new Vector2(r, y)),
-    segments,
-  );
-  const mount = new CylinderGeometry(5.5, 5.5, 3, segments),
-    throat = new CircleGeometry(2.5, segments);
   const gas = new CylinderGeometry(1, 0.065, 1, segments, 4, true);
   gas.translate(0, 0.5, 0);
   const jets = [],
-    solids = [],
-    throats = [];
+    ports = [];
   for (const [station, [z, x]] of stations.entries())
     for (const side of [-1, 1]) {
       const port = new Group();
@@ -8593,26 +8819,7 @@ function createAttitudeJets(ship, tier2, stations, kind = "carrier") {
       port.userData.blueprintPart = 3;
       ship.add(port);
       port.updateMatrix();
-      for (const [geometry, material2, y, name] of [
-        [mount, metal, 1.5, "rcs-mount"],
-        [bell, metal, 0, "rcs-nozzle"],
-        [throat, dark, 3.2, "rcs-throat"],
-      ]) {
-        const part = new Mesh(geometry, material2);
-        part.name = name;
-        part.position.y = y;
-        part.castShadow = part.receiveShadow = true;
-        part.userData.blueprintPart = 3;
-        if (name === "rcs-throat") {
-          part.rotation.x = -Math.PI / 2;
-          part.userData.blueprintOmit = true;
-        }
-        part.updateMatrix();
-        const transformed = geometry
-          .clone()
-          .applyMatrix4(new Matrix4().multiplyMatrices(port.matrix, part.matrix));
-        (name === "rcs-throat" ? throats : solids).push(transformed);
-      }
+      ports.push(port);
       const material = new ShaderMaterial({
         transparent: true,
         depthWrite: false,
@@ -8644,22 +8851,13 @@ function createAttitudeJets(ship, tier2, stations, kind = "carrier") {
       port.add(jet);
       jets.push(jet);
     }
-  for (const [parts, material, name] of [
-    [solids, metal, "attitude-port-hardware"],
-    [throats, dark, "attitude-port-throats"],
-  ]) {
-    const geometry = mergeGeometries(parts);
-    parts.forEach((g) => g.dispose());
-    const mesh = new Mesh(geometry, material);
-    mesh.name = name;
-    mesh.castShadow = material === metal;
-    mesh.receiveShadow = true;
-    mesh.userData = { blueprintPart: 3, blueprintOmit: material === dark };
-    ship.add(mesh);
-  }
-  bell.dispose();
-  mount.dispose();
-  throat.dispose();
+  // The bells rest straight out of the hull here: no pulse is shown over the planet.
+  createSwivelHardware(
+    ship,
+    tier2,
+    ports,
+    ports.map(() => [0, 0]),
+  );
   return jets;
 }
 function updateAttitudeJets(ship, index, seconds2) {
@@ -12197,7 +12395,7 @@ function createCarrierShip(tier, kit) {
       box(
         "skin",
         [side * (w - 7.2), -0.02 * h - 2, z],
-        [13, 17, 17],
+        [13, 13, 13],
         T.skinAlt,
         null,
         [0.5, 0.5, 1, 0],

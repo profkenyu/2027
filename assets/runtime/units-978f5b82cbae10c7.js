@@ -19,7 +19,8 @@
  *
  * 형태의 규칙: 흰 외피 = 압력·온도를 지키는 부분, 티타늄 = 하중을 받거나 땅에 닿는 부분,
  *             검은 면 = 분사열·센서·관절, 올리브 덮개 = 액체수소 (TR-T1만).
- * 치수, 바퀴·다리·분사구·출입구의 위치는 이전 모델과 같습니다. 도킹 고리는 축과 지름이 같고, 맞닿는 면이 4.4 m에 있습니다.
+ * 자세 제어 분사구는 TR-Q와 TR-T1에서 네 개의 회전식(반으로 나뉜 공), H-01에서 고정식입니다.
+ * 치수, 바퀴·다리·주 엔진·출입구의 위치는 이전 모델과 같습니다. 도킹 고리는 축과 지름이 같고, 맞닿는 면이 4.4 m에 있습니다.
  */
 "use strict";
 globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}) {
@@ -2117,6 +2118,276 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
       { angle: 50 },
     );
   };
+  // ── Swivelling thruster ─────────────────────────────────────────────────────
+  // A ball split by a plane through its centre that leans 35 degrees from the hull normal (y).
+  // The lower half turns about the normal, the upper half about the plane's own normal. The bell
+  // leans 35 degrees from that one, so two turns aim it anywhere within 70 degrees of the hull
+  // normal, and the ball never opens. The feed lines are coiled inside: no pressurised ball joint.
+  // Accurate: the two turns and their reach. Assumed: size, turning speed, and that seals and
+  // bearings last. The lengths below are in ball radii.
+  const SWIVEL_LEAN = (35 * Math.PI) / 180;
+  // [{ turn: 0 fixed, 1 lower half, 2 upper half and bell; tone; position, normal }], as triangles
+  function swivelParts(n) {
+    const parts = [],
+      lean = (q, a) => [
+        q[0],
+        q[1] * Math.cos(a) - q[2] * Math.sin(a),
+        q[1] * Math.sin(a) + q[2] * Math.cos(a),
+      ];
+    // rows[row][column] = [point, normal]; the bell is modelled on y and leans with the upper half
+    const skin = (turn, tone, rows, tilt = 0) => {
+      const position = [],
+        normal = [];
+      const face = (...corners) => {
+        const [a, b, c] = corners.map(([p]) => p),
+          u = b.map((x, i) => x - a[i]),
+          v = c.map((x, i) => x - a[i]),
+          w = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        if (Math.hypot(...w) < 1e-9) return;
+        const away = w.reduce((sum, x, i) => sum + x * corners[0][1][i], 0) < 0;
+        for (const [p, q] of away ? [corners[0], corners[2], corners[1]] : corners)
+          (position.push(...lean(p, tilt)), normal.push(...lean(q, tilt)));
+      };
+      for (let i = 1; i < rows.length; i++)
+        for (let j = 1; j < rows[i].length; j++) {
+          const [a, b, c, d] = [rows[i - 1][j - 1], rows[i - 1][j], rows[i][j - 1], rows[i][j]];
+          (face(a, b, c), face(b, d, c));
+        }
+      parts.push({ turn, tone, position, normal });
+    };
+    // profile [radius, y] from the bottom up shows its outside, from the top down its inside
+    const ring = (turn, tone, profile, { tilt = 0, ball = false, m = n } = {}) => {
+      const around = Array.from({ length: m + 1 }, (_, j) => (j / m) * 2 * Math.PI),
+        at = ([r, y], [u, v]) =>
+          around.map((a) => [
+            [r * Math.sin(a), y, r * Math.cos(a)],
+            [u * Math.sin(a), v, u * Math.cos(a)],
+          ]);
+      for (let k = 1; k < profile.length; k++) {
+        const [p, q] = [profile[k - 1], profile[k]],
+          l = Math.hypot(q[0] - p[0], q[1] - p[1]),
+          flat = [(q[1] - p[1]) / l, (p[0] - q[0]) / l];
+        skin(turn, tone, [at(p, ball ? p : flat), at(q, ball ? q : flat)], tilt);
+      }
+    };
+    const arc = (a, b, steps) =>
+      Array.from({ length: steps + 1 }, (_, i) => {
+        const t = ((a + ((b - a) * i) / steps) * Math.PI) / 180;
+        return [Math.sin(t), Math.cos(t)];
+      });
+    ring(0, "collar", [
+      [1.54, -0.7],
+      [1.54, -0.46],
+      [1.3, -0.4],
+      [1.14, -0.12],
+      [1.0, -0.14],
+    ]);
+    ring(1, "ball", arc(140, 91, 4), { ball: true });
+    ring(1, "seam", [
+      [0.985, -0.03],
+      [0.985, 0.03],
+    ]);
+    // Upper half, from the round opening of the bell to the seam.
+    const open = (25 * Math.PI) / 180,
+      edge = (89 * Math.PI) / 180,
+      steps = 4;
+    skin(
+      2,
+      "ball",
+      Array.from({ length: steps + 1 }, (_, k) =>
+        Array.from({ length: n + 1 }, (_, j) => {
+          const t = (j / n) * 2 * Math.PI,
+            a = lean(
+              [Math.sin(open) * Math.sin(t), Math.cos(open), Math.sin(open) * Math.cos(t)],
+              -SWIVEL_LEAN,
+            ),
+            b = [Math.sin(edge) * Math.sin(t), Math.cos(edge), Math.sin(edge) * Math.cos(t)],
+            w = Math.acos(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]),
+            p = a.map(
+              (x, i) => (x * Math.sin((1 - k / steps) * w) + b[i] * Math.sin((k / steps) * w)) / Math.sin(w),
+            );
+          return [p, p];
+        }),
+      ),
+    );
+    const m = Math.max(8, Math.round(n * 0.7)),
+      bell = [0, 0.18, 0.5, 1].map((u) => [0.13 + 0.33 * u ** 0.6, 0.62 + 0.9 * u]),
+      tilt = -SWIVEL_LEAN;
+    ring(2, "collar", [[0.44, 0.88], [0.42, 0.97], [0.24, 0.98]], { tilt, m });
+    ring(2, "bell", [...bell, [0.42, 1.52]], { tilt, m });
+    ring(2, "throat", [[0.42, 1.52], [0.27, 1.0], [0.1, 0.7], [0, 0.7]], { tilt, m });
+    return parts;
+  }
+  // Direction of the bell for the two turns [lower, upper].
+  function swivelDirection([a, b]) {
+    const s = Math.sin(SWIVEL_LEAN),
+      c = Math.cos(SWIVEL_LEAN),
+      x = -s * Math.sin(b),
+      z = s * c * (1 - Math.cos(b));
+    return [
+      x * Math.cos(a) + z * Math.sin(a),
+      c * c + s * s * Math.cos(b),
+      z * Math.cos(a) - x * Math.sin(a),
+    ];
+  }
+  // Turns that aim the bell along [x, y, z], y = hull normal: the shortest way from `from`.
+  function swivelTurns([x, y, z], from = [0, 0]) {
+    const l = Math.hypot(x, y, z),
+      s = Math.sin(SWIVEL_LEAN),
+      c = Math.cos(SWIVEL_LEAN),
+      tilt = Math.max(-1, Math.min(1, (y / l - c * c) / (s * s))),
+      b = Math.acos(tilt);
+    if (b < 1e-3) return [from[0], 0];
+    let best = null,
+      least = Infinity;
+    for (const upper of [b, -b]) {
+      const [u, , v] = swivelDirection([0, upper]),
+        a = Math.atan2(x, z) - Math.atan2(u, v);
+      for (const lower of [a - 2 * Math.PI, a, a + 2 * Math.PI]) {
+        // Half a turn and a bit each way is all that the coiled lines allow.
+        if (Math.abs(lower) > 1.25 * Math.PI) continue;
+        const way = Math.max(Math.abs(lower - from[0]), Math.abs(upper - from[1]));
+        if (way < least - 1e-6) ((least = way), (best = [lower, upper]));
+      }
+    }
+    return best;
+  }
+  // Writes the triangles of `part` for the turns, in the frame of the swivel.
+  function poseSwivel(part, [a, b], position, normal, offset = 0) {
+    const s = Math.sin(SWIVEL_LEAN),
+      c = Math.cos(SWIVEL_LEAN),
+      [ca, sa, cb, sb] = [Math.cos(a), Math.sin(a), Math.cos(b), Math.sin(b)];
+    for (const [from, to] of [
+      [part.position, position],
+      [part.normal, normal],
+    ])
+      for (let i = 0; i < from.length; i += 3) {
+        let x = from[i],
+          y = from[i + 1],
+          z = from[i + 2];
+        if (part.turn === 2) [x, z] = [x * cb + z * sb, z * cb - x * sb];
+        if (part.turn) {
+          [y, z] = [y * c - z * s, y * s + z * c];
+          [x, z] = [x * ca + z * sa, z * ca - x * sa];
+        }
+        ((to[offset + i] = x), (to[offset + i + 1] = y), (to[offset + i + 2] = z));
+      }
+  }
+  // Turns at `time` for a list of pulses [{ at, end, to }] in order, `aims[to]` = turns: the bell turns, stands still
+  // for a moment, and only then fires. It keeps its last aim. `turning` = seconds of a turn.
+  function swivelAt(pulses, time, turning, aims) {
+    if (!pulses.length) return aims[0];
+    let i = 0;
+    while (i + 1 < pulses.length && time >= pulses[i].end) i++;
+    const now = pulses[i],
+      before = pulses[i - 1];
+    const to = aims[now.to];
+    if (!before) return to;
+    const from = aims[before.to];
+    const stop = now.at - 0.25,
+      start = Math.max(before.end, stop - turning),
+      u = Math.max(0, Math.min(1, (time - start) / (stop - start))),
+      k = u * u * u * (u * (u * 6 - 15) + 10);
+    return to.map((x, j) => from[j] + (x - from[j]) * k);
+  }
+  // One swivelling thruster on a white seat: `point` on the skin, `normal` out of the hull. The rest
+  // position, straight out, goes into the lists of the hull; with `moving` the caller turns the ball.
+  const SWIVEL_BALL = 0.17,
+    SWIVEL_SEGMENTS = seg(18, 10);
+  const tonesOf = (lists) => ({
+    collar: lists.ti,
+    ball: lists.dark,
+    seam: lists.dark,
+    bell: lists.bell,
+    throat: lists.dark,
+  });
+  function seatSwivel(point, normal, height, lists, moving = false) {
+    const n = V3(...normal).normalize(),
+      q = new Quaternion().setFromUnitVectors(V3(0, 1, 0), n),
+      k = SWIVEL_BALL,
+      centre = V3(...point).addScaledVector(n, height + 0.7 * k),
+      frame = new Matrix4().compose(centre, q, V3(k, k, k));
+    lists.white.push(
+      turn(
+        [
+          [0, -0.25],
+          [1.8 * k, -0.25],
+          [1.66 * k, height - 0.03],
+          [1.56 * k, height],
+          [0, height],
+        ],
+        22,
+        { angle: 32 },
+      ).applyMatrix4(new Matrix4().compose(V3(...point), q, V3(1, 1, 1))),
+    );
+    for (const part of swivelParts(SWIVEL_SEGMENTS))
+      if (!moving || !part.turn) tonesOf(lists)[part.tone].push(swivelGeometry([part], [0, 0], frame));
+    return { centre, frame, quaternion: q };
+  }
+  function swivelGeometry(parts, turns, frame) {
+    const n = parts.reduce((sum, part) => sum + part.position.length, 0),
+      p = new Float32Array(n),
+      m = new Float32Array(n);
+    let o = 0;
+    for (const part of parts) {
+      poseSwivel(part, turns, p, m, o);
+      o += part.position.length;
+    }
+    const g = new BufferGeometry();
+    g.setAttribute("position", new BufferAttribute(p, 3));
+    g.setAttribute("normal", new BufferAttribute(m, 3));
+    return g.applyMatrix4(frame);
+  }
+  // The moving halves of all thrusters of one unit: two meshes, whose vertices are rewritten when
+  // a bell turns. Directions are those of the unit.
+  function movingSwivels(parent, seats) {
+    const parts = swivelParts(SWIVEL_SEGMENTS).filter((part) => part.turn),
+      skins = [
+        [FIN.dark, "swivel-balls", (tone) => tone !== "bell" && tone !== "collar"],
+        [FIN.bell, "swivel-bells", (tone) => tone === "bell" || tone === "collar"],
+      ].map(([material, name, of]) => {
+        const own = parts.filter((part) => of(part.tone));
+        return {
+          own,
+          mesh: mesh(
+            parent,
+            seats.map(({ frame }) => swivelGeometry(own, [0, 0], frame)),
+            material,
+            name,
+          ),
+        };
+      });
+    return seats.map(({ centre, frame, quaternion, side }, i) => {
+      const inverse = quaternion.clone().invert();
+      let now = [0, 0];
+      return {
+        side,
+        turnsFor: (direction) =>
+          swivelTurns(
+            V3(...direction)
+              .applyQuaternion(inverse)
+              .toArray(),
+          ),
+        // turns the bell; returns its axis and exit in the frame of the unit
+        pose(turns) {
+          if (turns[0] !== now[0] || turns[1] !== now[1]) {
+            now = [...turns];
+            for (const { own, mesh: skin } of skins) {
+              const g = swivelGeometry(own, turns, frame);
+              for (const name of ["position", "normal"]) {
+                const to = skin.geometry.attributes[name],
+                  from = g.attributes[name].array;
+                to.array.set(from, i * from.length);
+                to.needsUpdate = true;
+              }
+            }
+          }
+          const axis = V3(...swivelDirection(turns)).applyQuaternion(quaternion);
+          return { axis, exit: centre.clone().addScaledVector(axis, 1.52 * SWIVEL_BALL) };
+        },
+      };
+    });
+  }
   // Everything the four landers share. `sections` keeps the parts of one structural group together
   // (base, legs, service, hull, visor, bridge, crown, core), which the restoration on planets 1-3 shows
   // one after another; elsewhere all parts of one finish become a single mesh.
@@ -2131,6 +2402,7 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
     ramp = 0,
     plates = 2,
     seams = TIER !== "low",
+    aiming = false,
   } = {}) {
     const g = new Group(),
       lists = {},
@@ -2310,53 +2582,16 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
     bridge.ti.push(box0(3.4, 0.05, 4.4, [0, 2.0, -1.4]));
     const rig =
       bay === "rover" ? roverBay(g, bridge, keep, ramp, plates) : bayInsert(g, id, bay, bridge);
-    // thruster pods: eight blisters on the load path, bells exactly where they were
-    const toward = (tip, dir) =>
-      new Matrix4().compose(
-        V3(...tip),
-        new Quaternion().setFromUnitVectors(V3(0, -1, 0), V3(...dir).normalize()),
-        V3(1, 1, 1),
-      );
-    const pod = (tip, dir, r0, r1, len) => {
-      const d = V3(...dir).normalize(),
-        t = V3(...tip);
-      service.white.push(
-        along(
-          turn(
-            [
-              [0, 0],
-              [r0, 0],
-              [r0 * 0.98, len * 0.45],
-              [r1 * 1.08, len * 0.86],
-              [r1, len * 0.9],
-              [0, len * 0.9],
-            ],
-            22,
-            { angle: 32 },
-          ),
-          t.clone().addScaledVector(d, -len),
-          t,
-        ),
-      );
-    };
-    for (const s of [-1, 1])
-      for (const e of [-1, 1]) {
-        service.bell.push(
-          nozzle(0.123, 0.19, 0.36, 16).applyMatrix4(toward([s * 4.09, 4.35, e * 1.62], [s, 0, 0])),
-        );
-        pod([s * 3.98, 4.35, e * 1.62], [s, 0, 0], 0.2, 0.12, 0.62);
-        const at = [s * 2.3, 3.68, e > 0 ? 3.93 : -3.6],
-          dir = e > 0 ? [0, 0.218, 0.976] : [0, 0.237, -0.972];
-        service.bell.push(nozzle(0.23, 0.25, 0.36, 16).applyMatrix4(toward(at, dir)));
-        pod(
-          V3(...at)
-            .addScaledVector(V3(...dir), e > 0 ? -0.15 : -0.17)
-            .toArray(),
-          dir,
-          0.34,
-          0.21,
-          e > 0 ? 0.85 : 0.62,
-        );
+    // four swivelling thrusters on the shoulders: each turns its bell where it is needed
+    const seats = [];
+    for (const x of [-1, 1])
+      for (const z of [-1, 1]) {
+        const a = Math.atan2(1.62, 3.55),
+          n = [x * Math.cos(a), 0.22, z * Math.sin(a)];
+        seats.push({
+          ...seatSwivel([3.86 * n[0], 4.35, 3.86 * n[2]], n, 0.1, service, aiming),
+          side: [x, z],
+        });
       }
     // engine deck: five bells at the stations the plumes use, each under a heat collar
     base.bell.push(nozzle(0.9, 0.64, 0.34, 40).translate(0, 0.45, 0));
@@ -2637,7 +2872,8 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
         marks.push([text, shell, polar(4.0, p, y).toArray(), right, [0, 1, 0], w, h, 0.006]);
     }
     keep("hull", stencil(g, marks));
-    return { group: g, shell, gear, legs: gear.legs, uplink, beacon, sections: groups, ...rig };
+    const swivels = aiming ? movingSwivels(g, seats) : null;
+    return { group: g, shell, swivels, gear, legs: gear.legs, uplink, beacon, sections: groups, ...rig };
   }
   // Bay of TR-Q1: turntable with wheel clamps, and the ramp in the portal
   function roverBay(g, bridge, keep, open, plates) {
@@ -3979,7 +4215,7 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
   }
   // ---- TR-T1, reactor transfer stage. Axis +z, docking face at z = 0 -------------------------------
   // The capture ring and the bayonet sleeve move with the docking sequence, so the space pages build
-  // them; this is everything behind them. The page turns `engine` and draws gas at `jets`.
+  // them; this is everything behind them. The page turns `engine` and aims `swivels`.
   function buildTransfer() {
     const g = new Group();
     g.name = "TR-T1";
@@ -3990,8 +4226,7 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
       dark = [],
       black = [],
       bright = [],
-      olive = [],
-      bells = [];
+      olive = [];
     const P = (r, a, z) => V3(r * Math.cos(a), r * Math.sin(a), z),
       N = 48;
     // docking adapter and the warm equipment bay behind it
@@ -4313,23 +4548,9 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
         "nozzle",
       );
     }
-    // attitude quads: white covers on the bay and on the aft ring, outlets unchanged
-    const jets = [];
-    const jet = (x, y, z, direction, side) => {
-      const u = V3(...direction),
-        position = V3(x, y, z).addScaledVector(u, 0.12);
-      bells.push(
-        nozzle(0.075, 0.12, 0.4, 14).applyMatrix4(
-          new Matrix4().compose(
-            position,
-            new Quaternion().setFromUnitVectors(V3(0, -1, 0), u),
-            V3(1, 1, 1),
-          ),
-        ),
-      );
-      if (side) jets.push({ position, direction, side });
-    };
-    const k = 2.86 * Math.SQRT1_2;
+    // four swivelling thrusters in white covers on the equipment bay, none behind the tank: aimed
+    // past TR-Q they brake, turned back they push
+    const seats = [];
     for (const cx of [1, -1])
       for (const cy of [1, -1]) {
         const a = Math.atan2(cy, cx);
@@ -4348,28 +4569,18 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
             { r: [0, 0, a], p: [0, 0, 2.98] },
           ),
         );
-        jet(cx * k, cy * k, 2.7, [0, 0, -1], [cx, cy]);
-        jet(cx * (k + 0.1), cy * k, 3.0, [cx, 0, 0], [cx, cy]);
-        jet(cx * k, cy * (k + 0.1), 3.0, [0, cy, 0], [cx, cy]);
-      }
-    for (let i = 0; i < 4; i++) {
-      const a = (i * PI) / 2;
-      white.push(
-        xform(
-          loft(
-            [
-              [0, 0.42, 0.46],
-              [0.18, 0.4, 0.44],
-              [0.26, 0.26, 0.28],
-            ].map(([h, w, l]) => bevel2(rect2(w, l), 0.07, 3).map((p) => V3(2.5 + h, p[0], p[1]))),
-            { angle: 28 },
+        const n = [cx * Math.SQRT1_2, cy * Math.SQRT1_2, 0];
+        seats.push({
+          ...seatSwivel(
+            [2.93 * n[0], 2.93 * n[1], 2.98],
+            n,
+            0.05,
+            { white, ti, dark },
+            true,
           ),
-          { r: [0, 0, a], p: [0, 0, 21.33] },
-        ),
-      );
-      const p = P(2.7, a, 21.33);
-      jet(p.x, p.y, 21.33, P(1, a, 0).toArray());
-    }
+          side: [cx, cy],
+        });
+      }
     // conformal louvred radiators on the equipment bay, sensor slot forward
     for (const c of [0, PI / 2, PI]) {
       const w = 0.5,
@@ -4424,7 +4635,6 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
     mesh(g, dark, FIN.dark, "reactor-and-pumps");
     mesh(g, black, FIN.black, "sensor-slot");
     mesh(g, bright, FIN.bright, "hydrogen-lines");
-    mesh(g, bells, FIN.bell, "attitude-bells");
     stencil(
       g,
       [-1, 1].map((s) => [
@@ -4438,7 +4648,7 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
         0.006,
       ]),
     );
-    return { group: g, engine: eng, jets };
+    return { group: g, engine: eng, swivels: movingSwivels(g, seats) };
   }
   // ---- NiTi wheel shared by the crewed vehicle (same tyre material as the rover) -----------------------
   function meshTyre(R, W, { lugs = 20, lug = 0.03, cells = 56, n = 48 } = {}) {
@@ -6478,6 +6688,7 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
     porter: buildPorter,
     cradle: buildCradle,
     landingPlace,
+    swivelAt,
     geometry: Object.freeze({ legs: LN, wheel: RV }),
   });
 };

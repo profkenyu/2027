@@ -330,7 +330,7 @@ body[data-return-base] .topbar {
       </nav>
     </footer>
 
-    <script defer src="assets/runtime/units-852a733ad0ab975a.js"></script>
+    <script defer src="assets/runtime/units-978f5b82cbae10c7.js"></script>
     <script defer src="assets/runtime/transfer-nozzle-510efa02d3f781dd.js"></script>
     <script defer src="assets/runtime/ground-ahead-c96fca9ef2defb4b.js"></script>
     <script defer src="assets/runtime/planet-surface-c9c54cbd626e18af.js"></script>
@@ -1388,14 +1388,12 @@ vHullPosition=position;`,
               "#include <roughnessmap_fragment>",
               `#include <roughnessmap_fragment>
       roughnessFactor=clamp(roughnessFactor+grain*resolved*.012,.12,.95);
-      // Very faint returned exhaust film around the paired attitude outlets.
+      // Very faint returned exhaust film around the four swivelling thrusters.
       // Read the coverage from the existing roughness lookup, once per fragment.
       #ifdef USE_ROUGHNESSMAP
-      vec3 shoulder = abs(vHullPosition) - vec3(4.09, 4.35, 1.62);
-      vec3 bank = abs(vHullPosition) - vec3(2.30, 3.68, vHullPosition.z > 0. ? 3.93 : 3.60);
-      float shoulderDistance = dot(shoulder*vec3(.74, 1.25, .78), shoulder*vec3(.74, 1.25, .78));
-      float bankDistance = dot(bank*vec3(.82, 1.30, .78), bank*vec3(.82, 1.30, .78));
-      float proximity = 1.-smoothstep(.08, 2.30, min(shoulderDistance, bankDistance));
+      vec3 shoulder = abs(vHullPosition) - vec3(3.62, 4.40, 1.65);
+      float shoulderDistance = dot(shoulder*vec3(.78, 1.25, .78), shoulder*vec3(.78, 1.25, .78));
+      float proximity = 1.-smoothstep(.08, 2.30, shoulderDistance);
       float deposit = flightExposure * (.010+.038*proximity) * texelRoughness.b;
       diffuseColor.rgb *= mix(vec3(1.), vec3(.64,.56,.51), deposit);
       roughnessFactor = min(.98, roughnessFactor+deposit*.20);
@@ -1522,49 +1520,46 @@ vHullPosition=position;`,
     });
   }
 
-  function createTransitExhaust(group, tier) {
+  // TR-Q1 opens the gap after separation (epilogue 5.5-8.0 s) with the two swivelling thrusters on
+  // the side of TR-T1. The bells turn first and stand still before the valves open. Their aim
+  // (0.35, 0.64, 0.68) passes over and beside TR-T1, and the line of thrust goes through the
+  // centre of mass (0, 2.8, 0), so that the push does not turn the hull.
+  const Q1_PUSH = Object.freeze({ at: 5.5, open: 2.5, turning: 1.6, aim: [0.35, 0.64, 0.68] });
+  function createTransitExhaust(group, tier, units, swivels) {
     const steps = { low: 4, mid: 6, high: 8 }[tier];
     const volume = new BoxGeometry(0.9, 1, 0.9);
     volume.translate(0, 0.5, 0);
     const up = new Vector3(0, 1, 0),
-      aim = new Vector3();
-    const outlets = [];
-    function outlet(x, y, z, side, axial) {
-      // 12.6 deg aft / 13.7 deg forward: the thrust line passes the CoM (B).
-      const axis = axial
-        ? side === 1
-          ? [0, Math.sin(0.2199), Math.cos(0.2199)]
-          : [0, Math.sin(0.2391), -Math.cos(0.2391)]
-        : [side, 0, 0];
-      const duration = axial ? (side === 1 ? 2.5 : 12) : 0.4;
-      const peak = axial && side === -1 ? 8 / 12 : 1;
-      const length = axial ? 2.55 : 1.12;
-      const material = transitGas(steps, axial ? 0.2 : 0.103, length);
-      material.uniforms.duration.value = duration;
-      material.uniforms.peak.value = peak;
-      const gas = new Mesh(volume, material);
-      gas.name = axial ? "survey-transfer-exhaust" : "survey-attitude-exhaust";
-      gas.scale.setScalar(length);
-      gas.visible = false;
-      gas.position.set(x, y, z);
-      gas.quaternion.setFromUnitVectors(up, aim.fromArray(axis));
-      group.add(gas);
-      outlets.push({ gas, side, axial, duration });
-    }
-    for (const side of [-1, 1]) {
-      for (const end of [-1, 1]) {
-        outlet(side * 4.09, 4.35, end * 1.62, side, false);
-        // Fore/aft pairs clear the closed ramp and the radiator sweep.
-        outlet(side * 2.3, 3.68, end * (end === 1 ? 3.93 : 3.6), end, true);
-      }
-    }
+      { at, open, turning, aim } = Q1_PUSH,
+      plan = [
+        { at: -1e3, end: -1e3, to: "rest" },
+        { at, end: at + open, to: "push" },
+      ];
+    const outlets = swivels
+      .filter(({ side }) => side[1] > 0)
+      .map((swivel) => {
+        const length = 2.55,
+          material = transitGas(steps, 0.12, length);
+        material.uniforms.duration.value = open;
+        material.uniforms.peak.value = 1;
+        const gas = new Mesh(volume, material);
+        gas.name = "survey-transfer-exhaust";
+        gas.scale.setScalar(length);
+        gas.visible = false;
+        group.add(gas);
+        const aims = { rest: [0, 0], push: swivel.turnsFor([swivel.side[0] * aim[0], aim[1], aim[2]]) };
+        return { gas, swivel, aims };
+      });
     return (t, separation = -1) => {
-      for (const { gas, side, axial, duration } of outlets) {
-        // Docked, TR-T1 does the transfer burns; Q1's aft pair fires only to
-        // open the gap after separation (epilogue 5.5-8.0 s).
-        const age = axial ? (side === 1 && separation >= 0 ? separation - 5.5 : -1) : -1; // no yaw couple: the stack never turns
-        gas.visible = transitFlow(age, duration) > 0;
-        if (gas.visible) gas.material.uniforms.age.value = age;
+      // Docked, TR-T1 does the transfer burns; no yaw couple either: the stack never turns.
+      const age = separation >= 0 ? separation - at : -1;
+      for (const { gas, swivel, aims } of outlets) {
+        const { axis, exit } = swivel.pose(units.swivelAt(plan, separation, turning, aims));
+        gas.visible = transitFlow(age, open) > 0;
+        if (!gas.visible) continue;
+        gas.position.copy(exit);
+        gas.quaternion.setFromUnitVectors(up, axis);
+        gas.material.uniforms.age.value = age;
       }
     };
   }
@@ -2048,7 +2043,7 @@ vHullPosition=position;`,
     receiver.add(vent);
 
     // Everything behind the docking mechanism, with the nozzle gimballed about its throat.
-    const { group: hull, engine, jets: outlets } = units.transfer();
+    const { group: hull, engine, swivels } = units.transfer();
     group.add(hull);
     // Bell, coolant lines, wall temperature and exhaust (assets/runtime/transfer-nozzle-*.js).
     const nozzle = window.BTKTransferNozzle.create({
@@ -2062,34 +2057,35 @@ vHullPosition=position;`,
       seconds: STACK.flight + STACK.hold + STACK.post,
     });
 
-    // Cold-gas jets of the forward quads, with their pulses on clock T / f / e.
+    // Cold gas of the four swivelling thrusters. One clock: T until separation, then 1000 + e.
+    // Each thruster turns, stands still and only then fires. The braking pulses are aimed past
+    // TR-Q1; what they push sideways cancels between the four.
     const jetVolume = new BoxGeometry(0.9, 1, 0.9);
     jetVolume.translate(0, 0.5, 0);
     const up = new Vector3(0, 1, 0);
-    const jets = outlets.map(({ position, direction, side: [cx, cy] }) => {
-      const gas = new Mesh(jetVolume, transitGas(steps, 0.06, 0.8));
+    const jets = swivels.map((swivel) => {
+      const [cx, cy] = swivel.side;
+      const gas = new Mesh(jetVolume, transitGas(steps, 0.075, 0.8));
       gas.scale.setScalar(0.8);
       gas.visible = false;
-      gas.position.copy(position);
-      gas.quaternion.setFromUnitVectors(up, v(...direction));
       group.add(gas);
-      const [x, y] = direction;
-      const pulses = x
-        ? [["T", cx > 0 ? 2.0 : 8.6, 0.5]]
-        : y
-          ? cy > 0
-            ? [
-                ["T", 8.6, 0.5],
-                ["e", 2.4, 0.8],
-              ]
-            : [["T", 2.0, 0.5]]
-          : // Braking pulses on approach fire toward Q1.
-            [
-              ["T", STACK_DOCK.pulses[0], 0.6],
-              ["T", STACK_DOCK.pulses[1], 0.6],
-              ["T", STACK_DOCK.contact + 2.2, 0.6],
-            ];
-      return { gas, pulses };
+      const brake = [cx * 0.5, cy * 0.5, -0.71],
+        plan = [{ at: -1e3, end: -1e3, to: 0 }],
+        aims = [[0, 0]];
+      for (const [at, span, x, y, axial] of [
+        // Lateral correction: against the drift at 2.0 s, back at 8.6 s.
+        [2.0, 0.5, cx > 0 ? cx : 0, cy < 0 ? cy : 0],
+        [STACK_DOCK.pulses[0], 0.6, 0, 0, true],
+        [8.6, 0.5, cx < 0 ? cx : 0, cy > 0 ? cy : 0],
+        [STACK_DOCK.pulses[1], 0.6, 0, 0, true],
+        [STACK_DOCK.contact + 2.2, 0.6, 0, 0, true],
+        [1002.4, 0.8, 0, cy > 0 ? cy : 0],
+      ]) {
+        if (!x && !y && !axial) continue;
+        aims.push(swivel.turnsFor(axial ? brake : [x, y, 0]));
+        plan.push({ at, end: at + span, to: aims.length - 1 });
+      }
+      return { gas, swivel, plan, aims };
     });
 
     // Final approach (A): coast at 0.20 m/s, brake to 0.13 and then to 0.08 m/s
@@ -2296,22 +2292,18 @@ vHullPosition=position;`,
           thrust * (1 + pulse + 0.58 * trim),
           flow * (1 + tail + 0.32 * tailTrim) * (0.42 + 0.58 * speed),
         );
-        for (const { gas, pulses } of jets) {
-          let age = -1,
-            duration = 1;
-          for (const [clock, start, span] of pulses) {
-            const now =
-              clock === "T" ? T : clock === "f" ? (T < STACK.cut ? -1 : f) : e > 0 ? e : -1;
-            if (now >= start && now <= start + span) {
-              age = now - start;
-              duration = span;
-            }
-          }
+        const clock = e > 0 ? 1e3 + e : T;
+        for (const { gas, swivel, plan, aims } of jets) {
+          const { axis, exit } = swivel.pose(units.swivelAt(plan, clock, 1.4, aims)),
+            pulse = plan.find(({ at, end }) => clock >= at && clock <= end),
+            age = pulse ? clock - pulse.at : -1,
+            duration = pulse ? pulse.end - pulse.at : 1;
           gas.visible = age >= 0 && transitFlow(age, duration) > 0;
-          if (gas.visible) {
-            gas.material.uniforms.age.value = age;
-            gas.material.uniforms.duration.value = duration;
-          }
+          if (!gas.visible) continue;
+          gas.position.copy(exit);
+          gas.quaternion.setFromUnitVectors(up, axis);
+          gas.material.uniforms.age.value = age;
+          gas.material.uniforms.duration.value = duration;
         }
         state.gap = gap;
         state.speed = T < STACK_DOCK.contact ? approach.speed(T) : 0;
@@ -2929,8 +2921,8 @@ vHullPosition=position;`,
     });
   }
   function createSurveyor(units, tier2, passage2 = 1) {
-    const { group } = units.lander({ fold: 1 }),
-      updateJets = createTransitExhaust(group, tier2),
+    const { group, swivels } = units.lander({ fold: 1, aiming: true }),
+      updateJets = createTransitExhaust(group, tier2, units, swivels),
       exposureUniforms = new Set();
     group.traverse((o) => {
       if (o.material?.userData.exposure) exposureUniforms.add(o.material.userData.exposure);
