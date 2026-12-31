@@ -51064,7 +51064,7 @@ var<${access}> ${name} : ${structName};`;
         rock: [0.023, 0.025, 0.03],
         dust: [0.088, 0.094, 0.105],
         fil: [0.034, 0.037, 0.043],
-        crimson: [0.54, 0.007, 0.023],
+        crimson: [0.27, 0.036, 0.035],
         beacon: [1, 0.34, 0.015],
       },
       post: {
@@ -53999,8 +53999,8 @@ var<${access}> ${name} : ${structName};`;
       // Lowest and highest line of sight on the strip, as the y of its direction.
       this.low = -0.164;
       this.high = 0.076;
-      this.air = [0.021, 0.041, 0.052];
-      this.glow = [0.12, 0.092, 0.06];
+      this.air = [0.034, 0.057, 0.066];
+      this.glow = [0.05, 0.047, 0.04];
       const job = {
         W,
         H,
@@ -54063,7 +54063,7 @@ var<${access}> ${name} : ${structName};`;
         air = vec32(...this.air)
           .mul(sunDot.mul(0.5).add(0.75))
           .add(vec32(...this.glow).mul(this.sunGlow(sunDot)));
-      return mix2(ground, air, float2(1).sub(exp3(away.div(-2600))));
+      return mix2(ground, air, float2(1).sub(exp3(away.div(-900))));
     }
     // The ground giving way to the strip at the edge of the grid. Above the far skyline a near ridge
     // keeps the colour of ground, never that of the sky.
@@ -54395,8 +54395,8 @@ var<${access}> ${name} : ${structName};`;
                 // The landing site is the most level ground of its surroundings.
                 site = this.surfaceTraces.site.xz,
                 calm = smoothstep3(5, 16, length2(p.sub(site)))
-                  .mul(0.65)
-                  .add(0.35),
+                  .mul(entryPlanet === "granite" ? 0.12 : 0.65)
+                  .add(entryPlanet === "granite" ? 0.3 : 0.35),
                 // Planet 1: share of the colony. Its felt covers the skin of the rock and softens the beds.
                 share = shear
                   ? smoothstep3(0.604, 0.742, shear.z)
@@ -56373,7 +56373,7 @@ var<${access}> ${name} : ${structName};`;
         this.right = uniform(new Vector3(1, 0, 0));
         this.up = uniform(new Vector3(0, 1, 0));
         this.pixel = uniform(0.0015);
-        this.fibre = uniform(new Color().setRGB(0.6, 0.19, 0.21));
+        this.fibre = uniform(new Color().setRGB(0.36, 0.13, 0.13));
         const A = attribute("jetA", "vec4"),
           B = attribute("jetB", "vec4");
         // Fibre stays at least ~1.4 px wide; its alpha then carries the true width.
@@ -57126,9 +57126,9 @@ var<${access}> ${name} : ${structName};`;
         loft: [0.13, 0.27],
         mass: [0.75, 1.6],
         life: [5, 1.4],
-        lit: [0.23, 0.15, 0.092],
-        shade: [0.08, 0.051, 0.032],
-        vapour: { lit: [0.5, 0.44, 0.38], shade: [0.24, 0.185, 0.145] },
+        lit: [0.21, 0.152, 0.104],
+        shade: [0.105, 0.078, 0.055],
+        vapour: { lit: [0.5, 0.45, 0.39], shade: [0.3, 0.245, 0.19] },
       },
       terra: {
         share: { high: [90, 40], mid: [70, 32], low: [25, 20] },
@@ -57139,8 +57139,8 @@ var<${access}> ${name} : ${structName};`;
         loft: [0.08, 0.2],
         mass: [0.58, 1.2],
         life: [4, 1.4],
-        lit: [0.2, 0.028, 0.042],
-        shade: [0.04, 0.006, 0.012],
+        lit: [0.135, 0.036, 0.038],
+        shade: [0.032, 0.01, 0.012],
         vapour: { lit: [0.36, 0.3, 0.305], shade: [0.13, 0.08, 0.09] },
       },
     };
@@ -57368,8 +57368,8 @@ var<${access}> ${name} : ${structName};`;
       granite: { spread: 0.3, mouth: 0.12, mass: 0.028, speed: 8, life: 0.8 },
     },
     RESIDUE = {
-      terra: [0.4, 0.1, 0.13],
-      desert: [0.18, 0.12, 0.073],
+      terra: [0.24, 0.085, 0.085],
+      desert: [0.165, 0.12, 0.083],
       granite: [0.3, 0.29, 0.27],
     };
   class BayPurge {
@@ -66720,7 +66720,7 @@ body.ti-voyage #ti-transfer-trigger {
       sun: [1.09, 0.985, 0.86],
       sunGain: 2.05,
       sky: [0.168, 0.214, 0.246],
-      land: [0.175, 0.055, 0.068],
+      land: [0.105, 0.05, 0.055],
       bare: [0.062, 0.076, 0.095],
       skyOnVehicle: [0.061, 0.086, 0.103],
     },
@@ -66730,8 +66730,8 @@ body.ti-voyage #ti-transfer-trigger {
       sun: [1, 0.98, 0.94],
       sunGain: 1.9,
       sky: [0.3, 0.235, 0.185],
-      land: [0.25, 0.158, 0.088],
-      skyOnVehicle: [0.32, 0.232, 0.16],
+      land: [0.22, 0.156, 0.104],
+      skyOnVehicle: [0.3, 0.236, 0.176],
     },
     // Thin clear air, grey rock.
     granite: {
@@ -66740,7 +66740,7 @@ body.ti-voyage #ti-transfer-trigger {
       sunGain: 3.3,
       sky: [0.215, 0.24, 0.285],
       land: [0.155, 0.153, 0.152],
-      skyOnVehicle: [0.215, 0.24, 0.285],
+      skyOnVehicle: [0.13, 0.139, 0.156],
     },
   };
   const landGain = 1.4;
@@ -67378,7 +67378,7 @@ body.ti-voyage #ti-transfer-trigger {
     }
   };
   function wheelSedimentColor() {
-    let fines = mix2(vec32(0.073, 0.079, 0.09), vec32(0.19, 0.14, 0.09), uWorldMix);
+    let fines = mix2(vec32(0.073, 0.079, 0.09), vec32(0.18, 0.139, 0.1), uWorldMix);
     return mix2(fines, vec32(0.155, 0.148, 0.135), uWorldGranite);
   }
   // What the shared unit script (assets/runtime/units-*.js) builds with.
@@ -69564,7 +69564,7 @@ body.ti-voyage #ti-transfer-trigger {
       mesaB: Object.freeze([300, -40, 180, 76, 7]),
     }),
     G = Object.freeze({
-      horizon: Object.freeze([0.047, 0.061, 0.082]),
+      horizon: Object.freeze([0.043, 0.047, 0.054]),
       start: Object.freeze([120, 460]),
       macroFreq: 0.00165,
       macroOct: 3,
@@ -70447,9 +70447,9 @@ body.ti-voyage #ti-transfer-trigger {
               frost = loose.mul(high).mul(sheltered.mul(0.65).add(0.35)).mul(0.12);
             stone = mix2(stone, vec32(0.085, 0.112, 0.128), frost);
           }
-          // The felt of the colony: dark at the root, crimson where the fallen fibre lies on top.
+          // The felt of the colony: dark at the root, dry dull red where the fallen fibre lies on top.
           const mantle = shearFlank(wave).mul(0.64).add(0.18).mul(share),
-            red = mix2(vec32(0.115, 0.007, 0.014), vec32(0.36, 0.0155, 0.034), felt),
+            red = mix2(vec32(0.05, 0.013, 0.015), vec32(0.21, 0.04, 0.038), felt),
             laid = saturate2(mantle.mul(felt.mul(0.35).add(0.88)).add(share.mul(0.1)));
           return mix2(stone, red, laid).mul(sediment.mul(0.19).add(lip.mul(0.2)).add(0.805));
         }
@@ -70491,10 +70491,10 @@ body.ti-voyage #ti-transfer-trigger {
             dust = saturate2(
               sediment.sub(0.5).mul(1.1).add(streak.mul(1.5)).add(tone.mul(0.35)).add(0.52),
             ).toVar(),
-            rock = mix2(vec32(0.105, 0.066, 0.043), vec32(0.3, 0.184, 0.102), dust).mul(
+            rock = mix2(vec32(0.088, 0.064, 0.05), vec32(0.262, 0.186, 0.128), dust).mul(
               lip.mul(0.31).add(1),
             ),
-            sand = mix2(vec32(0.165, 0.1, 0.056), vec32(0.385, 0.25, 0.138), dust),
+            sand = mix2(vec32(0.142, 0.1, 0.07), vec32(0.335, 0.246, 0.166), dust),
             bed = float2(1)
               .sub(smoothstep3(-0.8, 1, worldPos2.y))
               .mul(float2(1).sub(smoothstep3(0.03, 0.12, slope))),
@@ -70511,13 +70511,13 @@ body.ti-voyage #ti-transfer-trigger {
             cfg().tier === "low" ? 1 : 2,
           ).toVar(),
           pale = saturate2(
-            pattern.sub(0.5).mul(1.7).add(slope.mul(1.3)).add(tone.mul(0.5)).add(0.5),
+            pattern.sub(0.5).mul(0.7).add(slope.mul(1.3)).add(tone.mul(0.5)).add(0.5),
           ).toVar(),
           grit = cover
             .mul(float2(1).sub(relief.swept.x.mul(0.85)))
             .add(min2(relief.swept.x, 0).mul(-0.8))
             .clamp(0, 1),
-          rock = mix2(vec32(0.066, 0.072, 0.084), vec32(0.246, 0.238, 0.226), pale),
+          rock = mix2(vec32(0.078, 0.08, 0.084), vec32(0.158, 0.155, 0.15), pale),
           grus = mix2(
             vec32(0.054, 0.058, 0.068),
             vec32(0.158, 0.15, 0.142),
@@ -70539,8 +70539,8 @@ body.ti-voyage #ti-transfer-trigger {
       if (entryPlanet === "granite")
         return albedo.mul(
           vec32(1, 0.985, 0.95)
-            .mul(ndl.mul(3.3))
-            .add(vec32(0.215, 0.24, 0.285).mul(sky)),
+            .mul(ndl.mul(4.1))
+            .add(vec32(0.125, 0.133, 0.15).mul(sky)),
         );
       const light = LAND_LIGHT[entryPlanet];
       return albedo.mul(
@@ -70565,8 +70565,8 @@ body.ti-voyage #ti-transfer-trigger {
         ),
         desertAtmosphere = mix2(
           vec32(0.007, 0.0045, 0.0034),
-          vec32(0.17, 0.089, 0.038),
-          dustColumn.mul(0.76),
+          vec32(0.205, 0.142, 0.088),
+          dustColumn.mul(0.9),
         )
           .add(vec32(0.045, 0.027, 0.012).mul(strata))
           .add(vec32(0.064, 0.041, 0.022).mul(forward).mul(0.06)),
@@ -70576,8 +70576,7 @@ body.ti-voyage #ti-transfer-trigger {
         bodyE1 = vec32(-0.8652, 0, 0.5014),
         bodyE2 = vec32(0.0376, 0.9972, 0.0649),
         bodyDot = dot2(dir, bodyCentre),
-        body = smoothstep3(0.99386, 0.99436, bodyDot),
-        bodyRim = smoothstep3(0.99343, 0.99412, bodyDot).mul(float2(1).sub(body)),
+        body = smoothstep3(0.9933, 0.99436, bodyDot),
         bx = dot2(dir, bodyE1).div(0.1094),
         by = dot2(dir, bodyE2).div(0.1094),
         bz = sqrt2(max2(float2(0), float2(1).sub(bx.mul(bx).add(by.mul(by))))),
@@ -70586,12 +70585,14 @@ body.ti-voyage #ti-transfer-trigger {
         solar = vec32(C.sun[0] / sl, C.sun[1] / sl, C.sun[2] / sl),
         bodyLight = max2(dot2(bodyNormal, solar), float2(0)),
         bodyColour = vec32(0.011, 0.024, 0.029).mul(bodyLight.mul(0.92).add(0.045)),
-        desert = mix2(desertAtmosphere, bodyColour, body.mul(0.58))
-          .add(star.mul(float2(1).sub(body)))
-          .add(vec32(0.46, 0.31, 0.15).mul(bodyRim).mul(bodyLight.mul(7.4))),
+        desert = mix2(
+          desertAtmosphere,
+          bodyColour,
+          body.mul(float2(1).sub(dustColumn)),
+        ).add(star.mul(float2(1).sub(body))),
         clearColumn = float2(1).sub(exp3(airMass.mul(-0.032))),
-        granite = mix2(vec32(0.0025, 0.005, 0.012), vec32(0.075, 0.112, 0.17), clearColumn)
-          .add(vec32(0.022, 0.047, 0.095).mul(rayleigh).mul(saturate2(elev)).mul(0.6))
+        granite = mix2(vec32(0.0008, 0.0012, 0.0026), vec32(0.05, 0.062, 0.083), clearColumn)
+          .add(vec32(0.004, 0.0075, 0.014).mul(rayleigh).mul(saturate2(elev)).mul(0.6))
           .add(vec32(0.93, 0.91, 0.86).mul(smoothstep3(float2(0.99975), float2(0.99997), sunDot)))
           .add(
             mix2(vec32(0.18, 0.24, 0.29), vec32(0.32, 0.25, 0.17), pow5(sunDot, 8))
@@ -70666,8 +70667,8 @@ body.ti-voyage #ti-transfer-trigger {
               .sub(dune.x.mul(dune.z).sub(0.3).mul(0.24).mul(seen))
               .add(sheet.mul(0.26)),
           );
-          const air = mix2(vec32(0.094, 0.053, 0.027), desert, 0.3);
-          const veil = float2(1).sub(exp3(reach.mul(-0.00115)));
+          const air = mix2(vec32(0.15, 0.104, 0.066), desert, 0.6);
+          const veil = float2(1).sub(exp3(reach.mul(-0.0034)));
           colour.assign(mix2(mix2(plain, air, veil), desert, smoothstep3(0.0002, -0.0024, depth)));
         });
         return colour;
@@ -70684,11 +70685,11 @@ body.ti-voyage #ti-transfer-trigger {
           const lean = cfg().tier === "low";
           const sky = granite
             .add(
-              vec32(0.143, 0.154, 0.173).mul(
-                exp3(abs2(altitude.sub(0.026)).mul(-10)).mul(light.mul(0.48).add(0.52)),
+              vec32(0.115, 0.124, 0.139).mul(
+                exp3(abs2(altitude.sub(0.012)).mul(-26)).mul(light.mul(0.48).add(0.52)),
               ),
             )
-            .add(vec32(0.19, 0.147, 0.1).mul(glow));
+            .add(vec32(0.03, 0.028, 0.025).mul(glow));
           colour.assign(sky);
           If2(altitude.lessThan(0.085), () => {
             const bearing = dir.xz
@@ -70770,16 +70771,16 @@ body.ti-voyage #ti-transfer-trigger {
               far,
               farLevel,
               relief(31, 6.65, farLevel),
-              vec32(0.083, 0.102, 0.13).mul(facing.mul(0.34).add(0.78)),
+              vec32(0.088, 0.094, 0.104).mul(facing.mul(0.34).add(0.78)),
             );
             // Thin haze lies in sheets against the low sun, as over Pluto's plains.
             const sheets = vnoise(vec22(altitude.mul(330).add(dip.mul(2)), 4.7))
               .sub(0.5)
               .mul(light.mul(0.2).add(0.05));
             const haze = saturate2(float2(0.8).sub(farLevel.mul(0.62)).add(sheets));
-            const cold = mix2(stone, vec32(0.083, 0.108, 0.143), haze)
+            const cold = mix2(stone, vec32(0.066, 0.072, 0.082), haze)
               .mul(light.mul(0.38).add(0.88))
-              .add(vec32(0.067, 0.054, 0.043).mul(glow));
+              .add(vec32(0.018, 0.017, 0.016).mul(glow));
             const distant = mix2(
               cold,
               sky,
@@ -70790,7 +70791,7 @@ body.ti-voyage #ti-transfer-trigger {
               front,
               nearLevel,
               relief(47, 102.7, nearLevel),
-              vec32(0.05, 0.064, 0.085),
+              vec32(0.05, 0.054, 0.061),
             );
             // Below the blocks the valley floor runs back towards the viewer.
             const sink = max2(floor.sub(altitude), 0).toVar();

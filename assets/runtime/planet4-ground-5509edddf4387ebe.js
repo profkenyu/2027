@@ -7,13 +7,14 @@
  * 분지의 바닥은 쓰던 질감을 그대로 두고 그림도 읽지 않습니다. 메시, heightAt(), 로버의 길, 측정값은 바뀌지 않습니다.
  *
  * 부르는 법
- *   BTKPlanet4.ground(BTKLibraries, { renderer, material, mesh, tier, bankCuts, impacts, floorTone });
+ *   BTKPlanet4.ground(BTKLibraries, { renderer, material, mesh, tier, bankCuts, impacts, floorTone, air });
+ *   air는 생략할 수 있습니다. planet-04.html만 정착 전의 차갑고 짙은 공기를 넘기고, 다른 화면은 AIR를 씁니다.
  *   눈(BTKGroundRelief.snow)을 입힌 다음에 부릅니다. 눈의 그림(snowRelief, snowSkin)을 함께 읽기 때문입니다.
  *   셰이더의 문장을 찾아 바꾸므로, 땅의 재질(createSurface)을 고치면 이 파일의 put()도 확인합니다. 못 찾으면 오류를 냅니다.
  *
  * 물리: 태양의 방향과 땅의 그림자, 높이에 따라 옅어지는 공기를 지나는 빛의 감쇠.
  * 근사: 되비친 빛은 한 번만, 16방향에서 모읍니다. 공기는 메시의 꼭짓점에서 계산합니다.
- * 연출: 지층의 두께와 색, 절리, 구덩이의 모양, 공기의 짙기와 색.
+ * 연출: 층의 순서와 두께(UNIT, CLIFF)와 색, 절리, 구덩이의 모양, 공기의 짙기와 색.
  */
 window.BTKPlanet4 = (() => {
   "use strict";
@@ -237,7 +238,8 @@ window.BTKPlanet4 = (() => {
         const next = random(1301), beds = [];
         for (let v = 0; v < 160; ) {
           const hard = next(), t = 0.9 + 7.5 * next() ** 2.2 + (hard > 0.7 ? 3 * next() : 0);
-          beds.push({ v, t, hard, out: (hard - 0.45) * 2.1, tone: next(), count: Math.max(8, Math.round(160 / (2.2 + 9 * next()))), k: beds.length });
+          // Joints stand further apart in thicker beds.
+          beds.push({ v, t, hard, out: (hard - 0.45) * 2.1, tone: next(), count: Math.max(8, Math.round(160 / Math.max(2.2 + 9 * next(), 2.6 * t))), k: beds.length });
           v += t;
         }
         const last = beds[beds.length - 1];
@@ -255,7 +257,7 @@ window.BTKPlanet4 = (() => {
           return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
         };
         return (u, v) => {
-          const lift = 0.008 * wave(u, v) + 0.0035 * fray(u, v);
+          const lift = 0.008 * wave(u, v) + 0.0013 * fray(u, v);
           let w = v + lift;
           w -= Math.floor(w);
           const bed = beds[at[Math.min(2047, Math.floor(w * 2048))]];
@@ -356,6 +358,21 @@ window.BTKPlanet4 = (() => {
       float g=f<a?low*(f/a):low+(1.-low)*ss(f,a-.06,1.);
       return b.x+b.y*mix(g,f,.12);
     }
+    // A few thick beds that stand as cliffs, and between them slopes of thin beds. Every bed swells and
+    // thins along the wall; the thinner ones pinch out. x: base, y: top, z: cliff, w: number.
+    const float UNIT[13]=float[13](-1700.,-1575.,-1440.,-1382.,-1350.,-1262.,-1035.,-988.,-964.,-880.,-762.,-700.,-560.);
+    const int CLIFF[13]=int[13](0,1,0,1,0,1,0,1,0,1,0,1,0);
+    float gUnder=0.;
+    float unitBase(int i,vec2 p){return UNIT[i]+16.0*(canyonNoise(p.y/1250.+float(i)*.37,p.x/900.+float(i)*5.3,911)+.35*canyonNoise(p.y/330.,p.x/420.+float(i)*3.7,917));}
+    vec4 unitOf(float s,vec2 p){
+      float lo=unitBase(0,p),under=0.;
+      for(int i=0;i<12;i++){
+        float hi=max(lo,unitBase(i+1,p));
+        if(s<hi){gUnder=under;return vec4(lo,hi,float(CLIFF[i]),float(i));}
+        under=hi-lo;lo=hi;
+      }
+      gUnder=0.;return vec4(lo,lo+200.,0.,12.);
+    }
     float ridge(float n){return 1.-2.*abs(n);}
     float fbm(vec2 p,int seed){return canyonNoise(p.x,p.y,seed)+.5*canyonNoise(p.x*2.03+7.,p.y*2.03,seed+1)+.25*canyonNoise(p.x*4.1,p.y*4.1+3.,seed+2);}
     float pits(vec2 p,float cell,int seed,float share){
@@ -391,10 +408,18 @@ window.BTKPlanet4 = (() => {
       // Steps in the bedded part of the walls, big and small.
       float exposed=ss(-level,650.,730.)*(1.-ss(-level,1400.,1580.));
       float s=level+bedDip(p);
-      float resist=.5+.5*canyonNoise(p.x/310.,z/360.,733);
-      float t=terrace(s,47.,601,resist);
-      t=mix(t,terrace(t,13.,607,resist),.62);
-      y+=(t-s)*exposed*.94;
+      vec4 unit=unitOf(s,p);float into=s-unit.x,thick=max(unit.y-unit.x,1.);
+      float t;
+      if(unit.z>.5){
+        // A cliff makes up at its foot the height the slope below it lay back, and breaks along upright joints.
+        t=s-.52*min(gUnder,90.)*(1.-ss(into/thick,0.,.34));
+        float joint=canyonNoise(along/23.,unit.w*3.+p.x/200.,953),pillar=canyonNoise(along/58.,unit.w*5.+p.x/300.,967);
+        y+=exposed*(3.4*ridge(joint)+7.5*pillar)*ss(into,0.,8.)*ss(unit.y-s,0.,10.);
+      }else{
+        t=s-.52*min(into,90.);
+        t+=.55*(terrace(s,11.,607,.4)-s);
+      }
+      y+=(t-s)*exposed;
       // Loose slopes at the foot: runnels down the fall line.
       float foot=w*ss(-level,1180.,1420.);
       y-=foot*3.2*abs(canyonNoise((z+.25*p.x)/19.,p.x/150.,739));
@@ -477,14 +502,21 @@ window.BTKPlanet4 = (() => {
       vec4 raw=texelFetch(heights,ivec2(gl_FragCoord.xy),0);
       float level=${H0}+${HR}*(raw.b*65280.+raw.a*255.)/65535.;
       float s=level+bedDip(xz);
-      vec4 bed=bedOf(s,47.,601),thin=bedOf(s,13.,607);
-      float smear=.5+.5*canyonNoise(xz.x/260.,xz.y/340.,823);
-      vec3 rock=mix(bedTone(bed.w),bedTone(thin.w+40.),.34+.22*smear);
-      float steep=1.-n.y;
+      vec4 unit=unitOf(s,xz),thin=bedOf(s,11.,607);
+      float into=s-unit.x,smear=.5+.5*canyonNoise(xz.x/260.,xz.y/340.,823);
+      // Cliffs: one stone each, stained in broad patches. Slopes: thin beds, darker and redder.
+      vec3 stone=mix(vec3(.258,.128,.076),vec3(.430,.290,.195),.5+.5*canyonHash(int(unit.w),31,811));
+      stone*=1.+.16*canyonNoise(xz.y/190.,s/70.+unit.w*4.,971)-.10*ss(into,18.,0.);
+      vec3 slope=mix(vec3(.168,.080,.054),bedTone(thin.w+40.),.30+.20*smear);
+      // The border of a bed is as soft as about half a texel of this map is tall on the wall, or it would break into teeth.
+      float edge=min(into,unit.y-s),texel=1.+.4*length(vec2(dFdx(s),dFdy(s)));
+      float cliffy=.5+(unit.z-.5)*clamp(edge/texel,0.,1.);
+      vec3 rock=mix(slope,stone,cliffy);
+            float steep=1.-n.y;
       float cliff=smoothstep(.30,.62,steep);
       // Ledges carry what falls from the bed above, and dust.
       vec3 dust=vec3(.315,.160,.094);
-      vec3 rubble=mix(bedTone(bed.w+1.),dust,.55);
+      vec3 rubble=mix(stone,dust,.60);
       float along=xz.y+.35*xz.x;
       float streak=canyonNoise(along/17.,y/210.,827)+.6*canyonNoise(along/7.,y/120.,829);
       rock*=1.-.20*cliff*smoothstep(.05,.7,streak);
@@ -501,7 +533,7 @@ window.BTKPlanet4 = (() => {
       c=mix(c,plain*(1.-.35*smoothstep(.04,.25,steep)),top);
       c*=1.+.10*canyonNoise(xz.x/33.,xz.y/33.,863)+.06*canyonNoise(xz.x/11.,xz.y/11.,877);
       // Thick hard beds break into large blocks, thin ones into small.
-      float massive=smoothstep(.45,.62,bed.z);
+      float massive=ss(cliffy,.25,.95);
       gl_FragColor=vec4(sqrt(clamp(c*1.8,0.,1.)),massive);
     }`;
   // Sunlight that the opposite wall and the floor send on: one bounce, gathered over the height field.
@@ -586,14 +618,14 @@ window.BTKPlanet4 = (() => {
 
   // Lays the maps into the canyon material of a page. To be called after its snow is in place.
   // `floorTone`: mean colour of the basin floor, which sends light on into the shaded walls.
-  function ground(T, { renderer, material, mesh, tier, bankCuts, impacts, floorTone }) {
+  function ground(T, { renderer, material, mesh, tier, bankCuts, impacts, floorTone, air = AIR }) {
     const S = new T.Vector3(...SUN).normalize();
     const maps = bake(T, renderer, tier, S.toArray(), groundGLSL({ bankCuts, impacts }), floorTone, mesh);
     const uniforms = {
       p4Shapes: { value: maps.shapes }, p4Tones: { value: maps.tones }, p4Bounce: { value: maps.bounce },
       p4Wall: { value: wallTile(T, tier) }, p4Sun: { value: S },
-      p4Air: { value: new T.Vector3(...AIR.colour) }, p4Glow: { value: new T.Vector3(...AIR.glow) },
-      p4Haze: { value: new T.Vector2(AIR.thin, AIR.scale) },
+      p4Air: { value: new T.Vector3(...air.colour) }, p4Glow: { value: new T.Vector3(...air.glow) },
+      p4Haze: { value: new T.Vector2(air.thin, AIR.scale) },
     };
     const before = material.onBeforeCompile, key = material.customProgramCacheKey.bind(material);
     material.onBeforeCompile = (shader, r) => {
@@ -654,9 +686,10 @@ window.BTKPlanet4 = (() => {
         }else p4Rock=0.;
       }
       // Beds, joints and shadow lines a few metres apart, on whichever way the wall faces.
+      bool p4Turn=false;
       vec4 p4Beds(vec2 uv,vec2 dx,vec2 dy,vec3 t,float weight){
         vec4 k=textureGrad(p4Wall,uv,dx,dy);
-        vec2 g=(k.rg*2.-1.)*2.2;
+        vec2 g=(k.rg*2.-1.)*2.2;if(p4Turn)g=g.yx;
         p4Lean-=(g.x*t+vec3(0.,g.y,0.))*weight;
         float up=(k.b*2.-1.)*2.2;
         return vec4(k.a,1.-smoothstep(p4Rise-.12,p4Rise+.38,up),1.-smoothstep(-.1,1.7,up),0.)*weight;
@@ -669,16 +702,20 @@ window.BTKPlanet4 = (() => {
           p4Bare=tone.rgb*tone.rgb/1.8;
           if(face>.01){
             p4Rise=dot(p4Sun,p4N)/max(dot(p4Sun,normalize(vec3(0.,1.,0.)-p4N*p4N.y)),.05);
-            float side=smoothstep(.43,.57,abs(p4N.z)/(abs(p4N.x)+abs(p4N.z)+1e-4)),big=tone.a>.5?.36:1.;
+            float side=smoothstep(.46,.54,abs(p4N.z)/(abs(p4N.x)+abs(p4N.z)+1e-4)),big=tone.a>.5?.34:1.;
             vec3 q=vec3(basinPosition.x,basinPosition.y+.014*(basinPosition.x+1450.)-.009*(basinPosition.z-3400.),basinPosition.z)*big/160.;
             vec3 qx=p4X*big/160.,qy=p4Y*big/160.;
+            // The same drawing, turned on its side, gives the joints of the thick beds.
+            p4Turn=tone.a>.5;
             vec4 beds=vec4(0.);
-            if(side<.99)beds+=p4Beds(q.zy+.31*(1.-big),qx.zy,qy.zy,vec3(0.,0.,1.),1.-side);
-            if(side>.01)beds+=p4Beds(q.xy+.37,qx.xy,qy.xy,vec3(1.,0.,0.),side);
-            p4Bare*=mix(1.,.62+.76*beds.x,face);
-            p4Shade=mix(1.,beds.y,face);
-            p4Hollow=mix(1.,.50+.62*beds.z,face);
-            p4Lean*=face*.62;
+            if(side<.99)beds+=p4Beds(p4Turn?q.yz+.31:q.zy,p4Turn?qx.yz:qx.zy,p4Turn?qy.yz:qy.zy,vec3(0.,0.,1.),1.-side);
+            if(side>.01)beds+=p4Beds((p4Turn?q.yx:q.xy)+.37,p4Turn?qx.yx:qx.xy,p4Turn?qy.yx:qy.xy,vec3(1.,0.,0.),side);
+            // Inside a thick bed there are no lines between beds, only upright joints.
+            float ink=face*(1.-.60*tone.a);
+            p4Bare*=mix(1.,.62+.76*beds.x,ink);
+            p4Shade=mix(1.,beds.y,ink*(1.-.72*tone.a));
+            p4Hollow=mix(1.,.50+.62*beds.z,ink);
+            p4Lean*=ink*.62;
           }
         }
         float k=(1.-face)*loose;
@@ -749,7 +786,7 @@ window.BTKPlanet4 = (() => {
       );
       shader.fragmentShader = code;
     };
-    material.customProgramCacheKey = () => key() + "-planet4-ground-v1";
+    material.customProgramCacheKey = () => key() + "-planet4-ground-v3";
     material.needsUpdate = true;
   }
   return Object.freeze({ ground });

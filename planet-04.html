@@ -582,7 +582,7 @@ body #intro p {
     <script defer src="assets/runtime/sun-shadow-26e1686d17f63d72.js"></script>
     <script defer src="assets/runtime/landing-exhaust-97dcc87e09e635d6.js"></script>
     <script defer src="assets/runtime/ground-relief-710626b07fd55478.js"></script>
-    <script defer src="assets/runtime/planet4-ground-a379201c6fc514cc.js"></script>
+    <script defer src="assets/runtime/planet4-ground-5509edddf4387ebe.js"></script>
     <script defer src="assets/runtime/ground-heat-90e099d2438fffc1.js"></script>
     <script defer src="assets/runtime/wheel-tracks-25a9aab677b668e2.js"></script>
     <script type="module">
@@ -2533,7 +2533,7 @@ function createSurface(scene2, tier2, bakedLight = null) {
   rocks.castShadow = rocks.receiveShadow = true;
   rocks.computeBoundingSphere();
   group.add(rocks);
-  const skylight = new HemisphereLight(12895688, 7361350, 0.58);
+  const skylight = new HemisphereLight(11845584, 7361350, 0.3);
   group.add(skylight);
   const skyUniforms = {
     elapsed: { value: SURFACE_AT },
@@ -2570,29 +2570,20 @@ function createSurface(scene2, tier2, bakedLight = null) {
         float mie=(1.-g*g)/pow(max(.08,1.+g*g-2.*g*mu),1.5);
         float rayleigh=.75*(1.+mu*mu);
         vec3 col=vec3(.014,.023,.042)*transmittance;
-        col+=(1.-transmittance)*mix(vec3(.30,.205,.125),vec3(.09,.14,.20),smoothstep(.1,.8,h))*(.62+rayleigh*.13);
-        col+=vec3(.22,.135,.065)*(1.-transmittance)*mie*.045;
-        float bend=.13+.035*sin(az*3.+age*.037)+.018*sin(az*7.-age*.022);
-        float envelope=smoothstep(.015,.075,h)*(1.-smoothstep(.32,.58,h));
-        float curtain=exp(-abs(h-bend)*12.);
-        float folds=.62+.22*sin(az*22.+sin(az*5.+age*.045)*2.5)+.10*sin(az*49.-age*.03);
-        float mist=exp(-pow(abs(h-.22)/.19,2.));
-        float shift=.5+.5*sin(az*2.+age*.055);
-        vec3 gasTint=mix(vec3(.032,.092,.075),vec3(.077,.047,.088),shift);
-        float rays=pow(.5+.5*sin(az*58.+sin(az*6.+age*.025)*1.8),4.);
-        col+=gasTint*(curtain*(folds*.46+rays*.075)+mist*.145)*envelope*emergence*.28;
+        col+=(1.-transmittance)*mix(vec3(.215,.215,.215),vec3(.062,.082,.112),smoothstep(.05,.7,h))*(.62+rayleigh*.13);
+        col+=vec3(.17,.135,.10)*(1.-transmittance)*mie*.045;
         // Broad horizon strata remain separate from the aurora's luminous folds.
         float layerBend=.048+.009*sin(az*2.+age*.009)+.004*sin(az*4.-age*.006);
         float lowerGas=exp(-pow(abs(h-layerBend)/.027,2.));
         float upperGas=exp(-pow(abs(h-layerBend-.075)/.048,2.));
         float gasDepth=(lowerGas*.085+upperGas*.035)*(1.-smoothstep(.22,.38,h));
         float gasTransmission=exp(-gasDepth*airMass);
-        vec3 gasLight=mix(vec3(.29,.205,.145),vec3(.14,.165,.18),smoothstep(.04,.16,h));
+        vec3 gasLight=mix(vec3(.235,.225,.215),vec3(.13,.145,.158),smoothstep(.04,.16,h));
         col=col*gasTransmission+gasLight*(1.-gasTransmission)*.72;
         // Warm dust along the low solar bearing, fading into the cool upper sky.
         float rim=exp(-h*10.)*(.35+.65*smoothstep(-.5,1.,mu));
-        col=mix(col*vec3(1.,.94,.91),vec3(.035,.052,.088),.45*smoothstep(.06,.55,h));
-        col+=vec3(.22,.083,.026)*rim;
+        col=mix(col*vec3(1.,.94,.91),vec3(.028,.036,.05),.45*smoothstep(.06,.55,h));
+        col+=vec3(.092,.080,.070)*rim;
         gl_FragColor=vec4(col,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -10233,7 +10224,7 @@ try {
   scene.background = new Color(197895);
   scene.fog = new FogExp2(7489080, 75e-6);
   camera = new PerspectiveCamera(innerWidth < 700 ? 54 : 46, innerWidth / innerHeight, 0.1, 3e4);
-  scene.add(new HemisphereLight(12111079, 4278871, 0.38));
+  scene.add(new HemisphereLight(12111079, 4278871, 0.2));
   surface = createSurface(scene, tier, await takeCanyonLighting(canyonLighting, tier));
   discovery = window.BTKDiscovery?.create({
     canvas: renderer.domElement,
@@ -10275,6 +10266,8 @@ try {
     bankCuts,
     impacts,
     floorTone: [0.6, 0.61, 0.6],
+    // Thin, cold air before settlement: greyer than the shared one, and denser with distance.
+    air: { colour: [0.182, 0.15, 0.114], glow: [0.1, 0.075, 0.05], thin: 1.6e-4 },
   });
   if (window.BTKGroundHeat) {
     heatTaken = BTKGroundHeat.descent(
@@ -10300,7 +10293,7 @@ try {
     toeMark,
   );
   groundHeat?.cover(surface.ground);
-  const light = (sun = new DirectionalLight(14806271, 2.45));
+  const light = (sun = new DirectionalLight(14806271, 2.95));
   light.target.position.set(-1400, surface.heightAt(-1400, 3300), 3300);
   light.position.copy(light.target.position).addScaledVector(lightOffset, 5);
   light.castShadow = true;

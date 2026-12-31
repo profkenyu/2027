@@ -196,8 +196,8 @@ window.BTKPlanetSurface = (() => {
           float streak=fractal(along(n+.03*bend,7.),17.,6,.64,0.,texel);
           float mottle=fractal(p,41.,5,.6,0.,texel);
           float dust=smoothstep(-.34,.36,province+.55*streak+.16*mottle);
-          vec3 rock=mix(vec3(.105,.066,.043),vec3(.300,.184,.102),dust);
-          vec3 sand=mix(vec3(.165,.100,.056),vec3(.385,.250,.138),smoothstep(-.32,.34,.8*streak+.8*province));
+          vec3 rock=mix(vec3(.088,.064,.050),vec3(.262,.186,.128),dust);
+          vec3 sand=mix(vec3(.142,.100,.070),vec3(.335,.246,.166),smoothstep(-.32,.34,.8*streak+.8*province));
           vec3 tone=mix(rock,sand,.9*cover);
           // Steep ground sheds its dust.
           float steep=smoothstep(.10,.42,length(slope));
@@ -208,7 +208,7 @@ window.BTKPlanetSurface = (() => {
           float path=1./(max(dot(N,normalize(eye)),0.)+.09);
           float day=smoothstep(-.20,.32,mu);
           float veil=1.-exp(-.060*path);
-          color=mix(color,mix(vec3(.085,.034,.013),vec3(.255,.170,.098),day)*day,veil);`,
+          color=mix(color,mix(vec3(.070,.040,.022),vec3(.240,.178,.120),day)*day,veil);`,
     },
     3: {
       centre: [0.44, 0.01, 0.898], knee: 0.28, reach: 0.95,
@@ -256,7 +256,7 @@ window.BTKPlanetSurface = (() => {
           float mottle=fractal(p,27.,6,.62,0.,texel);
           // Weathered granite runs from slate to pale feldspar; its grit gathers in the lows.
           float pale=smoothstep(-.34,.36,province+.26*mottle+22.*h);
-          vec3 rock=mix(vec3(.066,.072,.084),vec3(.246,.238,.226),pale);
+          vec3 rock=mix(vec3(.072,.076,.084),vec3(.202,.197,.189),pale);
           vec3 grit=mix(vec3(.054,.058,.068),vec3(.158,.150,.142),smoothstep(-.4,.4,province-.4*mottle));
           vec3 tone=mix(rock,grit,.8*cover);
           // Fresh faces shed their dust.
@@ -267,8 +267,8 @@ window.BTKPlanetSurface = (() => {
       air: `
           float slant=1.-max(dot(N,normalize(eye)),0.);
           float day=smoothstep(-.25,.5,mu);
-          color=mix(color,vec3(.050,.078,.120)*day,.10+.30*slant*slant);
-          color+=vec3(.05,.085,.14)*slant*slant*slant*slant*day*.8;`,
+          color=mix(color,vec3(.046,.056,.074)*day,.10+.30*slant*slant);
+          color+=vec3(.032,.044,.062)*slant*slant*slant*slant*day*.8;`,
     },
   };
 

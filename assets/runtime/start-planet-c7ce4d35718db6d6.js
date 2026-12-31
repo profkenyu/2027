@@ -220,7 +220,7 @@ window.BTKStartPlanet = (() => {
       float low=smoothstep(.0035,-.0035,h+.0016*mottle);
       float stand=mix(.55*low+.45*sand,.30+.70*flank(w),belts)*smoothstep(-.42,.34,mix(mottle,lines+.4*mottle,belts));
       float mat=clamp(colony*stand*(1.-smoothstep(.25,.75,slope)),0.,1.);
-      vec3 ground=mix(rock,vec3(.165,.0080,.0150),mat*.90);
+      vec3 ground=mix(rock,vec3(.118,.0205,.0200),mat*.90);
       ground*=1.+.16*mottle;
       tone=vec4(sqrt(clamp(ground*2.,0.,1.)),clamp(mat,0.,1.));
       form=vec4(clamp(vec2(ge,gn)*.5+.5,0.,1.),clamp(rise*2.2,0.,1.),hollow/1.25);
