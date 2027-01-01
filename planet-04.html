@@ -911,10 +911,10 @@ function createShadowBudget(renderer2, tier2) {
     updates = 0,
     reuses = 0;
   return {
-    update(seconds, key, { moving = true, close = false } = {}) {
+    update(seconds, key, { moving = true, close = false, every = false } = {}) {
       if (tier2 !== "low") return;
       const changed = key !== lastKey || seconds < last;
-      const due = moving && seconds - last >= 1 / (close ? 30 : 15) - 1e-3;
+      const due = every || (moving && seconds - last >= 1 / (close ? 30 : 15) - 1e-3);
       renderer2.shadowMap.autoUpdate = false;
       if (changed || due || renderer2.shadowMap.needsUpdate) {
         renderer2.shadowMap.needsUpdate = true;
@@ -7513,61 +7513,6 @@ var pacer = new FramePacer(tier, dpr, (value) => {
   dpr = value;
   renderer.setPixelRatio(budgetPixelRatio(value));
 });
-// LOW draws planet 04 without multisampling. One pass over the finished picture (after FXAA, T. Lottes)
-// softens the stair steps along the craft; flat areas keep their pixels.
-function createEdgeSmoothing() {
-  const texture = new CanvasTexture({ width: 0, height: 0 }),
-    material = new ShaderMaterial({
-      uniforms: { picture: { value: texture }, texel: { value: new Vector2() } },
-      vertexShader: "varying vec2 at;void main(){at=uv;gl_Position=vec4(position.xy,0.,1.);}",
-      fragmentShader: `
-        uniform sampler2D picture;uniform vec2 texel;varying vec2 at;
-        const vec3 LIGHT=vec3(.299,.587,.114);
-        float light(vec2 step){return dot(texture2D(picture,at+step*texel).rgb,LIGHT);}
-        void main(){
-          vec3 here=texture2D(picture,at).rgb;
-          float m=dot(here,LIGHT),nw=light(vec2(-1,-1)),ne=light(vec2(1,-1)),sw=light(vec2(-1,1)),se=light(vec2(1,1));
-          float low=min(m,min(min(nw,ne),min(sw,se))),high=max(m,max(max(nw,ne),max(sw,se)));
-          gl_FragColor=vec4(here,1.);
-          if(high-low<max(.03,high*.1))return;
-          // Along the edge, at right angles to the change of light.
-          vec2 along=vec2((sw+se)-(nw+ne),(nw+sw)-(ne+se));
-          float rest=max((nw+ne+sw+se)*.03125,.0078125);
-          along=clamp(along/(min(abs(along.x),abs(along.y))+rest),-8.,8.)*texel;
-          vec3 near=.5*(texture2D(picture,at-along/6.).rgb+texture2D(picture,at+along/6.).rgb);
-          vec3 far=.5*near+.25*(texture2D(picture,at-along*.5).rgb+texture2D(picture,at+along*.5).rgb);
-          float l=dot(far,LIGHT);
-          gl_FragColor=vec4(l<low||l>high?near:far,1.);
-        }`,
-      depthTest: false,
-      depthWrite: false,
-    }),
-    sheet = new Mesh(new PlaneGeometry(2, 2), material),
-    stage = new Scene(),
-    eye = new PerspectiveCamera();
-  texture.isFramebufferTexture = true;
-  texture.generateMipmaps = false;
-  texture.minFilter = texture.magFilter = LinearFilter;
-  sheet.frustumCulled = false;
-  stage.add(sheet);
-  return (renderer) => {
-    const { width, height } = renderer.domElement;
-    if (texture.image.width !== width || texture.image.height !== height) {
-      texture.dispose();
-      texture.image = { width, height };
-      texture.needsUpdate = true;
-      material.uniforms.texel.value.set(1 / width, 1 / height);
-    }
-    renderer.copyFramebufferToTexture(texture);
-    const { autoClear } = renderer,
-      { autoReset } = renderer.info;
-    renderer.autoClear = renderer.info.autoReset = false;
-    renderer.render(stage, eye);
-    renderer.autoClear = autoClear;
-    renderer.info.autoReset = autoReset;
-  };
-}
-
 // Pixel budget (12-11): this tier's DPR on a 1728x1117 view (16-inch MacBook default).
 // Laptops and phones keep their resolution; a larger screen (4K at DPR 1) renders at most as many pixels.
 function budgetPixelRatio(ratio, w, h) {
@@ -8260,8 +8205,13 @@ function findRestEye() {
 }
 // The shadow map covers the craft in view and no more (assets/runtime/sun-shadow-*.js).
 var sunShadow;
+// Phases in which the rover may drive, turn or move its mast.
+const roverPhases = /* @__PURE__ */ new Set(["egress", "survey", "return", "align", "dock"]);
 function fitSunShadow(seconds) {
-  if (sunShadow.update(camera, seconds)) renderer.shadowMap.needsUpdate = true;
+  // The rover crosses the free rim of the box within the 0.2 s between two looks, and its shadow was cut
+  // off there. A time that is not a number means: look now.
+  const at = roverPhases.has(state.phase) ? NaN : seconds;
+  if (sunShadow.update(camera, at)) renderer.shadowMap.needsUpdate = true;
   BTKSunShadow.setPenumbra(sun, sunShadow.reach);
 }
 var departureCamera = new Vector3();
@@ -9964,7 +9914,10 @@ function render(dt = 0, vehicleStateReady = false) {
 
   shadowBudget.update(state.seconds, state.phase, {
     moving: !ridgeDecision && (!uplinking || state.phaseTime <= 3.1),
-    close: entryPhases.has(state.phase) || state.phase === "dock" || state.phase === "stow",
+    close: entryPhases.has(state.phase) || state.phase === "stow",
+    // A map one picture old lies up to 11 cm behind the driving rover: the shading of its body and its
+    // shadow on the snow then jump to and fro at every other picture.
+    every: roverPhases.has(state.phase),
   });
   if (test) window.TI_PAD_VIEW?.(camera, lander, padImprint);
   fitSunShadow(state.seconds);
@@ -10204,7 +10157,9 @@ try {
     plain: [0.248, 0.154, 0.113],
   });
   renderer = new WebGLRenderer({
-    antialias: tier !== "low",
+    // Also on phones: seams of the panel and the hull are thinner than a pixel there. Read at one point per
+    // pixel they came and went while the rover moved, and its body seemed to shiver.
+    antialias: true,
     powerPreference: tier === "low" ? "low-power" : "high-performance",
   });
   renderer.setPixelRatio(budgetPixelRatio(dpr, innerWidth, innerHeight));
@@ -10217,7 +10172,7 @@ try {
   shadowBudget = createShadowBudget(renderer, tier);
   document.body.prepend(renderer.domElement);
   if (tier === "low")
-    clearView = window.BTKClearView?.create({ renderer, finish: createEdgeSmoothing() });
+    clearView = window.BTKClearView?.create({ renderer, finish() {} });
   scene = new Scene();
   scene.background = new Color(197895);
   scene.fog = new FogExp2(7489080, 75e-6);
