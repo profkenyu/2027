@@ -2118,6 +2118,47 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
       { angle: 50 },
     );
   };
+  // A main engine, the way the ships' engines are built: a forward bell of metal that propellant
+  // cools, a flange, and below it a skirt of bare carbon that only its own glow cools. Outline and
+  // exit are those of nozzle(); each part goes to its own finish.
+  const engineBell = (R, L, n, parts, [x, y, z]) => {
+    const throat = 0.34,
+      at = (u) => [R * (throat + (1 - throat) * Math.pow(u, 0.62)), L * (1 - u)],
+      wall = (from, to, k) => range(k + 1, (_, f) => at(lerp(from, to, f))),
+      shell = (rows, lip) => [
+        ...rows,
+        ...lip,
+        ...rows.map(([r, h]) => [r * 0.93, h - 0.004 * L]).reverse(),
+        rows[0],
+      ],
+      joint = 0.46,
+      [jr, jh] = at(joint),
+      put = (list, profile, angle = 50) => list.push(turn(profile, n, { angle }).translate(x, y, z));
+    put(parts.bell, [
+      [0, L * 1.02],
+      [R * throat * 0.9, L * 1.02],
+      ...wall(0, joint, n > 30 ? 4 : 3),
+      [jr * 0.93, jh],
+      ...wall(0, joint, 2).reverse().slice(1).map(([r, h]) => [r * 0.93, h]),
+      [0, L * 0.93],
+    ]);
+    put(parts.dark, shell(wall(joint, 1, n > 30 ? 4 : 3), [[R * 0.965, 0]]));
+    // The flange, and one band that keeps the thin forward wall round.
+    const band = (r, h, out, half) =>
+      put(
+        parts.ti,
+        [
+          [r * 0.96, h - half],
+          [r + out, h - half],
+          [r + out, h + half],
+          [r * 0.96, h + half],
+          [r * 0.96, h - half],
+        ],
+        30,
+      );
+    band(jr, jh, 0.035 * R, 0.022 * L);
+    if (TIER !== "low") band(...at(joint * 0.5), 0.03 * R, 0.01 * L);
+  };
   // ── Swivelling thruster ─────────────────────────────────────────────────────
   // A ball split by a plane through its centre that leans 35 degrees from the hull normal (y).
   // The lower half turns about the normal, the upper half about the plane's own normal. The bell
@@ -2600,7 +2641,7 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
         });
       }
     // engine deck: five bells at the stations the plumes use, each under a heat collar
-    base.bell.push(nozzle(0.9, 0.64, 0.34, 40).translate(0, 0.45, 0));
+    engineBell(0.9, 0.64, 40, base, [0, 0.45, 0]);
     base.dark.push(
       turn(
         [
@@ -2624,7 +2665,7 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
     );
     for (const x of [-1.45, 1.45])
       for (const z of [-1.25, 1.25]) {
-        base.bell.push(nozzle(0.305, 0.58, 0.34, 20).translate(x, 0.45, z));
+        engineBell(0.305, 0.58, 20, base, [x, 0.45, z]);
         base.dark.push(
           turn(
             [
@@ -4200,7 +4241,7 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
     const bells = [];
     for (const x of [-1.54, 1.54])
       for (const z of [-1.41, 1.41]) {
-        bells.push(nozzle(0.42, 0.66, 0.34, 26).translate(x, 0.64, z));
+        engineBell(0.42, 0.66, 26, { bell: bells, dark, ti }, [x, 0.64, z]);
         dark.push(
           turn(
             [
@@ -6360,7 +6401,7 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
           { angle: 28 },
         ).translate(N[0], 0, N[1]),
       );
-      c.bells.push(nozzle(1.47, 2.05, 0.34, 28).translate(N[0], 0.78, N[1]));
+      engineBell(1.47, 2.05, 28, { bell: c.bells, dark: c.dark, ti: c.ti }, [N[0], 0.78, N[1]]);
       // forked arm: upper and lower chord with a web, from the keel end to the nacelle belt
       c.ti.push(
         blade(

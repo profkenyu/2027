@@ -1541,7 +1541,7 @@ body[data-return-base] .topbar {
           <span>4부작</span>
         </div>
         <p class="voyage-intro"
-          >화면을 직접 조작하며 접힘과 회전, 신호의 일치와 빛이 가려지는 경계를 살펴보는 네
+          >화면을 직접 조작하며 접힘과 회전, 신호의 겹침, 뒤늦게 사라지는 빛을 살펴보는 네
           작품입니다.</p
         >
         <ol class="voyage-list observation-list" aria-label="관측의 조건 관람 순서">
@@ -1566,7 +1566,7 @@ body[data-return-base] .topbar {
             <a href="observe/echo.html">
               <span class="voyage-number" aria-hidden="true">03</span>
               <span class="voyage-work"
-                ><strong>ECHO</strong><span>관측의 일치와 어긋남</span></span
+                ><strong>ECHO</strong><span>겹치는 동안에만 생기는 무늬</span></span
               >
             </a>
           </li>
@@ -1681,12 +1681,12 @@ body[data-return-base] .topbar {
           charge: "축전지 충전율",
           position: "장면 내 좌표",
           observedSites: "관측 완료 지점",
-          preservationBoundary: "보존 구역의 X 경계",
+          preservationBoundary: "보존 구역 경계(X 좌표)",
           voyageDays: "항해 경과 일수",
           surfaceHistory: "표면 손상 이력",
           shot: "촬영 구도",
           ships: "함선 수",
-          ringPeriodSeconds: "거주 고리 회전 주기",
+          ringPeriodSeconds: "거주 고리 1회전 시간",
           sceneSeconds: "장면 경과 시간",
         };
         var names = {
@@ -1709,7 +1709,7 @@ body[data-return-base] .topbar {
           idle: "대기",
           returning: "로버 복귀",
           lowering: "탐사선 경사로 전개 중",
-          dust: "센서창과 방열 루버 청소 중",
+          dust: "센서창과 방열판 청소 중",
           approach: "로버, 탐사선에 접근 중",
           turn: "격납실 턴테이블 · 로버 180° 회전",
           secure: "로버 고정",
@@ -1720,8 +1720,8 @@ body[data-return-base] .topbar {
           arrival: "이주선 함대 접근",
           hull: "수송 모선 TR-X04 선체",
           "lead-underpass": "수송 모선 TR-X04 하부 통과",
-          "ring-passage": "환형 이주선 TR-X06 근접 통과",
-          "ring-rear": "환형 이주선 TR-X06 후면",
+          "ring-passage": "고리형 이주선 TR-X06 근접 통과",
+          "ring-rear": "고리형 이주선 TR-X06 후면",
           "escort-closeup": "이주선 함대 정면",
           "spine-flank": "거주 모듈 수송선 TR-X02 측면",
           "module-pass": "TR-X02 거주 모듈 근접 통과",
@@ -1777,9 +1777,9 @@ body[data-return-base] .topbar {
             planet: "PLANET 04",
             world: "CANDIDATE BASIN",
             label: "POTENTIAL WATER SOURCE · HYDRATED MINERALS",
-            ko: "물 공급원 후보 · 수화광물",
+            ko: "물 공급원 후보 · 물을 함유한 광물",
             elements: ["H", "O"],
-            compounds: "수화광물 · 가열 시 수분 회수 가능성",
+            compounds: "물을 함유한 광물 · 가열 시 수분 회수 가능성",
             x: -1320,
             z: 3280,
             radius: 8,
@@ -2202,10 +2202,10 @@ body[data-return-base] .topbar {
             viewport.className = "place-revisit-view";
             viewport.style.maxWidth =
               Math.min(pair.before.width || 640, pair.after.width || 640) + "px";
-            viewport.setAttribute("aria-label", "누르는 동안 이곳의 개입 이전 모습 보기");
+            viewport.setAttribute("aria-label", "누르는 동안 이곳의 설비 설치 이전 모습 보기");
             viewport.setAttribute("aria-pressed", "false");
             latest.alt = "설비 가동 이후 촬영한 분지";
-            previous.alt = "같은 구도로 촬영한 개입 이전의 분지";
+            previous.alt = "같은 구도로 촬영한 설비 설치 이전의 분지";
             previous.hidden = true;
             for (const image of [latest, previous]) {
               image.width = 640;
@@ -2218,7 +2218,7 @@ body[data-return-base] .topbar {
             caption.setAttribute("aria-live", "polite");
             const note = document.createElement("p");
             note.textContent =
-              "사진을 누르는 동안 개입 이전의 모습이 보입니다. 손을 떼면 최근 기록으로 돌아옵니다. Enter 키나 스페이스바를 누르고 있는 동안 이전 사진이 보입니다.";
+              "사진을 누르는 동안 설비 설치 이전의 모습이 보입니다. 손을 떼면 최근 기록으로 돌아옵니다. Enter 키나 스페이스바를 누르고 있는 동안 이전 사진이 보입니다.";
             let pointer = null,
               key = null;
             function showBefore(held) {
@@ -2546,7 +2546,7 @@ body[data-return-base] .topbar {
                 img,
                 el(
                   "figcaption",
-                  `${label} · 분지 시간 ${minutes}분 ${seconds}초 · 액체 물 ${record.surface.liquid.toFixed(3)} kg/m²`,
+                  `${label} · 경과 시간 ${minutes}분 ${seconds}초 · 액체 물 ${record.surface.liquid.toFixed(3)} kg/m²`,
                 ),
               );
               images.append(figure);
@@ -2628,7 +2628,7 @@ body[data-return-base] .topbar {
               pad: "부지 높이 차",
               cross: "전반",
             };
-            const foundation = { along: "종단", across: "횡단", cross: "교차" };
+            const foundation = { along: "세로 방향", across: "가로 방향", cross: "가로·세로 방향" };
             const flow = { standard: 100, repeat: 95, unknown: 90 };
             detail.append(el("summary", "탐사 기록과 설비 운전"));
             if (operation.source === "baseline") {
@@ -2644,8 +2644,8 @@ body[data-return-base] .topbar {
             ) {
               const water =
                 plan.water === "repeat"
-                  ? "수화 신호의 편차를 고려해"
-                  : "수화 신호를 비교할 자료가 부족해";
+                  ? "물의 흔적 편차를 고려해"
+                  : "물의 흔적을 비교할 자료가 부족해";
               detail.append(
                 el("p", "앞선 행성의 관측 기록을 참고해 네 번째 행성의 점검 절차를 정했습니다."),
                 el(
@@ -2683,7 +2683,7 @@ body[data-return-base] .topbar {
             section.append(el("h2", "PLACE HISTORY · 장소의 변화 기록"));
             const note = el(
               "p",
-              "개입 전부터 설비 가동 이후까지 촬영한 분지 기록입니다. 기록은 이 주소와 브라우저에 남습니다.",
+              "설비 설치 전부터 가동 이후까지 촬영한 분지 기록입니다. 기록은 이 주소와 브라우저에 남습니다.",
             );
             section.append(note);
             // Keep the reading order aligned with the section index.
@@ -2694,6 +2694,8 @@ body[data-return-base] .topbar {
               const readFrame = archiveImageReader("frames");
               const records = data.frames
                 .filter((r) => r.hasImage && Number.isFinite(r.seconds))
+                // Records saved before 2027-01-02 carry the older wording.
+                .map((r) => (r.status === "개입 이전" ? { ...r, status: "설비 설치 이전" } : r))
                 .sort((a, b) => a.seconds - b.seconds);
               const frames = records.filter(
                 (r) =>
@@ -2733,9 +2735,9 @@ body[data-return-base] .topbar {
               const intervention = view.find((r) => r.stage === "intervention");
               const aftermath = view.filter((r) => r.stage === "aftermath");
               for (const [label, r] of [
-                ["개입 이전", before],
+                ["설비 설치 이전", before],
                 ["설비 가동", intervention],
-                ["이후 경과", aftermath.at(-1)],
+                ["이후 변화", aftermath.at(-1)],
               ]) {
                 const figure = el("figure");
                 figure.append(el("h3", label));
@@ -2843,9 +2845,9 @@ body[data-return-base] .topbar {
               planet: "PLANET 04",
               world: "CANDIDATE BASIN",
               label: "POTENTIAL WATER SOURCE · HYDRATED MINERALS",
-              ko: "물 공급원 후보 · 수화광물",
+              ko: "물 공급원 후보 · 물을 함유한 광물",
               elements: ["H", "O"],
-              compounds: "수화광물 · 가열 시 수분 회수 가능성",
+              compounds: "물을 함유한 광물 · 가열 시 수분 회수 가능성",
               x: -1320,
               z: 3280,
               radius: 8,
@@ -4477,10 +4479,10 @@ body[data-return-base] .topbar {
           function followUpLabel(station) {
             const mode = source.missions?.[station.body]?.selectionMode;
             return mode === "auto"
-              ? "후속 조사 · 자동 추천"
+              ? "추가 조사 · 자동 추천"
               : mode === "visitor"
-                ? "후속 조사 · 직접 선택"
-                : "후속 조사 지점";
+                ? "추가 조사 · 직접 선택"
+                : "추가 조사 지점";
           }
           const stations = [...byId([...FALLBACK, ...storedStations]).values()].sort(
             (a, b) => bodyOrder.indexOf(a.body) - bodyOrder.indexOf(b.body) || a.order - b.order,

@@ -135,9 +135,12 @@ window.BTKPlanetSurface = (() => {
           float room=smoothstep(-.02,.36,wave(vec3(u*31.,4.,6.)).w+.35*wave(vec3(u*83.,1.,2.)).w);
           float rw=.0006+.0068*room*room,rt=clamp((rw-abs(r0)-.0010*crease(p,190.,texel))/(rw*.6),0.,1.)*(1.-smoothstep(.30,.45,abs(u+.02)));
           land-=(.0002+.0030*room)*smoothstep(0.,1.,rt);
-          // Pale sediment lies along the bed, cut up by slides from the walls.
-          float bed=smoothstep(.72,1.,t)*(1.-.7*slide)*smoothstep(.20,.7,reach);
-          cover=bed*smoothstep(-.60,.0,wave((n-.84*dot(n,alongAxis)*alongAxis)*230.).w+.5*fray.y);
+          // Snow fills the bed, as in the later scenes: ragged along the foot of the walls, broken
+          // by their slides, thinner in the side valleys. None on the plain.
+          float torn=.16*fray.y+.20*shown(210.,texel)*wave(p*210.+5.).w+.12*shown(520.,texel)*wave(p*520.).w;
+          float held=smoothstep(.10,.5,reach);
+          float bed=smoothstep(.50,.84,t+torn)*(1.-.6*slide*smoothstep(-.1,.3,fray.x+torn));
+          cover=held*max(bed,.7*smoothstep(.40,.90,side+.25*fray.z+torn));
           return land;
         }`,
       light: { SOFT: "0.030", GAIN: "1.22", "SKY(m)": "(vec3(.150,.118,.104)*smoothstep(-.16,.30,m))" },
@@ -154,7 +157,7 @@ window.BTKPlanetSurface = (() => {
           float beds=smoothstep(-.3,.3,fractal(vec3(h*900.,p.x*30.,p.z*30.),1.,3,.6,0.,.001));
           tone=mix(tone,mix(vec3(.100,.050,.034),vec3(.235,.112,.064),beds),.72*steep);
           tone*=1.+.30*mottle;
-          return mix(tone,vec3(.385,.300,.225)*(1.+.45*mottle),.92*cover*(1.-.7*steep));
+          return mix(tone,vec3(.585,.610,.625)*(1.+.22*mottle),.96*cover*(1.-.6*steep));
         }`,
       air: ``,
     },

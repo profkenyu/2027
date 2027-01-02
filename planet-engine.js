@@ -56803,281 +56803,6 @@ var<${access}> ${name} : ${structName};`;
       }
     };
   })();
-  // Whatever a landing blows into air obeys one law here. A parcel of gas mixes with the air it
-  // moves through: its half-width w grows with the distance covered (dw = MIX |v| dt) and, since
-  // the momentum is shared out, its speed falls as 1 / w. Tank vapour is cold and heavier than
-  // the air, so it also gains speed downward, less and less as it is diluted (reduced gravity
-  // ~ 1 / w). In still air the rise comes out within 20 % of 2.46 w0 Fr, Fr = v0 / sqrt(g' w0),
-  // the steady height measured for heavy fountains (Turner 1966).
-  // Dust uses the same law along the ground, where the parcels roll instead of sinking.
-  class AirParcels {
-    constructor(dust, vapour, world) {
-      const n = dust + vapour;
-      this.world = world; // wind [x, z] m/s, settle m/s, heavy m/s2, heightAt, hull, round
-      this.dust = dust;
-      this.count = n;
-      this.place = new Float32Array(n * 4); // x, y, z, half-width
-      this.speed = new Float32Array(n * 3);
-      this.age = new Float32Array(n);
-      this.life = new Float32Array(n);
-      this.mass = new Float32Array(n);
-      this.first = new Float32Array(n);
-      this.floor = new Float32Array(n);
-      this.alive = 0;
-      this.beat = 0;
-    }
-    clear() {
-      this.life.fill(0);
-      this.alive = 0;
-    }
-    // A parcel is never taken back while it can be seen.
-    free(vapour) {
-      const end = vapour ? this.count : this.dust;
-      for (let i = vapour ? this.dust : 0; i < end; i++) if (this.age[i] >= this.life[i]) return i;
-      return -1;
-    }
-    add(vapour, x, y, z, vx, vy, vz, width, mass, life) {
-      const i = this.free(vapour);
-      if (i < 0) return;
-      this.place.set([x, y, z, width], i * 4);
-      this.speed.set([vx, vy, vz], i * 3);
-      this.age[i] = 0;
-      this.life[i] = life;
-      this.mass[i] = mass;
-      this.first[i] = width;
-      this.floor[i] = this.world.heightAt(x, z);
-    }
-    step(dt) {
-      const { wind, settle, heavy, heightAt, hull, free } = this.world,
-        { place, speed } = this;
-      this.beat++;
-      let alive = 0;
-      for (let i = 0; i < this.count; i++) {
-        if (this.age[i] >= this.life[i]) continue;
-        this.age[i] += dt;
-        alive++;
-        const p = i * 4,
-          s = i * 3,
-          vapour = i >= this.dust;
-        let w = place[p + 3],
-          vx = speed[s] - wind[0],
-          vy = speed[s + 1],
-          vz = speed[s + 2] - wind[1];
-        // Air taken in widens a parcel and slows it; without air it only opens (free).
-        const grown = (free ? 0.3 : 0.1) * Math.hypot(vx, vy, vz) + 0.05,
-          keep = free ? 1 : Math.exp((-grown * dt) / w);
-        vx = vx * keep + wind[0];
-        vy *= keep;
-        vz = vz * keep + wind[1];
-        if (vapour) vy -= ((heavy * this.first[i]) / w) * dt;
-        w += grown * dt;
-        let x = place[p] + vx * dt,
-          y = place[p + 1] + vy * dt,
-          z = place[p + 2] + vz * dt;
-        // Cold vapour that falls back runs down over the hull.
-        if (vapour && hull?.live) {
-          const ex = (x - hull.x) / hull.rx,
-            ey = (y - hull.y) / hull.ry,
-            ez = (z - hull.z) / hull.rz,
-            e = Math.hypot(ex, ey, ez);
-          if (e < 1 && this.age[i] > 0.5) {
-            let nx = ex / hull.rx,
-              ny = ey / hull.ry,
-              nz = ez / hull.rz;
-            const l = Math.hypot(nx, ny, nz) + 1e-6,
-              into = (vx * nx + vy * ny + vz * nz) / l;
-            ((nx /= l), (ny /= l), (nz /= l));
-            if (into < 0) ((vx -= nx * into), (vy -= ny * into), (vz -= nz * into));
-            const out = (1 / Math.max(e, 0.2) - 1) * Math.min(1, dt * 7);
-            ((x += (x - hull.x) * out), (y += (y - hull.y) * out), (z += (z - hull.z) * out));
-          }
-        }
-        if ((i + this.beat) % 6 === 0) this.floor[i] += (heightAt(x, z) - this.floor[i]) * 0.5;
-        const rest = this.floor[i] + w * (vapour ? 0.42 : 0.5);
-        if (vapour) {
-          if (y < rest) {
-            // On the ground the fall turns into spreading.
-            const cx = hull ? x - hull.x : vx,
-              cz = hull ? z - hull.z : vz,
-              c = Math.hypot(cx, cz) + 1e-3,
-              turned = Math.max(0, -vy) * 0.55;
-            ((vx += (cx / c) * turned), (vz += (cz / c) * turned));
-            ((y = rest), (vy = 0));
-          }
-        } else {
-          // Snow falls out of the cloud as it slows; fine sand dust stays up.
-          if (settle) {
-            y -= settle * dt;
-            this.mass[i] *= Math.exp((-settle * dt) / (1.5 * w));
-          }
-          if (y < rest) ((y += (rest - y) * Math.min(1, dt * 8)), (vy = Math.max(vy, 0)));
-        }
-        ((place[p] = x), (place[p + 1] = y), (place[p + 2] = z), (place[p + 3] = w));
-        ((speed[s] = vx), (speed[s + 1] = vy), (speed[s + 2] = vz));
-      }
-      this.alive = alive;
-    }
-    // Camera-facing instances, far to near:
-    //   a  centre, half-width   b  long axis on screen (x, y), length factor, optical depth
-    //   c  floor, light, atlas cell, vapour 1 or dust 0
-    draw(a, b, c, eye, right, up, gap) {
-      const order = (this.order ??= new Uint16Array(this.count)),
-        far = (this.far ??= new Float32Array(this.count));
-      let n = 0;
-      for (let i = 0; i < this.count; i++) {
-        if (this.age[i] >= this.life[i]) continue;
-        const p = i * 4,
-          d = Math.hypot(
-            this.place[p] - eye.x,
-            this.place[p + 1] - eye.y,
-            this.place[p + 2] - eye.z,
-          );
-        far[i] = d;
-        let k = n++;
-        for (; k > 0 && far[order[k - 1]] < d; k--) order[k] = order[k - 1];
-        order[k] = i;
-      }
-      const round = this.world.round ?? 2;
-      let shown = 0;
-      for (let k = 0; k < n; k++) {
-        const i = order[k],
-          p = i * 4,
-          s = i * 3,
-          vapour = i >= this.dust,
-          w = this.place[p + 3],
-          t = this.age[i] / this.life[i],
-          near = Math.min(1, Math.max(0, (far[i] / w - 1.1) / 1.6)),
-          shut = Math.min(1, Math.max(0, (t - 0.45) / 0.55)),
-          fade =
-            Math.min(1, this.age[i] / (vapour ? 0.06 : 0.35)) *
-            (1 - shut * shut * (3 - 2 * shut)) *
-            near;
-        const vx = this.speed[s],
-          vy = this.speed[s + 1],
-          vz = this.speed[s + 2];
-        // Close behind the mouth a parcel is still a stretch of jet, one emission gap long.
-        // Of four dust parcels `round` are billows; the others are wisps, drawn out along their way.
-        let ax = vx * right.x + vy * right.y + vz * right.z,
-          ay = vx * up.x + vy * up.y + vz * up.z;
-        const v = Math.hypot(ax, ay),
-          wisp = !vapour && i % 4 >= round,
-          long = vapour
-            ? 1 + Math.min(4, (v * gap * 0.75) / w)
-            : wisp
-              ? 1.55 + Math.min(1.25, v * 0.25)
-              : 1.15,
-          spin = i * 2.399963;
-        if (long < 1.3) ((ax = Math.cos(spin)), (ay = Math.sin(spin)));
-        else ((ax /= v + 1e-4), (ay /= v + 1e-4));
-        const depth = (this.mass[i] / (w * w * long)) * fade;
-        if (depth < 0.004) continue;
-        const q = shown++ * 4,
-          // The upper parts of the cloud stand in the sun, the lower ones in its shade.
-          high = Math.min(1, Math.max(0, (this.place[p + 1] - this.floor[i]) / 2.6));
-        ((a[q] = this.place[p]), (a[q + 1] = this.place[p + 1]), (a[q + 2] = this.place[p + 2]));
-        ((a[q + 3] = w * 1.6), (b[q] = ax), (b[q + 1] = ay), (b[q + 2] = long), (b[q + 3] = depth));
-        ((c[q] = this.floor[i]), (c[q + 1] = vapour ? 1 : 0.45 + 0.55 * high));
-        ((c[q + 2] = (i % 2) + (vapour || wisp ? 2 : 0)), (c[q + 3] = vapour ? 1 : 0));
-      }
-      return shown;
-    }
-  }
-  // Four soft shapes, 64 x 64 each: two billows for dust, two wisps for vapour.
-  // Red and green hold the surface normal across the line of sight, blue the thickness.
-  function parcelAtlas() {
-    const cell = 64,
-      size = cell * 2,
-      data = new Uint8Array(size * size * 4),
-      rand = (n) => {
-        const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-        return x - Math.floor(x);
-      },
-      noise = (x, y, seed) => {
-        const i = Math.floor(x),
-          j = Math.floor(y),
-          u = x - i,
-          v = y - j,
-          a = u * u * (3 - 2 * u),
-          b = v * v * (3 - 2 * v),
-          h = (p, q) => rand(p * 7.13 + q * 57.31 + seed);
-        return (
-          (h(i, j) * (1 - a) + h(i + 1, j) * a) * (1 - b) +
-          (h(i, j + 1) * (1 - a) + h(i + 1, j + 1) * a) * b
-        );
-      };
-    for (let k = 0; k < 4; k++) {
-      const relief = new Float32Array(cell * cell);
-      if (k < 2) {
-        // A billow: rounded lobes of several sizes, heaped toward the middle.
-        for (let n = 0; n < 46; n++) {
-          const turn = rand(n + k * 90) * 6.2832,
-            off = 0.62 * Math.sqrt(rand(n + k * 90 + 0.37)),
-            r = 0.13 + 0.24 * rand(n + k * 90 + 0.71) * (1.1 - off),
-            cx = Math.cos(turn) * off,
-            cy = Math.sin(turn) * off,
-            cz = 0.45 * Math.sqrt(1 - off * off);
-          for (let y = 0; y < cell; y++)
-            for (let x = 0; x < cell; x++) {
-              const dx = ((x + 0.5) / cell) * 2 - 1 - cx,
-                dy = ((y + 0.5) / cell) * 2 - 1 - cy,
-                d = r * r - dx * dx - dy * dy;
-              if (d > 0) {
-                const i = y * cell + x;
-                relief[i] = Math.max(relief[i], cz + Math.sqrt(d));
-              }
-            }
-        }
-      } else
-        for (let y = 0; y < cell; y++)
-          for (let x = 0; x < cell; x++) {
-            const px = (x / cell) * 4,
-              py = (y / cell) * 4,
-              bend = noise(px * 0.8, py * 0.8, k * 31) * 2.2;
-            relief[y * cell + x] =
-              0.6 * noise(px + bend, py - bend, k * 17) +
-              0.4 * noise(px * 2.3 - bend, py * 2.3, k * 53);
-          }
-      // Two passes of a small blur: the lobes keep their form and lose their creases.
-      for (let pass = 0; pass < 2; pass++) {
-        const from = relief.slice();
-        for (let y = 1; y < cell - 1; y++)
-          for (let x = 1; x < cell - 1; x++) {
-            const i = y * cell + x;
-            relief[i] =
-              (from[i] * 2 + from[i - 1] + from[i + 1] + from[i - cell] + from[i + cell]) / 6;
-          }
-      }
-      for (let y = 0; y < cell; y++)
-        for (let x = 0; x < cell; x++) {
-          const i = y * cell + x,
-            px = ((x + 0.5) / cell) * 2 - 1,
-            py = ((y + 0.5) / cell) * 2 - 1,
-            r2 = px * px + py * py,
-            at = (a, b) =>
-              relief[
-                Math.min(cell - 1, Math.max(0, b)) * cell + Math.min(cell - 1, Math.max(0, a))
-              ],
-            slope = k < 2 ? 3.8 : 2.2,
-            gx = (at(x + 1, y) - at(x - 1, y)) * slope,
-            gy = (at(x, y + 1) - at(x, y - 1)) * slope,
-            edge = k < 2 ? Math.min(1, relief[i] * 1.6) : 1, // no crease along the outline
-            nx = px * 0.8 - gx * edge * edge,
-            ny = py * 0.8 - gy * edge * edge,
-            l = Math.max(1, Math.hypot(nx, ny) * 1.02),
-            round = Math.max(0, 1 - r2 * 1.08),
-            thick =
-              k < 2
-                ? round ** 1.5 * Math.min(1, relief[i] * 1.4) ** 2 * (0.4 + 0.85 * relief[i])
-                : round * round * Math.max(0, 1.7 * relief[i] - 0.25) * 1.25,
-            to = ((y + (k >> 1) * cell) * size + x + (k & 1) * cell) * 4;
-          data[to] = Math.round((nx / l) * 127 + 128);
-          data[to + 1] = Math.round((ny / l) * 127 + 128);
-          data[to + 2] = Math.round(Math.min(1, thick) * 255);
-          data[to + 3] = 255;
-        }
-    }
-    return { data, size };
-  }
   // Planets 1 and 2, landing and lift-off: air stops what planet 3 lets fly. The jets drive the
   // dust along the ground; the air catches it, so it rolls up at the front, slows and spreads.
   //   desert  about 700 Pa assumed, as on Mars, 0.3 g: fine sand dust stays up and is carried
@@ -57087,7 +56812,7 @@ var<${access}> ${name} : ${structName};`;
   //           back onto the mat, with longer pieces tumbling in it (TornFibre). In air this
   //           thin the tank vapour leaves the mouth wide and thin; it mixes slowly, so at
   //           0.2 g it rises higher than on planet 2 and sinks later.
-  // AirParcels computes the motion. Pressures, amounts, drawn speeds and colours are assumed.
+  // assets/runtime/landing-air-*.js computes the motion and the pattern. Pressures, amounts, drawn speeds and colours are assumed.
   var DustAndVapour = (() => {
     const {
       Fn,
@@ -57099,6 +56824,8 @@ var<${access}> ${name} : ${structName};`;
       attribute,
       varying,
       mix,
+      floor,
+      fract,
       smoothstep,
       saturate,
       texture,
@@ -57116,6 +56843,7 @@ var<${access}> ${name} : ${structName};`;
         heavy: 0.98,
         free: true,
         life: [1, 0],
+        billow: 0,
         lit: [0, 0, 0],
         shade: [0, 0, 0],
         vapour: { lit: [0.4, 0.42, 0.45], shade: [0.12, 0.13, 0.15] },
@@ -57126,9 +56854,10 @@ var<${access}> ${name} : ${structName};`;
         settle: 0,
         heavy: 1.2, // cold tank gas in thin air, 0.3 g, m/s2
         mouth: [0.24, 0.34], // half-width and amount of a parcel of vapour as it leaves
-        loft: [0.13, 0.27],
-        mass: [0.75, 1.6],
+        loft: [0.05, 0.4],
+        mass: [0.7, 1.7],
         life: [5, 1.4],
+        billow: 0.55, // share of rounded heaps in the pattern; the rest is drawn threads
         lit: [0.21, 0.152, 0.104],
         shade: [0.105, 0.078, 0.055],
         vapour: { lit: [0.5, 0.45, 0.39], shade: [0.3, 0.245, 0.19] },
@@ -57139,9 +56868,10 @@ var<${access}> ${name} : ${structName};`;
         settle: 0.16, // lint, m/s
         heavy: 0.8, // the same gas at 0.2 g
         mouth: [0.38, 0.27],
-        loft: [0.08, 0.2],
-        mass: [0.58, 1.2],
+        loft: [0.04, 0.3],
+        mass: [0.5, 1.2],
         life: [4, 1.4],
+        billow: 0.3,
         lit: [0.135, 0.036, 0.038],
         shade: [0.032, 0.01, 0.012],
         vapour: { lit: [0.36, 0.3, 0.305], shade: [0.13, 0.08, 0.09] },
@@ -57152,6 +56882,7 @@ var<${access}> ${name} : ${structName};`;
         const air = (this.air = AIR[entryPlanet]),
           [dust, vapour] = air.share[cfg().tier] ?? air.share.mid;
         this.landerNow = landerNow;
+        const { AirParcels, noiseTile, ALONG } = window.BTKLandingAir;
         this.parcels = new AirParcels(dust, vapour, {
           wind: air.wind,
           settle: air.settle,
@@ -57159,7 +56890,6 @@ var<${access}> ${name} : ${structName};`;
           free: air.free,
           heightAt,
           hull: null,
-          round: cfg().tier === "low" ? 0 : 1, // few parcels: only wisps join up into one cloud
         });
         this.dustRate = dust / (air.life[0] + air.life[1]);
         this.laden = dust ? Math.sqrt(air.share.high[0] / dust) : 0; // fewer parcels carry more dust each
@@ -57175,8 +56905,9 @@ var<${access}> ${name} : ${structName};`;
         geometry.setAttribute("position", quad.attributes.position);
         geometry.instanceCount = 0;
         this.buffers = buffers;
-        const { data, size } = parcelAtlas(),
+        const { data, size } = noiseTile(),
           atlas = new DataTexture(data, size, size);
+        atlas.wrapS = atlas.wrapT = RepeatWrapping;
         atlas.magFilter = LinearFilter;
         atlas.minFilter = LinearMipmapLinearFilter;
         atlas.generateMipmaps = true;
@@ -57193,9 +56924,22 @@ var<${access}> ${name} : ${structName};`;
             corner.y.mul(shape.y).mul(shape.z).add(corner.x.mul(shape.x)),
           ).mul(place.w),
           at = place.xyz.add(this.right.mul(turned.x)).add(this.up.mul(turned.y)).toVar(),
-          cell = vec2(light.z.mod(2), light.z.div(2).floor()),
+          pattern = floor(light.z).div(256),
+          aged = fract(light.z),
           near = at.sub(this.glow.xyz);
-        const uv = varying(corner.xy.mul(0.484).add(0.5).add(cell).mul(0.5)),
+        // The pattern of dust belongs to its parcel and rolls slowly through it. That of the vapour
+        // runs along the whole stream.
+        const uv = varying(
+            mix(
+              corner.yx
+                .mul(vec2(shape.z, 1))
+                .mul(0.115)
+                .add(vec2(pattern.sub(aged.mul(0.22)), pattern.mul(5.37).add(aged.mul(0.1)))),
+              vec2(corner.x.mul(0.2), pattern.sub(corner.y.mul(shape.z).mul(place.w).mul(ALONG))),
+              light.w,
+            ),
+          ),
+          local = varying(vec3(corner.xy, aged)),
           axis = varying(shape),
           // Height above the ground in half-widths, light, vapour, warmth of the engines.
           state = varying(
@@ -57213,21 +56957,28 @@ var<${access}> ${name} : ${structName};`;
         });
         material.positionNode = at;
         material.colorNode = Fn(() => {
-          const puff = texture(atlas, uv).toVar(),
-            q = puff.xy.mul(2).sub(1),
+          const t = local.z,
+            dome = float(1).sub(dot(local.xy, local.xy)).max(0).toVar(),
+            big = texture(atlas, uv).toVar(),
+            fine = texture(atlas, uv.mul(2.37).add(vec2(0.31, 0.17).mul(t))).toVar(),
+            wisps = state.z.max(1 - air.billow),
+            relief = mix(mix(big.z, fine.z, 0.3), mix(big.w, fine.w, 0.35), wisps),
+            // The rim is torn first. With age the tears reach further in, until only shreds are left.
+            torn = mix(mix(float(0.62), float(0.95), t), float(1.02), state.z),
+            body = dome.sub(torn.mul(float(1).sub(relief))).max(0).toVar(),
+            thick = body.mul(body).mul(float(3).sub(body.mul(2))).mul(t.mul(1.2).add(1.5)),
+            slope = mix(big.xy, fine.xy, 0.3).mul(2).sub(1),
+            q = vec2(local.x, local.y.div(axis.z))
+              .mul(0.62)
+              .add(slope.yx.mul(mix(float(0.62), float(0.3), wisps)))
+              .toVar(),
             n = vec3(
               q.y.mul(axis.x).sub(q.x.mul(axis.y)),
               q.y.mul(axis.y).add(q.x.mul(axis.x)),
-              float(1).sub(dot(q, q)).max(0).sqrt(),
-            ),
-            depth = puff.z
-              .mul(axis.w)
-              .mul(mix(puff.z.mul(1.7).min(1.1), float(1), state.z)) // thick dust, soft rim
-              .mul(smoothstep(-0.04, 0.42, state.x))
-              .mul(2)
-              .toVar(),
-            clear = exp(depth.negate()).toVar(),
-            facing = saturate(dot(n, this.sun).mul(0.62).add(0.38)),
+              dome.sqrt().mul(0.8).add(0.2),
+            ).normalize(),
+            clear = exp(thick.mul(axis.w).mul(smoothstep(-0.06, 0.6, state.x)).mul(-2)).toVar(),
+            facing = saturate(dot(n, this.sun).mul(0.6).add(0.4)),
             // Thin parts let the sun through toward a viewer who faces it.
             through = saturate(this.sun.z.negate())
               .pow(3)
@@ -57247,10 +56998,15 @@ var<${access}> ${name} : ${structName};`;
         this.puffs.frustumCulled = false;
         this.puffs.renderOrder = 3;
         this.puffs.visible = false;
+        // The camera may still move after update(), and jumps at a cut: face the one that draws.
+        this.puffs.onBeforeRender = (_, scene, { matrixWorld: { elements: e } }) => {
+          (this.right.value.set(e[0], e[1], e[2]), this.up.value.set(e[4], e[5], e[6]));
+        };
         this.fibre = entryPlanet === "terra" ? new TornFibre(heightAt) : null;
         this.mesh = new Group();
         this.mesh.add(this.puffs);
         this.fibre && this.mesh.add(this.fibre.mesh);
+        ((this.worked = 0), (this.run = 0)); // s since the jets reached the ground, m of vapour let out
         ((this.dustDue = 0), (this.ventDue = 0), (this.count = 0), (this.lastY = null));
         this.jet = { x: 0, z: 0, power: 0 };
         this.mouth = new Vector3();
@@ -57271,18 +57027,21 @@ var<${access}> ${name} : ${structName};`;
           x = this.jet.x + c * r,
           z = this.jet.z + s * r,
           v = (7 + 6 * hash4(k + 0.57)) * (0.4 + 0.6 * load),
-          w = 0.42 + 0.3 * hash4(k + 0.83),
+          w = 0.85 + 0.5 * hash4(k + 0.83),
           { loft, mass, life } = this.air;
         this.parcels.add(
           false,
           x,
-          this.parcels.world.heightAt(x, z) + w * 0.5,
+          this.parcels.world.heightAt(x, z) + w * 0.3,
           z,
           c * v,
-          v * (loft[0] + loft[1] * hash4(k + 0.13)),
+          v * (loft[0] + loft[1] * hash4(k + 0.13) ** 3),
           s * v,
           w,
-          (mass[0] + mass[1] * hash4(k + 0.47)) * load * this.laden,
+          (mass[0] + mass[1] * hash4(k + 0.47)) *
+            (0.75 + 0.45 * Math.sin(3 * turn + 1.3)) *
+            load *
+            this.laden,
           life[0] + life[1] * hash4(k + 0.91),
         );
       }
@@ -57305,12 +57064,13 @@ var<${access}> ${name} : ${structName};`;
           width + 0.1 * hash4(k + 0.8),
           amount * flow * (0.55 + 0.9 * hash4(k + 0.1)),
           4 + 1.6 * hash4(k + 0.5),
+          this.run,
         );
       }
       // Nitrogen from the sill of the bay: a parcel at the mouth, its speed and half-width.
       blow(x, y, z, vx, vy, vz, width, mass, life) {
         this.count++;
-        this.parcels.add(true, x, y, z, vx, vy, vz, width, mass, life);
+        this.parcels.add(true, x, y, z, vx, vy, vz, width, mass, life, (this.run += 0.4));
       }
       update(dt, camera) {
         dt = Math.min(0.1, Math.max(0, dt));
@@ -57321,12 +57081,20 @@ var<${access}> ${name} : ${structName};`;
           y = lander.group.position.y,
           carry = this.lastY === null || !dt ? 0 : Math.max(-9, Math.min(9, (y - this.lastY) / dt));
         ((this.jet.power = 0), (this.lastY = y));
-        this.dustDue =
-          load > 0.03 ? this.dustDue + dt * this.dustRate * Math.min(1, load * 2.5) : 0;
+        // What lies loose goes first: the front closes round the craft at once.
+        this.worked = load > 0.03 ? this.worked + dt : 0;
+        this.dustDue = this.worked
+          ? this.dustDue +
+            dt *
+              this.dustRate *
+              Math.min(1, load * 2.5) *
+              (1 + 2.5 * Math.exp(-this.worked / 0.5))
+          : 0;
         for (; this.dustDue >= 1; this.dustDue--) this.raise(load);
         const purge = lander.purge,
           flow = purge?.flow ?? 0;
         this.ventDue = flow > 0.02 ? this.ventDue + dt * this.ventRate : 0;
+        this.run += dt * 11 * Math.sqrt(flow);
         for (; this.ventDue >= 1; this.ventDue--)
           this.vent(flow, purge.vent, carry, lander.group.matrixWorld);
         this.puffs.visible = false;
@@ -67905,7 +67673,7 @@ body.ti-voyage #ti-transfer-trigger {
                 .mul(mix(v, 1, 0.3))
                 .mul(x.min(S.longest))
                 .toVar(),
-              across = u.mul(edgeAt(down).mul(1.1).min(coreAt(down).mul(2).add(1.2))).toVar();
+              across = u.mul(edgeAt(down).mul(1.3).min(coreAt(down).mul(2).add(1.2))).toVar();
             at.assign(
               mouth.add(
                 side
@@ -67953,7 +67721,8 @@ body.ti-voyage #ti-transfer-trigger {
                   .add(hull[1].mul(0.02))
                   .add(hull[2].mul(v.mul(2).sub(1).mul(a))),
               );
-              size.assign(vec4(0));
+              // Depth of the bell in exit radii: the main engine is flatter than the four round it.
+              size.assign(vec4(mix(float(2), float(0.73), a.step(float(0.6))), 0, 0, 0));
             });
           way.assign(at.sub(eye));
           spot.assign(vec3(u, v.mul(2).sub(1), floor.y));
@@ -67984,28 +67753,46 @@ body.ti-voyage #ti-transfer-trigger {
           If(spot.z.greaterThan(1.5), () => {
             const r2 = place.xz.dot(place.xz).toVar();
             Discard(r2.greaterThan(1));
-            // The throat lies deeper than the mouth and shifts with the eye. The wall round it
-            // stays hot for a while after the gas has stopped, hottest near the throat.
-            const seen = inHull(ray).toVar(),
-              deep = place.xz.add(seen.xz.div(seen.y.max(0.12)).mul(0.75)).toVar(),
-              d2 = deep.dot(deep).toVar(),
-              throat = exp(d2.mul(-5)).toVar(),
+            // The sight line is carried on to the wall behind the mouth (radius squared falls in a
+            // straight line to the throat), so the bell has its true depth from every side. The gas
+            // lights the throat. Propellant keeps the forward wall dark; the carbon skirt below the
+            // flange glows for a while after the gas has stopped, hottest at the flange.
+            const sight = inHull(ray).toVar(),
+              rise = sight.y.max(0.05).toVar(),
+              within = float(1).sub(r2).toVar(),
+              along = sight.xz.dot(sight.xz),
+              turn = place.xz.dot(sight.xz).add(rise.mul(0.44).div(size.x)).toVar(),
+              reach = within.div(
+                turn.add(turn.mul(turn).add(along.mul(within)).max(0).sqrt()).add(1e-4),
+              ),
+              u = reach.mul(rise).div(size.x).toVar(),
+              end = place.xz.add(sight.xz.mul(size.x).div(rise)).toVar(),
+              d2 = end.dot(end).toVar(),
+              inner = smoothstep(0.92, 1.08, u)
+                .mul(float(1).sub(smoothstep(0.05, 0.16, d2).mul(0.6)))
+                .toVar(),
+              near = exp(float(1).sub(u.min(1)).mul(-3.4)).toVar(),
               ember = this.heat.mul(this.heat),
-              wall = vec3(1, 0.31, 0.07)
-                .mul(ember)
-                .mul(exp(d2.mul(-1.6)).mul(0.75).add(0.12)),
+              skirt = float(1).sub(smoothstep(0.5, 0.58, u)).toVar(),
+              glow = skirt
+                .mul(u.div(0.54).min(1).pow(3).mul(0.62).add(0.012))
+                .add(float(1).sub(skirt).mul(0.07))
+                .add(inner.mul(0.45))
+                .mul(smoothstep(0, 0.06, u.sub(0.54).abs()).mul(0.7).add(0.3)),
+              wall = vec3(1, 0.31, 0.07).mul(ember).mul(glow),
               lit = vec3(...hot)
                 .mul(this.power)
-                .mul(throat.mul(1.15).add(0.1)),
-              cover = this.power
-                .mul(throat.mul(0.65).add(0.35))
-                .max(ember.mul(0.75))
-                .clamp(0, 1)
-                .toVar();
+                .mul(near
+                    .mul(float(1).sub(skirt.mul(0.45)))
+                    .mul(0.32)
+                    .add(inner.mul(1.1))
+                    .add(exp(d2.mul(-5)).mul(0.35))
+                    .add(0.015)),
+              cover = this.power.mul(0.92).max(ember.mul(0.8)).clamp(0, 1).toVar();
             tint.assign(
               vec4(
                 wall.add(lit).div(cover.max(0.05)),
-                cover.mul(float(1).sub(smoothstep(0.86, 1, r2))),
+                cover.mul(float(1).sub(smoothstep(0.9, 1, r2))),
               ),
             );
           }).Else(() => {
@@ -68041,16 +67828,17 @@ body.ti-voyage #ti-transfer-trigger {
               if (S.shell > 0) {
                 // Gas that has turned back at the edge: a hollow skin, densest where the eye
                 // grazes it.
-                const edge2 = edge.mul(edge).toVar();
+                const edge2 = edge.mul(edge).toVar(),
+                  blur = edge2.mul(x.mul(0.025).add(0.07).min(0.5)).toVar(),
+                  // A chord through the jet whose edge is not a wall but a layer where gas and air mix.
+                  chord = (u) => u.add(u.mul(u).add(blur.mul(blur)).sqrt()).mul(0.5).sqrt();
                 middle.addAssign(
-                  edge2
-                    .sub(b2)
-                    .max(0)
-                    .sqrt()
-                    .sub(edge2.mul(0.64).sub(b2).max(0).sqrt())
+                  chord(edge2.sub(b2))
+                    .sub(chord(edge2.mul(0.64).sub(b2)))
                     .mul(float(1).sub(float(1).div(core2)))
                     .div(edge2)
-                    .mul(1.1 * S.shell),
+                    .mul(float(1).sub(smoothstep(0.95, 1.28, b2.sqrt().div(edge))))
+                    .mul(S.shell),
                 );
               }
               gas.assign(middle.mul(carry(x)).mul(close).div(slant));
@@ -69937,7 +69725,7 @@ body.ti-voyage #ti-transfer-trigger {
     return [
       { id: "P01-FLAT", label: "PLAIN TRANSECT", title: "완만한 지표", measure: "slope", ...flat },
       { id: "P01-SHADE", label: "RIDGE SHADOW", title: "능선 그늘", measure: "sun", ...shade },
-      { id: "P01-SHEAR", label: "SHEAR LAMINAE", title: "전단층", measure: "shear", ...shear },
+      { id: "P01-SHEAR", label: "SHEAR LAMINAE", title: "어긋난 지층", measure: "shear", ...shear },
       {
         id: "P01-PAD",
         label: "FACILITY FOOTPRINT",
@@ -71954,12 +71742,12 @@ body.ti-voyage #ti-transfer-trigger {
         },
         dust: {
           r: 0,
-          ko: "먼지 차폐 전극 작동 · 센서창과 방열 루버 청소 중",
+          ko: "먼지 제거 장치 작동 · 센서창과 방열판 청소 중",
           en: "DUST SHIELD ACTIVE · CLEANING OPTICS AND RADIATOR LOUVRES",
         },
         closing: {
           r: 0,
-          ko: "문턱 질소 분사 · 경사로에 묻은 이물질 제거",
+          ko: "출입구 질소 분사 · 경사로에 묻은 이물질 제거",
           en: "NITROGEN PURGE AT THE SILL · CLEARING THE RAMP",
         },
         docked: {
@@ -72060,7 +71848,7 @@ body.ti-voyage #ti-transfer-trigger {
             planet: "PLANET 02",
             world: "YARDANG FIELD",
             label: "RIDGE REFERENCE",
-            title: "능선 기준",
+            title: "기준 능선",
             x: 88,
             z: 503,
             radius: 13,
@@ -72084,7 +71872,7 @@ body.ti-voyage #ti-transfer-trigger {
             planet: "PLANET 02",
             world: "YARDANG FIELD",
             label: "WIND-SHADOW CUT",
-            title: "바람그늘 절개면",
+            title: "바람그늘 단면",
             x: 70,
             z: 468,
             radius: 13,
@@ -72096,7 +71884,7 @@ body.ti-voyage #ti-transfer-trigger {
             planet: "PLANET 02",
             world: "YARDANG FIELD",
             label: "HYDRATION-SIGNAL TRANSECT",
-            title: "수화 신호 횡단선",
+            title: "물의 흔적 측정선",
             x: 62,
             z: 450,
             radius: 13,
@@ -72939,8 +72727,8 @@ body.ti-voyage #ti-transfer-trigger {
           ? "관측한 지점의 기록만 전송"
           : "관측 없이 탐사 종료"
         : completed
-          ? "수화 신호 관측 · 물 공급원 미확인"
-          : `${site?.title ?? "반사 스펙트럼"} · 흡수대 깊이 ${bandDepth}% · 다음 지점 ${next.title}`;
+          ? "물의 흔적 관측 · 물 공급원 미확인"
+          : `${site?.title ?? "반사 스펙트럼"} · 흡수 강도 ${bandDepth}% · 다음 지점 ${next.title}`;
       const en = skipped
         ? observations.length
           ? "AVAILABLE RECORDS SENT"
@@ -73083,7 +72871,7 @@ body.ti-voyage #ti-transfer-trigger {
       if (geologicalMemory.followUpId)
         return {
           r: 0,
-          ko: "후속 조사 좌표 전송 · 지반 지지력 미확인 · 로버 복귀 중",
+          ko: "추가 조사 지점 전송 · 지반 강도 미확인 · 로버 복귀 중",
           en: "SITE COORDINATES SENT · BEARING CAPACITY UNKNOWN · ROVER RETURNING",
         };
       return geologicalMemory.bedrockObservations.length
@@ -73129,7 +72917,7 @@ body.ti-voyage #ti-transfer-trigger {
         options,
         autoId: suggested.id,
         revealAfter: 3000,
-        autoHint: `자동 추천 · ${suggested.label.split(" · ")[0]}에서 균열이 가장 길게 이어집니다. 지반의 지지력은 아직 확인되지 않았습니다.`,
+        autoHint: `자동 추천 · ${suggested.label.split(" · ")[0]}에서 균열이 가장 길게 이어집니다. 지반 강도는 아직 확인되지 않았습니다.`,
         onSelect(id, mode) {
           const now = performance.now();
           finishBedrockReview(id, now, mode);
@@ -75067,7 +74855,7 @@ body.ti-voyage #ti-transfer-trigger {
           }
         : {
             r: 0,
-            ko: `${issue ?? "네 지점 관측 완료"} · 설비 부지 적합성 미확인 · 로버 복귀 중`,
+            ko: `${issue ?? "네 지점 관측 완료"} · 설비 설치 적합성 미확인 · 로버 복귀 중`,
             en: `${results[issue] ?? "FOUR SITES SURVEYED"} · SITE SUITABILITY UNCONFIRMED · ROVER RETURNING`,
           };
     }
@@ -75135,11 +74923,11 @@ body.ti-voyage #ti-transfer-trigger {
       );
       const gaps = surfaceShortfalls(restoration.observations);
       restoration.reviewOpen = window.BTKSurveyReview.choose({
-        title: "어느 지표를 다시 조사할까요?",
+        title: "어느 지표를 더 조사할까요?",
         detail: `네 지점의 사진과 측정값을 비교해 다음에 조사할 곳을 고르세요.${gaps.length ? "\n관측 결과 · " + gaps.join(" · ") : ""}`,
         options,
         autoId: lower.id,
-        autoHint: "경사가 가장 완만한 곳을 후속 조사 지점으로 추천합니다.",
+        autoHint: "경사가 가장 완만한 곳을 추가 조사 지점으로 추천합니다.",
         onSelect(id, mode) {
           if (restoration.select(id, mode)) {
             storeSurfaceSurvey();
@@ -75164,8 +74952,8 @@ body.ti-voyage #ti-transfer-trigger {
     }
     function surfaceObjective() {
       if (restoration.complete)
-        return restoration.selectedId ? "후속 조사 좌표 전송" : "탐사 종료 · 로버 복귀";
-      if (restoration.count === restoration.stations.length) return "후속 조사 좌표 선택";
+        return restoration.selectedId ? "추가 조사 지점 전송" : "탐사 종료 · 로버 복귀";
+      if (restoration.count === restoration.stations.length) return "추가 조사 지점 선택";
       const site = restoration.scanFocus ?? restoration.stationAt(rover.pos) ?? restoration.target;
       const done = restoration.count,
         total = restoration.stations.length;

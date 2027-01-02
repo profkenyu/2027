@@ -4,9 +4,9 @@
     <meta charset="utf-8" />
     <script defer src="assets/runtime/journey-audio-bc447fcf5a546d8d.js"></script>
     <script defer src="assets/runtime/libraries-539740ce1c828cb3.js"></script>
-    <script defer src="assets/runtime/units-33b196f731842043.js"></script>
+    <script defer src="assets/runtime/units-80bf9d921798d818.js"></script>
     <script defer src="assets/runtime/landing-load-1316feeb587db9e9.js"></script>
-    <script defer src="assets/runtime/landing-exhaust-97dcc87e09e635d6.js"></script>
+    <script defer src="assets/runtime/landing-exhaust-a6bc867c5a1ecc26.js"></script>
     <script defer src="assets/runtime/ground-relief-710626b07fd55478.js"></script>
     <script defer src="assets/runtime/planet4-ground-7fd2c888bfff0d4c.js"></script>
     <script defer src="assets/runtime/ground-heat-90e099d2438fffc1.js"></script>
@@ -526,6 +526,43 @@ body[data-return-base] .topbar {
         html.ti-silent body footer nav :is(#return, #archive, #btk-guide-exit) {grid-column:2;}
       }
     </style>
+<style id="credits-style">
+      /* The closing credits rise over the last picture, between the two black bands. */
+      #credits {
+        --row: 1.95em;
+        position: fixed; z-index: 1; overflow: hidden; pointer-events: none;
+        top: calc(var(--cinema-top, 0px) + max(48px, 7svh));
+        bottom: calc(var(--cinema-bottom, 0px) + var(--cinema-matte, 64px));
+        right: calc(var(--cinema-right, 0px) + max(20px, 4vw)); width: 33vw; min-width: 400px;
+        font: 400 clamp(12px, .92vw, 20px) / var(--row) Arial, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+        letter-spacing: .02em; color: #d3dadb; text-shadow: 0 0 6px #05090ccc, 0 1px 2px #05090c;
+        font-variant-numeric: tabular-nums; word-break: keep-all;
+        -webkit-mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent);
+        mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent);
+      }
+      #credits-roll { position: absolute; top: 0; left: 0; right: 0; will-change: transform; }
+      #credits :is(h3, p, dl, dd) { margin: 0; font-weight: 400; }
+      #credits h3 { margin-top: calc(var(--row) * 2.4); margin-bottom: calc(var(--row) * .35); font-size: 1em; color: #96a3a8; }
+      #credits h3 span { margin-left: .6em; }
+      #credits dl > div { display: flex; justify-content: space-between; gap: 1.2em; }
+      #credits dl > div[hidden] { display: none; }
+      #credits dt { overflow-wrap: anywhere; }
+      #credits dd { white-space: nowrap; text-align: right; }
+      #credits .three dt { flex: 0 0 7.5em; white-space: nowrap; }
+      #credits .three dd:nth-child(2) { flex: 1; text-align: left; }
+      #credits .work { margin-bottom: var(--row); font-size: 1.25em; letter-spacing: .08em; color: #eceeeb; }
+      #credits .name { margin-top: calc(var(--row) * 9); font-size: 1.6em; letter-spacing: .06em; color: #eceeeb; }
+      #credits-shade { display: none; }
+      @media (min-width: 1000px) { html.ti-venue-projector #credits { width: 36vw; font-size: clamp(15px, 1.12vw, 26px); } }
+      body[data-studying] #credits { visibility: hidden; }
+      @media (max-width: 600px), (orientation: portrait) {
+        /* A narrow picture has no free side: the words pass over the rover, on a darker ground. */
+        #credits { left: 0; right: 0; width: auto; min-width: 0; font-size: clamp(11.5px, 1.7vw, 18px); }
+        #credits-roll { left: max(22px, 6vw); right: max(22px, 6vw); }
+        #credits-shade { display: block; position: absolute; inset: 0; background: #03070ab0; }
+      }
+      @media (max-height: 420px) and (orientation: landscape) { #credits { width: 44vw; min-width: 300px; font-size: 11px; } }
+    </style>
 <style id="row-matches-title">
 /* The bottom-left row has the size, spacing and brightness of the title at the top left.
    Hangul and the icon are set by eye to the height of the Latin capitals. Boxes stay 44 px. */
@@ -575,6 +612,131 @@ body footer nav :is(a, button):not(#open-basin):is(:hover, :focus-visible) { col
     <div id="line">
       <span lang="en">Here and now, we begin.</span><span lang="ko">지금, 이곳에서 우리는 시작한다.</span>
     </div>
+    <section id="credits" lang="ko" aria-label="엔딩 크레딧" hidden>
+      <div id="credits-shade"></div>
+      <div id="credits-roll">
+<!-- credits:begin 파일 이름과 용량은 credits.py가 적는다. 손으로 고치지 않는다. -->
+<p class="work" lang="en">BEYOND THE KNOWN<br />A Terraforming Project</p>
+<p>제20회 개인전</p>
+<h3>언어 <span lang="en">Languages</span></h3>
+<dl>
+<div><dt>HTML</dt><dd>화면의 틀</dd></div>
+<div><dt>CSS</dt><dd>글과 배치</dd></div>
+<div><dt>JavaScript</dt><dd>장면과 계산</dd></div>
+<div><dt>GLSL, TSL</dt><dd>땅과 빛의 셰이더</dd></div>
+</dl>
+<h3>환경 <span lang="en">Environment</span></h3>
+<dl>
+<div><dt>웹 브라우저</dt><dd>설치 없이 열리는 정적 파일</dd></div>
+<div><dt>WebGPU</dt><dd>행성 1, 2, 3</dd></div>
+<div><dt>WebGL 2</dt><dd>그 밖의 장면과 독립 작품</dd></div>
+<div><dt>Web Audio</dt><dd>소리</dd></div>
+<div id="credits-here" hidden><dt>지금 이 화면</dt><dd></dd></div>
+</dl>
+<h3>공개 라이브러리 <span lang="en">Libraries</span></h3>
+<dl>
+<div><dt>three.js r185</dt><dd>MIT</dd></div>
+<div><dt>Tone.js 15.1.22</dt><dd>MIT</dd></div>
+<div><dt>anime.js 4.5.0</dt><dd>MIT</dd></div>
+</dl>
+<h3>글꼴 <span lang="en">Typefaces</span></h3>
+<dl>
+<div><dt>DM Mono</dt><dd>OFL 1.1</dd></div>
+<div><dt>Space Mono</dt><dd>OFL 1.1</dd></div>
+<div><dt>Noto Sans KR</dt><dd>OFL 1.1</dd></div>
+</dl>
+<h3>본편 <span lang="en">The journey</span></h3>
+<dl class="three">
+<div><dt>시작</dt><dd>index.html</dd><dd>274 KB</dd></div>
+<div><dt>행성 1</dt><dd>planet-01.html</dd><dd>65 KB</dd></div>
+<div><dt>항행 1</dt><dd>space-01.html</dd><dd>157 KB</dd></div>
+<div><dt>행성 2</dt><dd>planet-02.html</dd><dd>64 KB</dd></div>
+<div><dt>항행 2</dt><dd>space-02.html</dd><dd>156 KB</dd></div>
+<div><dt>행성 3</dt><dd>planet-03.html</dd><dd>64 KB</dd></div>
+<div><dt>항행 3</dt><dd>space-03.html</dd><dd>151 KB</dd></div>
+<div><dt>행성 4</dt><dd>planet-04.html</dd><dd>382 KB</dd></div>
+<div><dt>이주</dt><dd>migration.html</dd><dd>544 KB</dd></div>
+<div><dt>첫 새벽</dt><dd>arrival.html</dd><dd>15 KB</dd></div>
+<div><dt>정착</dt><dd>terraform.html</dd><dd>14 KB</dd></div>
+<div><dt>에필로그</dt><dd>end.html</dd><dd>468 KB</dd></div>
+</dl>
+<h3>독립 작품 <span lang="en">Independent works</span></h3>
+<dl class="three">
+<div><dt>FOLD</dt><dd>fold.html</dd><dd>55 KB</dd></div>
+<div><dt>FRAME DRAG</dt><dd>frame_drag.html</dd><dd>89 KB</dd></div>
+<div><dt>ECHO</dt><dd>echo.html</dd><dd>135 KB</dd></div>
+<div><dt>OCCLUSION</dt><dd>occlusion.html</dd><dd>70 KB</dd></div>
+<div><dt>TRANSFER</dt><dd>transfer.html</dd><dd>146 KB</dd></div>
+<div><dt>DELAY</dt><dd>delay.html</dd><dd>171 KB</dd></div>
+<div><dt>ABYSS</dt><dd>abyss.html</dd><dd>130 KB</dd></div>
+</dl>
+<h3>기록과 안내 <span lang="en">Archive and guides</span></h3>
+<dl class="three">
+<div><dt>탐사 기록실</dt><dd>field-archive.html</dd><dd>215 KB</dd></div>
+<div><dt>기체 도감</dt><dd>preview.html</dd><dd>181 KB</dd></div>
+<div><dt>관람 가이드</dt><dd>guide.html</dd><dd>24 KB</dd></div>
+</dl>
+<h3>함께 쓰는 코드 <span lang="en">Shared code</span></h3>
+<dl>
+<div><dt>hull-light.js</dt><dd>5.6 KB</dd></div>
+<div><dt>planet-engine.js</dt><dd>2.99 MB</dd></div>
+<div><dt>site-ui.js</dt><dd>17 KB</dd></div>
+<div><dt>venue.js</dt><dd>19 KB</dd></div>
+<div><dt>aurora-323fb4ea6b57ed57.js</dt><dd>17 KB</dd></div>
+<div><dt>bay-purge-a284c286d15eafe4.js</dt><dd>11 KB</dd></div>
+<div><dt>clear-view-461030a1eb532fb3.js</dt><dd>4.3 KB</dd></div>
+<div><dt>discovery-0d4a35ef5c74d6f5.js</dt><dd>20 KB</dd></div>
+<div><dt>ground-ahead-c96fca9ef2defb4b.js</dt><dd>8.8 KB</dd></div>
+<div><dt>ground-heat-90e099d2438fffc1.js</dt><dd>16 KB</dd></div>
+<div><dt>ground-relief-710626b07fd55478.js</dt><dd>27 KB</dd></div>
+<div><dt>high-38ffad00a4962b1b.js</dt><dd>686 KB</dd></div>
+<div><dt>high-38ffad00a4962b1b.json</dt><dd>685 KB</dd></div>
+<div><dt>high-595405f066bd265e.js</dt><dd>98 KB</dd></div>
+<div><dt>journey-audio-bc447fcf5a546d8d.js</dt><dd>1.9 KB</dd></div>
+<div><dt>landing-air-f1a0d6de9c35bac0.js</dt><dd>26 KB</dd></div>
+<div><dt>landing-exhaust-a6bc867c5a1ecc26.js</dt><dd>16 KB</dd></div>
+<div><dt>landing-load-1316feeb587db9e9.js</dt><dd>9.4 KB</dd></div>
+<div><dt>libraries-539740ce1c828cb3.js</dt><dd>1.99 MB</dd></div>
+<div><dt>low-9b173688a5f53340.js</dt><dd>445 KB</dd></div>
+<div><dt>low-9b173688a5f53340.json</dt><dd>445 KB</dd></div>
+<div><dt>low-ceb84f2b1d185221.js</dt><dd>26 KB</dd></div>
+<div><dt>mid-2d2cbbf55157d65a.js</dt><dd>53 KB</dd></div>
+<div><dt>mid-bf36871f4659a9e6.js</dt><dd>686 KB</dd></div>
+<div><dt>mid-bf36871f4659a9e6.json</dt><dd>685 KB</dd></div>
+<div><dt>pad-marks-5769d0a746a5d91f.js</dt><dd>20 KB</dd></div>
+<div><dt>planet-surface-c8d4b69f1d7c55fc.js</dt><dd>26 KB</dd></div>
+<div><dt>planet1-ground-1b13874b38b5bc0b.js</dt><dd>27 KB</dd></div>
+<div><dt>planet3-ring-5e4f1afa9e742fda.js</dt><dd>8.4 KB</dd></div>
+<div><dt>planet4-ground-7fd2c888bfff0d4c.js</dt><dd>47 KB</dd></div>
+<div><dt>ramp-toe-8d3bb9faa34569cd.js</dt><dd>9.3 KB</dd></div>
+<div><dt>rover-energy-0394e7fdf7845790.js</dt><dd>21 KB</dd></div>
+<div><dt>runtime-d5dceccfb8b8971e.js</dt><dd>1.84 MB</dd></div>
+<div><dt>seen-ground-e49118c9df085952.js</dt><dd>27 KB</dd></div>
+<div><dt>settlement-91c446f28851e024.js</dt><dd>865 KB</dd></div>
+<div><dt>start-planet-c7ce4d35718db6d6.js</dt><dd>34 KB</dd></div>
+<div><dt>sun-shadow-26e1686d17f63d72.js</dt><dd>23 KB</dd></div>
+<div><dt>transfer-nozzle-510efa02d3f781dd.js</dt><dd>23 KB</dd></div>
+<div><dt>units-80bf9d921798d818.js</dt><dd>219 KB</dd></div>
+<div><dt>wheel-tracks-25a9aab677b668e2.js</dt><dd>23 KB</dd></div>
+<div><dt>works-three-6dd355e3f4465207.js</dt><dd>543 KB</dd></div>
+</dl>
+<h3>글꼴과 그림 <span lang="en">Type and pictures</span></h3>
+<dl>
+<div><dt>korean-c4d0761114641ca4.css</dt><dd>56 KB</dd></div>
+<div><dt>latin-d52358f689f03ce3.css</dt><dd>61 KB</dd></div>
+<div><dt>기체 도감의 그림 37점</dt><dd>2.41 MB</dd></div>
+<div><dt>아이콘 3개</dt><dd>13 KB</dd></div>
+</dl>
+<h3>모두 <span lang="en">Total</span></h3>
+<dl>
+<div><dt>파일</dt><dd>105개</dd></div>
+<div><dt>용량</dt><dd>18.8 MB</dd></div>
+<div><dt>3D 모델, 영상, 녹음 파일</dt><dd>0개</dd></div>
+</dl>
+<p class="name" lang="en">Kim Gunwoo</p>
+<!-- credits:end -->
+      </div>
+    </section>
     <footer>
       <span id="credit">© 2026 KIM GUNWOO</span>
       <nav>
@@ -605,6 +767,9 @@ body footer nav :is(a, button):not(#open-basin):is(:hover, :focus-visible) { col
  * 함께   assets/runtime/libraries-*.js (three.js r185, Tone.js 15.1), assets/runtime/units-*.js (기체 모델),
  *        assets/runtime/planet4-ground-*.js (행성 4의 협곡과 공기), assets/runtime/aurora-*.js (밤하늘의
  *        오로라), assets/canyon-light/*, venue.js
+ *
+ * 끝     보존 경계의 로버(createBoundaryWatch)와 엔딩 크레딧(createCredits). 크레딧의 파일 이름과 용량은
+ *        credits.py가 적는다. 파일을 바꾼 뒤 다시 실행한다(README, 엔딩 크레딧).
  *
  * 구성   전부 이 작품을 위해 쓴 코드다. three.js와 Tone.js는 위의 공용 파일에 있다.
  *        "// works/…/파일.js" 같은 줄은 원래 소스 파일이 시작하는 자리다.
@@ -1096,20 +1261,20 @@ function createCarrierGround(heightAt, wheelRadius, halfTreadWidth) {
 
 // The crew capsule has its own pressure hull and air stair. The terrain-
 // following landing gear keeps the same physical hardpoints as the survey rig.
-// Local x, z, casting scale and exit elevation. The TR-Q packed bell opens
+// Local x, z, casting scale, exit elevation and depth of the bell in radii of its mouth. The TR-Q packed bell opens
 // at 0.45, and its machined radius at that plane is 0.44 times its scale.
 const SURVEY_DESCENT_OUTLETS = [
-  [0, 0, 2, 0.45],
-  [-1.45, -1.25, 0.65, 0.45],
-  [1.45, -1.25, 0.65, 0.45],
-  [-1.45, 1.25, 0.65, 0.45],
-  [1.45, 1.25, 0.65, 0.45],
+  [0, 0, 2, 0.45, 0.73],
+  [-1.45, -1.25, 0.65, 0.45, 2],
+  [1.45, -1.25, 0.65, 0.45, 2],
+  [-1.45, 1.25, 0.65, 0.45, 2],
+  [1.45, 1.25, 0.65, 0.45, 2],
 ];
 const FERRY_DESCENT_OUTLETS = [
-  [-1.54, -1.41, 1.08, 0.64],
-  [1.54, -1.41, 1.08, 0.64],
-  [-1.54, 1.41, 1.08, 0.64],
-  [1.54, 1.41, 1.08, 0.64],
+  [-1.54, -1.41, 1.08, 0.64, 1.57],
+  [1.54, -1.41, 1.08, 0.64, 1.57],
+  [-1.54, 1.41, 1.08, 0.64, 1.57],
+  [1.54, 1.41, 1.08, 0.64, 1.57],
 ];
 
 // The exhaust itself: assets/runtime/landing-exhaust-*.js. In the 90 kPa of the settlement model
@@ -3873,10 +4038,10 @@ function createInstallation(
       caption = !checks.power
         ? "배관과 전력선 연결 중"
         : !connected || hold === 0
-          ? "전력 공급 확인 · 기밀 시험 준비"
+          ? "전력 공급 확인 · 밀폐 시험 준비"
           : !checks.seal
-            ? "거주 모듈 기밀 시험 중"
-            : "기밀 시험 통과 · 환기 시험 중";
+            ? "거주 모듈 밀폐 시험 중"
+            : "밀폐 시험 통과 · 환기 시험 중";
     } else if (crewAt === null || t < crewAt) {
       stage = "commissioning";
       // Convert the live grid sum with the same cell area used by the archive.
@@ -3904,7 +4069,7 @@ function createInstallation(
           ? "H-01 착륙"
           : t < crewAt + 21
             ? "승하선 계단 전개 및 고정"
-            : "외부 기밀문 개방";
+            : "외부 밀폐문 개방";
     } else if (serviceTime >= MAINTENANCE_SHOT.begin && serviceTime < MAINTENANCE_SHOT.end) {
       stage = "crew-maintenance";
       caption =
@@ -6282,7 +6447,7 @@ function placeRecordsForScene() {
                   ? "물기가 생긴 지표"
                   : "마른 지표"
                 : stage === "before"
-                  ? "개입 이전"
+                  ? "설비 설치 이전"
                   : !s.heatPower && !s.pumpPower
                     ? "설비 대기"
                     : s.eventAt === null
@@ -6584,9 +6749,9 @@ var CANDIDATE_STATIONS = Object.freeze([
     planet: "PLANET 04",
     world: "CANDIDATE BASIN",
     label: "POTENTIAL WATER SOURCE · HYDRATED MINERALS",
-    ko: "물 공급원 후보 · 수화광물",
+    ko: "물 공급원 후보 · 물을 함유한 광물",
     elements: ["H", "O"],
-    compounds: "수화광물 · 가열 시 수분 회수 가능성",
+    compounds: "물을 함유한 광물 · 가열 시 수분 회수 가능성",
     x: -1320,
     z: 3280,
     radius: 8,
@@ -10365,6 +10530,289 @@ function createOutpostLamps(scene, habitat, surface, installation) {
   };
 }
 
+// works/first_dawn/boundary-watch.js
+// 정착한 뒤의 마지막 장면. 먼저 온 로버가 밤에 보존 경계의 표지 앞까지 와서 서고, 전조등을 켜고, 그 너머를 본다.
+// 새 광원은 없다. 전조등의 빛과 표지의 그림자는 땅과 표지의 셰이더에서만 계산한다.
+function createBoundaryWatch(scene, surface, tier, heightAt, reducedMotion) {
+  const units = createSettlementUnits(tier),
+    unit = units.rover(),
+    { R, axle, track, hubY } = units.geometry.wheel;
+  // Heading a little down the valley. One post stands just ahead, to the right, the others recede.
+  const A = 0.85,
+    F = [Math.cos(A), -Math.sin(A)],
+    S = [Math.sin(A), Math.cos(A)],
+    YAW = A - Math.PI / 2;
+  const ROLL = 7,
+    ARRIVE = 8.5,
+    SX = PRESERVE_X - 6.5 * F[0] - 1.7 * S[0],
+    SZ = 3300 - 6.5 * F[1] - 1.7 * S[1];
+  const at = (ahead, right) => [SX + ahead * F[0] + right * S[0], SZ + ahead * F[1] + right * S[1]];
+  const root = new Group();
+  root.name = "boundary-watch";
+  root.add(unit.group);
+  scene.add(root);
+  root.traverse((o) => {
+    if (o.isMesh) o.castShadow = o.receiveShadow = true;
+  });
+  unit.group.rotation.order = "YXZ";
+  const place = (ahead) => {
+    const spots = [];
+    for (const z of axle) for (const s of [-1, 1]) spots.push([z, s * track]);
+    const h = spots.map(([z, s]) => heightAt(...at(ahead - z, s))),
+      mean = h.reduce((a, b) => a + b) / h.length;
+    let zz = 0,
+      zy = 0,
+      xx = 0,
+      xy = 0;
+    spots.forEach(([z, s], i) => {
+      zz += z * z;
+      zy += z * (h[i] - mean);
+      xx += s * s;
+      xy += s * (h[i] - mean);
+    });
+    const [x, z] = at(ahead, 0);
+    unit.group.position.set(x, mean + R * 0.96 - hubY, z);
+    unit.group.rotation.set(-Math.atan(zy / zz), YAW, Math.atan(xy / xx));
+    unit.pose(
+      spots.map(
+        ([z, s], i) =>
+          hubY + Math.max(-0.1, Math.min(0.1, h[i] - mean - (zy / zz) * z - (xy / xx) * s)),
+      ),
+    );
+  };
+  // its own way from the settlement
+  const clock = { value: Infinity },
+    site = createTrackSite(tier, heightAt);
+  if (site) {
+    const strips = site.strips("watch-tracks", 0.25, clock, 4);
+    const lanes = [-1, 1].map(() => strips.openLane(site.spec(900, 6, 0.285, R, 18)));
+    for (let back = 60; back >= -0.98; back -= 0.1) {
+      const bend = Math.max(0, back - 9),
+        n = Math.hypot(1, 0.014 * bend);
+      const t = back < ROLL ? ARRIVE * (1 - Math.sqrt(Math.max(0, back) / ROLL)) : -50;
+      lanes.forEach((lane, i) => {
+        const s = (i ? 1 : -1) * track;
+        lane.press(...at(-back + (s * 0.014 * bend) / n, 0.007 * bend * bend + s / n), t, 1);
+      });
+    }
+    root.add(strips.bake());
+  }
+  // Two headlamps, worked out in the ground and the posts only: no new light, no new shader elsewhere.
+  const lamp = { value: new Vector3() },
+    aim = { value: new Vector3() },
+    level = { value: 0 };
+  const posts = [3300, 3260, 3220].map((z) => new Vector2(PRESERVE_X, z));
+  const glsl = `
+    uniform vec3 watchLamp, watchAim; uniform float watchLevel; uniform vec2 watchPosts[3];
+    float watchBeam(vec3 at, vec3 up, float shade) {
+      vec3 to = at - watchLamp; float d = length(to); vec3 r = to / d;
+      float side = dot(r, normalize(vec3(-watchAim.z, 0., watchAim.x))), high = r.y - watchAim.y;
+      float cone = exp(-pow(abs(side) / .42, 3.)) * (1. - smoothstep(.015, .06, high)) * step(0., dot(r, watchAim));
+      float blocked = 1.;
+      if (shade > 0.) for (int i = 0; i < 3; i++) {
+        vec2 a = watchPosts[i] - watchLamp.xz, b = at.xz - watchLamp.xz; float l = length(b); vec2 n = b / l;
+        float along = dot(a, n), off = abs(a.x * n.y - a.y * n.x);
+        if (along > 0. && along < l) blocked *= smoothstep(.12, .30 + .01 * (l - along), off);
+      }
+      float graze = mix(.35, 1., clamp(dot(up, -r) * 3.5, 0., 1.));
+      return cone * graze * blocked * 210. / (d * d + 130.) * exp(-d / 90.);
+    }`;
+  const light = (material, stake) => {
+    const compile = material.onBeforeCompile,
+      key = material.customProgramCacheKey();
+    material.customProgramCacheKey = () => key + "-watch";
+    material.onBeforeCompile = (shader, r) => {
+      compile?.call(material, shader, r);
+      Object.assign(shader.uniforms, {
+        watchLamp: lamp,
+        watchAim: aim,
+        watchLevel: level,
+        watchPosts: { value: posts },
+      });
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>" + glsl)
+        .replace(
+          "#include <opaque_fragment>",
+          `if (watchLevel > 0.) {
+          vec3 watchAt = cameraPosition + (vec4(-vViewPosition, 0.) * viewMatrix).xyz;
+          outgoingLight += diffuseColor.rgb * vec3(1., .93, .82) * watchLevel
+            * watchBeam(watchAt, (vec4(normal, 0.) * viewMatrix).xyz, ${stake ? "0." : "1."});
+        }
+        #include <opaque_fragment>`,
+        );
+    };
+    material.needsUpdate = true;
+  };
+  light(surface.material, false);
+  const stakes = surface.group.getObjectByName("preservation-survey-stakes");
+  if (stakes) light(stakes.material, true);
+  const lampMaterial = [];
+  unit.group.traverse((o) => {
+    if (o.name === "headlamps") {
+      o.material = o.material.clone();
+      lampMaterial.push(o.material);
+    }
+  });
+  root.visible = false;
+  const target = new Vector3(),
+    view = new Vector3();
+  function frame(camera, t) {
+    // Reduced motion: it already stands there, and only the lamps come on.
+    if (reducedMotion) t = Math.max(t, ARRIVE);
+    root.visible = true;
+    const left = Math.max(0, 1 - t / ARRIVE);
+    place(-ROLL * left * left);
+    clock.value = t;
+    unit.group.updateMatrixWorld(true);
+    // the mast looks out slowly, side to side, and never stops
+    const w = MathUtils.smootherstep(t, ARRIVE + 1, ARRIVE + 4);
+    unit.mast.hinge.rotation.x = 0;
+    unit.mast.head.rotation.set(
+      -0.04 * w,
+      reducedMotion ? 0.3 : w * 0.62 * Math.sin((t - ARRIVE - 1) * 0.28),
+      0,
+      "YXZ",
+    );
+    const on = MathUtils.smootherstep(t, ARRIVE + 0.6, ARRIVE + 3.4);
+    level.value = on;
+    for (const m of lampMaterial) {
+      m.emissive?.setRGB(1, 0.93, 0.82);
+      m.emissiveIntensity = 0.15 + 3 * on;
+    }
+    lamp.value.set(0, 0.055, -1.3).applyMatrix4(unit.body.matrixWorld);
+    aim.value.set(0, -0.055, -1).transformDirection(unit.body.matrixWorld);
+    // ahead, height, right of the eye and of what it looks at, and the lens. On a wide screen
+    // the rover keeps to the left, and the slope on the right is left free for the credits.
+    const q = camera.aspect < 1 ? [-13, 3, 5, 3.4, 3.1, 0.2, 52] : [-11, 2.5, 5.5, 22, 6, 1, 46];
+    const [cx, cz] = at(q[0], q[2]),
+      [tx, tz] = at(q[3], q[5]);
+    camera.position.set(cx, heightAt(cx, cz) + q[1], cz);
+    target.set(tx, heightAt(SX, SZ) + q[4], tz);
+    camera.lookAt(target);
+    camera.fov = q[6];
+    camera.updateProjectionMatrix();
+  }
+  return {
+    frame,
+    root,
+    off() {
+      root.visible = false;
+      level.value = 0;
+    },
+  };
+}
+
+// works/first_dawn/credits.js
+// 엔딩 크레딧. 글은 본문의 #credits에 있고 파일 이름과 용량은 credits.py가 실제 파일에서 읽어 적는다.
+// 글은 브라우저의 애니메이션이 올린다. 3D 화면이 느려져도 글은 고르게 움직인다.
+function createCredits({ reducedMotion, still, here }) {
+  const box = document.getElementById("credits"),
+    roll = document.getElementById("credits-roll"),
+    shade = document.getElementById("credits-shade"),
+    name = roll.querySelector(".name");
+  const ROWS = 1.25, // rows a second
+    SETTLE = 4, // the name slows down over this time,
+    HOLD = 7, // stands,
+    FADE = 3, // and goes
+    QUIET = 5; // the picture alone before it counts as over
+  let runs = null,
+    size = "";
+  function build(at) {
+    for (const run of runs ?? []) run.cancel();
+    const line = document.getElementById("credits-here");
+    line.lastElementChild.textContent = here();
+    line.hidden = false;
+    const high = box.clientHeight,
+      speed = ROWS * parseFloat(getComputedStyle(roll).lineHeight),
+      last = high / 2 - (name.offsetTop + name.offsetHeight / 2);
+    const move = (high - last) / speed + SETTLE / 2,
+      total = move + HOLD + FADE + QUIET;
+    const y = (v) => `translate3d(0,${v}px,0)`,
+      timing = { duration: total * 1000, fill: "both" };
+    const path = [],
+      light = [];
+    if (reducedMotion) {
+      // No travel: one page after another, at the same reading speed.
+      const page = high * 0.66,
+        pages = Math.ceil((high * 0.14 - last) / page);
+      for (let i = 0; i <= pages; i++) {
+        const from = (move * i) / (pages + 1) / total,
+          to = (move * (i + 1)) / (pages + 1) / total,
+          soft = 0.8 / total;
+        path.push({
+          offset: from,
+          transform: y(i < pages ? high * 0.14 - i * page : last),
+          easing: "steps(1,end)",
+        });
+        light.push({ offset: from, opacity: 0 }, { offset: from + soft, opacity: 1 });
+        if (i < pages) light.push({ offset: to - soft, opacity: 1 });
+      }
+      path.push({ offset: 1, transform: y(last) });
+    } else {
+      path.push(
+        { offset: 0, transform: y(high) },
+        {
+          offset: (move - SETTLE) / total,
+          transform: y(last + (speed * SETTLE) / 2),
+          easing: "cubic-bezier(.3333,.6667,.6667,1)",
+        },
+        { offset: move / total, transform: y(last) },
+        { offset: 1, transform: y(last) },
+      );
+      light.push({ offset: 0, opacity: 1 });
+    }
+    const gone = [
+      { offset: (move + HOLD) / total, opacity: 1 },
+      { offset: (move + HOLD + FADE) / total, opacity: 0 },
+      { offset: 1, opacity: 0 },
+    ];
+    light.push(...gone);
+    runs = [
+      roll.animate(path, timing),
+      roll.animate(light, timing),
+      shade.animate(
+        [{ offset: 0, opacity: 0 }, { offset: 5 / total, opacity: 1 }, ...gone],
+        timing,
+      ),
+    ];
+    for (const run of runs) {
+      run.pause();
+      run.currentTime = Math.min(at, 1) * total * 1000;
+    }
+    size = box.clientWidth + "x" + high;
+  }
+  const length = () => runs[0].effect.getComputedTiming().duration;
+  return {
+    // t: seconds since the credits began. It only sets the place they begin from; the
+    // words then keep their own time, so that a slow frame cannot make them jump.
+    frame(t) {
+      if (t < 0) {
+        box.hidden = true;
+        runs?.forEach((run) => run.cancel());
+        runs = null;
+        return;
+      }
+      box.hidden = false;
+      const fresh = !runs;
+      if (fresh || size !== box.clientWidth + "x" + box.clientHeight)
+        build(fresh ? 0 : runs[0].currentTime / length());
+      for (const run of runs) {
+        if (fresh || still) run.currentTime = Math.min(t * 1000, length());
+        if (!still && run.playState === "paused" && run.currentTime < length()) run.play();
+      }
+    },
+    hold() {
+      for (const run of runs ?? []) if (run.playState === "running") run.pause();
+    },
+    get over() {
+      return !!runs && runs[0].currentTime >= length() - 1;
+    },
+    get seconds() {
+      return runs ? [runs[0].currentTime / 1000, length() / 1000] : null;
+    },
+  };
+}
+
 // works/first_dawn/ending.js
 var params = new URLSearchParams(location.search);
 // An archive comparison reads only the durable world, never a different journey
@@ -10450,6 +10898,7 @@ function makeBasinStudy({
   environment,
   outpostLamps,
   setDay,
+  clearStage,
   returnToFilm,
 }) {
   const byId = (id) => document.getElementById("basin-" + id);
@@ -10461,7 +10910,7 @@ function makeBasinStudy({
     key = byId("key");
   const launch = document.getElementById("open-basin");
   const modes = {
-    before: "개입 전 · 설비를 설치하기 전의 지표 재구성",
+    before: "설비 설치 전 · 계산으로 재구성한 지표",
     now: "현재 · 정착 설비를 가동한 분지",
     without: "가상 비교 · 같은 시각에 설비를 가동하지 않았다면",
   };
@@ -10523,8 +10972,9 @@ function makeBasinStudy({
         else if (selected.wetHistory[i] > 0.012 && selected.liquid[i] < 0.003) faded++;
       }
       byId("liquid").textContent = "액체 상태의 물 " + liquid + "칸";
-      byId("trace").textContent = "젖은 뒤 액체가 줄어든 곳 " + faded + "칸";
+      byId("trace").textContent = "젖은 뒤 수분이 감소한 곳 " + faded + "칸";
     }
+    clearStage();
     const sky = scene.getObjectByName("ending-auroral-vista");
     const visible = sky?.visible;
     try {
@@ -10565,7 +11015,8 @@ function makeBasinStudy({
   // Projector: the same place twice, with the settlement and without it. The film stands
   // still meanwhile. The model without equipment is worked out beforehand, a few steps a frame.
   const SHOW = { fade: 1.6, now: 9, change: 2.6, without: 10 };
-  let show = null;
+  let show = null,
+    shown = false;
   function prepareShow(budget = 2.5) {
     if (!available || preserveEnding) return false;
     freeModel ??= createBasinModel(groundHeight, null, { equipment: false });
@@ -10574,8 +11025,10 @@ function makeBasinStudy({
     while (freeModel.state.steps < goal && performance.now() < until) freeModel.step();
     return freeModel.state.steps >= goal;
   }
-  function beginShow() {
-    if (show || active || !prepareShow()) return false;
+  // then: what follows, called once the screen is black again.
+  function beginShow(then) {
+    if (shown || active || !prepareShow()) return false;
+    shown = true;
     stamp = habitat.displayModel.state.time;
     const caption = document.createElement("p"),
       still = document.createElement("canvas");
@@ -10583,7 +11036,7 @@ function makeBasinStudy({
     still.id = "basin-still";
     document.body.append(still, caption);
     document.body.setAttribute("data-studying", "");
-    show = { time: 0, view: "", caption, still };
+    show = { time: 0, view: "", caption, still, then };
     updateShow(0);
     return true;
   }
@@ -10621,10 +11074,21 @@ function makeBasinStudy({
     show.still.style.opacity = view === "without" ? String(1 - smooth4((t - now) / change)) : "0";
     show.caption.style.opacity = String(
       view === "without"
-        ? smooth4((t - now - change * 0.5) / 1.2)
+        ? smooth4((t - now - change * 0.5) / 1.2) * (1 - smooth4((t - now - change - without) / 1))
         : smooth4((t - fade * 0.5) / 1.2) * (1 - smooth4((t - now + 1.2) / 1)),
     );
-    if (t >= now + change + without) window.TIVenue?.ending();
+    const rest = t - now - change - without;
+    if (rest >= 0) cut.style.opacity = String(smooth4(rest / fade));
+    if (rest >= fade) {
+      const { then } = show;
+      show.still.remove();
+      show.caption.remove();
+      document.body.removeAttribute("data-studying");
+      show = null;
+      mode = "";
+      selected = null;
+      then();
+    }
   }
   async function choose(value) {
     if (value === "close") {
@@ -10637,6 +11101,7 @@ function makeBasinStudy({
       targetStep = habitat.displayModel.state.steps;
       active = true;
       audio.pause();
+      credits.hold();
       document.body.setAttribute("data-studying", "");
       if (typeof dialog.showModal === "function") dialog.showModal();
       else dialog.setAttribute("open", "");
@@ -10650,7 +11115,7 @@ function makeBasinStudy({
       byId(id).setAttribute("aria-pressed", String(id === value));
     const seconds = value === "before" ? 0 : stamp;
     label.textContent =
-      (sampleEnding ? "예시 · " : "") + modes[value] + " · 모델 시간 " + seconds.toFixed(1) + "초";
+      (sampleEnding ? "예시 · " : "") + modes[value] + " · 경과 시간 " + seconds.toFixed(1) + "초";
     key.hidden = true;
     toggle.setAttribute("aria-pressed", String(ink));
     status("");
@@ -10733,6 +11198,7 @@ function makeBasinStudy({
   };
 }
 var study;
+var credits = { frame() {}, hold() {}, over: false };
 var placeRecorder;
 var installation;
 var recordStatus = createRecordStatus(placeStorage);
@@ -10839,6 +11305,7 @@ function persist() {
 }
 function pause() {
   paused = true;
+  credits.hold();
   persist();
   audio.pause();
 }
@@ -10977,7 +11444,14 @@ function finishPlainParts(scene, own = false) {
 try {
   // The first pass over render only sets the scene up. Drawing it would link every
   // shader one after another; warmRenderer() links them together, then frames draw.
-  let prepared = false;
+  let prepared = false,
+    watch = null;
+  // The film goes to black at WATCH and the last picture rises: the rover at the boundary.
+  // The credits wait until it stands there with its lamps on. Without a settlement the
+  // view of the empty canyon stays, and the credits rise over that.
+  const WATCH = 86,
+    CROSS = 1.5,
+    CREDITS = 16;
   let render = function (t) {
       if (study?.active) {
         study.paint();
@@ -10999,19 +11473,25 @@ try {
       installation?.advanceEndingService(seconds);
       if (installation?.serviceMoving) renderer.shadowMap.needsUpdate = true;
       vista.frame(camera, seconds);
+      const watching = watch && seconds >= WATCH ? seconds - WATCH : -1;
+      if (watching >= 0) watch.frame(camera, watching);
+      else watch?.off();
       environment.update(habitatTime, true, camera, 108);
       const dusk = smooth4((seconds - 12) / 40);
       setDay(dusk, vista.glow());
+      if (watching >= 0) deepNight();
       study?.showButton(seconds);
       const captionOpacity = String(
         smooth4((seconds - 54) / 8) * (1 - smooth4((seconds - 74) / 10)),
       );
       if (title.style.opacity !== captionOpacity) title.style.opacity = captionOpacity;
       if (window.TIVenue?.projector) {
-        // Without the comparison (an old record, a slow computer) the room goes black at 90 s.
-        if (seconds >= 12) study?.prepareShow();
-        if (!(seconds >= 84.5 && prepared && study?.beginShow()) && seconds >= 90)
-          window.TIVenue.ending();
+        // Without the comparison (an old record, a slow computer) the film goes straight on.
+        if (seconds >= 12 && seconds < WATCH) {
+          study?.prepareShow();
+          if (seconds >= 84.5 && prepared) study?.beginShow(() => render(WATCH));
+        }
+        if (credits.over) window.TIVenue.ending();
       }
       if (seconds >= 24 && archive.parentElement === title) {
         document
@@ -11021,7 +11501,11 @@ try {
       }
       const archiveHidden = seconds < 24;
       if (archive.hidden !== archiveHidden) archive.hidden = archiveHidden;
-      if (cut.style.opacity !== "0") cut.style.opacity = "0";
+      const black = watch && !study?.showing ? 1 - smooth4(Math.abs(seconds - WATCH) / CROSS) : 0;
+      if (+cut.style.opacity !== black) cut.style.opacity = String(black);
+      credits.frame(seconds - WATCH - (watch ? CREDITS : 3));
+      // Its shadow follows while it drives, and is drawn once more when it stands.
+      if (watching >= 0 && watching < 9) renderer.shadowMap.needsUpdate = true;
       audio.setEnvironment(habitat.displayModel.state);
       audio.update(seconds);
       if (!reviewing) placeRecorder.update();
@@ -11347,6 +11831,34 @@ try {
   }
   const setEndingTerrain = prepareEndingTerrain(environment.surface, state.endingView?.position);
   const outpostLamps = createOutpostLamps(scene, habitat, environment.surface, installation);
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!preserveEnding && !archiveStudy && habitat.model.equipped)
+    watch = createBoundaryWatch(
+      scene,
+      environment.surface,
+      tier,
+      environment.surfaceHeightAt,
+      reducedMotion,
+    );
+  if (!archiveStudy)
+    credits = createCredits({
+      reducedMotion,
+      still: params.has("test"),
+      here() {
+        const agent = navigator.userAgent,
+          browser = /Edg\//.test(agent)
+            ? "Edge"
+            : /Firefox|FxiOS/.test(agent)
+              ? "Firefox"
+              : /Chrome|CriOS/.test(agent)
+                ? "Chrome"
+                : /Safari/.test(agent)
+                  ? "Safari"
+                  : "",
+          pixels = [innerWidth, innerHeight].map((v) => Math.round(v * devicePixelRatio));
+        return [browser, pixels.join(" × "), tier.toUpperCase()].filter(Boolean).join(" · ");
+      },
+    });
   const hardware = scene.children.filter((item) => !naturalRoots.has(item));
   const stakes = environment.surface.group.getObjectByName("preservation-survey-stakes");
   if (stakes) hardware.push(stakes);
@@ -11391,6 +11903,14 @@ try {
       scene.fog.density *= MathUtils.lerp(1, 0.72, dusk);
     }
   }
+  // The last picture is darker than the night before it, so that the lamps show.
+  function deepNight() {
+    key.intensity *= 0.34;
+    fill.intensity *= 0.35;
+    hemisphere.intensity *= 0.35;
+    scene.environmentIntensity *= 0.45;
+    if (surfaceSkylight) surfaceSkylight.intensity *= 0.3;
+  }
   study = makeBasinStudy({
     scene,
     camera,
@@ -11398,6 +11918,7 @@ try {
     environment,
     outpostLamps,
     setDay,
+    clearStage: () => watch?.off(),
     returnToFilm: () => render(seconds),
   });
   installCinemaFrame((width, height, left, top) => {
@@ -11437,6 +11958,7 @@ try {
       tier,
       performance: pacer.snapshot(),
       seconds,
+      credits: credits.seconds ?? null,
       duration: ENDING_VISTA_DURATION,
       openEnded: true,
       paused,

@@ -589,12 +589,13 @@ body footer nav :is(a, button):not(#open-basin):is(:hover, :focus-visible) { col
       </nav>
     </footer>
     <script defer src="assets/runtime/rover-energy-0394e7fdf7845790.js"></script>
-    <script defer src="assets/runtime/units-33b196f731842043.js"></script>
+    <script defer src="assets/runtime/units-80bf9d921798d818.js"></script>
     <script defer src="assets/runtime/landing-load-1316feeb587db9e9.js"></script>
     <script defer src="assets/runtime/ramp-toe-8d3bb9faa34569cd.js"></script>
     <script defer src="assets/runtime/bay-purge-a284c286d15eafe4.js"></script>
     <script defer src="assets/runtime/sun-shadow-26e1686d17f63d72.js"></script>
-    <script defer src="assets/runtime/landing-exhaust-97dcc87e09e635d6.js"></script>
+    <script defer src="assets/runtime/landing-exhaust-a6bc867c5a1ecc26.js"></script>
+    <script defer src="assets/runtime/landing-air-f1a0d6de9c35bac0.js"></script>
     <script defer src="assets/runtime/ground-relief-710626b07fd55478.js"></script>
     <script defer src="assets/runtime/planet4-ground-7fd2c888bfff0d4c.js"></script>
     <script defer src="assets/runtime/ground-heat-90e099d2438fffc1.js"></script>
@@ -641,7 +642,6 @@ const {
   HemisphereLight,
   IcosahedronGeometry,
   InstancedBufferAttribute,
-  InstancedBufferGeometry,
   InstancedMesh,
   LinearFilter,
   LinearMipmapLinearFilter,
@@ -1058,346 +1058,21 @@ var FramePacer = class {
   }
 };
 
-// Local x, z, casting scale and exit elevation. The TR-Q packed bell opens
+// Local x, z, casting scale, exit elevation and depth of the bell in radii of its mouth. The TR-Q packed bell opens
 // at 0.45, and its machined radius at that plane is 0.44 times its scale.
 const SURVEY_DESCENT_OUTLETS = [
-  [0, 0, 2, 0.45],
-  [-1.45, -1.25, 0.65, 0.45],
-  [1.45, -1.25, 0.65, 0.45],
-  [-1.45, 1.25, 0.65, 0.45],
-  [1.45, 1.25, 0.65, 0.45],
+  [0, 0, 2, 0.45, 0.73],
+  [-1.45, -1.25, 0.65, 0.45, 2],
+  [1.45, -1.25, 0.65, 0.45, 2],
+  [-1.45, 1.25, 0.65, 0.45, 2],
+  [1.45, 1.25, 0.65, 0.45, 2],
 ];
-
-// Whatever a landing blows into air obeys one law here. A parcel of gas mixes with the air it
-// moves through: its half-width w grows with the distance covered (dw = MIX |v| dt) and, since
-// the momentum is shared out, its speed falls as 1 / w. Tank vapour is cold and heavier than
-// the air, so it also gains speed downward, less and less as it is diluted (reduced gravity
-// ~ 1 / w). In still air the rise comes out within 20 % of 2.46 w0 Fr, Fr = v0 / sqrt(g' w0),
-// the steady height measured for heavy fountains (Turner 1966).
-// Dust uses the same law along the ground, where the parcels roll instead of sinking.
-class AirParcels {
-  constructor(dust, vapour, world) {
-    const n = dust + vapour;
-    this.world = world; // wind [x, z] m/s, settle m/s, heavy m/s2, heightAt, hull, round
-    this.dust = dust;
-    this.count = n;
-    this.place = new Float32Array(n * 4); // x, y, z, half-width
-    this.speed = new Float32Array(n * 3);
-    this.age = new Float32Array(n);
-    this.life = new Float32Array(n);
-    this.mass = new Float32Array(n);
-    this.first = new Float32Array(n);
-    this.floor = new Float32Array(n);
-    this.alive = 0;
-    this.beat = 0;
-  }
-  clear() {
-    this.life.fill(0);
-    this.alive = 0;
-  }
-  // A parcel is never taken back while it can be seen.
-  free(vapour) {
-    const end = vapour ? this.count : this.dust;
-    for (let i = vapour ? this.dust : 0; i < end; i++) if (this.age[i] >= this.life[i]) return i;
-    return -1;
-  }
-  add(vapour, x, y, z, vx, vy, vz, width, mass, life) {
-    const i = this.free(vapour);
-    if (i < 0) return;
-    this.place.set([x, y, z, width], i * 4);
-    this.speed.set([vx, vy, vz], i * 3);
-    this.age[i] = 0;
-    this.life[i] = life;
-    this.mass[i] = mass;
-    this.first[i] = width;
-    this.floor[i] = this.world.heightAt(x, z);
-  }
-  step(dt) {
-    const { wind, settle, heavy, heightAt, hull } = this.world,
-      { place, speed } = this;
-    this.beat++;
-    let alive = 0;
-    for (let i = 0; i < this.count; i++) {
-      if (this.age[i] >= this.life[i]) continue;
-      this.age[i] += dt;
-      alive++;
-      const p = i * 4,
-        s = i * 3,
-        vapour = i >= this.dust;
-      let w = place[p + 3],
-        vx = speed[s] - wind[0],
-        vy = speed[s + 1],
-        vz = speed[s + 2] - wind[1];
-      const grown = 0.1 * Math.hypot(vx, vy, vz) + 0.05,
-        keep = Math.exp((-grown * dt) / w);
-      vx = vx * keep + wind[0];
-      vy *= keep;
-      vz = vz * keep + wind[1];
-      if (vapour) vy -= ((heavy * this.first[i]) / w) * dt;
-      w += grown * dt;
-      let x = place[p] + vx * dt,
-        y = place[p + 1] + vy * dt,
-        z = place[p + 2] + vz * dt;
-      // Cold vapour that falls back runs down over the hull.
-      if (vapour && hull?.live) {
-        const ex = (x - hull.x) / hull.rx,
-          ey = (y - hull.y) / hull.ry,
-          ez = (z - hull.z) / hull.rz,
-          e = Math.hypot(ex, ey, ez);
-        if (e < 1 && this.age[i] > 0.5) {
-          let nx = ex / hull.rx,
-            ny = ey / hull.ry,
-            nz = ez / hull.rz;
-          const l = Math.hypot(nx, ny, nz) + 1e-6,
-            into = (vx * nx + vy * ny + vz * nz) / l;
-          ((nx /= l), (ny /= l), (nz /= l));
-          if (into < 0) ((vx -= nx * into), (vy -= ny * into), (vz -= nz * into));
-          const out = (1 / Math.max(e, 0.2) - 1) * Math.min(1, dt * 7);
-          ((x += (x - hull.x) * out), (y += (y - hull.y) * out), (z += (z - hull.z) * out));
-        }
-      }
-      if ((i + this.beat) % 6 === 0) this.floor[i] += (heightAt(x, z) - this.floor[i]) * 0.5;
-      const rest = this.floor[i] + w * (vapour ? 0.42 : 0.5);
-      if (vapour) {
-        if (y < rest) {
-          // On the ground the fall turns into spreading.
-          const cx = hull ? x - hull.x : vx,
-            cz = hull ? z - hull.z : vz,
-            c = Math.hypot(cx, cz) + 1e-3,
-            turned = Math.max(0, -vy) * 0.55;
-          ((vx += (cx / c) * turned), (vz += (cz / c) * turned));
-          ((y = rest), (vy = 0));
-        }
-      } else {
-        // Snow falls out of the cloud as it slows; fine sand dust stays up.
-        if (settle) {
-          y -= settle * dt;
-          this.mass[i] *= Math.exp((-settle * dt) / (1.5 * w));
-        }
-        if (y < rest) ((y += (rest - y) * Math.min(1, dt * 8)), (vy = Math.max(vy, 0)));
-      }
-      ((place[p] = x), (place[p + 1] = y), (place[p + 2] = z), (place[p + 3] = w));
-      ((speed[s] = vx), (speed[s + 1] = vy), (speed[s + 2] = vz));
-    }
-    this.alive = alive;
-  }
-  // Camera-facing instances, far to near:
-  //   a  centre, half-width   b  long axis on screen (x, y), length factor, optical depth
-  //   c  floor, light, atlas cell, vapour 1 or dust 0
-  draw(a, b, c, eye, right, up, gap) {
-    const order = (this.order ??= new Uint16Array(this.count)),
-      far = (this.far ??= new Float32Array(this.count));
-    let n = 0;
-    for (let i = 0; i < this.count; i++) {
-      if (this.age[i] >= this.life[i]) continue;
-      const p = i * 4,
-        d = Math.hypot(this.place[p] - eye.x, this.place[p + 1] - eye.y, this.place[p + 2] - eye.z);
-      far[i] = d;
-      let k = n++;
-      for (; k > 0 && far[order[k - 1]] < d; k--) order[k] = order[k - 1];
-      order[k] = i;
-    }
-    const round = this.world.round ?? 2;
-    let shown = 0;
-    for (let k = 0; k < n; k++) {
-      const i = order[k],
-        p = i * 4,
-        s = i * 3,
-        vapour = i >= this.dust,
-        w = this.place[p + 3],
-        t = this.age[i] / this.life[i],
-        near = Math.min(1, Math.max(0, (far[i] / w - 1.1) / 1.6)),
-        shut = Math.min(1, Math.max(0, (t - 0.45) / 0.55)),
-        fade =
-          Math.min(1, this.age[i] / (vapour ? 0.06 : 0.35)) *
-          (1 - shut * shut * (3 - 2 * shut)) *
-          near;
-      const vx = this.speed[s],
-        vy = this.speed[s + 1],
-        vz = this.speed[s + 2];
-      // Close behind the mouth a parcel is still a stretch of jet, one emission gap long.
-      // Of four dust parcels `round` are billows; the others are wisps, drawn out along their way.
-      let ax = vx * right.x + vy * right.y + vz * right.z,
-        ay = vx * up.x + vy * up.y + vz * up.z;
-      const v = Math.hypot(ax, ay),
-        wisp = !vapour && i % 4 >= round,
-        long = vapour
-          ? 1 + Math.min(4, (v * gap * 0.75) / w)
-          : wisp
-            ? 1.55 + Math.min(1.25, v * 0.25)
-            : 1.15,
-        spin = i * 2.399963;
-      if (long < 1.3) ((ax = Math.cos(spin)), (ay = Math.sin(spin)));
-      else ((ax /= v + 1e-4), (ay /= v + 1e-4));
-      const depth = (this.mass[i] / (w * w * long)) * fade;
-      if (depth < 0.004) continue;
-      const q = shown++ * 4,
-        // The upper parts of the cloud stand in the sun, the lower ones in its shade.
-        high = Math.min(1, Math.max(0, (this.place[p + 1] - this.floor[i]) / 2.6));
-      ((a[q] = this.place[p]), (a[q + 1] = this.place[p + 1]), (a[q + 2] = this.place[p + 2]));
-      ((a[q + 3] = w * 1.6), (b[q] = ax), (b[q + 1] = ay), (b[q + 2] = long), (b[q + 3] = depth));
-      ((c[q] = this.floor[i]), (c[q + 1] = vapour ? 1 : 0.45 + 0.55 * high));
-      ((c[q + 2] = (i % 2) + (vapour || wisp ? 2 : 0)), (c[q + 3] = vapour ? 1 : 0));
-    }
-    return shown;
-  }
-}
-
-// Four soft shapes, 64 x 64 each: two billows for dust, two wisps for vapour.
-// Red and green hold the surface normal across the line of sight, blue the thickness.
-function parcelAtlas() {
-  const cell = 64,
-    size = cell * 2,
-    data = new Uint8Array(size * size * 4),
-    rand = (n) => {
-      const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-      return x - Math.floor(x);
-    },
-    noise = (x, y, seed) => {
-      const i = Math.floor(x),
-        j = Math.floor(y),
-        u = x - i,
-        v = y - j,
-        a = u * u * (3 - 2 * u),
-        b = v * v * (3 - 2 * v),
-        h = (p, q) => rand(p * 7.13 + q * 57.31 + seed);
-      return (
-        (h(i, j) * (1 - a) + h(i + 1, j) * a) * (1 - b) +
-        (h(i, j + 1) * (1 - a) + h(i + 1, j + 1) * a) * b
-      );
-    };
-  for (let k = 0; k < 4; k++) {
-    const relief = new Float32Array(cell * cell);
-    if (k < 2) {
-      // A billow: rounded lobes of several sizes, heaped toward the middle.
-      for (let n = 0; n < 46; n++) {
-        const turn = rand(n + k * 90) * 6.2832,
-          off = 0.62 * Math.sqrt(rand(n + k * 90 + 0.37)),
-          r = 0.13 + 0.24 * rand(n + k * 90 + 0.71) * (1.1 - off),
-          cx = Math.cos(turn) * off,
-          cy = Math.sin(turn) * off,
-          cz = 0.45 * Math.sqrt(1 - off * off);
-        for (let y = 0; y < cell; y++)
-          for (let x = 0; x < cell; x++) {
-            const dx = ((x + 0.5) / cell) * 2 - 1 - cx,
-              dy = ((y + 0.5) / cell) * 2 - 1 - cy,
-              d = r * r - dx * dx - dy * dy;
-            if (d > 0) {
-              const i = y * cell + x;
-              relief[i] = Math.max(relief[i], cz + Math.sqrt(d));
-            }
-          }
-      }
-    } else
-      for (let y = 0; y < cell; y++)
-        for (let x = 0; x < cell; x++) {
-          const px = (x / cell) * 4,
-            py = (y / cell) * 4,
-            bend = noise(px * 0.8, py * 0.8, k * 31) * 2.2;
-          relief[y * cell + x] =
-            0.6 * noise(px + bend, py - bend, k * 17) +
-            0.4 * noise(px * 2.3 - bend, py * 2.3, k * 53);
-        }
-    // Two passes of a small blur: the lobes keep their form and lose their creases.
-    for (let pass = 0; pass < 2; pass++) {
-      const from = relief.slice();
-      for (let y = 1; y < cell - 1; y++)
-        for (let x = 1; x < cell - 1; x++) {
-          const i = y * cell + x;
-          relief[i] =
-            (from[i] * 2 + from[i - 1] + from[i + 1] + from[i - cell] + from[i + cell]) / 6;
-        }
-    }
-    for (let y = 0; y < cell; y++)
-      for (let x = 0; x < cell; x++) {
-        const i = y * cell + x,
-          px = ((x + 0.5) / cell) * 2 - 1,
-          py = ((y + 0.5) / cell) * 2 - 1,
-          r2 = px * px + py * py,
-          at = (a, b) =>
-            relief[Math.min(cell - 1, Math.max(0, b)) * cell + Math.min(cell - 1, Math.max(0, a))],
-          slope = k < 2 ? 3.8 : 2.2,
-          gx = (at(x + 1, y) - at(x - 1, y)) * slope,
-          gy = (at(x, y + 1) - at(x, y - 1)) * slope,
-          edge = k < 2 ? Math.min(1, relief[i] * 1.6) : 1, // no crease along the outline
-          nx = px * 0.8 - gx * edge * edge,
-          ny = py * 0.8 - gy * edge * edge,
-          l = Math.max(1, Math.hypot(nx, ny) * 1.02),
-          round = Math.max(0, 1 - r2 * 1.08),
-          thick =
-            k < 2
-              ? round ** 1.5 * Math.min(1, relief[i] * 1.4) ** 2 * (0.4 + 0.85 * relief[i])
-              : round * round * Math.max(0, 1.7 * relief[i] - 0.25) * 1.25,
-          to = ((y + (k >> 1) * cell) * size + x + (k & 1) * cell) * 4;
-        data[to] = Math.round((nx / l) * 127 + 128);
-        data[to + 1] = Math.round((ny / l) * 127 + 128);
-        data[to + 2] = Math.round(Math.min(1, thick) * 255);
-        data[to + 3] = 255;
-      }
-  }
-  return { data, size };
-}
 
 // Planet 4: about 30 kPa of cold air is assumed and 0.8 g. The jets blow powder snow off the
 // crust. The air stops it within a few lengths of the lander, it billows, casts a shadow and
 // falls out again. The tank vapour rises only two to three metres, sinks back over the hull
-// and spreads on the snow. AirParcels computes the motion of both, as on planet 2.
+// and spreads on the snow. assets/runtime/landing-air-*.js moves and draws both, as on planet 2.
 //   Pressure, amounts, drawn speeds and colours are assumed.
-const powderVertex = /* glsl */ `
-  attribute vec4 parcelPlace, parcelShape, parcelLight;
-  uniform vec3 uRight, uUp;
-  uniform vec2 uSlope;
-  varying vec2 vPuff;
-  varying vec4 vShape, vState;
-  void main() {
-    vec2 cell = vec2(mod(parcelLight.z,2.),floor(parcelLight.z*.5));
-    vPuff = (position.xy*.484+.5+cell)*.5;
-    vShape = parcelShape;
-    vec2 turned = vec2(position.y*parcelShape.x*parcelShape.z-position.x*parcelShape.y,
-      position.y*parcelShape.y*parcelShape.z+position.x*parcelShape.x)*parcelPlace.w;
-    vec3 at = parcelPlace.xyz;
-    if (parcelLight.w > 1.5) at += vec3(turned.x,dot(turned,uSlope)+.07,turned.y);
-    else at += uRight*turned.x+uUp*turned.y;
-    vState = vec4((at.y-parcelLight.x)/parcelPlace.w,parcelLight.y,parcelLight.w,0.);
-    vec4 seen = viewMatrix*vec4(at,1.);
-    gl_Position = projectionMatrix*seen;
-    if (parcelLight.w > 1.5) {
-      // The snow is not flat. Its rises must not cut straight edges into the shade that lies on it.
-      vec4 nearer = projectionMatrix*vec4(seen.xyz*(1.-min(.5,.8/length(seen.xyz))),1.);
-      gl_Position.z = nearer.z/nearer.w*gl_Position.w;
-    }
-  }
-`;
-const powderFragment = /* glsl */ `
-  uniform sampler2D uAtlas;
-  uniform vec3 uSun;
-  varying vec2 vPuff;
-  varying vec4 vShape, vState;
-  void main() {
-    vec4 puff = texture2D(uAtlas,vPuff);
-    float clear;
-    vec3 color;
-    if (vState.z > 1.5) {
-      // Shade of the cloud on the snow.
-      clear = exp(-1.5*puff.z*vShape.w);
-      color = vec3(.13,.17,.24);
-    } else {
-      vec2 q = puff.xy*2.-1.;
-      vec3 n = vec3(q.y*vShape.x-q.x*vShape.y,q.y*vShape.y+q.x*vShape.x,
-        sqrt(max(0.,1.-dot(q,q))));
-      clear = exp(-2.*puff.z*vShape.w*smoothstep(-.04,.42,vState.x));
-      float facing = clamp(dot(n,uSun)*.7+.3,0.,1.);
-      float through = pow(clamp(-uSun.z,0.,1.),2.)*(clear*.75+.25)*.6;
-      color = mix(vec3(.2,.25,.335),vec3(1.2,1.21,1.22),
-        clamp((facing+through)*vState.y,0.,1.));
-    }
-    float alpha = 1.-clear;
-    if (alpha < .003) discard;
-    gl_FragColor = vec4(color,alpha);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-  }
-`;
 // Relief valves of the TR-Q tanks: mouth and direction in the lander frame.
 const RELIEF_VENTS = [
   [-4.08, 3.73, 0.15, -1, 0.04, 0.12],
@@ -1411,71 +1086,42 @@ const powderRand = (n) => {
 function createPowderAndVapour(scene, landerGroup, heightAt, tier, site) {
   const [dust, vapour] = powderTiers[tier] ?? powderTiers.mid,
     hull = { live: true, x: 0, y: 0, z: 0, rx: 4.25, ry: 2.05, rz: 3.9 },
-    parcels = new AirParcels(dust, vapour, {
+    parcels = new window.BTKLandingAir.AirParcels(dust, vapour, {
       wind: [0.82, 0.37],
       settle: 0.45, // fall speed of powder snow, m/s
       heavy: 13, // cold tank gas in 30 kPa at 0.8 g, m/s2
       heightAt,
       hull,
-      round: tier === "low" ? 1 : 2,
     }),
     ventRate = vapour / 2.6,
     dustRate = dust / 4.9,
-    laden = tier === "low" ? 1.3 : 1, // fewer parcels carry more snow each
-    faint = tier === "low" ? 0.22 : 0.06, // shade too thin to draw
-    n = dust + vapour,
-    geometry = new InstancedBufferGeometry(),
-    quad = new PlaneGeometry(2, 2),
-    buffers = ["parcelPlace", "parcelShape", "parcelLight"].map((name) => {
-      const a = new InstancedBufferAttribute(new Float32Array(n * 8), 4);
-      return (a.setUsage(35048), geometry.setAttribute(name, a), a);
+    laden = tier === "low" ? 1.7 : 1, // fewer parcels carry more snow each
+    cloud = window.BTKLandingAir.cloud({
+      count: dust + vapour,
+      sun: [-1400, 2600, 1700],
+      lit: [1.2, 1.21, 1.22],
+      shade: [0.2, 0.25, 0.335],
+      shadow: [0.13, 0.17, 0.24],
+      slope: [
+        (heightAt(site.x + 6, site.z) - heightAt(site.x - 6, site.z)) / 12,
+        (heightAt(site.x, site.z + 6) - heightAt(site.x, site.z - 6)) / 12,
+      ],
+      faint: tier === "low" ? 0.22 : 0.06, // shade too thin to draw
     }),
-    puffs = [0, 1, 2].map(() => new Float32Array(n * 4));
-  geometry.index = quad.index;
-  geometry.setAttribute("position", quad.attributes.position);
-  geometry.instanceCount = 0;
-  const { data, size } = parcelAtlas(),
-    atlas = new DataTexture(data, size, size);
-  atlas.magFilter = LinearFilter;
-  atlas.minFilter = LinearMipmapLinearFilter;
-  atlas.generateMipmaps = true;
-  atlas.needsUpdate = true;
-  const slope = new Vector2(
-      (heightAt(site.x + 6, site.z) - heightAt(site.x - 6, site.z)) / 12,
-      (heightAt(site.x, site.z + 6) - heightAt(site.x, site.z - 6)) / 12,
-    ),
-    uniforms = {
-      uAtlas: { value: atlas },
-      uRight: { value: new Vector3(1, 0, 0) },
-      uUp: { value: new Vector3(0, 1, 0) },
-      uSun: { value: new Vector3(0, 0, 1) },
-      uSlope: { value: slope },
-    },
-    material = new ShaderMaterial({
-      uniforms,
-      vertexShader: powderVertex,
-      fragmentShader: powderFragment,
-      transparent: true,
-      depthWrite: false,
-      side: DoubleSide,
-    });
-  material.forceSinglePass = true;
-  const mesh = new Mesh(geometry, material);
+    { mesh } = cloud;
   mesh.name = "candidate-powder-and-vapour";
-  mesh.frustumCulled = false;
-  mesh.visible = false;
-  mesh.renderOrder = 4;
   scene.add(mesh);
   const mouth = new Vector3(),
-    axis = new Vector3(),
-    sunward = new Vector3(-1400, 2600, 1700).normalize();
+    axis = new Vector3();
   let last = null,
     lastY = 0,
     opens = null,
     burst = 0,
     count = 0,
     dustDue = 0,
-    ventDue = 0;
+    ventDue = 0,
+    worked = 0, // s since the jets reached the snow
+    run = 0; // m of vapour let out
   const pick = (k) => powderRand(count + k);
   function raise(load) {
     count++;
@@ -1486,17 +1132,17 @@ function createPowderAndVapour(scene, landerGroup, heightAt, tier, site) {
       x = site.x + c * r,
       z = site.z + s * r,
       v = (7.5 + 6 * pick(0.57)) * (0.4 + 0.6 * load),
-      w = 0.55 + 0.4 * pick(0.83);
+      w = 0.95 + 0.5 * pick(0.83);
     parcels.add(
       false,
       x,
-      heightAt(x, z) + w * 0.5,
+      heightAt(x, z) + w * 0.3,
       z,
       c * v,
-      v * (0.14 + 0.34 * pick(0.13)),
+      v * (0.03 + 0.42 * pick(0.13) ** 3),
       s * v,
       w,
-      (2.1 + 3.4 * pick(0.47)) * load * laden,
+      (1.3 + 3.4 * pick(0.47)) * (0.75 + 0.45 * Math.sin(3 * turn + 1.3)) * load * laden,
       4.2 + 1.4 * pick(0.91),
     );
   }
@@ -1518,6 +1164,7 @@ function createPowderAndVapour(scene, landerGroup, heightAt, tier, site) {
       0.17 + 0.07 * pick(0.8),
       0.3 * flow * (0.55 + 0.9 * pick(0.1)),
       4.6 + 1.8 * pick(0.5),
+      run,
     );
   }
   return {
@@ -1526,7 +1173,7 @@ function createPowderAndVapour(scene, landerGroup, heightAt, tier, site) {
     // Nitrogen from the sill of the bay: a parcel at the mouth, its speed, half-width, density, life.
     blow(...parcel) {
       count++;
-      parcels.add(true, ...parcel);
+      parcels.add(true, ...parcel, (run += 0.4));
     },
     // load: how hard the jets work the snow, 0..1
     update(seconds, load, venting) {
@@ -1551,75 +1198,22 @@ function createPowderAndVapour(scene, landerGroup, heightAt, tier, site) {
             age > 0 && age < 2.4
               ? Math.min(1, age / 0.18) * Math.exp(-age / 1.1) * Math.min(1, (2.4 - age) / 0.4)
               : 0;
-        dustDue = load > 0.03 ? dustDue + step * dustRate * Math.min(1, load * 2.5) : 0;
+        // The loose top of the snow goes first: the front closes round the craft at once.
+        worked = load > 0.03 ? worked + step : 0;
+        dustDue = worked
+          ? dustDue + step * dustRate * Math.min(1, load * 2.5) * (1 + 2.5 * Math.exp(-worked / 0.5))
+          : 0;
         for (; dustDue >= 1; dustDue--) raise(load);
         ventDue = flow > 0.02 ? ventDue + step * ventRate : 0;
+        run += step * 11 * Math.sqrt(flow);
         for (; ventDue >= 1; ventDue--) vent(flow, burst % 2 ? 0 : 1, carry);
         if (parcels.alive || count) parcels.step(step);
       }
       mesh.visible = parcels.alive > 0;
     },
     // Called with the camera that is about to draw.
-    face(camera) {
-      if (!parcels.alive) return;
-      camera.updateMatrixWorld();
-      const e = camera.matrixWorld.elements,
-        { uRight, uUp, uSun } = uniforms;
-      (uRight.value.set(e[0], e[1], e[2]), uUp.value.set(e[4], e[5], e[6]));
-      uSun.value.set(
-        sunward.dot(uRight.value),
-        sunward.dot(uUp.value),
-        sunward.x * e[8] + sunward.y * e[9] + sunward.z * e[10],
-      );
-      const [a, b, c] = puffs,
-        [A, B, C] = buffers.map((buffer) => buffer.array),
-        shown = parcels.draw(a, b, c, camera.position, uRight.value, uUp.value, 1 / ventRate);
-      // Snow and vapour in the shadow of the hull get only the light of the sky.
-      const sx = sunward.x / hull.rx,
-        sy = sunward.y / hull.ry,
-        sz = sunward.z / hull.rz,
-        ss = sx * sx + sy * sy + sz * sz;
-      for (let i = 0; i < shown * 4; i += 4) {
-        const px = (hull.x - a[i]) / hull.rx,
-          py = (hull.y - a[i + 1]) / hull.ry,
-          pz = (hull.z - a[i + 2]) / hull.rz,
-          along = (px * sx + py * sy + pz * sz) / ss;
-        if (along <= 0) continue;
-        const off = Math.hypot(px - sx * along, py - sy * along, pz - sz * along);
-        c[i + 1] *= 0.2 + 0.8 * Math.min(1, Math.max(0, (off - 0.75) / 0.55));
-      }
-      // Shadows first: the shade of each billow lies where the sunlight through it meets the
-      // snow. The wisps between them are too thin to matter.
-      let q = 0;
-      for (let i = 0; i < shown * 4; i += 4) {
-        if (c[i + 2] > 1 && !c[i + 3]) continue;
-        const high = a[i + 1] - c[i],
-          thin = b[i + 3] / (1 + 0.25 * high * high);
-        if (thin < faint) continue;
-        A[q] = a[i] - (sunward.x / sunward.y) * high;
-        A[q + 1] = c[i];
-        A[q + 2] = a[i + 2] - (sunward.z / sunward.y) * high;
-        A[q + 3] = a[i + 3];
-        ((B[q] = b[i]), (B[q + 1] = b[i + 1]), (B[q + 2] = 1), (B[q + 3] = thin * 0.6));
-        ((C[q] = c[i]), (C[q + 1] = 0), (C[q + 2] = c[i + 2]), (C[q + 3] = 2));
-        q += 4;
-      }
-      (A.set(a.subarray(0, shown * 4), q),
-        B.set(b.subarray(0, shown * 4), q),
-        C.set(c.subarray(0, shown * 4), q));
-      q += shown * 4;
-      for (const buffer of buffers) {
-        buffer.clearUpdateRanges();
-        buffer.addUpdateRange(0, q);
-        buffer.needsUpdate = true;
-      }
-      geometry.instanceCount = q / 4;
-      mesh.visible = q > 0;
-    },
-    dispose() {
-      mesh.removeFromParent();
-      (geometry.dispose(), material.dispose(), atlas.dispose());
-    },
+    face: (camera) => cloud.face(camera, parcels, 1 / ventRate, hull),
+    dispose: cloud.dispose,
   };
 }
 // The exhaust itself: assets/runtime/landing-exhaust-*.js. About 30 kPa of air is assumed, more
@@ -2652,10 +2246,10 @@ var CANDIDATE_STATIONS = Object.freeze([
     planet: "PLANET 04",
     world: "CANDIDATE BASIN",
     label: "POTENTIAL WATER SOURCE · HYDRATED MINERALS",
-    ko: "물 공급원 후보 · 수화광물",
+    ko: "물 공급원 후보 · 물을 함유한 광물",
     elements: ["H", "O"],
     need: "물 공급원 후보",
-    compounds: "수화광물 · 가열 시 수분 회수 가능성",
+    compounds: "물을 함유한 광물 · 가열 시 수분 회수 가능성",
     x: -1320,
     z: 3280,
     radius: 8,
@@ -4606,7 +4200,7 @@ function placeRecordsForScene() {
                   ? "물기가 생긴 지표"
                   : "마른 지표"
                 : stage === "before"
-                  ? "개입 이전"
+                  ? "설비 설치 이전"
                   : !s.heatPower && !s.pumpPower
                     ? "설비 대기"
                     : s.eventAt === null
@@ -9190,14 +8784,14 @@ function showCandidateReview() {
       const relief = Math.max(0, ...finite(rows, "reliefM"));
       if (relief > 0.5) gaps.push(`높이 차 ${relief.toFixed(1)} m`);
       if (rows.some((row) => row.laminaM > 0.05)) gaps.push("지층 어긋남");
-      add(body, label, gaps.length ? gaps.join(" · ") : "후속 조사 필요", "설비 부지 적합성 미확인");
+      add(body, label, gaps.length ? gaps.join(" · ") : "추가 조사 필요", "설비 설치 적합성 미확인");
     } else if (body === "desert") {
       const depths = finite(rows, "bandDepth");
       add(
         body,
         label,
         depths.length
-          ? "수화 신호 · 흡수대 깊이 최대 " + (Math.max(...depths) * 100).toFixed(1) + "%"
+          ? "물의 흔적 · 흡수 강도 최대 " + (Math.max(...depths) * 100).toFixed(1) + "%"
           : `${rows.length}곳 관측`,
         "물 공급원 미확인",
       );
@@ -9209,7 +8803,7 @@ function showCandidateReview() {
         gaps.length
           ? "기반암 · 균열이 끊긴 곳 " + gaps.reduce((sum, v) => sum + v, 0) + "곳"
           : `${rows.length}곳 관측`,
-        "지반 지지력 미확인",
+        "지반 강도 미확인",
       );
     }
   }
@@ -9227,7 +8821,7 @@ function showCandidateReview() {
         ? ` · 경사 ${slopes[0].toFixed(1)}°`
         : "";
   if (observed.length === CANDIDATE_STATIONS.length)
-    add("candidate", "행성 4", `정착 자원의 흔적 발견${slopeText}`, "회수 가능량 미확인");
+    add("candidate", "행성 4", `정착 자원의 흔적 발견${slopeText}`, "확보 가능량 미확인");
   else
     add(
       "candidate",
@@ -9250,9 +8844,9 @@ function showCandidateReview() {
       pad: "부지 높이 차",
       cross: "부지 전반",
     }[plan.site];
-    const foundation = { along: "종단", across: "횡단", cross: "교차" }[plan.foundation];
+    const foundation = { along: "세로 방향", across: "가로 방향", cross: "가로·세로 방향" }[plan.foundation];
     planLine.hidden = false;
-    planLine.textContent = `앞선 탐사 기록에 따른 현지 시험 · ${siteCheck} 점검 · 기초 ${foundation} 측량 · 펌프 유량 ${plan.flow}% · ${plan.stableSeconds}초간 안정 확인`;
+    planLine.textContent = `앞선 탐사 기록을 반영한 현지 시험 · ${siteCheck} 점검 · 기초 ${foundation} 측량 · 펌프 유량 ${plan.flow}% · ${plan.stableSeconds}초간 안정 확인`;
   }
   const note = document.createElement("p");
   const hasRecords = state.observations.every((id) =>
@@ -9263,7 +8857,7 @@ function showCandidateReview() {
       ? hasRecords
         ? "이번 여정의 관측 자료를 탐사 기록실에 저장했습니다."
         : "후보지 조사를 마쳤습니다. 탐사 기록실에서 남아 있는 자료를 확인할 수 있습니다."
-      : "저지대에서 전력·기밀·환기와 물 회수 시험을 통과해야 첫 대원이 착륙합니다. 동쪽 지층은 보존합니다.";
+      : "저지대에서 전력·밀폐·환기와 물 회수 시험을 통과해야 첫 대원이 착륙합니다. 동쪽 지층은 보존합니다.";
   decisionCopy.replaceChildren(heading, headingEn, list, legend, planLine, note);
   if (window.BTKScenePreview?.active) {
     heading.textContent = "행성 4 · 후보지 조사";
@@ -9282,7 +8876,7 @@ function showCandidateReview() {
     if (state.settlementAttempt === false) {
       const replay = document.createElement("a");
       replay.href = preserveDestination();
-      replay.textContent = "비정착 엔딩 다시 보기";
+      replay.textContent = "떠나는 결말 다시 보기";
       replay.addEventListener("click", (event) => {
         if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
           return;
@@ -9351,7 +8945,7 @@ function updateDecision() {
       p.textContent =
         view === "site"
           ? "전송 완료 · 이주선 함대 수신 확인\n물과 탄소·질소, 작물에 필요한 양분을 얻을 단서를 찾았습니다."
-          : "수화광물 관측 지점에서 동쪽으로 10m.\n그 너머의 지층은 그대로 남겨 둡니다.";
+          : "물을 함유한 광물을 관측한 지점에서 동쪽으로 10m.\n그 너머의 지층은 그대로 남겨 둡니다.";
       p.append(
         english(
           view === "site"
@@ -9515,7 +9109,7 @@ function update(dt, draw = true) {
       opening ? "격납실 문 개방 \xB7 경사로 전개" : "착륙 완료 \xB7 기체 안정 확인",
       opening
         ? "착륙 다리 지면 접촉 확인 \xB7 로버 하차 준비"
-        : "착륙 다리 4개 지면 접촉 \xB7 침하 안정 대기",
+        : "착륙 다리 4개 지면 접촉 \xB7 지면 안정 확인 중",
       opening ? "Opening the rover bay" : "Landed · checking that the legs hold",
     );
     position.x = landing.x;
@@ -9575,7 +9169,7 @@ function update(dt, draw = true) {
     const t = state.phaseTime - turnDuration();
     updateDustShield(t);
     if (t >= 0)
-      message("먼지 차폐 전극 작동", "경사로에 오르기 전 센서창과 방열 루버의 먼지를 제거합니다.", "Clearing dust before the ramp");
+      message("먼지 제거 장치 작동", "경사로에 오르기 전 센서창과 방열판의 먼지를 제거합니다.", "Clearing dust before the ramp");
     if (t >= 4.2) setPhase("dock");
   } else if (state.phase === "dock") {
     message(
@@ -9589,7 +9183,7 @@ function update(dt, draw = true) {
       setPhase("stow");
     }
   } else if (state.phase === "stow") {
-    message("로버 고정 · 격납실 문 닫는 중", "문턱 질소 분사 · 경사로에 묻은 눈 제거", "Rover secured · closing the bay door");
+    message("로버 고정 · 격납실 문 닫는 중", "출입구 질소 분사 · 경사로에 묻은 눈 제거", "Rover secured · closing the bay door");
     if (state.phaseTime >= 4) setPhase("uplink");
   } else if (state.phase === "uplink") {
     const step = uplink.progress(state.phaseTime);
@@ -9623,7 +9217,7 @@ TF-NAV-01 / AU · X +1.2846 · Y −0.0821 · Z +0.4368
         navigation: { ...CANDIDATE_NAVIGATION },
         durationSeconds: UPLINK_DURATION,
         roverStowed: true,
-        suitability: "정착 자원의 흔적 발견 · 회수 가능량 미확인",
+        suitability: "정착 자원의 흔적 발견 · 확보 가능량 미확인",
         simulation: true,
       });
       setPhase("decision");

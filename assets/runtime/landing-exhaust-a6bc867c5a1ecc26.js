@@ -13,7 +13,8 @@
  * 물리: 등엔트로피 팽창, 분사구 끝에서 꺾이는 각도(Prandtl-Meyer), 압력이 맞을 때의 굵기, 넓어진 만큼 옅어지는 밀도.
  * 근사: 출구 압력 2kPa, 출구 마하수 4.5, 비열비 1.25, 네 행성의 대기압은 가정입니다. 흐름은 1차원으로 보았고
  *       마디 간격은 Prandtl-Pack 식입니다. 빽빽한 공기에서 가스가 노즐 안쪽 벽에서 떨어지는 현상은 넣지 않았습니다.
- * 연출: 색과 밝기, 마디의 밝은 정도, 땅에 부딪힌 층의 두께. 실제 가스는 이보다 훨씬 옅게 보입니다.
+ *       분사구 안은 포물면으로 보고 시선이 닿는 벽까지의 거리를 식으로 구했습니다. 가장자리는 공기와 섞이는 만큼 흐려집니다.
+ * 연출: 색과 밝기, 마디의 밝은 정도, 벽의 온도, 땅에 부딪힌 층의 두께. 실제 가스는 이보다 훨씬 옅게 보입니다.
  */
 (() => {
   "use strict";
@@ -86,13 +87,18 @@
     float open = CORE + CORE_OPEN*x, most = CORE_MOST*edgeAt(x);
     return open*most / pow(open*open*open + most*most*most, .33333)*1.12;
   }
+  // A chord through the jet whose edge is not a wall but a layer where gas and air mix.
+  float chord(float u, float blur) { return sqrt(.5*(u + sqrt(u*u + blur*blur))); }
   float carry(float x) { return exp(-x*x/(REACH*REACH))*(1. - smoothstep(.5,1.,x/LONGEST)); }`;
 
   const vertex = (s) => /* glsl */ `
   attribute vec4 bell;   // place in the craft, exit radius
   attribute vec4 ground; // height under the bell, slope along x and z, part to draw
+  attribute float share; // thrust of this engine, 1 = as much as the others
+  varying float vShare;
   uniform mat4 uHull;
   varying vec3 vPlace, vWay, vAxis;
+  varying vec3 vHullX, vHullY, vHullZ;
   varying vec4 vSize;
   varying vec2 vPlate;
   varying float vPart;
@@ -103,12 +109,14 @@
     float a = bell.w, clear = max((mouth.y - ground.x)/axis.y, .02), x = clear/a;
     vec3 side = normalize(cross(toEye + vec3(1e-4,0.,0.), axis));
     vAxis = axis;
+    (vHullX = normalize(uHull[0].xyz), vHullY = axis, vHullZ = normalize(uHull[2].xyz));
     vPart = ground.w;
+    vShare = share;
     vPlate = vec2(position.x*2., uv.y*2. - 1.);
     if (vPart < .5) {
       // The column: a strip through its axis, turned to the eye, as wide as the gas.
       float down = uv.y*mix(uv.y,1.,.3)*min(x, LONGEST);
-      float across = vPlate.x*min(1.1*edgeAt(down), 2.*coreAt(down) + 1.2);
+      float across = vPlate.x*min(1.3*edgeAt(down), 2.*coreAt(down) + 1.2);
       vPlace = vec3(across, down, 0.);
       vSize = vec4(x, a, 0., 0.);
       place = mouth + a*(side*across - axis*down);
@@ -127,7 +135,7 @@
     } else {
       // The mouth of the bell, seen from below.
       vPlace = vec3(vPlate.x, 0., vPlate.y);
-      vSize = vec4(0.);
+      vSize = vec4(ground.x, 0., 0., 0.); // depth of the bell in exit radii
       place = (uHull*vec4(bell.xyz + vec3(vPlace.x*a, .02, vPlace.z*a), 1.)).xyz;
     }
     vWay = place - cameraPosition;
@@ -136,9 +144,11 @@
 
   const fragment = (s) => /* glsl */ `
   uniform float uPower, uHeat, uClock;
+  varying float vShare;
   uniform vec3 uCool, uHot;
   uniform float uGain;
   varying vec3 vPlace, vWay, vAxis;
+  varying vec3 vHullX, vHullY, vHullZ;
   varying vec4 vSize;
   varying float vPart;
   varying vec2 vPlate;
@@ -152,6 +162,7 @@
     return exp(-miss)*sqrt(3.1416/dd)*seen;
   }
   void main() {
+    float power = uPower*vShare, ember = uHeat*vShare;
     vec3 way = normalize(vWay);
     float gas = 0., heat = 0., slant = max(length(cross(way, vAxis)), .3);
     if (vPart < .5) {
@@ -163,9 +174,9 @@
       float rim = 0.;
       if (SHELL > 0.) {
         // Gas that has turned back at the edge: a hollow skin, densest where the eye grazes it.
-        float inner = .8*edge;
-        rim = (sqrt(max(0.,edge*edge - b*b)) - sqrt(max(0.,inner*inner - b*b)))
-          * (1. - 1./(core*core))/(edge*edge)*1.1*SHELL;
+        float edge2 = edge*edge, blur = edge2*min(.07 + .025*x, .5);
+        rim = (chord(edge2 - b*b, blur) - chord(.64*edge2 - b*b, blur))
+          * (1. - 1./(core*core))/edge2*SHELL*(1. - smoothstep(.95, 1.28, b/edge));
       }
       // The pressure waves meet once per cell and squeeze the middle bright again.
       float node = pow(.5 + .5*cos(6.2832*(x/CELL - FIRST)), NARROW)*exp(-x/(2.6*CELL))*BRIGHT;
@@ -188,19 +199,29 @@
     } else {
       float r2 = dot(vPlace.xz, vPlace.xz);
       if (r2 > 1.) discard;
-      // The throat lies deeper than the mouth and shifts with the eye. The wall round it stays
-      // hot for a while after the gas has stopped, hottest near the throat.
-      vec2 deep = vPlace.xz + way.xz/max(way.y,.12)*.75;
-      float d2 = dot(deep,deep), throat = exp(-5.*d2);
-      vec3 wall = vec3(1.,.31,.07)*uHeat*uHeat*(.12 + .75*exp(-1.6*d2));
-      vec3 lit = uHot*uPower*(.10 + 1.15*throat);
-      float cover = clamp(max(uPower*(.35 + .65*throat), .75*uHeat*uHeat), 0., 1.);
-      gl_FragColor = vec4((wall + lit)/max(cover,.05), cover*smoothstep(1.,.86,r2));
+      // The sight line is carried on to the wall behind the mouth (radius squared falls in a
+      // straight line to the throat), so the bell has its true depth from every side. The gas
+      // lights the throat. Propellant keeps the forward wall dark; the carbon skirt below the flange
+      // glows for a while after the gas has stopped, hottest at the flange, fading to the lip.
+      vec3 sight = way*mat3(vHullX, vHullY, vHullZ);
+      float rise = max(sight.y, .05), a = dot(sight.xz, sight.xz), b = dot(vPlace.xz, sight.xz) + .44*rise/vSize.x;
+      float t = (1. - r2)/(b + sqrt(max(0., b*b + a*(1. - r2))) + 1e-4), u = t*rise/vSize.x;
+      vec2 floor_ = vPlace.xz + sight.xz*vSize.x/rise;
+      float inner = smoothstep(.92, 1.08, u)*(1. - .6*smoothstep(.05, .16, dot(floor_, floor_)));
+      float near = exp(-3.4*(1. - min(u, 1.)));
+      float haze = exp(-5.*dot(floor_, floor_))*.35;
+      float skirt = 1. - smoothstep(.5, .58, u), rise3 = min(u/.54, 1.);
+      float glow = (skirt*(.012 + .62*rise3*rise3*rise3) + (1. - skirt)*.07 + .45*inner)
+        *(.3 + .7*smoothstep(0., .06, abs(u - .54)));
+      vec3 wall = vec3(1.,.31,.07)*ember*ember*glow;
+      vec3 lit = uHot*power*(.015 + .32*near*(1. - .45*skirt) + 1.1*inner + haze);
+      float cover = clamp(max(power*.92, .8*ember*ember), 0., 1.);
+      gl_FragColor = vec4((wall + lit)/max(cover,.05), cover*smoothstep(1.,.9,r2));
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
       return;
     }
-    float alpha = 1. - exp(-gas*uPower*uGain);
+    float alpha = 1. - exp(-gas*power*uGain);
     if (alpha < .002) discard;
     gl_FragColor = vec4(mix(uCool,uHot,min(heat,1.)), alpha);
     #include <tonemapping_fragment>
@@ -208,24 +229,26 @@
   }`;
 
   // The jets of one craft for the pages that draw with WebGL (planet 4 and the settlement).
-  // outlets: x, z, casting scale, height of the exit in the craft; the exit radius is 0.44 x scale.
-  function jets({ air, outlets, site, heightAt, tier = "mid", cool, hot, gain = 1 }) {
+  // outlets: x, z, casting scale, height of the exit in the craft, depth of the bell in exit radii;
+  // the exit radius is 0.44 x scale.
+  function jets({ air, outlets, shares = [], site, heightAt, tier = "mid", cool, hot, gain = 1 }) {
     const { Color, DoubleSide, InstancedBufferAttribute, InstancedMesh, Matrix4, PlaneGeometry,
       ShaderMaterial } = globalThis.BTKLibraries;
     const drawn = shape(air),
       count = 3 * outlets.length,
       geometry = new PlaneGeometry(1, 1, 1, { low: 6, mid: 8, high: 10 }[tier] ?? 8),
       bell = new Float32Array(count * 4),
-      ground = new Float32Array(count * 4);
+      ground = new Float32Array(count * 4),
+      share = Float32Array.from({ length: count }, (_, i) => shares[i % outlets.length] ?? 1);
     [1, 0, 2].forEach((part, row) =>
-      outlets.forEach(([x, z, scale, y], i) => {
+      outlets.forEach(([x, z, scale, y, deep = 1.5], i) => {
         const at = 4 * (row * outlets.length + i),
           X = site.x + x,
           Z = site.z + z,
           d = 1.2;
         bell.set([x, y, z, 0.44 * scale], at);
         ground.set([
-          heightAt(X, Z),
+          part === 2 ? deep : heightAt(X, Z),
           (heightAt(X + d, Z) - heightAt(X - d, Z)) / (2 * d),
           (heightAt(X, Z + d) - heightAt(X, Z - d)) / (2 * d),
           part,
@@ -234,6 +257,7 @@
     );
     geometry.setAttribute("bell", new InstancedBufferAttribute(bell, 4));
     geometry.setAttribute("ground", new InstancedBufferAttribute(ground, 4));
+    geometry.setAttribute("share", new InstancedBufferAttribute(share, 1));
     const uniforms = {
       uHull: { value: new Matrix4() },
       uPower: { value: 0 },
