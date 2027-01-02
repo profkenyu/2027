@@ -1,10 +1,10 @@
-/* ═══════════ 20회 개인전 《BEYOND THE KNOWN》 · assets/runtime/settlement-*.js ═══════════
+/* ═══════════ 20회 개인전 《BEYOND THE KNOWN》 · assets/runtime/settlement.js ═══════════
  *
  * 무엇   도착·정착 공용 런타임 — 이주 함대의 도착(arrival)과 정착지 건설(terraform) 장면.
- * 순서   arrival.html · terraform.html 이 불러 씀 (파일 이름의 16자리는 내용 해시)
- * 함께   assets/runtime/libraries-*.js (three.js r185, Tone.js 15.1), assets/runtime/units-*.js (기체 모델),
- *        assets/canyon-light/*, assets/runtime/planet4-ground-*.js (행성 4의 협곡과 공기),
- *        assets/runtime/aurora-*.js (도착 장면에서 해 뜨기 전의 오로라. 정착 장면은 쓰지 않는다)
+ * 순서   arrival.html · terraform.html 이 불러 씀 (주소의 ?v= 는 내용 해시)
+ * 함께   assets/runtime/libraries-main.js (three.js r185, Tone.js 15.1), assets/runtime/units.js (기체 모델),
+ *        assets/canyon-light/*, assets/runtime/planet-04-ground.js (행성 4의 협곡과 공기),
+ *        assets/runtime/aurora.js (도착 장면에서 해 뜨기 전의 오로라. 정착 장면은 쓰지 않는다)
  *
  * 구성   이 스크립트에는 두 종류의 구역이 번갈아 나온다. 구역마다 앞에 표시 줄이 있다.
  *          // ────── [외부 라이브러리] …  원본 그대로 둔 구역. 정리·수정하지 않는다.
@@ -526,11 +526,11 @@ const FERRY_DESCENT_OUTLETS = [
   [1.54, 1.41, 1.08, 0.64, 1.57],
 ];
 
-// The exhaust itself: assets/runtime/landing-exhaust-*.js. In the 90 kPa of the settlement model
+// The exhaust itself: assets/runtime/landing-exhaust.js. In the 90 kPa of the settlement model
 // the gas is pinched harder than on the first visit and its bright cells lie closer together.
 const DESCENT_EXHAUST = { air: 90000, cool: [0.62, 0.61, 0.59], hot: [2.1, 0.98, 0.34] };
 
-// Dusty snow lifted where the jets meet the ground (assets/runtime/landing-air-*.js), in the light of
+// Dusty snow lifted where the jets meet the ground (assets/runtime/landing-air.js), in the light of
 // this valley. Parcels per craft or engine.
 const WASH = {
   slots: { high: 46, mid: 34, low: 24 },
@@ -709,7 +709,7 @@ function fitCargoStencil(parent, id, faces) {
 
 // works/first_dawn/installation.js
 var LEGACY_INSTALL_READY = 284;
-// Landing pads on the settlement ground (assets/runtime/pad-marks-*.js). Landed masses are assumed,
+// Landing pads on the settlement ground (assets/runtime/pad-marks.js). Landed masses are assumed,
 // as for the wheel marks: the TR-Q family 18 t, H-01 20 t, CRADLE with its cargo 300 t.
 const LANDING_SITES = {
   power: [-1422, 3160],
@@ -758,7 +758,7 @@ function createPadSite(surface, surveyor, tier) {
     ],
     lander = (at) => ({ ...LANDER_PADS, feet: place(at, gear) }),
     [x, y, z] = TERRAIN_SUN;
-  // The jets and their heat (assets/runtime/ground-heat-*.js): the craft that land on engines, and
+  // The jets and their heat (assets/runtime/ground-heat.js): the craft that land on engines, and
   // TR-Q1, whose melted ground has long been ice again. The pads take over this ground afterwards.
   const heated = ["surveyor", "power", "assembly", "crew"],
     kit = { BufferAttribute, BufferGeometry, Mesh, Sphere, Vector2, Vector3, Vector4 },
@@ -1293,7 +1293,7 @@ function createInstallation(
         mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
     }
   `;
-  // Four engines, one law: assets/runtime/landing-exhaust-*.js. Each has the thrust of its share.
+  // Four engines, one law: assets/runtime/landing-exhaust.js. Each has the thrust of its share.
   const exhaust = window.BTKLandingExhaust.jets({
     ...DESCENT_EXHAUST,
     outlets: descentPods.map(([x, z]) => [x, z, 1.42 / 0.44, nozzleExitY, 1.39]),
@@ -2643,7 +2643,7 @@ function createInstallation(
       placeTool(route.x, route.z, routeYaw);
     }
   }
-  // Wheel marks in the snow (assets/runtime/wheel-tracks-*.js). All routes are known here, so the
+  // Wheel marks in the snow (assets/runtime/wheel-tracks.js). All routes are known here, so the
   // lanes are laid once and the site clock uncovers them. Vehicle masses are assumed.
   const trackClock = { value: 0 };
   const trackSite = existing ? null : createTrackSite(tier, heightAt);
@@ -3864,7 +3864,7 @@ function poseLandingLeg(leg, foot, compression = 0, fold = 0) {
   leg.c.set(...foot);
   leg.render(fold);
 }
-// All legs for a hull at `pose` (assets/runtime/landing-load-*.js): feet on their spot of ground, or
+// All legs for a hull at `pose` (assets/runtime/landing-load.js): feet on their spot of ground, or
 // hanging with the leg out at full length, `rest` below the loaded pose. reach 0: every leg equally
 // long as in flight, 1: each one has found the height of its own ground.
 function poseLandingGear(legs, pose, rest, reach = 1) {
@@ -4746,7 +4746,7 @@ const createSurveyRamp = (() => {
 })();
 
 // works/candidate/survey-vehicles.js
-// What the shared unit script (assets/runtime/units-*.js) builds with.
+// What the shared unit script (assets/runtime/units.js) builds with.
 const UNIT_CLASSES = {
   Group,
   Mesh,
@@ -7174,15 +7174,15 @@ function axisCell(axis3, value) {
 }
 var canyonLightFiles = {
   "low": {
-    "file": "low-ceb84f2b1d185221.js",
+    "file": "canyon-light-low.js?v=ceb84f2b",
     "vertices": 19881,
   },
   "mid": {
-    "file": "mid-2d2cbbf55157d65a.js",
+    "file": "canyon-light-mid.js?v=2d2cbbf5",
     "vertices": 48841,
   },
   "high": {
-    "file": "high-595405f066bd265e.js",
+    "file": "canyon-light-high.js?v=595405f0",
     "vertices": 103041,
   },
 };
@@ -19588,7 +19588,7 @@ roughnessFactor = mix(roughnessFactor, .34, vJacket.z * (1. - jSeam));`,
 // light, the fog and the sky are exactly those of the settlement scene that follows.
 // (A) An aurora is drowned by the growing twilight long before the sun is up. The twilight arch
 //     stands over the place where the sun will rise.
-// (B) One number, `day`, drives sun, sky, fog and ground. The aurora is that of assets/runtime/aurora-*.js.
+// (B) One number, `day`, drives sun, sky, fog and ground. The aurora is that of assets/runtime/aurora.js.
 // (C) Hours are pressed into 34 seconds. The sun grows brighter at its place of day instead of
 //     climbing there, so the shadows keep the direction in which the canyon light was computed.
 const DAYBREAK = [101, 135]; // seconds of the arrival clock
@@ -22625,7 +22625,7 @@ function resume() {
 }
 try {
   const penumbraReady = BTKSunShadow.installPenumbra(ShaderChunk, tier);
-  // The craft receive the light of the ground below them (assets/runtime/ground-relief-*.js).
+  // The craft receive the light of the ground below them (assets/runtime/ground-relief.js).
   window.BTKGroundRelief?.light(ShaderChunk, {
     floor: [0.6, 0.61, 0.6],
     plain: [0.248, 0.154, 0.113],
@@ -22734,7 +22734,7 @@ try {
       survey: state.evidence?.settlementSurvey,
       decision: state.evidence?.settlementDecision,
     });
-    // The snow of planet 4, with the same relief (assets/runtime/ground-relief-*.js).
+    // The snow of planet 4, with the same relief (assets/runtime/ground-relief.js).
     globalThis.BTKGroundRelief?.snow(
       { DataTexture, RepeatWrapping, LinearFilter, LinearMipmapLinearFilter },
       environment.surface.material,
@@ -22742,7 +22742,7 @@ try {
       // Thawed where the model has, or had, water.
       window.BTKPlanet4?.snow({ thaw: true }),
     );
-    // Beds, joints, plateau and air: assets/runtime/planet4-ground-*.js. After the snow, which it reads.
+    // Beds, joints, plateau and air: assets/runtime/planet-04-ground.js. After the snow, which it reads.
     window.BTKPlanet4?.ground(window.BTKLibraries, {
       renderer,
       material: environment.surface.material,

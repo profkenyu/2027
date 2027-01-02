@@ -5,7 +5,7 @@
  * 땅에 선 자세가 무게를 다 받은 자세입니다. 공중에서는 지지대가 눌린 길이만큼 더 길게 뻗어 있습니다.
  * 그림은 그리지 않습니다. 시각을 받아 선체의 높이와 기울기, 발판이 눌린 정도를 돌려줍니다.
  *
- * 쓰는 곳   planet-engine.js (행성 1~3), planet-04.html, settlement-*.js (arrival, terraform), end.html
+ * 쓰는 곳   planet-engine.js (행성 1~3), planet-04.html, settlement.js (arrival, terraform), end.html
  *
  * 물리: 다리 하나의 하중 = 질량 x 중력 / 4. 기체 용수철은 누를수록 단단해집니다.
  *       선체의 상하 움직임과 앞뒤, 좌우 기울기를 네 다리의 힘으로 적분합니다.

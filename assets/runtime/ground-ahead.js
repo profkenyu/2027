@@ -1,13 +1,13 @@
 /*
  * 땅의 그림을 앞 장면에서 미리 계산 · 컴퓨터에서만
  *
- * 행성 1~3의 땅 무늬(타일)와 행성 1의 먼 산줄기는 페이지를 여는 동안 계산합니다(planet1-ground-*.js, ground-relief-*.js).
+ * 행성 1~3의 땅 무늬(타일)와 행성 1의 먼 산줄기는 페이지를 여는 동안 계산합니다(planet-01-ground.js, ground-relief.js).
  * 그 계산을 바로 앞 장면이 재생되는 동안 작업 줄기(Worker) 하나에서 천천히 해 두고, 브라우저 저장소(IndexedDB)에서 꺼내 씁니다.
  *   행성 1  앞 장면은 index.html(오프닝). 산줄기는 방문마다 다르므로 방문 번호(universe_seed)를 오프닝에서 먼저 정합니다.
  *   행성 2  앞 장면은 space-01.html
  *   행성 3  앞 장면은 space-02.html
  *
- * 계산식은 원래 파일을 그대로 불러 씁니다. 저장한 그림은 파일 이름과 계산에 쓴 값이 모두 같을 때만 쓰고,
+ * 계산식은 원래 파일을 그대로 불러 씁니다. 저장한 그림은 파일 주소의 ?v=와 계산에 쓴 값이 모두 같을 때만 쓰고,
  * 하나라도 다르거나 저장소를 쓸 수 없으면 지금까지처럼 행성 페이지가 직접 계산합니다. 화면은 어느 쪽이든 같습니다.
  * 아래 recipe의 값은 planet-engine.js의 GroundSkin, FarRange와 같아야 합니다. 다르면 미리 계산한 그림이 쓰이지 않습니다.
  *
@@ -85,7 +85,7 @@ window.BTKGroundAhead = (() => {
       ],
     ];
   }
-  const nameOf = (file) => file.split(/[?#]/)[0].split("/").pop();
+  const nameOf = (file) => file.split("#")[0].split("/").pop();
   const keyOf = (file, call, args) => `${nameOf(file)} ${call} ${JSON.stringify(args)}`;
 
   function openStore() {
@@ -205,7 +205,7 @@ window.BTKGroundAhead = (() => {
   let ready = null;
   if (planet && tierHere()) {
     file =
-      document.querySelector('script[src*="planet1-ground-"],script[src*="ground-relief-"]')?.src ??
+      document.querySelector('script[src*="planet-01-ground.js"],script[src*="ground-relief.js"]')?.src ??
       "";
     ready = Promise.race([
       read(planet === "planet-01" ? [planet, "planet-01-range"] : [planet]).catch(() => {}),

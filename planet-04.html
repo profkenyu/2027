@@ -2,18 +2,18 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
-    <script defer src="assets/runtime/discovery-0d4a35ef5c74d6f5.js"></script>
-    <script defer src="assets/runtime/seen-ground-e49118c9df085952.js"></script>
-    <script defer src="assets/runtime/journey-audio-bc447fcf5a546d8d.js"></script>
-    <script defer src="assets/runtime/libraries-539740ce1c828cb3.js"></script>
-    <script defer src="assets/runtime/clear-view-461030a1eb532fb3.js"></script>
-    <script src="venue.js?v=7e49e589ffa971da"></script><script src="site-ui.js?v=7777f81ae93d8a58" defer></script>
+    <script defer src="assets/runtime/discovery.js?v=0d4a35ef"></script>
+    <script defer src="assets/runtime/seen-ground.js?v=e49118c9"></script>
+    <script defer src="assets/runtime/journey-audio.js?v=bc447fcf"></script>
+    <script defer src="assets/runtime/libraries-main.js?v=3b52d8ab"></script>
+    <script defer src="assets/runtime/clear-view.js?v=461030a1"></script>
+    <script src="venue.js?v=c15b12b6"></script><script src="site-ui.js?v=779a9cb3" defer></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" sizes="any" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180" />
     <title>BEYOND THE KNOWN · PLANET 04</title>
-    <link rel="stylesheet" href="assets/fonts/latin-d52358f689f03ce3.css">
+    <link rel="stylesheet" href="assets/fonts/latin.css?v=d52358f6">
     <style>
       * {
         box-sizing: border-box;
@@ -582,31 +582,31 @@ body footer nav :is(a, button):not(#open-basin):is(:hover, :focus-visible) { col
             <path class="sound-muted" d="m16 9 6 6m0-6-6 6" /></svg></button
         ><a
           id="vehicle-preview-link"
-          href="preview.html?from=planet-04.html"
+          href="vehicles.html?from=planet-04.html"
           aria-label="행성 운용체와 이주선 함대 도감 보기"
           >VEHICLE GUIDE</a
         ><a href="field-archive.html">FIELD ARCHIVE</a><a id="return" href="index.html">BACK TO START</a>
       </nav>
     </footer>
-    <script defer src="assets/runtime/rover-energy-0394e7fdf7845790.js"></script>
-    <script defer src="assets/runtime/units-80bf9d921798d818.js"></script>
-    <script defer src="assets/runtime/landing-load-1316feeb587db9e9.js"></script>
-    <script defer src="assets/runtime/ramp-toe-8d3bb9faa34569cd.js"></script>
-    <script defer src="assets/runtime/bay-purge-a284c286d15eafe4.js"></script>
-    <script defer src="assets/runtime/sun-shadow-26e1686d17f63d72.js"></script>
-    <script defer src="assets/runtime/landing-exhaust-a6bc867c5a1ecc26.js"></script>
-    <script defer src="assets/runtime/landing-air-f1a0d6de9c35bac0.js"></script>
-    <script defer src="assets/runtime/ground-relief-710626b07fd55478.js"></script>
-    <script defer src="assets/runtime/planet4-ground-7fd2c888bfff0d4c.js"></script>
-    <script defer src="assets/runtime/ground-heat-90e099d2438fffc1.js"></script>
-    <script defer src="assets/runtime/wheel-tracks-25a9aab677b668e2.js"></script>
+    <script defer src="assets/runtime/rover-energy.js?v=0394e7fd"></script>
+    <script defer src="assets/runtime/units.js?v=80bf9d92"></script>
+    <script defer src="assets/runtime/landing-load.js?v=1cdb0593"></script>
+    <script defer src="assets/runtime/ramp-toe.js?v=8d3bb9fa"></script>
+    <script defer src="assets/runtime/bay-purge.js?v=a284c286"></script>
+    <script defer src="assets/runtime/sun-shadow.js?v=1fc35f4d"></script>
+    <script defer src="assets/runtime/landing-exhaust.js?v=6c3150aa"></script>
+    <script defer src="assets/runtime/landing-air.js?v=577d728b"></script>
+    <script defer src="assets/runtime/ground-relief.js?v=24f1107e"></script>
+    <script defer src="assets/runtime/planet-04-ground.js?v=411be923"></script>
+    <script defer src="assets/runtime/ground-heat.js?v=24f033e3"></script>
+    <script defer src="assets/runtime/wheel-tracks.js?v=8d8bc442"></script>
     <script type="module">
 /* ═══════════ 20회 개인전 《BEYOND THE KNOWN》 · planet-04.html ═══════════
  *
  * 무엇   네 번째 행성 — 분지 착륙, 로버 탐사, 정착 후보지 판단(미션 3개), 이륙.
  * 순서   space-03 → [planet-04] → migration
- * 함께   assets/runtime/libraries-*.js (three.js r185, Tone.js 15.1), assets/runtime/units-*.js (기체 모델),
- *        assets/runtime/planet4-ground-*.js (협곡과 공기), assets/canyon-light/* (지형광), venue.js, site-ui.js
+ * 함께   assets/runtime/libraries-main.js (three.js r185, Tone.js 15.1), assets/runtime/units.js (기체 모델),
+ *        assets/runtime/planet-04-ground.js (협곡과 공기), assets/canyon-light/* (지형광), venue.js, site-ui.js
  *
  * 구성   전부 이 작품을 위해 쓴 코드다. three.js와 Tone.js는 위의 공용 파일에 있다.
  *        "// works/…/파일.js" 같은 줄은 원래 소스 파일이 시작하는 자리다.
@@ -1071,7 +1071,7 @@ const SURVEY_DESCENT_OUTLETS = [
 // Planet 4: about 30 kPa of cold air is assumed and 0.8 g. The jets blow powder snow off the
 // crust. The air stops it within a few lengths of the lander, it billows, casts a shadow and
 // falls out again. The tank vapour rises only two to three metres, sinks back over the hull
-// and spreads on the snow. assets/runtime/landing-air-*.js moves and draws both, as on planet 2.
+// and spreads on the snow. assets/runtime/landing-air.js moves and draws both, as on planet 2.
 //   Pressure, amounts, drawn speeds and colours are assumed.
 // Relief valves of the TR-Q tanks: mouth and direction in the lander frame.
 const RELIEF_VENTS = [
@@ -1216,7 +1216,7 @@ function createPowderAndVapour(scene, landerGroup, heightAt, tier, site) {
     dispose: cloud.dispose,
   };
 }
-// The exhaust itself: assets/runtime/landing-exhaust-*.js. About 30 kPa of air is assumed, more
+// The exhaust itself: assets/runtime/landing-exhaust.js. About 30 kPa of air is assumed, more
 // than the bells were made for, so the gas is pinched past the exit and runs on as a slender
 // column with a row of bright cells. The steam in it is white against the snow.
 const DESCENT_EXHAUST = { air: 30000, cool: [0.95, 1.03, 1.16], hot: [2.6, 1.15, 0.38] };
@@ -1786,15 +1786,15 @@ function axisCell(axis2, value) {
 }
 var canyonLightFiles = {
   "low": {
-    "file": "low-ceb84f2b1d185221.js",
+    "file": "canyon-light-low.js?v=ceb84f2b",
     "vertices": 19881,
   },
   "mid": {
-    "file": "mid-2d2cbbf55157d65a.js",
+    "file": "canyon-light-mid.js?v=2d2cbbf5",
     "vertices": 48841,
   },
   "high": {
-    "file": "high-595405f066bd265e.js",
+    "file": "canyon-light-high.js?v=595405f0",
     "vertices": 103041,
   },
 };
@@ -4517,7 +4517,7 @@ function poseLandingLeg(leg, foot, compression = 0, fold = 0) {
   leg.c.set(...foot);
   leg.render(fold);
 }
-// All legs for a hull at `pose` (assets/runtime/landing-load-*.js): feet on their spot of ground, or
+// All legs for a hull at `pose` (assets/runtime/landing-load.js): feet on their spot of ground, or
 // hanging with the leg out at full length, `rest` below the loaded pose. reach 0: every leg equally
 // long as in flight, 1: each one has found the height of its own ground.
 function poseLandingGear(legs, pose, rest, reach = 1) {
@@ -5545,7 +5545,7 @@ const createSurveyRamp = (() => {
   return createSurveyRamp;
 })();
 
-// What the shared unit script (assets/runtime/units-*.js) builds with.
+// What the shared unit script (assets/runtime/units.js) builds with.
 const UNIT_CLASSES = {
   Group,
   Mesh,
@@ -7681,7 +7681,7 @@ var PAD_GLSL_COLOR = `
 var PAD_GLSL_NORMAL = `
       normal=normalize(normal+(viewMatrix*vec4(-padMark.x,0.,-padMark.y,0.)).xyz);`;
 var padImprint = null;
-// What the jets and their heat leave in the snow (assets/runtime/ground-heat-*.js).
+// What the jets and their heat leave in the snow (assets/runtime/ground-heat.js).
 var groundHeat = null,
   heatTaken = null;
 const HEAT_TOOLS = { BufferAttribute, BufferGeometry, Mesh, Sphere, Vector3, Vector4 };
@@ -7741,7 +7741,7 @@ function createRidgeFrame(heightAt) {
 let frameRidge;
 var cameraTarget = new Vector3();
 var lightOffset = new Vector3(-1400, 2600, 1700).normalize().multiplyScalar(220);
-// Battery, solar panel and the visitor's control (assets/runtime/rover-energy-*.js), shared with
+// Battery, solar panel and the visitor's control (assets/runtime/rover-energy.js), shared with
 // planets 1–3. Headings there count from −z: atan2(−forward.x, −forward.z).
 const PANEL = { most: 1.2, rate: 0.6 };
 let energy = null,
@@ -7832,7 +7832,7 @@ function findRestEye() {
   }
   return best.eye;
 }
-// The shadow map covers the craft in view and no more (assets/runtime/sun-shadow-*.js).
+// The shadow map covers the craft in view and no more (assets/runtime/sun-shadow.js).
 var sunShadow;
 // Phases in which the rover may drive, turn or move its mast.
 const roverPhases = /* @__PURE__ */ new Set(["egress", "survey", "return", "align", "dock"]);
@@ -7889,7 +7889,7 @@ var BAY_HATCH = {
   slide: 3.2,
   rest: 0.55,
 };
-// How the toe of the ramp goes into the snow (assets/runtime/ramp-toe-*.js): it is caught by the wind
+// How the toe of the ramp goes into the snow (assets/runtime/ramp-toe.js): it is caught by the wind
 // crust, breaks it, is pushed on and stays in. Solved for the ramp of this landing site.
 let rampToe = null,
   toeMark = null,
@@ -7942,7 +7942,7 @@ function markToe(phase, ramp) {
   });
 }
 // Snow that the ramp has picked up, and the three short gusts of nitrogen at the sill that clear it
-// while the ramp comes in. assets/runtime/bay-purge-*.js moves the pieces; the gas is drawn with the
+// while the ramp comes in. assets/runtime/bay-purge.js moves the pieces; the gas is drawn with the
 // vapour of the tanks, slender and soon held back in the denser air of this planet.
 function createRampResidue(tier) {
   const residue = BTKBayPurge.create({
@@ -8434,7 +8434,7 @@ function roverHeightAt(x, z) {
     lander.group.position.y + lander.rampHeight(localX, localZ),
   );
 }
-// Wheel marks in the snow, drawn by assets/runtime/wheel-tracks-*.js at the width of the
+// Wheel marks in the snow, drawn by assets/runtime/wheel-tracks.js at the width of the
 // tyre. Front and rear wheels press where their treads touch the ground, on a slope as on the
 // level; where a rear wheel follows the front one, the mark is already there. The driven poses
 // are kept for this visit, so a reload shows the same tracks.
@@ -8651,7 +8651,7 @@ function reportObservation(next) {
   }
 }
 // Ground the rover camera has seen on the four planets, all at one scale.
-// The records come from planets 1–3 and from this survey (assets/runtime/seen-ground-*.js).
+// The records come from planets 1–3 and from this survey (assets/runtime/seen-ground.js).
 const GROUND_BODIES = ["terra", "desert", "granite", "candidate"];
 let groundMaps = null;
 const groundDrawings = new Map();
@@ -9780,7 +9780,7 @@ try {
   rover = createSurveyRover(tier);
   lander = createSurveyLander(tier);
   const penumbraReady = BTKSunShadow.installPenumbra(ShaderChunk, tier);
-  // The craft receive the light of the snow below them (assets/runtime/ground-relief-*.js).
+  // The craft receive the light of the snow below them (assets/runtime/ground-relief.js).
   window.BTKGroundRelief?.light(ShaderChunk, {
     floor: [0.6, 0.61, 0.6],
     plain: [0.248, 0.154, 0.113],
@@ -9822,15 +9822,15 @@ try {
     equipment: false,
   });
   habitat.update(0);
-  // Drifts, wind-cut crust and ripples of the snow (assets/runtime/ground-relief-*.js).
+  // Drifts, wind-cut crust and ripples of the snow (assets/runtime/ground-relief.js).
   window.BTKGroundRelief?.snow(
     { DataTexture, RepeatWrapping, LinearFilter, LinearMipmapLinearFilter },
     surface.material,
     tier,
-    // Shared with the arrival, the settlement and the ending (assets/runtime/planet4-ground-*.js).
+    // Shared with the arrival, the settlement and the ending (assets/runtime/planet-04-ground.js).
     window.BTKPlanet4?.snow(),
   );
-  // Beds, joints, plateau and air: assets/runtime/planet4-ground-*.js. After the snow, which it reads.
+  // Beds, joints, plateau and air: assets/runtime/planet-04-ground.js. After the snow, which it reads.
   window.BTKPlanet4?.ground(window.BTKLibraries, {
     renderer,
     material: surface.material,

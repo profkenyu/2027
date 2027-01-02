@@ -42,7 +42,7 @@
   style.textContent = `
     html[data-scene-preview] body :is(#return, #vehicle-preview-link, #ti-guide-link,
       #opening-links, #ti-field-archive, #ti-ending-archive, #archive,
-      a[href*="field-archive.html"], a[href*="preview.html"], a[href^="index.html"]) {display:none!important}
+      a[href*="field-archive.html"], a[href*="vehicles.html"], a[href^="index.html"]) {display:none!important}
     #btk-guide-exit {
       position:fixed;z-index:2147483600;right:max(14px,env(safe-area-inset-right));
       top:max(9px,env(safe-area-inset-top));box-sizing:border-box;

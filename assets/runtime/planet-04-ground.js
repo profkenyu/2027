@@ -1,5 +1,5 @@
 /*
- * 행성 4의 협곡과 고원, 공기 · planet-04.html, settlement-*.js(arrival, terraform), end.html
+ * 행성 4의 협곡과 고원, 공기 · planet-04.html, settlement.js(arrival, terraform), end.html
  *
  * 땅의 메시는 꼭짓점 사이가 20~45m라서 절벽의 지층이나 턱, 작은 구덩이를 담지 못합니다. 같은 높이 함수(groundHeight)를
  * 페이지를 열 때 GPU에서 한 번 펼쳐 지층과 너덜, 구덩이를 더하고, 그 높이에서 기울기와 햇빛, 하늘이 보이는 정도, 맨땅의 색,

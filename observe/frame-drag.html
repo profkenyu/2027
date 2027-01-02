@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <script src="../venue.js"></script>
-    <script src="../hull-light.js?v=11"></script><script src="../assets/runtime/units-80bf9d921798d818.js"></script><script src="../site-ui.js?v=7777f81ae93d8a58" defer></script>
+    <script src="../hull-light.js?v=a15bb818"></script><script src="../assets/runtime/units.js?v=80bf9d92"></script><script src="../site-ui.js?v=779a9cb3" defer></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#000000" />
     <meta
@@ -477,7 +477,7 @@ body[data-return-base] .topbar {
     <div id="contact" aria-hidden="true"></div>
     <footer
       ><nav class="series" aria-label="다른 작품"
-        ><a href="../field-archive.html?from=observe/frame_drag.html#observation-conditions"
+        ><a href="../field-archive.html?from=observe/frame-drag.html#observation-conditions"
           >FIELD ARCHIVE</a
         ><a href="echo.html">다음 작품 · ECHO</a></nav
       ><nav aria-label="작품 설정"
@@ -568,15 +568,15 @@ body[data-return-base] .topbar {
         ></p
       ></dialog
     >
-    <script src="../assets/runtime/works-three-6dd355e3f4465207.js"></script>
+    <script src="../assets/runtime/libraries-works.js?v=0dca369a"></script>
     <script>
-      /* ═══════════ 20회 개인전 《BEYOND THE KNOWN》 · observe/frame_drag.html ═══════════
+      /* ═══════════ 20회 개인전 《BEYOND THE KNOWN》 · observe/frame-drag.html ═══════════
        *
        * 무엇   독립 작품 KERR PLASMA / FRAME DRAG.
        * 순서   observe 연작
-       * 함께   assets/runtime/works-three-*.js, venue.js, site-ui.js
+       * 함께   assets/runtime/libraries-works.js, venue.js, site-ui.js
        *
-       * 구성   전부 이 작품을 위해 쓴 코드다. three.js r185는 assets/runtime/works-three-*.js에 있다.
+       * 구성   전부 이 작품을 위해 쓴 코드다. three.js r185는 assets/runtime/libraries-works.js에 있다.
        *
        * 지도   사이트 전체의 파일 구성과 여정 순서: README.md
        * ════════════════════════════════════════════════════════════════════ */
@@ -2236,7 +2236,7 @@ body .visitor-vehicle-index a{flex:none;white-space:nowrap}
               "voyage/delay.html": "DELAY",
               "voyage/abyss.html": "ABYSS",
               "observe/fold.html": "FOLD",
-              "observe/frame_drag.html": "FRAME DRAG",
+              "observe/frame-drag.html": "FRAME DRAG",
               "observe/occlusion.html": "OCCLUSION",
             };
             const rawFrom = new URLSearchParams(location.search).get("from");
@@ -2265,7 +2265,7 @@ body .visitor-vehicle-index a{flex:none;white-space:nowrap}
           const series = document.querySelector("footer nav.series-nav,footer nav.series");
           if (series) {
             const order = path.includes("/observe/")
-              ? ["fold", "frame_drag", "echo", "occlusion"]
+              ? ["fold", "frame-drag", "echo", "occlusion"]
               : ["transfer", "delay", "abyss"];
             const key = path.split("/").pop().replace(".html", ""),
               i = order.indexOf(key);

@@ -2,8 +2,8 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
-    <script defer src="assets/runtime/journey-audio-bc447fcf5a546d8d.js"></script>
-    <script src="venue.js?v=7e49e589ffa971da"></script><script src="hull-light.js?v=11"></script><script src="site-ui.js?v=7777f81ae93d8a58" defer></script>
+    <script defer src="assets/runtime/journey-audio.js?v=bc447fcf"></script>
+    <script src="venue.js?v=c15b12b6"></script><script src="hull-light.js?v=a15bb818"></script><script src="site-ui.js?v=779a9cb3" defer></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#030507" />
     <title> BEYOND THE KNOWN - A Terraforming Project · Interplanetary Cruise 02 </title>
@@ -339,19 +339,19 @@ body footer nav #passage-skip { font-size: 9px !important; letter-spacing: .06em
             <path class="sound-muted" d="m16 9 6 6m0-6-6 6" /></svg></button
         ><a
           id="vehicle-preview-link"
-          href="preview.html?from=space-02.html"
+          href="vehicles.html?from=space-02.html"
           aria-label="행성 운용체와 이주선 함대 도감 보기"
           >VEHICLE GUIDE</a
         ><a id="return" href="index.html">BACK TO START</a>
       </nav>
     </footer>
 
-    <script defer src="assets/runtime/units-80bf9d921798d818.js"></script>
-    <script defer src="assets/runtime/transfer-nozzle-510efa02d3f781dd.js"></script>
-    <script defer src="assets/runtime/ground-ahead-c96fca9ef2defb4b.js"></script>
-    <script defer src="assets/runtime/planet-surface-c8d4b69f1d7c55fc.js"></script>
-    <script defer src="assets/runtime/planet3-ring-5e4f1afa9e742fda.js"></script>
-    <script type="application/json" id="transit-runtime" data-src="assets/transit-runtime/runtime-d5dceccfb8b8971e.js"></script>
+    <script defer src="assets/runtime/units.js?v=80bf9d92"></script>
+    <script defer src="assets/runtime/transfer-nozzle.js?v=510efa02"></script>
+    <script defer src="assets/runtime/ground-ahead.js?v=fde9bd29"></script>
+    <script defer src="assets/runtime/planet-surface.js?v=c8d4b69f"></script>
+    <script defer src="assets/runtime/planet-03-ring.js?v=5e4f1afa"></script>
+    <script type="application/json" id="transit-runtime" data-src="assets/transit-runtime/libraries-space.js?v=d5dceccf"></script>
     <script id="passage-entry">(() => {
   // exhibition-source/engine/core/planet-state.js
   var TRANSFER_KEY = "beyond-known:transfer:v1";
@@ -532,8 +532,8 @@ body footer nav #passage-skip { font-size: 9px !important; letter-spacing: .06em
  *
  * 무엇   행성 간 항행 2 — 도킹, 순항, 감속 접근, 정지·분리, 페이드.
  * 순서   planet-02 → [space-02] → planet-03
- * 함께   assets/transit-runtime/*, assets/runtime/units-*.js (기체 모델),
- *        assets/runtime/planet-surface-*.js (행성 3의 지표), planet3-ring-*.js (행성 3의 고리)
+ * 함께   assets/transit-runtime/*, assets/runtime/units.js (기체 모델),
+ *        assets/runtime/planet-surface.js (행성 3의 지표), planet-03-ring.js (행성 3의 고리)
  *
  * 구성   전부 이 작품을 위해 쓴 코드다 (외부 라이브러리 없음).
  *
@@ -1967,7 +1967,7 @@ vHullPosition=position;`,
     // Everything behind the docking mechanism, with the nozzle gimballed about its throat.
     const { group: hull, engine, swivels } = units.transfer();
     group.add(hull);
-    // Bell, coolant lines, wall temperature and exhaust (assets/runtime/transfer-nozzle-*.js).
+    // Bell, coolant lines, wall temperature and exhaust (assets/runtime/transfer-nozzle.js).
     const nozzle = window.BTKTransferNozzle.create({
       lib: window.BTKTransitLibraries,
       engine,
@@ -2935,7 +2935,7 @@ vHullPosition=position;`,
     };
   }
 
-  // Shapes of TR-Q1 and TR-T1 come from the shared unit script (assets/runtime/units-*.js); this
+  // Shapes of TR-Q1 and TR-T1 come from the shared unit script (assets/runtime/units.js); this
   // page supplies the surfaces, the docking mechanism and the light of the engines.
   function transitUnits(tier2) {
     return createPlanetaryUnits(window.BTKTransitLibraries, {
@@ -3106,7 +3106,7 @@ vHullPosition=position;`,
         ),
       ),
       scene2.add(stars));
-    // Relief, light and shadow come from assets/runtime/planet-surface-*.js.
+    // Relief, light and shadow come from assets/runtime/planet-surface.js.
     const planetMaterial = window.BTKPlanetSurface.material(
       passage2,
       flightSun(passage2).normalize(),
@@ -4015,7 +4015,7 @@ vHullPosition=position;`,
         requestAnimationFrame(tick));
       // On a computer, the ground pictures of the next planet are computed on one quiet thread meanwhile.
       setTimeout(
-        () => window.BTKGroundAhead?.prepare("planet-03", "assets/runtime/ground-relief-710626b07fd55478.js"),
+        () => window.BTKGroundAhead?.prepare("planet-03", "assets/runtime/ground-relief.js?v=24f1107e"),
         4000,
       );
     }

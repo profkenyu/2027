@@ -21,7 +21,7 @@
  *
  * 쓰는 곳
  *   planet-04.html    탐사선과 로버. 카메라를 따라 다시 맞춥니다.
- *   settlement-*.js   arrival.html과 terraform.html. 카메라를 따라 다시 맞춥니다.
+ *   settlement.js   arrival.html과 terraform.html. 카메라를 따라 다시 맞춥니다.
  *   end.html          모든 물체를 감싸는 범위로 한 번 맞춥니다.
  */
 (() => {

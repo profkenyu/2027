@@ -5,7 +5,7 @@
  * 지면의 재질에 자리마다 다섯 숫자를 더해 그리므로 입자가 늘지 않습니다.
  * 자국이 닿는 칸만 이 재질로 그리고, 나머지 지면은 원래 재질 그대로입니다.
  *
- * 쓰는 곳   planet-04.html, settlement-*.js (arrival, terraform), end.html
+ * 쓰는 곳   planet-04.html, settlement.js (arrival, terraform), end.html
  *
  * 물리: 물의 삼중점 압력은 611Pa입니다. 행성 4(30kPa)와 정착지(90kPa)의 공기는 이보다 빽빽하므로 눈이 곧바로
  *       기체로 바뀌지 않고 물로 녹습니다. 눈 1kg을 영하 7도에서 녹이는 데 약 350kJ가 듭니다.

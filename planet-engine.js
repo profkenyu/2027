@@ -50759,7 +50759,7 @@ var<${access}> ${name} : ${structName};`;
     return 0.11 * Math.sqrt(soil.gravity / 0.8);
   }
   // How the four legs of the 18 t lander take its weight over on this planet, from the first
-  // contact until it stands still (assets/runtime/landing-load-*.js). The pads go in with the load:
+  // contact until it stands still (assets/runtime/landing-load.js). The pads go in with the load:
   // sand keeps the deepest point, the mat comes back part of the way, on rock only the grit gives.
   var gearMotions = {};
   function gearMotion(world) {
@@ -50823,7 +50823,7 @@ var<${access}> ${name} : ${structName};`;
   // the stroke. While the turntable turns, the clamps stand at `turning` so that they clear the bay walls.
   var HOLD_DOWN = Object.freeze({ stroke: 0.225, pinDrop: 0.13, slide: 0.7, turning: 0.19 });
   var HATCH = Object.freeze({ hold: 2e3, fold: 4200, latch: 450, slide: 3200, release: 550 }),
-    // assets/runtime/ramp-toe-*.js: on loose sand the ramp runs on, comes to a halt, is pushed once more and
+    // assets/runtime/ramp-toe.js: on loose sand the ramp runs on, comes to a halt, is pushed once more and
     // stays in. The fibre mat gives a little and holds it; bare rock stops it at the first touch.
     RAMP_SOIL = { terra: "fibre", desert: "sand", granite: "rock" },
     RAMP_BACK = { pull: 1300, fold: 1250 };
@@ -51042,7 +51042,7 @@ var<${access}> ${name} : ${structName};`;
         segments: pick({ high: 22, mid: 18, low: 12 }),
         rings: pick({ high: 14, mid: 12, low: 8 }),
       },
-      // Battery, panel and motors: assets/runtime/rover-energy-*.js.
+      // Battery, panel and motors: assets/runtime/rover-energy.js.
       power: {
         deckHeight: 1,
         horizon: [2, 5, 10, 18, 30, 46, 62, 80],
@@ -51585,7 +51585,7 @@ var<${access}> ${name} : ${structName};`;
   };
   // Wheel tracks by surface (class WheelMarks). Planet 3 is bare rock and has no entry: its
   // wheels leave nothing. load: kN on one wheel, a rover of 450 kg assumed on six wheels under
-  // 0.2 g and 0.3 g. depth, m, from the sinkage formula in assets/runtime/wheel-tracks-*.js.
+  // 0.2 g and 0.3 g. depth, m, from the sinkage formula in assets/runtime/wheel-tracks.js.
   //   keep, spring   share of the depth that stays, and seconds until the rest has sprung back
   //   wall, berm     width of the side wall (tyre half widths, depths) and height of the edge
   //   print          strength of the lug print; crumb: roughness of the edge
@@ -53876,7 +53876,7 @@ var<${access}> ${name} : ${structName};`;
   }
   const TOE_PATCH = [3.25, 1.85];
   // Fine relief of the ground of planets 2 and 3: two tiles of heights from
-  // assets/runtime/ground-relief-*.js, one for the forms between half a metre and thirty metres,
+  // assets/runtime/ground-relief.js, one for the forms between half a metre and thirty metres,
   // one for ripples, grit and stones. A tile stores the slope, how high the ground rises towards
   // the sun and what covers it, so the relief is lit and throws its shadow by the same low sun as
   // the terrain below. Only the light sees it: the rover and every measurement keep the height field.
@@ -53989,7 +53989,7 @@ var<${access}> ${name} : ${structName};`;
       };
     }
   };
-  // Planet 1 beyond its grid: the strip of planet1-ground-*.js, painted while the page opens and read
+  // Planet 1 beyond its grid: the strip of planet-01-ground.js, painted while the page opens and read
   // once per pixel, under a low band of haze and the glow round the sun. The haze is artistic: air of
   // the assumed 50 Pa would leave the ranges crisp.
   const FarRange = class {
@@ -55342,7 +55342,7 @@ var<${access}> ${name} : ${structName};`;
     return geo;
   }
   // Wheel tracks on planets 1 and 2: strips of the width of the tyre along the path of each wheel
-  // (assets/runtime/wheel-tracks-*.js lays them, this class gives height and shading). A strip only
+  // (assets/runtime/wheel-tracks.js lays them, this class gives height and shading). A strip only
   // multiplies the ground it lies on. Each point of the ground is shaded by the newest strip alone.
   var WheelMarks = class {
     constructor(ground, kit) {
@@ -56812,7 +56812,7 @@ var<${access}> ${name} : ${structName};`;
   //           back onto the mat, with longer pieces tumbling in it (TornFibre). In air this
   //           thin the tank vapour leaves the mouth wide and thin; it mixes slowly, so at
   //           0.2 g it rises higher than on planet 2 and sinks later.
-  // assets/runtime/landing-air-*.js computes the motion and the pattern. Pressures, amounts, drawn speeds and colours are assumed.
+  // assets/runtime/landing-air.js computes the motion and the pattern. Pressures, amounts, drawn speeds and colours are assumed.
   var DustAndVapour = (() => {
     const {
       Fn,
@@ -57130,7 +57130,7 @@ var<${access}> ${name} : ${structName};`;
     };
   })();
   // What the ramp has picked up, and the three short gusts of nitrogen at the sill that clear it while the
-  // ramp comes in (assets/runtime/bay-purge-*.js moves the pieces). The gas spreads by the air of the planet:
+  // ramp comes in (assets/runtime/bay-purge.js moves the pieces). The gas spreads by the air of the planet:
   // opens freely on planet 3, broad on planet 1, slender on planet 2.
   //   spread  share of its speed that goes sideways and up    mouth  half-width, m    mass  how dense it is drawn
   const PURGE_GAS = {
@@ -67168,7 +67168,7 @@ body.ti-voyage #ti-transfer-trigger {
     let fines = mix2(vec32(0.073, 0.079, 0.09), vec32(0.18, 0.139, 0.1), uWorldMix);
     return mix2(fines, vec32(0.155, 0.148, 0.135), uWorldGranite);
   }
-  // What the shared unit script (assets/runtime/units-*.js) builds with.
+  // What the shared unit script (assets/runtime/units.js) builds with.
   const UNIT_CLASSES = {
     Group,
     Mesh,
@@ -67517,7 +67517,7 @@ body.ti-voyage #ti-transfer-trigger {
   var LANDER_EXIT_Y = 0.45;
 
   // Exhaust of the five engines. The shape follows from the air the gas meets, by one law for all
-  // four planets (assets/runtime/landing-exhaust-*.js, where the same drawing is in GLSL):
+  // four planets (assets/runtime/landing-exhaust.js, where the same drawing is in GLSL):
   // on planet 3 the gas opens freely as a wide fan, 50 Pa on planet 1 bend it into a broad bell,
   // 700 Pa on planet 2 hold it to a slender column that brightens where it is squeezed again.
   // Each engine has three parts in one draw call: 0 the column, 1 the layer where the gas is
@@ -70261,7 +70261,7 @@ body.ti-voyage #ti-transfer-trigger {
           return mix2(stone, red, laid).mul(sediment.mul(0.19).add(lip.mul(0.2)).add(0.805));
         }
         // The colours are those of the planets as seen on the way to them
-        // (assets/runtime/planet-surface-*.js). `relief` says where sand or grit covers the rock.
+        // (assets/runtime/planet-surface.js). `relief` says where sand or grit covers the rock.
         const { cover, tone, steep } = relief;
         if (entryPlanet === "desert") {
           const pix = length2(footprint.xz).toVar(),
@@ -70356,7 +70356,7 @@ body.ti-voyage #ti-transfer-trigger {
           .add(vec32(...light.sky).mul(sky)),
       );
     },
-    // PLANET 3 · its ring over the landing site (assets/runtime/planet3-ring-*.js): where the line of
+    // PLANET 3 · its ring over the landing site (assets/runtime/planet-03-ring.js): where the line of
     // sight crosses the plane of the equator, and how thick the ring is there.
     // Textures are read at an explicit level: this runs inside branches.
     ringAbove = (dir) => {
@@ -72113,7 +72113,7 @@ body.ti-voyage #ti-transfer-trigger {
     renderer.toneMapping = ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.02;
     captureDeviceErrors(renderer, handleGpuFault);
-    // Ground pictures stored by the scene before (assets/runtime/ground-ahead-*.js), computers only.
+    // Ground pictures stored by the scene before (assets/runtime/ground-ahead.js), computers only.
     await globalThis.BTKGroundAhead?.ready;
     window.TI_BOOT?.beat("world");
     let scene,

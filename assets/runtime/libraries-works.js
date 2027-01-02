@@ -1,7 +1,7 @@
-/* ═══════════ 20회 개인전 《BEYOND THE KNOWN》 · assets/runtime/works-three-*.js ═══════════
+/* ═══════════ 20회 개인전 《BEYOND THE KNOWN》 · assets/runtime/libraries-works.js ═══════════
  *
  * 무엇   독립 작품 일곱 점이 함께 쓰는 외부 라이브러리: three.js r185 (WebGL).
- * 순서   observe 4점 · voyage 3점이 작품 코드보다 먼저 불러 씀 (파일 이름의 16자리는 내용 해시)
+ * 순서   observe 4점 · voyage 3점이 작품 코드보다 먼저 불러 씀 (주소의 ?v= 는 내용 해시)
  *
  * 구성   three.js 0.185 원본에서 일곱 작품이 쓰는 이름만 내보낸 압축본이다. 정리·수정하지 않는다.
  *        다시 만들기: esbuild --bundle --format=iife --global-name=BTKWorksThree --minify

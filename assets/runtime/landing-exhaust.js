@@ -4,7 +4,7 @@
  * TR-Q1, TR-Q3, TR-Q4, H-01의 분사구에서 나온 가스가 공기의 압력에 따라 어떤 모양이 되는지 계산합니다.
  * 엔진은 모두 같고 바깥 공기만 다릅니다. 행성마다 모양을 따로 정하지 않고 law(대기압) 하나로 구합니다.
  *
- * 쓰는 곳   planet-engine.js (행성 1~3, law만 씀), planet-04.html, settlement-*.js (arrival, terraform), end.html
+ * 쓰는 곳   planet-engine.js (행성 1~3, law만 씀), planet-04.html, settlement.js (arrival, terraform), end.html
  *
  * 그림   분사구마다 세 조각을 한 번에 그립니다. 노즐 안쪽의 빛, 가스 기둥, 땅에 부딪혀 옆으로 퍼지는 층.
  *        밝기는 시선이 지나는 가스의 양에 비례합니다. 양은 적분 결과를 식으로 풀어 두어 반복 계산이 없습니다.

@@ -209,7 +209,7 @@ html.ti-venue.ti-ui footer .ti-ui-away { display: none !important; }
     for (const a of document.querySelectorAll("footer nav a[href], dialog nav a[href]")) {
       const href = a.getAttribute("href");
       const archive = href.startsWith(parent + "field-archive.html?");
-      if (!archive && !/^[a-z_]+\.html(?:[?#]|$)/.test(href)) continue;
+      if (!archive && !/^[a-z-]+\.html(?:[?#]|$)/.test(href)) continue;
       const to = new URL(href, here);
       if (to.searchParams.has(archive ? "via" : "from")) continue;
       const param = archive ? "via=guide" : "from=guide.html";
@@ -375,7 +375,7 @@ html.ti-venue.ti-ui footer .ti-ui-away { display: none !important; }
     "end.html": [["canyon-light", "canyonLightFiles = {", null, placeTier]],
   };
   const seen = new Set([
-    new URL("venue.js?v=ddb06b171a840a88", location.href).href,
+    new URL("venue.js?v=c15b12b6", location.href).href,
     document.querySelector('script[src*="site-ui.js"]')?.src ||
       new URL("site-ui.js", location.href).href,
   ]);
@@ -405,7 +405,7 @@ html.ti-venue.ti-ui footer .ti-ui-away { display: none !important; }
     const m = source
       .slice(at, at + 1200)
       .match(
-        new RegExp(`["']?${tier}["']?\\s*:\\s*\\{\\s*["']?file["']?\\s*:\\s*["']([\\w.-]+)["']`),
+        new RegExp(`["']?${tier}["']?\\s*:\\s*\\{\\s*["']?file["']?\\s*:\\s*["']([\\w.?=-]+)["']`),
       );
     return m && `assets/${folder}/${m[1]}`;
   };

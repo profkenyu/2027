@@ -2,7 +2,7 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
-    <script src="venue.js?v=7e49e589ffa971da"></script>
+    <script src="venue.js?v=c15b12b6"></script>
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0, viewport-fit=cover"
@@ -16,8 +16,8 @@
     <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" sizes="any" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180" />
-    <link rel="stylesheet" href="assets/fonts/latin-d52358f689f03ce3.css">
-<link rel="stylesheet" href="assets/fonts/korean-c4d0761114641ca4.css">
+    <link rel="stylesheet" href="assets/fonts/latin.css?v=d52358f6">
+<link rel="stylesheet" href="assets/fonts/korean.css?v=c4d07611">
     <script>
       (() => {
         let frame = 0;
@@ -1265,8 +1265,8 @@ html.ti-venue #opening-links {
     </dialog>
     <div id="opening-error" role="alert" hidden></div>
 
-    <script src="assets/runtime/start-planet-c7ce4d35718db6d6.js"></script>
-    <script src="assets/runtime/ground-ahead-c96fca9ef2defb4b.js"></script>
+    <script src="assets/runtime/start-planet.js?v=c7ce4d35"></script>
+    <script src="assets/runtime/ground-ahead.js?v=fde9bd29"></script>
     <script type="module">
       /* ═══════════ 20회 개인전 《BEYOND THE KNOWN》 · index.html ═══════════
        *
@@ -5464,15 +5464,15 @@ html.ti-venue #opening-links {
       var SCENE_MODEL_ASSETS = Object.freeze({
         opening: {
           high: {
-            file: "high-38ffad00a4962b1b.json",
+            file: "opening-high.json?v=38ffad00",
             bytes: 685404,
           },
           mid: {
-            file: "mid-bf36871f4659a9e6.json",
+            file: "opening-mid.json?v=bf36871f",
             bytes: 685403,
           },
           low: {
-            file: "low-9b173688a5f53340.json",
+            file: "opening-low.json?v=9b173688",
             bytes: 444908,
           },
         },
@@ -6324,7 +6324,7 @@ html.ti-venue #opening-links {
         )
           return;
         engineRequested = true;
-        const url = journeyURL("planet-engine.js?v=4c494b9d646f436c");
+        const url = journeyURL("planet-engine.js?v=5c382bcf");
         const link = document.createElement("link");
         if (link.relList?.supports?.("prefetch")) {
           link.rel = "prefetch";
@@ -6349,7 +6349,7 @@ html.ti-venue #opening-links {
         if (!ahead || window.BTKScenePreview?.active || nextPage() !== PLANET_PAGES.terra) return;
         ahead.prepare(
           "planet-01",
-          journeyURL("assets/runtime/planet1-ground-1b13874b38b5bc0b.js").href,
+          journeyURL("assets/runtime/planet-01-ground.js?v=4c00b41f").href,
           checkpoint?.seed,
         );
       }
@@ -6558,7 +6558,7 @@ animejs/dist/modules/index.js:
       <a id="opening-archive-link" href="field-archive.html?from=index.html" aria-label="탐사 기록실 · 독립 작품 7점과 탐사 기록 보기"><span>탐사 기록실</span><span class="separator"> · </span><span>독립 작품 7점</span></a>
       <a
       id="vehicle-preview-link"
-      href="preview.html?from=index.html"
+      href="vehicles.html?from=index.html"
       aria-label="행성 운용체와 이주선 함대 도감 보기"
       >VEHICLE GUIDE</a
     ></nav><script id="visitor-navigation">
@@ -6659,7 +6659,7 @@ body .visitor-vehicle-index a{flex:none;white-space:nowrap}
               "voyage/delay.html": "DELAY",
               "voyage/abyss.html": "ABYSS",
               "observe/fold.html": "FOLD",
-              "observe/frame_drag.html": "FRAME DRAG",
+              "observe/frame-drag.html": "FRAME DRAG",
               "observe/occlusion.html": "OCCLUSION",
             };
             const rawFrom = new URLSearchParams(location.search).get("from");
@@ -6688,7 +6688,7 @@ body .visitor-vehicle-index a{flex:none;white-space:nowrap}
           const series = document.querySelector("footer nav.series-nav,footer nav.series");
           if (series) {
             const order = path.includes("/observe/")
-              ? ["fold", "frame_drag", "echo", "occlusion"]
+              ? ["fold", "frame-drag", "echo", "occlusion"]
               : ["transfer", "delay", "abyss"];
             const key = path.split("/").pop().replace(".html", ""),
               i = order.indexOf(key);

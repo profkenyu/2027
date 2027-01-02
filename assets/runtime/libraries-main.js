@@ -1,8 +1,8 @@
-/* ═══════════ 20회 개인전 《BEYOND THE KNOWN》 · assets/runtime/libraries-*.js ═══════════
+/* ═══════════ 20회 개인전 《BEYOND THE KNOWN》 · assets/runtime/libraries-main.js ═══════════
  *
  * 무엇   여러 장면이 함께 쓰는 외부 라이브러리: three.js r185 (WebGL), Tone.js 15.1.
  * 순서   planet-04 · migration · arrival · terraform · end 가 장면 코드보다 먼저 불러 씀
- *        (파일 이름의 16자리는 내용 해시)
+ *        (주소의 ?v= 는 내용 해시)
  *
  * 구성   라이브러리에서 이 장면들이 쓰는 부분만 모았다. 정리·수정하지 않는다.
  *        전시를 위해 고친 곳은 three.js의 그림자 세 곳뿐이다. 모두 값을 넘기지 않으면 원본과 같다.
