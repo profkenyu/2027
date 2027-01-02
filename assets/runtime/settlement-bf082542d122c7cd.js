@@ -63,11 +63,9 @@ const {
   MeshBasicMaterial,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
-  NearestFilter,
   NoColorSpace,
   Noise,
   Object3D,
-  OrthographicCamera,
   Oscillator,
   PCFShadowMap,
   PMREMGenerator,
@@ -93,7 +91,6 @@ const {
   SphereGeometry,
   Texture,
   TorusGeometry,
-  UnsignedByteType,
   Vector2,
   Vector3,
   Vector4,
@@ -2079,6 +2076,134 @@ function createInstallation(
       segment.b.clone().sub(segment.a).normalize(),
     );
   }
+  // PORTER's runs. The clock of the site stays; within it the speed comes from one limit for
+  // braking, pulling away and cornering alike, so the corners are taken slowly. A run that ends
+  // opposite to the last one is driven in reverse: the wheels do not turn round on the spot.
+  const wrapTurn = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  function planRun(p, arrive, wheelYaw, steer, top) {
+    const from = p.legs[0].start,
+      ds = p.arcTotal / Math.ceil(p.arcTotal / 0.2),
+      n = Math.round(p.arcTotal / ds),
+      bend = new Float64Array(n + 1),
+      limit = new Float64Array(n + 1);
+    for (let i = 0; i <= n; i++) {
+      const at = onArc(p, i * ds),
+        leg = p.legs[at.index];
+      const entry = at.distance < leg.enter,
+        exit = at.distance > leg.length - leg.exit;
+      if (!entry && !exit) continue;
+      const r = entry ? leg.enter : leg.exit,
+        b = ((entry ? at.distance : at.distance - leg.length) + r) / (2 * r);
+      bend[i] = 1 / (2 * r * ((1 - b) ** 2 + b ** 2) ** 1.5);
+    }
+    const SMOOTH = 0.6,
+      span = arrive - from - 2 * SMOOTH;
+    const run = (a, cap) => {
+      for (let i = 0; i <= n; i++)
+        limit[i] = Math.min(cap, Math.sqrt(a / Math.max(1e-6, bend[i])));
+      limit[0] = limit[n] = 0;
+      for (let i = 1; i <= n; i++)
+        limit[i] = Math.min(limit[i], Math.sqrt(limit[i - 1] ** 2 + 2 * a * ds));
+      for (let i = n - 1; i >= 0; i--)
+        limit[i] = Math.min(limit[i], Math.sqrt(limit[i + 1] ** 2 + 2 * a * ds));
+      let time = 0;
+      for (let i = 1; i <= n; i++) time += (2 * ds) / (limit[i] + limit[i - 1]);
+      return time;
+    };
+    let low = 0.05,
+      high = 20;
+    for (let k = 0; k < 28; k++) {
+      const a = (low + high) / 2;
+      if (run(a, top) > span) low = a;
+      else high = a;
+    }
+    run(high, top);
+    const STEP = 0.05,
+      count = Math.ceil((arrive - from) / STEP),
+      raw = new Float64Array(count + 1);
+    let i = 0,
+      clock = 0;
+    for (let k = 0; k <= count; k++) {
+      const t = k * STEP - SMOOTH;
+      if (t <= 0) continue;
+      while (i < n) {
+        const d = (2 * ds) / (limit[i] + limit[i + 1]);
+        if (clock + d > t) break;
+        clock += d;
+        i++;
+      }
+      raw[k] =
+        i >= n
+          ? p.arcTotal
+          : i * ds +
+            limit[i] * (t - clock) +
+            ((limit[i + 1] ** 2 - limit[i] ** 2) / (4 * ds)) * (t - clock) ** 2;
+    }
+    // Pull away and stop without a jolt: the run is averaged over 2 x SMOOTH seconds.
+    const half = Math.round(SMOOTH / 2 / STEP);
+    let table = raw;
+    for (let pass = 0; pass < 2; pass++) {
+      const next = new Float64Array(count + 1);
+      for (let k = 0; k <= count; k++) {
+        let sum = 0;
+        for (let j = -half; j <= half; j++) sum += table[Math.max(0, Math.min(count, k + j))];
+        next[k] = sum / (2 * half + 1);
+      }
+      table = next;
+    }
+    table[0] = 0;
+    table[count] = p.arcTotal;
+    p.plan = { from, arrive, step: STEP, table };
+    p.arrive = arrive;
+    p.steerFrom = steer[0];
+    p.steerTo = steer[1];
+    p.previousYaw = wheelYaw;
+    const turn = wrapTurn(p.legs[0].yaw - wheelYaw);
+    p.sign = Math.abs(turn) > Math.PI / 2 + 0.01 ? -1 : 1;
+    p.yaw0 = wheelYaw + wrapTurn(turn + (p.sign < 0 ? Math.PI : 0));
+    // Unwound yaw at the end of each leg.
+    let yaw = p.yaw0;
+    p.legs.forEach((leg, k) => {
+      if (k) yaw += wrapTurn(leg.yaw - p.legs[k - 1].yaw);
+      leg.wheelYaw = yaw;
+      const reach = (s) => {
+        let a = 0,
+          b = count;
+        while (b - a > 1) {
+          const c = (a + b) >> 1;
+          if (table[c] < s) a = c;
+          else b = c;
+        }
+        return from + b * STEP;
+      };
+      leg.end = k === p.legs.length - 1 ? arrive : reach(leg.arcStart + leg.arc.at(-1));
+      if (k) leg.start = leg.steerAt = p.legs[k - 1].end;
+      leg.plan = p.plan;
+    });
+    p.lastYaw = yaw;
+  }
+  function onArc(p, s) {
+    let index = 0;
+    while (index < p.legs.length - 1 && s > p.legs[index].arcStart + p.legs[index].arc.at(-1))
+      index++;
+    const leg = p.legs[index],
+      local = s - leg.arcStart;
+    let a = 0,
+      b = leg.arc.length - 1;
+    while (b - a > 1) {
+      const c = (a + b) >> 1;
+      if (leg.arc[c] <= local) a = c;
+      else b = c;
+    }
+    const u = clamp((local - leg.arc[a]) / (leg.arc[b] - leg.arc[a] || 1));
+    return { index, distance: ((a + u) / (leg.arc.length - 1)) * leg.length };
+  }
+  function planned(p, time) {
+    const { from, step, table } = p.plan,
+      k = Math.max(0, Math.min(table.length - 1.000001, (time - from) / step)),
+      i = Math.floor(k);
+    return table[i] + (table[i + 1] - table[i]) * (k - i);
+  }
   function path(points, start, speed, dispatchDistance = null) {
     const legs = [];
     let at = start,
@@ -2176,6 +2301,13 @@ function createInstallation(
     routeDistance = 0,
     carrierWheelDistance = 0;
   function distanceOnLeg(leg, time) {
+    if (leg.plan) {
+      const at = onArc(
+        { legs: [leg] },
+        Math.min(leg.arcStart + leg.arc.at(-1), Math.max(leg.arcStart, planned(leg, time))),
+      );
+      return at.distance;
+    }
     const duration = leg.end - leg.start;
     const u = clamp((time - leg.start) / duration),
       u2 = u * u;
@@ -2188,6 +2320,7 @@ function createInstallation(
   }
   function legAt(p, time) {
     let index = 0;
+    if (p.plan) return onArc(p, planned(p, time)).index;
     while (index < p.legs.length - 1 && time > p.legs[index].end) index++;
     return index;
   }
@@ -2197,7 +2330,7 @@ function createInstallation(
       distance = distanceOnLeg(leg, time);
     route.set(leg.a[0] + leg.dx * distance, 0, leg.a[1] + leg.dz * distance);
     routeYaw = leg.yaw;
-    if (time < leg.start) {
+    if (!p.plan && time < leg.start) {
       const delta = leg.yaw - leg.previousYaw;
       routeYaw =
         leg.previousYaw +
@@ -2226,6 +2359,15 @@ function createInstallation(
     }
     // Crab steering keeps the deck level and unrotated: all wheel centres
     // share this translation. Integrate its rounded path rather than lane chords.
+    if (p.plan) {
+      // Steering of the eight wheels: on the spot only as far as needed, then with the lane.
+      const turned = wrapTurn(routeYaw + (p.sign < 0 ? Math.PI : 0) - leg.wheelYaw);
+      routeYaw = leg.wheelYaw + turned;
+      if (time < p.steerTo)
+        routeYaw = p.previousYaw + (p.yaw0 - p.previousYaw) * phase(time, p.steerFrom, p.steerTo);
+      routeDistance = p.wheelOffset + p.sign * planned(p, time);
+      return;
+    }
     const sample = (distance / leg.length) * (leg.arc.length - 1);
     const a = Math.min(leg.arc.length - 2, Math.floor(sample));
     routeDistance =
@@ -2271,7 +2413,7 @@ function createInstallation(
         ride = Math.max(ride, (ground + 0.6 - 3.1) * contact);
       }
     }
-    chassis.position.y = ride;
+    chassis.position.y = frameTop === null ? ride : frameTop - y;
     for (let i = 0; i < wheels.length; i++) {
       const w = wheels[i];
       w.position.y = contact
@@ -2280,9 +2422,84 @@ function createInstallation(
     }
     porter.poseWheels(routeYaw, routeDistance);
   }
+  // How far the eight legs give under a full load (assumed), by the share of it they carry.
+  // Masses as in CARGO_WEIGHTS (assumed), kg.
+  const SQUAT = 0.22,
+    PORTER_MASS = 30e3,
+    LOAD_MASS = [80e3, 80e3, 25e3, 5e3];
+  const settle = (t, a, b) => {
+    // One return past the rest height, as at the landings.
+    const u = Math.max(0, (t - a) / (b - a));
+    return u <= 0
+      ? 0
+      : 1 - Math.exp(-4.2 * u) * (Math.cos(3.6 * u) + (4.2 / 3.6) * Math.sin(3.6 * u));
+  };
+  function stance(t) {
+    let up = clamp((t - deploy.arrive + 12) / 4);
+    up = up * up * (3 - 2 * up);
+    for (const p of placements) {
+      if (t < p.handoffAt || t > p.releaseAt + 20) continue;
+      up -=
+        (LOAD_MASS[p.index] / LOAD_MASS[0]) *
+        (settle(t, p.handoffAt + 0.4, p.unhookAt + 0.6) -
+          settle(t, p.groundAt - 0.7, p.groundAt + 1.9));
+    }
+    return SQUAT * up;
+  }
+  // Frame height along a run: the highest wheel sets it, rounded over the breaks of the slope.
+  function profile(p) {
+    const step = 0.5,
+      n = Math.ceil(p.arcTotal / step),
+      raw = new Float64Array(n + 1);
+    for (let i = 0; i <= n; i++) {
+      const at = onArc(p, Math.min(p.arcTotal, i * step)),
+        q = [0, 0];
+      lanePoint(p.legs, at.index, at.distance, q);
+      const ahead = [0, 0],
+        next = onArc(p, Math.min(p.arcTotal, i * step + 0.3)),
+        last = onArc(p, Math.max(0, i * step - 0.3)),
+        behind = [0, 0];
+      lanePoint(p.legs, next.index, next.distance, ahead);
+      lanePoint(p.legs, last.index, last.distance, behind);
+      routeYaw = Math.atan2(behind[0] - ahead[0], behind[1] - ahead[1]);
+      poseCarrier(q[0], q[1]);
+      raw[i] = carrier.position.y + chassis.position.y;
+    }
+    const at = (a, i) => a[Math.max(0, Math.min(n, i))];
+    const mean = (a, w) =>
+      a.map((_, i) => {
+        let sum = 0,
+          weight = 0;
+        for (let j = -w; j <= w; j++) {
+          const k = w + 1 - Math.abs(j);
+          sum += k * at(a, i + j);
+          weight += k;
+        }
+        return sum / weight;
+      });
+    const soft = mean(raw, 6);
+    const short = raw.map((v, i) => Math.max(0, v - soft[i]));
+    const cover = mean(
+      short.map((_, i) => {
+        let m = 0;
+        for (let j = -4; j <= 4; j++) m = Math.max(m, at(short, i + j));
+        return m;
+      }),
+      4,
+    );
+    return { step, line: soft.map((v, i) => v + cover[i]) };
+  }
+  function frameLine(p, t) {
+    const k = Math.min(p.frame.line.length - 1.000001, Math.max(0, planned(p, t) / p.frame.step)),
+      i = Math.floor(k);
+    return p.frame.line[i] + (p.frame.line[i + 1] - p.frame.line[i]) * (k - i);
+  }
+  let frameTop = null;
   function driveCarrier(p, t) {
     samplePath(p, t);
+    frameTop = p.frame ? frameLine(p, t) + stance(t) : null;
     poseCarrier(route.x, route.z);
+    frameTop = null;
   }
   const backZ = cz + 60;
   const deploy = path(
@@ -2297,6 +2514,7 @@ function createInstallation(
     14,
     200, // keeps the clock of the first run with the lane at cx - 52
   );
+  planRun(deploy, 241, 0, [CARRIER_RELEASE, CARRIER_RELEASE + 0.8], 9);
   let nextStart = deploy.end + 5;
   for (let i = 0; i < placements.length; i++) {
     const p = placements[i],
@@ -2328,9 +2546,9 @@ function createInstallation(
     p.delivery.offset = i
       ? placements[i - 1].returnPath.offset + placements[i - 1].returnPath.total
       : deploy.total;
-    p.delivery.wheelOffset = i
-      ? placements[i - 1].returnPath.wheelOffset + placements[i - 1].returnPath.arcTotal
-      : deploy.arcTotal;
+    const before = i ? placements[i - 1].returnPath : deploy;
+    p.delivery.wheelOffset = before.wheelOffset + before.sign * before.arcTotal;
+    planRun(p.delivery, p.delivery.end, before.lastYaw, [p.haulAt - 0.8, p.haulAt], 9);
     p.sway = createLoadResponse(
       p.unloadX - p.slot.x,
       p.lowerAt - p.slideAt,
@@ -2354,10 +2572,38 @@ function createInstallation(
       dispatchDistances[i][1],
     );
     p.returnPath.offset = p.delivery.offset + p.delivery.total;
-    p.returnPath.wheelOffset = p.delivery.wheelOffset + p.delivery.arcTotal;
+    p.returnPath.wheelOffset = p.delivery.wheelOffset + p.delivery.sign * p.delivery.arcTotal;
+    // The crane needs about 16 s for the next load: PORTER may still be on its way meanwhile.
+    planRun(
+      p.returnPath,
+      p.returnPath.end + 14,
+      p.delivery.lastYaw,
+      [p.releaseAt - 0.6, p.releaseAt + 3.4],
+      11,
+    );
     p.returnPath.legs[0].previousYaw = p.delivery.legs.at(-1).yaw;
     p.end = p.returnPath.end;
     nextStart = p.end + 3;
+  }
+  // Heights of the frame, once all runs are known.
+  {
+    const runs = [deploy, ...placements.flatMap((p) => [p.delivery, p.returnPath])];
+    for (const p of runs) p.frame = profile(p);
+    // One height at every stop between two runs.
+    const blend = (line, from, to) => {
+      const d = to - line[from],
+        dir = from ? -1 : 1;
+      for (let i = 0; i < 12; i++) line[from + dir * i] += d * (1 - phase(i, 0, 11));
+    };
+    for (let i = 1; i < runs.length; i++) {
+      const a = runs[i - 1].frame.line,
+        b = runs[i].frame.line,
+        top = Math.max(a.at(-1), b[0]);
+      blend(a, a.length - 1, top);
+      blend(b, 0, top);
+    }
+    for (const p of placements)
+      p.carryY = p.delivery.frame.line[0] + SQUAT - 0.03 + CARRY_HEIGHT - p.base;
   }
   const loadNames = [
     "거주 모듈 HAB-01",
@@ -2406,7 +2652,7 @@ function createInstallation(
     lastDustTime = time;
     wheelDust.visible = false;
     // There is a stationary interval between every pair of paths.
-    const path = carrierPaths.find((p) => time >= p.legs[0].start && time < p.end + grainLife);
+    const path = carrierPaths.find((p) => time >= p.legs[0].start && time < p.arrive + grainLife);
     if (!path) return;
     const epoch = path.legs[0].start,
       tick = Math.floor((time - epoch) / grainInterval);
@@ -2414,7 +2660,7 @@ function createInstallation(
     for (let i = 0; i < grainSteps && tick >= i; i++) {
       const event = tick - i,
         birth = epoch + event * grainInterval;
-      if (birth >= path.end) continue;
+      if (birth >= path.arrive) continue;
       wheelTrackAt(path, birth, releaseTrack);
       const sample = Math.min(0.08, birth - epoch);
       if (sample < 0.001) continue;
@@ -2734,31 +2980,72 @@ function createInstallation(
   const trackClock = { value: 0 };
   const trackSite = existing ? null : createTrackSite(tier, heightAt);
   if (trackSite) {
-    const heavy = trackSite.strips("porter-tracks", 2, trackClock, 0, trackGround.height);
-    // PORTER with a module, 100 t on eight wheels.
-    const lanes = wheels.map(() =>
-      heavy.openLane(trackSite.spec(100e3, 8, 1.72, 2.82, tier === "low" ? 12 : 18)),
+    // One mesh for each run: a later run prints over the marks of the earlier ones.
+    let heavy = null,
+      lanes = [],
+      round = 0;
+    const laneSpecs = wheels.map(() =>
+      trackSite.spec(PORTER_MASS, 8, 1.72, 2.82, tier === "low" ? 12 : 18),
     );
+    const nextRound = () => {
+      if (heavy) root.add(heavy.bake());
+      heavy = trackSite.strips(
+        "porter-tracks",
+        2,
+        trackClock,
+        0.11 * round++,
+        trackGround.height,
+      );
+      lanes = laneSpecs.map((spec) => heavy.openLane(spec));
+    };
+    nextRound();
+    // A rut stays as deep as the heaviest run pressed it (cells of 1 m), when a lighter one follows.
+    const ruts = new Map();
+    const rutDepth = (x, z, depth) => {
+      const i = Math.round(x),
+        j = Math.round(z),
+        deepest = Math.max(depth, ruts.get(i * 65536 + j) ?? 0);
+      for (let a = -1; a <= 1; a++)
+        for (let b = -1; b <= 1; b++) {
+          const key = (i + a) * 65536 + j + b;
+          if (!(ruts.get(key) >= depth)) ruts.set(key, depth);
+        }
+      return deepest;
+    };
     const point = [0, 0],
       ahead = [0, 0];
     let heading = null;
     for (const path of [deploy, ...placements.flatMap((p) => [p.delivery, p.returnPath])]) {
       const from = path.legs[0].start;
+      // Each run presses by what it carries: the empty vehicle, and the mass of its load.
+      const carried = placements.find((p) => p.delivery === path);
+      if (path !== deploy) nextRound();
+      const pressed = trackSite.spec(
+        PORTER_MASS + (carried ? LOAD_MASS[carried.index] : 0),
+        8,
+        1.72,
+        2.82,
+      );
       lanes.forEach((lane) => lane.hold(from));
-      const count = Math.ceil((path.end - from) / 0.12);
+      const until = path.arrive;
+      const count = Math.ceil((until - from) / 0.12);
       for (let i = 0; i <= count; i++) {
-        const time = from + ((path.end - from) * i) / count;
+        const time = from + ((until - from) * i) / count;
         const leg = legAt(path, time);
         lanePoint(path.legs, leg, distanceOnLeg(path.legs[leg], time), point);
         // Its wheels always turn towards the way they roll, also when it comes back.
-        const later = Math.min(path.end, time + 0.12),
+        const later = Math.min(until, time + 0.12),
           next = legAt(path, later);
         lanePoint(path.legs, next, distanceOnLeg(path.legs[next], later), ahead);
         if (Math.hypot(ahead[0] - point[0], ahead[1] - point[1]) > 1e-3)
-          heading = Math.atan2(ahead[0] - point[0], ahead[1] - point[1]);
-        wheels.forEach((wheel, k) =>
-          lanes[k].press(point[0] + wheel.position.x, point[1] + wheel.position.z, time, heading),
-        );
+          heading =
+            Math.atan2(ahead[0] - point[0], ahead[1] - point[1]) + (path.sign < 0 ? Math.PI : 0);
+        wheels.forEach((wheel, k) => {
+          const x = point[0] + wheel.position.x,
+            z = point[1] + wheel.position.z;
+          laneSpecs[k].depth = rutDepth(x, z, pressed.depth);
+          lanes[k].press(x, z, time, heading);
+        });
       }
     }
     root.add(heavy.bake());
@@ -2826,7 +3113,8 @@ function createInstallation(
         lower = phase(t, p.lowerAt, p.handoffAt);
       p.group.position.set(
         p.slot.x + (p.unloadX - p.slot.x) * slide,
-        (p.slot.y + (p.liftY - p.slot.y) * lift) * (1 - lower) + carryY * lower,
+        (p.slot.y + (p.liftY - p.slot.y) * lift) * (1 - lower) +
+          (carryY + stance(t) - SQUAT) * lower,
         p.slot.z,
       );
       // The roof attachment stays beneath the hook while the suspended mass
@@ -2837,7 +3125,12 @@ function createInstallation(
       p.group.position.y += (1 - Math.cos(p.loadAngle)) * p.roof;
     } else {
       samplePath(p.delivery, t);
-      const y = groundSupport(route.x, route.z) + CARRY_HEIGHT - p.base;
+      const y =
+        frameLine(p.delivery, t) +
+        stance(Math.min(t, p.groundAt - 0.7)) -
+        0.03 +
+        CARRY_HEIGHT -
+        p.base;
       p.group.position.set(
         route.x,
         y + (p.home.y - y) * phase(t, p.settleAt + 0.8, p.groundAt),
@@ -2848,7 +3141,7 @@ function createInstallation(
   let lastAssemblyTime = -Infinity,
     lastActive = null;
   function assembly(t) {
-    t = Math.min(t, placements.at(-1).end);
+    t = Math.min(t, placements.at(-1).returnPath.arrive);
     if (t === lastAssemblyTime) return lastActive;
     lastAssemblyTime = t;
     const nextLoad = placements.find((p) => t < p.end);
@@ -2892,12 +3185,9 @@ function createInstallation(
       poseCarrier(cx, cz - 7 + 30 * fall, cy + 240 * fall + (base - cy) * q, q);
     } else if (t < placements[0].start) driveCarrier(deploy, t);
     else if (active) {
-      if (t < active.haulAt) {
-        const approach = active.index ? placements[active.index - 1].returnPath : deploy;
-        routeYaw = approach.legs.at(-1).yaw;
-        routeDistance = approach.wheelOffset + approach.arcTotal;
-        poseCarrier(active.unloadX, active.slot.z);
-      } else if (t < active.releaseAt + 3) driveCarrier(active.delivery, t);
+      if (t < active.haulAt)
+        driveCarrier(active.index ? placements[active.index - 1].returnPath : deploy, t);
+      else if (t < active.releaseAt - 0.6) driveCarrier(active.delivery, t);
       else driveCarrier(active.returnPath, t);
     } else {
       const previous = placements.findLast((p) => t >= p.end);
@@ -2927,7 +3217,7 @@ function createInstallation(
       const approach = nextLoad ? 1 - phase(t, nextLoad.start - 10, nextLoad.start - 3) : 1;
       portalLift = unloaded + (emptyHeight - unloaded) * raised * approach;
     }
-    const slingTop = portalBase + portalTravel * portalLift - 0.25;
+    const slingTop = chassis.position.y + portalBase + portalTravel * portalLift - 0.25;
     let headClosure = 1;
     if (active && t < active.haulAt) {
       const roof = active.group.position.y - carrier.position.y + active.roof;
@@ -2949,7 +3239,11 @@ function createInstallation(
       shoe.scale.x = reach;
       shoe.position.set(
         side * (5.72 - reach / 2),
-        CARRY_HEIGHT - 0.15 + (active?.index < 2 ? 0.42 : 0) * support,
+        chassis.position.y -
+          0.03 +
+          CARRY_HEIGHT -
+          0.15 +
+          (active?.index < 2 ? 0.42 : 0) * support,
         station * (1 - 0.75 * shortRig),
       );
     }
@@ -2989,7 +3283,7 @@ function createInstallation(
       );
     } else {
       // Pay the load onto the carrier before the empty hook returns.
-      const roof = p.carryY - cy + p.roof;
+      const roof = p.carryY + stance(p.unhookAt) - SQUAT - cy + p.roof;
       const retract = phase(t, p.unhookAt, p.haulAt);
       const u = phase(t, p.haulAt + 1, p.end);
       gantry.position.x = p.unloadX - cx + ((next?.slot.x ?? cx) - p.unloadX) * u;
@@ -3003,7 +3297,7 @@ function createInstallation(
     // modules the lines angle in toward the x=±2 brackets at the bottom.
     const short = active && active.index >= 2 ? 1 : 0;
     const winchStation = 8 - 6 * shortRig;
-    const portalTop = portalBase + portalTravel * portalLift;
+    const portalTop = chassis.position.y + portalBase + portalTravel * portalLift;
     porter.poseLift(portalTop, headClosure, winchStation);
     for (let i = 0; i < slings.length; i++) {
       const sling = slings[i],
@@ -5786,9 +6080,28 @@ function placeRecordsForScene() {
               "WebGLContextLostError",
             );
         }
+        // The lights of a record picture differ from the scene, so its first exposure needs
+        // programs of its own. Start them together and let the scene run on until they are linked.
+        async function linkPrograms(frame, lens, target) {
+          const shown = [],
+            known = new Set(renderer.info.programs),
+            previous = renderer.getRenderTarget();
+          frame.traverseVisible((object) => shown.push(object));
+          const visible = (visit) => shown.forEach(visit);
+          try {
+            renderer.setRenderTarget(target);
+            renderer.compile({ traverse: visible, traverseVisible() {} }, lens, frame);
+          } finally {
+            renderer.setRenderTarget(previous);
+          }
+          const fresh = renderer.info.programs.filter((program) => !known.has(program));
+          const until = performance.now() + 4e3;
+          while (performance.now() < until && !fresh.every((program) => program.isReady()))
+            await new Promise((resolve) => setTimeout(resolve, 16));
+        }
         async function expose(stage, id, observation, sample) {
           checkContext();
-          const lens = observation?.camera ?? camera;
+          const lens = (observation?.camera ?? camera).clone();
           const lensName = observation?.viewpoint ?? viewpoint;
           const { s, capturedAt, capturedRegions, terrain, equipment } = sample;
           const target = new WebGLRenderTarget(width, height);
@@ -5818,11 +6131,13 @@ function placeRecordsForScene() {
           const fill = new DirectionalLight(0xffc396, 0.27);
           fill.position.set(-1380, 540, -2610);
           frame.add(light, light.target, fill);
-          const previous = renderer.getRenderTarget(),
-            auto = renderer.shadowMap.autoUpdate,
-            previousShadowUpdate = renderer.shadowMap.needsUpdate;
           const buffer = new Uint8Array(width * height * 4);
           try {
+            await linkPrograms(frame, lens, target);
+            checkContext();
+            const previous = renderer.getRenderTarget(),
+              auto = renderer.shadowMap.autoUpdate,
+              previousShadowUpdate = renderer.shadowMap.needsUpdate;
             let readback;
             try {
               renderer.shadowMap.autoUpdate = true;
@@ -8657,40 +8972,6 @@ function swivelParts(n) {
   ring(2, "bell", [...bell, [0.42, 1.52]], { tilt, m });
   ring(2, "throat", [[0.42, 1.52], [0.27, 1.0], [0.1, 0.7], [0, 0.7]], { tilt, m });
   return parts;
-}
-// Direction of the bell for the two turns [lower, upper].
-function swivelDirection([a, b]) {
-  const s = Math.sin(SWIVEL_LEAN),
-    c = Math.cos(SWIVEL_LEAN),
-    x = -s * Math.sin(b),
-    z = s * c * (1 - Math.cos(b));
-  return [
-    x * Math.cos(a) + z * Math.sin(a),
-    c * c + s * s * Math.cos(b),
-    z * Math.cos(a) - x * Math.sin(a),
-  ];
-}
-// Turns that aim the bell along [x, y, z], y = hull normal: the shortest way from `from`.
-function swivelTurns([x, y, z], from = [0, 0]) {
-  const l = Math.hypot(x, y, z),
-    s = Math.sin(SWIVEL_LEAN),
-    c = Math.cos(SWIVEL_LEAN),
-    tilt = Math.max(-1, Math.min(1, (y / l - c * c) / (s * s))),
-    b = Math.acos(tilt);
-  if (b < 1e-3) return [from[0], 0];
-  let best = null,
-    least = Infinity;
-  for (const upper of [b, -b]) {
-    const [u, , v] = swivelDirection([0, upper]),
-      a = Math.atan2(x, z) - Math.atan2(u, v);
-    for (const lower of [a - 2 * Math.PI, a, a + 2 * Math.PI]) {
-      // Half a turn and a bit each way is all that the coiled lines allow.
-      if (Math.abs(lower) > 1.25 * Math.PI) continue;
-      const way = Math.max(Math.abs(lower - from[0]), Math.abs(upper - from[1]));
-      if (way < least - 1e-6) ((least = way), (best = [lower, upper]));
-    }
-  }
-  return best;
 }
 // Writes the triangles of `part` for the turns, in the frame of the swivel.
 function poseSwivel(part, [a, b], position, normal, offset = 0) {

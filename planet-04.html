@@ -4488,9 +4488,28 @@ function placeRecordsForScene() {
               "WebGLContextLostError",
             );
         }
+        // The lights of a record picture differ from the scene, so its first exposure needs
+        // programs of its own. Start them together and let the scene run on until they are linked.
+        async function linkPrograms(frame, lens, target) {
+          const shown = [],
+            known = new Set(renderer.info.programs),
+            previous = renderer.getRenderTarget();
+          frame.traverseVisible((object) => shown.push(object));
+          const visible = (visit) => shown.forEach(visit);
+          try {
+            renderer.setRenderTarget(target);
+            renderer.compile({ traverse: visible, traverseVisible() {} }, lens, frame);
+          } finally {
+            renderer.setRenderTarget(previous);
+          }
+          const fresh = renderer.info.programs.filter((program) => !known.has(program));
+          const until = performance.now() + 4e3;
+          while (performance.now() < until && !fresh.every((program) => program.isReady()))
+            await new Promise((resolve) => setTimeout(resolve, 16));
+        }
         async function expose(stage, id, observation, sample) {
           checkContext();
-          const lens = observation?.camera ?? camera;
+          const lens = (observation?.camera ?? camera).clone();
           const lensName = observation?.viewpoint ?? viewpoint;
           const { s, capturedAt, capturedRegions, terrain, equipment } = sample;
           const target = new WebGLRenderTarget(width, height);
@@ -4520,11 +4539,13 @@ function placeRecordsForScene() {
           const fill = new DirectionalLight(10337247, 0.22);
           fill.position.set(1800, -600, -2200);
           frame.add(light, light.target, fill);
-          const previous = renderer.getRenderTarget(),
-            auto = renderer.shadowMap.autoUpdate,
-            previousShadowUpdate = renderer.shadowMap.needsUpdate;
           const buffer = new Uint8Array(width * height * 4);
           try {
+            await linkPrograms(frame, lens, target);
+            checkContext();
+            const previous = renderer.getRenderTarget(),
+              auto = renderer.shadowMap.autoUpdate,
+              previousShadowUpdate = renderer.shadowMap.needsUpdate;
             let readback;
             try {
               renderer.shadowMap.autoUpdate = true;
