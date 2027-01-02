@@ -51273,6 +51273,7 @@ var<${access}> ${name} : ${structName};`;
       this.rover.origin3 = uniform2(new Vector3());
       this.lander.origin3 = uniform2(new Vector3());
       this.lander.lift = uniform2(0);
+      this.lander.ahead = uniform2(new Vector2(0, 1)); // which way the tail points, x and z
       this.lander.landed = uniform2(1); // how much of its shadow lies close by: 1 on the ground
       // Planet 1: how thickly fibre grows round each of them, 0 to 1.
       this.rover.fibre = uniform2(1);
@@ -51466,6 +51467,8 @@ var<${access}> ${name} : ${structName};`;
           base = Math.min(lander.site?.y ?? y, y);
         L.origin3.value.set(x, base, z);
         L.lift.value = y - base;
+        const tail = new Vector3(0, 0, 1).applyQuaternion(lander.group.quaternion);
+        L.ahead.value.set(tail.x, tail.z).normalize();
         L.landed.value = 1 / (1 + (L.lift.value / 3) ** 2);
         const chassis = cfg().vehicle.chassis,
           deck = rover.group.position;
@@ -66796,13 +66799,28 @@ body.ti-voyage #ti-transfer-trigger {
       inside = smoothstep3(1.75, 1.95, y)
         .mul(float2(1).sub(smoothstep3(4.96, 5.15, y)))
         .mul(float2(1).sub(smoothstep3(2.2, 3.62, reach)));
-    open.mulAssign(float2(1).sub(inside.mul(S.lander.centre.w).mul(0.85)));
+    open.mulAssign(float2(1).sub(inside.mul(S.lander.centre.w).mul(0.66)));
     return mix2(ground, scaled(skyOnVehicle, 1), clamp3(normal2.y.mul(0.5).add(0.5), 0, 1)).mul(
       open,
     );
   }
   // Sky or sand mirrored at a grazing angle: blue on planets 1 and 3, dust on planet 2.
   const mirrored = (blue, dust) => vec32(...(entryPlanet === "desert" ? dust : blue));
+  // Inside the bay the sun comes through the doorway only: 1 outside, 0 where the walls are in the way.
+  const throughDoor = Fn2(() => {
+    const S = SunShadow.shared,
+      { origin3, lift, ahead, centre } = S.lander,
+      turned = (v) => vec32(v.x.mul(ahead.y).sub(v.z.mul(ahead.x)), v.y, v.x.mul(ahead.x).add(v.z.mul(ahead.y))),
+      q = turned(positionWorld2.sub(origin3).sub(vec32(0, lift, 0))).toVar(),
+      ray = turned(S.sun).toVar(),
+      within = q.z.greaterThan(-3.55).and(q.z.lessThan(1.15)).and(abs2(q.x).lessThan(select2(q.z.lessThan(-2.66), float2(1.66), float2(2.28)))).and(q.y.greaterThan(2.0)).and(q.y.lessThan(4.92)).and(centre.w.greaterThan(0)),
+      way = float2(-3.6).sub(q.z).div(ray.z).toVar(),
+      edge = way.mul(S.look.spread).add(0.02),
+      x = abs2(q.x.add(ray.x.mul(way))),
+      y = abs2(q.y.add(ray.y.mul(way)).sub(3.455)),
+      seen = float2(1).sub(smoothstep3(edge.negate(), edge, x.sub(1.63))).mul(float2(1).sub(smoothstep3(edge.negate(), edge, y.sub(1.435))));
+    return select2(within, select2(ray.z.lessThan(-0.001), seen, float2(0)), float2(1));
+  });
   // Share of sunlight on the rover ("rover") or the lander ("lander"): the shadows they throw on
   // each other and on themselves. Sides that face away from the sun are not worked out. The plain normal
   // is meant here: asking for the one with relief would have the coating read again for every pixel.
@@ -66811,6 +66829,7 @@ body.ti-voyage #ti-transfer-trigger {
     If2(dot2(normalWorld2, SunShadow.shared.sun).greaterThan(0), () => {
       const soft = positionView2.length().mul(0.0011).add(0.01);
       share.assign(SunShadow.shared.sunlitVehicle(self)(positionWorld2, soft));
+      share.mulAssign(throughDoor());
     });
     return share;
   }
@@ -70549,6 +70568,49 @@ body.ti-voyage #ti-transfer-trigger {
           .add(vec32(...light.sky).mul(sky)),
       );
     },
+    // PLANET 3 · its ring over the landing site (assets/runtime/planet3-ring-*.js): where the line of
+    // sight crosses the plane of the equator, and how thick the ring is there.
+    // Textures are read at an explicit level: this runs inside branches.
+    ringAbove = (dir) => {
+      const ring = globalThis.BTKPlanet3Ring,
+        light = vec32(0).toVar();
+      if (!ring) return light;
+      const sun = cfg().sun,
+        far = Math.hypot(...sun),
+        solar = vec32(sun[0] / far, sun[1] / far, sun[2] / far),
+        local = ring.poleAbove(sun),
+        pole = vec32(...local);
+      // About one texel to a pixel, so the table needs no smaller copies.
+      const size = { high: 512, mid: 256, low: 128 }[cfg().tier];
+      const map = new DataTexture(ring.profile(size), size, 1);
+      map.magFilter = map.minFilter = LinearFilter;
+      map.needsUpdate = true;
+      const slant = dot2(dir, pole).negate().toVar();
+      // The far range hides whatever lies below the skyline, which sinks while the lander is high.
+      If2(slant.greaterThan(0.01), () => {
+        const away = float2(local[1]).div(slant).toVar();
+        const radius = length2(dir.mul(away).add(vec32(0, 1, 0))).toVar();
+        If2(radius.greaterThan(ring.INNER).and(radius.lessThan(ring.OUTER)), () => {
+          const span = ring.OUTER - ring.INNER;
+          const stored = texture2(map, vec22(radius.sub(ring.INNER).div(span), 0.5)).level(0).r;
+          const depth = stored.mul(stored).mul(ring.THICK);
+          const up = ring.SEASON;
+          const lit = float2(up)
+            .div(slant.add(up))
+            .mul(float2(1).sub(exp3(depth.mul(float2(1).div(slant).add(1 / up)).negate())));
+          // Lambert-sphere phase law, a parabola within 0.008 of it: the viewer stands along -dir.
+          const c = dot2(dir, solar).negate().toVar();
+          const phase = c.mul(0.182).add(0.5).mul(c).add(0.318);
+          // While the sun is up the shadow of the planet lies below the horizon, off this sky.
+          light.assign(
+            vec32(...ring.TONE).mul(vec32(1, 0.985, 0.95)).mul(
+              phase.mul(lit).mul(4.1 * 0.6667),
+            ),
+          );
+        });
+      });
+      return light;
+    },
     shadeSky = ({ dir, elev, sunDot, ground = false }) => {
       let C = cfg(),
         airMass = float2(1).div(max2(elev, float2(0.025)).add(0.055)),
@@ -70689,7 +70751,10 @@ body.ti-voyage #ti-transfer-trigger {
                 exp3(abs2(altitude.sub(0.012)).mul(-26)).mul(light.mul(0.48).add(0.52)),
               ),
             )
-            .add(vec32(0.03, 0.028, 0.025).mul(glow));
+            .add(vec32(0.03, 0.028, 0.025).mul(glow))
+            .toVar();
+          // The ring stands beyond the air. The ground mesh never shows the sky.
+          if (!ground) sky.addAssign(ringAbove(dir).mul(float2(1).sub(clearColumn)));
           colour.assign(sky);
           If2(altitude.lessThan(0.085), () => {
             const bearing = dir.xz

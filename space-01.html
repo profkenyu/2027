@@ -302,6 +302,22 @@ body[data-return-base] .topbar {
   body footer nav { margin-left: auto; }
 }
 </style>
+<style id="row-matches-title">
+/* The bottom-left row has the size, spacing and brightness of the title at the top left.
+   Hangul and the icon are set by eye to the height of the Latin capitals. Boxes stay 44 px. */
+:root { --title-size: 10px; --title-space: .18em; --title-color: #919ba1; }
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) { :root { --title-size: 9px; } }
+@media (max-width: 600px) { :root { --title-space: .12em; } }
+body footer nav :is(a, button) {
+  font-size: var(--title-size) !important;
+  letter-spacing: var(--title-space) !important;
+  line-height: 1.5 !important;
+}
+body footer nav :is(a, button):not(#open-basin) { color: var(--title-color); }
+body footer nav #sound svg { width: 1.3em; height: 1.3em; stroke-width: 1.7; }
+body footer nav :is(a, button):not(#open-basin):is(:hover, :focus-visible) { color: #fff; }
+body footer nav #passage-skip { font-size: 9px !important; letter-spacing: .06em !important; line-height: 1.4 !important; }
+</style>
 </head>
   <body>
     <div class="matte top"></div>
@@ -330,7 +346,7 @@ body[data-return-base] .topbar {
       </nav>
     </footer>
 
-    <script defer src="assets/runtime/units-978f5b82cbae10c7.js"></script>
+    <script defer src="assets/runtime/units-33b196f731842043.js"></script>
     <script defer src="assets/runtime/transfer-nozzle-510efa02d3f781dd.js"></script>
     <script defer src="assets/runtime/ground-ahead-c96fca9ef2defb4b.js"></script>
     <script defer src="assets/runtime/planet-surface-c9c54cbd626e18af.js"></script>

@@ -412,6 +412,20 @@ body[data-return-base] .topbar {
   }
 }
 </style>
+<style id="row-matches-title">
+/* The bottom-left row has the size, spacing and brightness of the title at the top left.
+   Hangul and the icon are set by eye to the height of the Latin capitals. Boxes stay 44 px. */
+:root { --title-size: 9px; --title-space: .18em; --title-color: #919ba1; }
+@media (max-width: 600px) { :root { --title-space: .12em; } }
+body footer nav :is(a, button) {
+  font-size: var(--title-size) !important;
+  letter-spacing: var(--title-space) !important;
+  line-height: 1.4 !important;
+}
+body footer nav :is(a, button):not(#open-basin) { color: var(--title-color); }
+body footer nav #sound svg { width: 1.3em; height: 1.3em; stroke-width: 1.7; }
+body footer nav :is(a, button):not(#open-basin):is(:hover, :focus-visible) { color: #fff; }
+</style>
 </head>
   <body data-phase="migration">
     <div id="cut" aria-hidden="true"></div>
@@ -7827,7 +7841,14 @@ function createCarrierShip(tier, kit) {
   };
   const shade = (k) =>
     new Color(k % 2 ? T.skinAlt : T.skin).multiplyScalar(0.93 + 0.025 * Math.sin(k * 2.4));
-  // One plate to a tank on every face of the shoulder; its frame shows in the joint.
+  // A face is laid in strakes of plates about 9 m wide and 27 m long: the size a crew can handle in
+  // orbit, so a hull of 615 m reads as one when the camera passes close by.
+  const PLATE = 1.25;
+  const laid = (wide, long, nu, nv) => [
+    nu * Math.max(1, Math.round(wide / 9 / nu)),
+    nv * Math.max(1, Math.round(long / 27 / nv)),
+  ];
+  // One panel to a tank on every face of the shoulder; its frame shows in the joint.
   for (let k = 0; k < bays.length - 1; k++) {
     const run = stations(bays[k] + (k ? 0.6 : 1.5), bays[k + 1] - 0.6),
       z = bays[k + 1];
@@ -7854,6 +7875,7 @@ function createCarrierShip(tier, kit) {
         ],
       ];
       for (const [n, [edge, facing, colour]] of faces.entries()) {
+        const [p, q] = edge(between(run, 0.5));
         sheet(
           "skin",
           (u, v) => {
@@ -7868,7 +7890,8 @@ function createCarrierShip(tier, kit) {
             out: () => facing,
             thickness: 1.6,
             edges: "vV",
-            type: n ? 1 : 0,
+            type: n ? PLATE : 0,
+            tiles: laid(Math.hypot(q[0] - p[0], q[1] - p[1]), run.at(-1) - run[0], 1, run.length - 1),
             finish: 0.5 + 0.12 * Math.sin(k * 1.9 + n),
           },
         );
@@ -7961,7 +7984,8 @@ function createCarrierShip(tier, kit) {
         out: () => [0, 1, 0],
         thickness: 2.2,
         edges: k === bays.length - 2 ? "uUv" : "uUvV",
-        tiles: [2, 1],
+        type: PLATE,
+        tiles: laid(2 * (girder((z0 + z1) / 2) - HALF_BEAM - 1.5), z1 - z0, nu, 2),
         finish: 0.5 + 0.12 * Math.sin(k * 2.1),
       },
     );
@@ -13620,30 +13644,55 @@ ${shieldSurface ? "vShieldSurface = shieldSurface;" : ""}`,
             ${
               shieldSurface
                 ? `
-            float shieldBorder = min(min(vShieldSurface.x, 1.0 - vShieldSurface.x),
-              min(vShieldSurface.y, 1.0 - vShieldSurface.y));
+            // Type 1.25 (TR-X04): long strakes; their cross joints stand on common frames.
+            float isLaid = step(1.1, vShieldSurface.w) * (1.0 - step(1.5, vShieldSurface.w));
+            vec2 plateAt = vShieldSurface.xy;
+            vec2 plateCell = floor(plateAt) * isLaid;
+            vec2 plateXY = mix(plateAt, fract(plateAt), isLaid);
+            float shieldBorder = min(min(plateXY.x, 1.0 - plateXY.x),
+              min(plateXY.y, 1.0 - plateXY.y));
             float isTile = step(.5, vShieldSurface.w) * (1.0 - step(1.5, vShieldSurface.w));
             float isTrim = step(1.5, vShieldSurface.w) * (1.0 - step(2.5, vShieldSurface.w));
             float isLiner = step(2.5, vShieldSurface.w);
             // Dark residue collects in the seam. A narrow clean return catches
             // grazing light. Roll these details away at subpixel scale.
-            vec2 shieldXY = min(vShieldSurface.xy, 1.0 - vShieldSurface.xy);
+            vec2 shieldXY = min(plateXY, 1.0 - plateXY);
             vec2 shieldPixel = fwidth(vShieldSurface.xy);
             float shieldAA = max(.002, max(shieldPixel.x, shieldPixel.y));
             float shieldDetail = isTile * (1. - smoothstep(.035, .17, shieldAA));
             // As the pixel footprint widens, reduce darkening to avoid thick distant lines.
             float seamWidth = .014 + .42 * shieldAA;
             float seam = (1. - smoothstep(.001, seamWidth, shieldBorder))
-              * shieldDetail * (.009 / seamWidth);
+              * shieldDetail * (.009 / seamWidth) * (1. - isLaid);
             float shieldContact = vShieldSurface.z * (1. - seam * .33);
             float seat = seam * (.16 + .29 * ageBroad + .12 * ageGrain);
             diffuseColor.rgb *= (.83 + .17 * shieldContact) * (1. - vec3(.88,.96,1.) * seat);
+            if (isLaid > .5) {
+              vec3 plateKey = vec3(plateCell, floor(vShieldFinish * 211.));
+              float plateTone = voyageHash(vec3(plateCell.x, plateKey.z, 5.3)), plateView = 1. - smoothstep(.05, .3, shieldAA);
+              diffuseColor.rgb *= 1. + (plateTone - .5) * .05 * plateView;
+              // A line of even width in metres: the long and the short joints weigh the same.
+              vec2 plateSize = vec2(9., 27.), jointAt = min(plateXY, 1. - plateXY) * plateSize,
+                jointPixel = max(fwidth(vShieldSurface.xy) * plateSize, vec2(.02));
+              vec2 joint = (1. - smoothstep(vec2(.05), .05 + jointPixel * 1.2, jointAt)) * min(vec2(1.), .12 / jointPixel);
+              // Plates run over one frame or more: only some strakes are joined at a given frame.
+              joint.y *= step(.58, voyageHash(vec3(plateCell.x, floor(plateAt.y + .5), plateKey.z + 9.1)));
+              diffuseColor.rgb *= 1. - .34 * max(joint.x, joint.y);
+              // One plate in nine carries a hatch of 1.3 by 1.9 m for a suited crew.
+              if (voyageHash(plateKey + 31.7) > .91) {
+                vec2 hatchAt = abs(fract(plateAt) * plateSize - vec2(4.5, 6.)) - vec2(.65, .95) + .22;
+                float hatch = length(max(hatchAt, 0.)) + min(max(hatchAt.x, hatchAt.y), 0.) - .22,
+                  hatchPixel = max(jointPixel.x, jointPixel.y);
+                float rim = 1. - smoothstep(.05, .05 + hatchPixel, abs(hatch));
+                diffuseColor.rgb *= 1. - (.42 * rim + .1 * step(hatch, 0.)) * min(1., .2 / hatchPixel);
+              }
+            }
             ${
               detail > 0
                 ? `
             // Recessed corner seats become visible only in close flybys.
             float seatDist = length((shieldXY - vec2(.061, .055)) * vec2(.86, 1.));
-            float fastener = (1. - smoothstep(.012, .016 + shieldAA, seatDist))
+            float fastener = (1. - isLaid) * (1. - smoothstep(.012, .016 + shieldAA, seatDist))
               * shieldDetail * (1. - smoothstep(.012,.044,shieldAA));
             diffuseColor.rgb *= 1. - .53 * fastener;
             `

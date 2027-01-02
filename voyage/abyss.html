@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <script src="../venue.js"></script>
-    <script src="../hull-light.js?v=11"></script><script defer src="../assets/runtime/units-978f5b82cbae10c7.js"></script><script src="../site-ui.js?v=7777f81ae93d8a58" defer></script>
+    <script src="../hull-light.js?v=11"></script><script defer src="../assets/runtime/units-33b196f731842043.js"></script><script src="../site-ui.js?v=7777f81ae93d8a58" defer></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#061029" />
     <meta
@@ -634,12 +634,12 @@ body[data-return-base] .topbar {
     <header>
       <p class="series-context">항해의 조건 · 03 / 03</p>
       <h1>LAMBERT W / ABYSS</h1>
-      <p>두 갈래의 흐름이 접히고, 지나온 경계가 빈틈으로 남습니다.</p>
+      <p>사라진 것이 아니라, 보이지 않는 쪽으로 돌아섰다.</p>
     </header>
     <div id="hint" aria-label="조작법"
       ><span class="control-help"
-        >Mouse (안팎 드래그·휠: 접근·후퇴 / 원을 그리듯 드래그: 비틀림)</span
-      ><span class="control-help">Touch (두 손가락 간격: 접근·후퇴 / 돌리기: 비틀림)</span></div
+        >Mouse (위아래 드래그·휠: 접근·후퇴 / 좌우 드래그: 시선 돌리기)</span
+      ><span class="control-help">Touch (위아래로 밀기: 접근·후퇴 / 좌우로 밀기: 시선 돌리기)</span></div
     >
     <aside id="telemetry" aria-label="작품 데이터">
       <dl>
@@ -684,56 +684,50 @@ body[data-return-base] .topbar {
     <div id="contact" aria-hidden="true"></div>
     <dialog id="record" aria-labelledby="record-title">
       <button id="close" autofocus>닫기</button>
-      <h2 id="record-title">접히는 경계</h2>
+      <h2 id="record-title">보이지 않는 쪽</h2>
       <p>
-        탐사선을 중심 쪽으로 밀었다가 바깥으로 당겨 보세요. 두 흐름이 가까워졌다가 다시 벌어집니다. 마지막 경계를 넘는 순간을
-        이 작품에서는 ‘포획’이라고 부릅니다. 탐사선은 사라지고 성운에 좁은 빈틈이 남습니다.</p>
+        화면에는 곡선 하나와 탐사선 하나가 있습니다. 탐사선을 위로 밀면 곡선을 따라 왼쪽 끝으로 다가갑니다. 그 끝을 넘으면
+        탐사선은 화면에서 사라집니다. 시선을 옆으로 돌리면 곡선이 화면의 깊이 쪽으로 이어져 있고, 탐사선은 그 위에 있습니다.</p>
       <h3>조작 방법</h3>
       <p>
-        성운의 중심을 향해 드래그하면 탐사선이 다가가고, 바깥으로 드래그하면 물러납니다.
-        중심을 둘러 원을 그리듯 드래그하면 흐름이 비틀립니다. 두 손가락을 오므리거나 벌려도 접근과 후퇴를 조절할 수
-        있습니다. 두 손가락의 회전은 비틀림을 바꿉니다.
+        화면을 위로 밀면 탐사선이 경계로 다가가고, 아래로 당기면 물러납니다. 좌우로 끌면 시선이 돌아갑니다. 두 손가락을
+        오므리거나 벌려도 접근과 후퇴를 조절할 수 있고, 두 손가락을 돌려도 시선이 돌아갑니다.
       </p>
       <p>
-        손을 댄 곳은 곧바로 변하지만 가만히 누르고 있으면 마지막 경계에 닿지 않습니다. 마우스 휠이나 위아래 방향키로도 접근하고
-        물러날 수 있습니다. 좌우 방향키로 흐름을 비틉니다. P 또는 Space로 잠시 멈추거나 이어 가고, R로
-        새 항해를 시작합니다. M으로 소리를 켜거나 끕니다.</p>
+        마우스 휠이나 위아래 방향키로도 접근하고 물러날 수 있습니다. 좌우 방향키로 시선을 돌립니다. P 또는 Space로 잠시
+        멈추거나 이어 가고, R로 새 항해를 시작합니다. M으로 소리를 켜거나 끕니다.</p>
       <p>
-        접촉 중에는 카메라의 공전이 느려지고, 손을 놓으면 부드럽게 원래 속도로 돌아갑니다. 두 갈래가
-        가까워질수록 탐사선의 접근 속도는 느려집니다. 경계를 넘기 전에는 바깥쪽으로 드래그해 곧바로 물러날 수 있습니다. 포획 뒤에는 공전과 주변 흐름이 가라앉고 빈틈에 시선이 머뭅니다. 주변 층은 약 18초
-        동안 서서히 어두워지고, 사라진 부분은 빈틈으로 남습니다. 그 뒤에도 접촉 부근을 변형하거나
-        흐름을 비틀 수 있습니다.
+        두 갈래의 간격이 좁아질수록 탐사선은 느려집니다. 가만히 두면 마지막 경계에 닿지 않습니다. 경계를 넘기 전에는 언제든
+        물러날 수 있지만, 넘은 뒤에는 돌아오지 않습니다. 시선은 그 뒤에도 자유롭게 돌릴 수 있습니다.
       </p>
       <p>
-        ‘새 항해’를 누르면 탐사선은 출발점으로 돌아갑니다. 성운에는 이전 항해에서 탐사선이 사라진 자리가 최대 세 곳까지
-        남습니다. 손을 거두고 지켜보는 동안에도 두 흐름은 이어집니다.</p>
+        ‘새 항해’를 누르면 탐사선은 출발점으로 돌아갑니다. 앞선 항해에서 경계를 넘은 탐사선이 머무는 자리는 최대 세 곳까지
+        작은 점으로 남으며, 시선을 돌렸을 때만 보입니다.</p>
       <h3>A · 수학적 관계</h3>
       <p>
         Lambert W 함수는 W exp(W) = x를 만족하는 W를 나타냅니다. −1/e &lt; x &lt; 0에서는 실수값을
         갖는 두 갈래의 해, 즉 분지 W₀와 W₋₁이 존재합니다. 두 분지는 분기점 x = −1/e에서 W = −1로
-        만나며, x &lt; −1/e에서는 실수해가 없습니다.
+        만나며, x &lt; −1/e에서는 실수해가 없습니다. 그러나 해가 없어지는 것은 아닙니다. 두 해는 실수 부분이 같고 허수 부분의
+        부호가 반대인 한 쌍의 켤레 복소수가 되어, 실수 평면에 수직인 방향으로 갈라집니다.
       </p>
       <h3>B · 수치 근사</h3>
       <p>
-        각 분지를 이분법으로 계산하고, 4096개 표본으로 만든 수치표에서 값을 보간합니다. CPU와 GPU는
-        같은 표를 사용합니다. 접촉 반응과 카메라 속도는 일정한 시간 간격으로 계산해 부드럽게
-        바꿉니다. W₋₁(x)가 발산하는 x → 0⁻ 부근은 x = −10⁻⁵까지만 계산합니다.
+        가로는 x, 세로는 W의 실수 부분, 깊이는 W의 허수 부분입니다. 굵은 선은 x = W exp(W)의 실수해와, x &lt; −1/e에서
+        W = −η cot η + iη로 나타나는 켤레 복소수해입니다. 가는 선은 x에 작은 허수 값을 더했을 때의 해를 뉴턴법으로 이어 구한
+        것입니다. 탐사선의 접근에는 각 분지를 이분법으로 풀어 만든 4096개 표본의 수치표를 보간해 사용합니다.
       </p>
       <h3>C · 예술적 해석</h3>
       <p>
-        두 분지의 함숫값 차이를 탐사선의 접근 반지름에 대응시킵니다. 각 리본은 함수 입력의 연속
-        구간을 잇고, 두 분지가 만나는 곳에서 폭과 깊이가 접힙니다. 손짓은 접촉 부근의 함수 입력을
-        바꾸어 두 흐름의 반지름을 변형합니다. 포획 이후에는 좁은 영역의 입력이 실수 정의역을
-        벗어나며 해당 표본을 표시하지 않습니다. 이 부재가 빈틈으로 남습니다. 실제 중력·항법·물질의
-        붕괴를 계산한 것으로 해석하지 않습니다. 두 분지의 함숫값 차이로 접근 속도의 상한을 정하고
-        포획 뒤 운동을 서서히 멈추는 과정도 예술적 시간 구성입니다. 언제 포획이 일어날지는 관객이 얼마나 가까이 다가가고 물러나는지에 달려 있습니다.
+        앞에서 볼 때는 실수해만 보이고, 시선을 돌린 만큼 허수 방향의 선과 탐사선이 드러나게 했습니다. 정확한 투영이라면 그
+        선은 앞에서도 왼쪽으로 이어지는 곡선으로 겹쳐 보입니다. 실수만 보는 자리에서는 해가 없다는 뜻을 살리기 위한 선택입니다.
+        두 켤레 해 가운데 어느 쪽으로 갈지는 수학이 정하지 않습니다. 탐사선은 마지막으로 시선을 돌린 방향의 해를 따라갑니다.
+        어디까지 가서 머무는지는 경계를 넘기까지 걸린 시간으로 정합니다. 두 분지의 함숫값 차이로 접근 속도의 상한을 정하는
+        것도 예술적 시간 구성입니다. 실제 중력·항법·물질의 붕괴를 계산한 것이 아닙니다.
       </p>
       <p>
-        원작의 여섯 영역과 청색·적색으로 구분한 두 흐름을 유지하며, 함수 입력을 따라 연결한 리본
-        단면으로 재구성했습니다. 탐사선이 다가가는 영역의 접힌 경계에 빛을 모으고, 나머지 다섯 영역은 대비를 낮춥니다. 포획 뒤에는 주변의 움직임이 잦아들며 밝았던 경계에 빈틈이 드러납니다. 새 항해에서도 이전에 남은 빈틈을 다시 만날 수 있습니다.
-        접근과 후퇴, 비틀림이 있을 때만 두 갈래의 짧은 금속성 공명이 발생합니다. 두 분지의 함숫값이
-        음높이를, 함숫값의 차이가 좌우 음상의 간격을 결정합니다. 경계에 가까워지면 두 음의 높이
-        차이가 줄고 소리도 잦아듭니다. 손을 멈추거나 탐사선이 사라지면 소리도 멎습니다. 음높이와 음색은 두 함숫값 사이의 관계를 소리로 옮긴 것입니다.
+        접근과 후퇴, 시선의 이동이 있을 때만 두 갈래의 짧은 금속성 공명이 발생합니다. 두 분지의 함숫값이 음높이를, 함숫값의
+        차이가 좌우 음상의 간격을 결정합니다. 경계에 가까워지면 두 음의 높이 차이가 줄고 소리도 잦아듭니다. 손을 멈추거나
+        탐사선이 사라지면 소리도 멎습니다.
       </p>
       <p>
         <a href="https://dlmf.nist.gov/4.13" target="_blank" rel="noopener noreferrer"
@@ -741,7 +735,7 @@ body[data-return-base] .topbar {
         >
       </p>
       <p class="credits">
-        HIGH / MID / LOW에서 같은 함수와 경계, 접촉과 포획 조건을 유지합니다. 리본의 가시 표본 수와
+        HIGH / MID / LOW에서 같은 함수와 경계, 접근 조건을 유지합니다. 가는 선의 수와
         해상도·표시 빈도만 다릅니다. 단일 HTML · 외부 파일 없이 실행. Three.js · MIT License.
         김건우, 2026.
       </p>
@@ -2869,7 +2863,6 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
         }
         var MAX_PLACE_SCARS = 3;
         var PLACE_SCAR_WEIGHT = 0.22;
-        var PLACE_SCAR_CAP = 0.48;
         var wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
         var validRecord = (r) =>
           r &&
@@ -2881,6 +2874,12 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
           Number.isFinite(r.weight) &&
           r.weight > 0 &&
           r.weight <= PLACE_SCAR_WEIGHT;
+        // Where a past craft stands on the unseen side (signed Im W). Records of the earlier
+        // version hold only a direction: its side is kept and its size sets the distance.
+        var placeOf = (r) =>
+          Number.isFinite(r.place)
+            ? r.place
+            : (r.angle < 0 ? -1 : 1) * (0.72 + (0.7 * Math.abs(wrap(r.angle))) / Math.PI);
         function createPlaceHistory() {
           let records = [],
             nextId = 1;
@@ -2892,6 +2891,7 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
               ? {
                   id: nextId,
                   angle: wrap(live.scarAngle),
+                  place: live.scarAngle,
                   capturedAt: live.eventAt,
                   weight: PLACE_SCAR_WEIGHT,
                 }
@@ -2929,6 +2929,7 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
             records = payload.records.map((r) => ({
               id: r.id,
               angle: wrap(r.angle),
+              ...(Number.isFinite(r.place) ? { place: clamp2(r.place, -1.6, 1.6) } : {}),
               capturedAt: r.capturedAt,
               weight: r.weight,
             }));
@@ -2942,6 +2943,7 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
         var NEG_RANGE = 1 / Math.E - 1e-5;
         var UP_RANGE = 5;
         var H = 1 / 120;
+        var VIEW_LIMIT = 1.45; // radians of turned view; near a right angle the real plane is edge-on
         var clamp2 = (x2, a, b) => Math.max(a, Math.min(b, x2));
         var ease = (a, b, x2) => {
           const u = clamp2((x2 - a) / (b - a), 0, 1);
@@ -2996,7 +2998,8 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
           }
           const pair = new Float64Array(2);
           function pairAt(progress, out = pair) {
-            const u = 0.985 * (1 - clamp2(progress, 0, 1)),
+            // The voyage starts at W = -2.27 on the lower branch, within the picture.
+            const u = 0.6 * (1 - clamp2(progress, 0, 1)),
               p = ((Math.asin(u) * 2) / Math.PI) * (N - 1);
             const i = Math.min(N - 2, Math.floor(p)),
               f = p - i;
@@ -3059,7 +3062,7 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
           }
           function input(radial, tangent2 = 0) {
             if (s.captured) {
-              s.targetTurn = clamp2(s.targetTurn + tangent2 * 3.2, -18, 18);
+              s.targetTurn = clamp2(s.targetTurn + tangent2 * 3.2, -VIEW_LIMIT, VIEW_LIMIT);
               s.interactions++;
               dirty++;
               return;
@@ -3071,7 +3074,7 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
                   ? Math.max(s.targetProgress, s.progress)
                   : s.targetProgress;
             s.targetProgress = clamp2(anchor + radial * 1.55, 0, 1);
-            s.targetTurn = clamp2(s.targetTurn + tangent2 * 3.2, -18, 18);
+            s.targetTurn = clamp2(s.targetTurn + tangent2 * 3.2, -VIEW_LIMIT, VIEW_LIMIT);
             s.radialWork += Math.max(0, radial);
             s.returnWork += Math.max(0, -radial);
             s.interactions++;
@@ -3098,7 +3101,10 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
                 s.progress = 1;
                 s.captured = true;
                 s.eventAt = s.elapsed;
-                s.scarAngle = s.turn * 0.13;
+                // Im W where the craft comes to rest, signed by the last turn of the view.
+                // A longer voyage rests farther out (artistic choice).
+                s.scarAngle =
+                  (s.targetTurn < 0 ? -1 : 1) * (0.72 + 0.7 * (1 - Math.exp(-s.elapsed / 70)));
                 event = true;
               }
               if (s.captured) s.scar = 1 - Math.exp(-(s.elapsed - s.eventAt) / 1.4);
@@ -3145,31 +3151,22 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
         var liveCaptureAlreadyStored = false;
         var tiers = [
           {
-            tracks: 15,
-            samples: 48,
-            points: 17280,
+            lines: 12,
+            samples: 200,
             dpr: 1,
             fps: 30,
-            size: 0.54,
-            opacity: 0.24,
           },
           {
-            tracks: 28,
-            samples: 64,
-            points: 43008,
+            lines: 20,
+            samples: 300,
             dpr: 1.25,
             fps: 60,
-            size: 0.45,
-            opacity: 0.19,
           },
           {
-            tracks: 38,
-            samples: 88,
-            points: 80256,
+            lines: 30,
+            samples: 380,
             dpr: 1.5,
             fps: 60,
-            size: 0.4,
-            opacity: 0.16,
           },
         ];
         var names = ["LOW", "MID", "HIGH"];
@@ -3182,16 +3179,16 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
               : devicePixelRatio > 1.8
                 ? 1
                 : 2;
-        var capacity = tiers[level].points;
         var viewport = { width: innerWidth, height: innerHeight, left: 0, top: 0 };
         var renderer;
         var scene;
         var camera;
         var world;
         var nebula;
-        var stars;
-        var core;
+        var fabric;
+        var placeMarks;
         var vesselRoot;
+        var keyLight;
         var vessel;
         var ready = false;
         var paused = false;
@@ -3211,73 +3208,46 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
         var pairDistance = 0;
         var pairAngle = 0;
         var cloudLevel = -1;
-        var hoverTarget = 0;
-        var hover = 0;
         var hint = document.getElementById("notice");
         var status = document.getElementById("status");
         var dialog = document.getElementById("record");
         var mark = document.getElementById("contact");
         var pointers = new Map();
         var keys = new Set();
-        var centers = [
-          [-120, 0, -80],
-          [174, 29, 58],
-          [0, -130.5, 174],
-          [0, 145, -203],
-          [-261, 116, 232],
-          [261, -87, -232],
-        ];
-        var target = new Vector3(...centers[0]);
-        var start = new Vector3(60, 12, 25);
-        var base = start.clone().sub(target);
-        var initialRadius = base.length();
-        base.normalize();
-        var normal = new Vector3(245, 35, 85).normalize();
-        var tangent = new Vector3().crossVectors(normal, base).normalize();
-        var axis = new Vector3().crossVectors(base, tangent).normalize();
+        // Space of the picture: x - (-1/e), Re W + 1 and Im W, each with its own scale.
+        var UNIT = 60,
+          SCALE = new Vector3(3.1, 0.95, 1.25).multiplyScalar(UNIT),
+          DISTANCE = 13 * UNIT,
+          HALF = 2.1 * UNIT; // half height of the front view
+        var place = (dx, dw, im, out) => out.set(dx * SCALE.x, dw * SCALE.y, im * SCALE.z);
         var pos = new Vector3();
-        var previousPos = new Vector3();
-        var projected = new Vector3();
-        var lossFocus = new Vector3();
+        var ahead = new Vector3();
         var delta = new Vector3();
         var forward = new Vector3(0, 0, 1);
         var rotation = new Quaternion();
-        var pairSample = new Float64Array(2);
-        var wStart = lookup.pairAt(0, new Float64Array(2))[0];
+        var projected = new Vector3();
+        var shown = 0; // how far the imaginary direction is revealed, 0 in front and 1 when turned
         const lossStartGap = (() => {
           const pair = lookup.pairAt(0.72, new Float64Array(2));
           return pair[1] - pair[0];
         })();
         var uniforms = {
-          uW: { value: null },
-          uTurn: { value: 0 },
-          uPull: { value: 0 },
-          uSize: { value: 0.4 },
-          uScale: { value: innerHeight * 0.5 },
-          uOpacity: { value: 0.85 },
-          uContact: { value: contactNdc },
-          uAspect: { value: innerWidth / innerHeight },
-          uPress: { value: 0 },
-          uHover: { value: 0 },
-          uScar: { value: 0 },
-          uAftermath: { value: 0 },
-          uScarAngle: { value: 0 },
-          uPlaceScars: {
-            value: Array.from({ length: 3 }, () => new Vector4(1, 0, 0, 0)),
-          },
-          uPlaceScarCap: { value: PLACE_SCAR_CAP },
+          uShown: { value: 0 },
+          uPixel: { value: new Vector2(1, 1) },
+          uWidth: { value: 2 },
+          uNear: { value: UNIT },
         };
         function syncPlaceHistory() {
-          const records = placeHistory.snapshot().records;
-          for (let i = 0; i < 3; i++) {
-            const record = records[i];
-            uniforms.uPlaceScars.value[i].set(
-              record ? Math.cos(record.angle) : 1,
-              record ? Math.sin(record.angle) : 0,
-              record?.weight || 0,
-              0,
-            );
-          }
+          // Earlier craft still stand on the unseen side.
+          if (!placeMarks) return;
+          const records = placeHistory.snapshot().records.filter((r) => r.capturedAt !== state.eventAt),
+            at = placeMarks.geometry.attributes.position;
+          records.forEach((record, i) => {
+            complexPoint(placeOf(record), projected);
+            at.setXYZ(i, projected.x, projected.y, projected.z);
+          });
+          at.needsUpdate = true;
+          placeMarks.geometry.setDrawRange(0, records.length);
         }
         function getPlaceHistory() {
           return placeHistory.snapshot(liveCaptureAlreadyStored ? null : state);
@@ -3512,8 +3482,8 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
             lastElapsed = state.elapsed;
             const activity = Math.min(1, radial * 3.4 + twist * 0.14);
             motion += (activity - motion) * (1 - Math.exp(-dt / 0.11));
-            frequencyLow = BASE_HZ * Math.pow(2, clamp2((model.branch[0] + 1) * 0.42, -1.75, 1.4));
-            frequencyHigh = BASE_HZ * Math.pow(2, clamp2((model.branch[1] + 1) * 0.42, -1.75, 1.4));
+            frequencyLow = BASE_HZ * Math.pow(2, clamp2((model.branch[0] + 1) * 1.05, -1.75, 1.4));
+            frequencyHigh = BASE_HZ * Math.pow(2, clamp2((model.branch[1] + 1) * 1.05, -1.75, 1.4));
             stereoWidth = 0.82 * clamp2((model.branch[1] - model.branch[0]) / model.gapStart, 0, 1);
             if (state.captured) {
               capture();
@@ -3590,131 +3560,212 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
             }),
           };
         })();
-        function buildCloud() {
-          if (stars) {
-            nebula.remove(stars);
-            stars.geometry.dispose();
-            stars.material.dispose();
+        // For x < -1/e the pair is W = -n cot n +- i n with x = -n exp(-n cot n) / sin n.
+        function complexPoint(eta, out) {
+          const n = Math.abs(eta);
+          if (n < 1e-6) return out.set(0, 0, 0);
+          const re = -n / Math.tan(n),
+            x = (-n / Math.sin(n)) * Math.exp(re);
+          return place(x - EDGE, re + 1, eta, out);
+        }
+        // Newton continuation of W for x = s + i*eps along s, from a real starting point.
+        function continued(eps, upper, samples) {
+          const points = [],
+            right = upper ? 1.7 : 0.3672;
+          let wr = upper ? 0.35 : -9,
+            wi = 0;
+          const settle = (xr, xi) => {
+            for (let i = 0; i < 30; i++) {
+              const e = Math.exp(wr),
+                er = e * Math.cos(wi),
+                ei = e * Math.sin(wi),
+                fr = wr * er - wi * ei - xr,
+                fi = wr * ei + wi * er - xi,
+                gr = er * (wr + 1) - ei * wi,
+                gi = er * wi + ei * (wr + 1),
+                d = gr * gr + gi * gi;
+              if (d < 1e-24) return;
+              const sr = (fr * gr + fi * gi) / d,
+                si = (fi * gr - fr * gi) / d;
+              wr -= sr;
+              wi -= si;
+              if (Math.hypot(sr, si) < 1e-12) return;
+            }
+          };
+          for (let j = 0; j < 20; j++) settle(EDGE + right, (eps * j) / 19);
+          for (let i = 0; i <= samples; i++) {
+            const k = (2 * i) / samples - 1, // dense near the branch point
+              dx = k < 0 ? right * k * k : -1.15 * k * k;
+            settle(EDGE + dx, eps);
+            points.push([dx, wr + 1, wi]);
+          }
+          return points;
+        }
+        const LINE_COMMON = `
+ uniform float uShown,uNear;
+ // Real solutions stay. What leaves the real plane is seen only as far as the view is turned.
+ float seen(vec3 raw,float depth){
+  float im=abs(raw.z);
+  float away=exp(-max(0.,-raw.x-.02))*exp(-max(0.,abs(raw.y)-.9)*.62);
+  away*=(1.-smoothstep(1.55,2.05,raw.y))*(1.-smoothstep(1.45,2.2,im));
+  return mix(1.-smoothstep(.0,.03,im),1.,uShown)*away*smoothstep(4.*uNear,9.*uNear,depth);
+ }`;
+        function buildFabric() {
+          if (fabric) {
+            nebula.remove(fabric);
+            fabric.geometry.dispose();
+            fabric.material.dispose();
           }
           const tier = tiers[level],
-            tracks = tier.tracks,
-            samples = tier.samples,
-            count = tier.points;
+            data = [],
+            raws = [],
+            tones = [],
+            at = new Vector3();
           cloudLevel = level;
-          if (!uniforms.uW.value) {
-            const texture = new DataTexture(lookup.data, N, 1, RGBAFormat, FloatType);
-            texture.minFilter = texture.magFilter = NearestFilter;
-            texture.generateMipmaps = false;
-            texture.needsUpdate = true;
-            uniforms.uW.value = texture;
-          }
-          const seedData = new Float32Array(count * 4),
-            centerData = new Float32Array(count * 4),
-            tones = new Float32Array(count * 3),
-            jitter = new Float32Array(count * 2);
-          let index = 0;
-          for (let c = 0; c < centers.length; c++)
-            for (let lower = 0; lower < 2; lower++)
-              for (let track = 0; track < tracks; track++)
-                for (let sample = 0; sample < samples; sample++)
-                  for (let end = 0; end < 2; end++) {
-                    const u = (sample + end) / samples;
-                    const unit = lower ? Math.sin(u * Math.PI * 0.5) ** 2 : u * u;
-                    const argument = EDGE + unit * (lower ? NEG_RANGE : UP_RANGE);
-                    const phase = (track / tracks) * Math.PI * 2 + c * 0.37;
-                    seedData.set([argument, lower, phase, u], index * 4);
-                    centerData.set([...centers[c], c], index * 4);
-                    jitter.set([0, 0], index * 2);
-                    const gain = 0.72 + 0.28 * Math.sin((track / tracks) * Math.PI) ** 2;
-                    tones.set(
-                      lower
-                        ? [0.27 * gain, 0.59 * gain, 0.76 * gain]
-                        : [0.72 * gain, 0.39 * gain, 0.25 * gain],
-                      index * 3,
-                    );
-                    index++;
+          for (let i = 0; i < tier.lines; i++)
+            for (const sign of [1, -1])
+              for (const upper of [true, false]) {
+                const q = (i + 0.35) / tier.lines,
+                  points = continued(sign * 0.34 * q * q, upper, tier.samples);
+                for (let k = 1; k < points.length; k++) {
+                  if (![...points[k - 1], ...points[k]].every(Number.isFinite)) break;
+                  if (points[k][1] < -4.4 || Math.abs(points[k][2]) > 2.2) continue;
+                  for (const p of [points[k - 1], points[k]]) {
+                    place(p[0], p[1], p[2], at);
+                    data.push(at.x, at.y, at.z);
+                    raws.push(p[0], p[1], p[2]);
+                    const c =
+                        p[0] > 0 ? (p[1] > 0 ? [196, 160, 140] : [126, 168, 196]) : [150, 172, 188],
+                      a = 0.55 * (1 - q * 0.7) * (1 - ease(0.9, 1.7, p[0])) * (1 - ease(0.7, 1.15, -p[0]));
+                    tones.push(c[0] / 255, c[1] / 255, c[2] / 255, a);
                   }
+                }
+              }
           const geometry = new BufferGeometry();
-          geometry.setAttribute("position", new BufferAttribute(new Float32Array(count * 3), 3));
-          geometry.setAttribute("aSeed", new BufferAttribute(seedData, 4));
-          geometry.setAttribute("aCenter", new BufferAttribute(centerData, 4));
-          geometry.setAttribute("aTone", new BufferAttribute(tones, 3));
-          geometry.setAttribute("aJitter", new BufferAttribute(jitter, 2));
-          const material = new ShaderMaterial({
-            uniforms,
-            transparent: true,
-            depthWrite: false,
-            blending: AdditiveBlending,
-            toneMapped: false,
-            vertexShader: `
- attribute vec4 aSeed,aCenter;attribute vec3 aTone;attribute vec2 aJitter;
- uniform sampler2D uW;uniform float uTurn,uPull,uSize,uScale,uOpacity,uAspect,uPress,uHover,uScar,uAftermath,uScarAngle,uPlaceScarCap;uniform vec2 uContact;uniform vec4 uPlaceScars[3];
- varying vec3 vColor;varying float vAlpha;
- float branch(float value,float lower){
-  float negative=max(lower,1.-step(-.00001,value));
-  float range=mix(5.,.3678694411714423,negative),unit=clamp((value+.3678794411714423)/range,0.,1.);
-  float u=negative>.5?asin(sqrt(unit))*.6366197723675814:sqrt(unit);
-  float q=u*4095.,i=min(4094.,floor(q));
-  vec4 a=texture2D(uW,vec2((i+.5)/4096.,.5)),b=texture2D(uW,vec2((i+1.5)/4096.,.5));vec4 w=mix(a,b,q-i);
-  return mix(mix(w.b,w.g,negative),w.r,lower);
- }
- vec3 branchForm(float w,float lower,float phase,float u){
-   float distance=abs(w+1.);
-   float radius=24.+distance*mix(49.,20.,lower);
-   float angle=phase+u*3.8+distance*.18+uTurn*.13*exp(-radius*radius/60000.);
-   float depth=(w+1.)*84.+sin(phase*2.+u*3.14159)*24.;
-   return vec3(cos(angle)*radius,sin(angle)*radius,depth);
- }
+          geometry.setAttribute("position", new BufferAttribute(new Float32Array(data), 3));
+          geometry.setAttribute("aRaw", new BufferAttribute(new Float32Array(raws), 3));
+          geometry.setAttribute("aTone", new BufferAttribute(new Float32Array(tones), 4));
+          fabric = new LineSegments(
+            geometry,
+            new ShaderMaterial({
+              uniforms,
+              transparent: true,
+              depthWrite: false,
+              blending: AdditiveBlending,
+              toneMapped: false,
+              vertexShader: `attribute vec3 aRaw;attribute vec4 aTone;varying vec4 vTone;${LINE_COMMON}
  void main(){
-  float lower=aSeed.y,w=branch(aSeed.x,lower);
-  vec3 original=branchForm(w,lower,aSeed.z,aSeed.w);
-  vec4 projected=projectionMatrix*modelViewMatrix*vec4(aCenter.xyz+original,1.);
-  vec2 screen=projected.xy/max(.1,projected.w),d=(screen-uContact)*vec2(uAspect,1.);
-  float contact=exp(-dot(d,d)/.07)*max(uPress,uHover*.2)*step(0.,projected.w);
-  vec3 q=aCenter.xyz+original-vec3(-120.,0.,-80.);float cs=cos(uScarAngle),sn=sin(uScarAngle);
-  vec2 cut=mat2(cs,sn,-sn,cs)*q.xy;
-  float scar=exp(-pow(cut.y/18.,2.)-pow(cut.x/150.,4.)-pow(q.z/220.,2.))*uScar;
-  float previousLoss=0.;
-  for(int i=0;i<3;i++){
-    vec2 oldCut=mat2(uPlaceScars[i].x,uPlaceScars[i].y,-uPlaceScars[i].y,uPlaceScars[i].x)*q.xy;
-    previousLoss+=exp(-pow(oldCut.y/18.,2.)-pow(oldCut.x/150.,4.)-pow(q.z/220.,2.))*uPlaceScars[i].z;
-  }
-  scar=max(scar,min(uPlaceScarCap,previousLoss*1.65));
-  float influence=exp(-dot(original.xy,original.xy)/60000.),selected=1.-step(.5,aCenter.w);
-  float range=mix(5.,.3678694411714423,lower);
-  float argument=aSeed.x-range*(uPull*.055*selected*influence+contact*.065+scar*.8);
-  float valid=smoothstep(0.,.0015,(argument+.3678794411714423)/range);
-  float ww=branch(max(argument,-.3678794411714423),lower);
-  vec3 p=branchForm(ww,lower,aSeed.z,aSeed.w);
-  p.z+=contact*28.+uPull*selected*influence*10.;
-  vec4 eye=modelViewMatrix*vec4(aCenter.xyz+p,1.);gl_Position=projectionMatrix*eye;
-  float endFade=smoothstep(0.,.035,aSeed.w)*(1.-smoothstep(.95,1.,aSeed.w));
-  float depthFade=mix(.18,1.,exp(-max(-eye.z-90.,0.)/430.));
-  float nearFade=smoothstep(7.,38.,-eye.z);
-  float foreground=mix(.22,1.,step(.74,fract(aSeed.z*2.399963)));
-  float hierarchy=mix(foreground,1.,smoothstep(130.,330.,-eye.z));
-  // The approached branch pair owns the light. Five other regions remain spatial references.
-  float branchDistance=max(0.,(argument+.3678794411714423)/range);
-  float foldEdge=1.-smoothstep(.014,.19,branchDistance);
-  float regionWeight=mix(mix(.18,.025,uAftermath),1.,selected);
-  // Reveal only the surviving edge of a real domain cut; darkness remains the scar.
-  float lossEdge=exp(-pow((branchDistance-.009)/.015,2.))*smoothstep(.018,.11,scar)*selected;
-  float structuralLight=(.56+.86*foldEdge+.2*selected)*mix(1.,.38,uAftermath*selected)+lossEdge*(.72+.6*uAftermath);
-  float grey=dot(aTone,vec3(.2126,.7152,.0722));
-  vColor=mix(vec3(grey*.7),aTone,mix(.16,.78,selected));
-  vAlpha=valid*uOpacity*endFade*depthFade*nearFade*hierarchy*regionWeight*structuralLight;
+  vec4 eye=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*eye;
+  vTone=vec4(aTone.rgb,aTone.a*seen(aRaw,-eye.z)*uShown);
  }`,
-            fragmentShader: `varying vec3 vColor;varying float vAlpha;
- void main(){if(vAlpha<.001)discard;gl_FragColor=vec4(vColor,vAlpha);
- #include <colorspace_fragment>
+              fragmentShader: `varying vec4 vTone;
+ void main(){if(vTone.a<.003)discard;gl_FragColor=vTone;}`,
+            }),
+          );
+          fabric.frustumCulled = false;
+          fabric.renderOrder = 1;
+          nebula.add(fabric);
+        }
+        // The solutions themselves: one real curve and the conjugate pair, as lines of constant
+        // width on the screen.
+        function buildCurves() {
+          const at = new Vector3(),
+            real = [],
+            pair = [];
+          for (let i = 0; i <= 460; i++) {
+            const w = -8 + (9.1 * i) / 460,
+              dx = w * Math.exp(w) - EDGE;
+            real.push({ raw: [dx, w + 1, 0], at: place(dx, w + 1, 0, at).toArray() });
+          }
+          for (let i = -160; i <= 160; i++) {
+            const eta = (i / 160) * 1.75;
+            complexPoint(eta, at);
+            pair.push({
+              raw: [at.x / SCALE.x, at.y / SCALE.y, eta],
+              at: at.toArray(),
+            });
+          }
+          for (const line of [pair, real]) {
+            const n = line.length,
+              position = new Float32Array(n * 6),
+              raw = new Float32Array(n * 6),
+              before = new Float32Array(n * 6),
+              after = new Float32Array(n * 6),
+              side = new Float32Array(n * 2),
+              index = [];
+            for (let i = 0; i < n; i++)
+              for (let k = 0; k < 2; k++) {
+                const o = (i * 2 + k) * 3;
+                position.set(line[i].at, o);
+                raw.set(line[i].raw, o);
+                before.set(line[Math.max(0, i - 1)].at, o);
+                after.set(line[Math.min(n - 1, i + 1)].at, o);
+                side[i * 2 + k] = k ? 1 : -1;
+                if (k && i < n - 1) {
+                  const a = i * 2;
+                  index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+                }
+              }
+            const geometry = new BufferGeometry();
+            geometry.setAttribute("position", new BufferAttribute(position, 3));
+            geometry.setAttribute("aRaw", new BufferAttribute(raw, 3));
+            geometry.setAttribute("aBefore", new BufferAttribute(before, 3));
+            geometry.setAttribute("aAfter", new BufferAttribute(after, 3));
+            geometry.setAttribute("aSide", new BufferAttribute(side, 1));
+            geometry.setIndex(index);
+            const mesh = new Mesh(
+              geometry,
+              new ShaderMaterial({
+                uniforms,
+                transparent: true,
+                depthWrite: false,
+                side: DoubleSide,
+                toneMapped: false,
+                vertexShader: `attribute vec3 aRaw,aBefore,aAfter;attribute float aSide;
+ uniform vec2 uPixel;uniform float uWidth;varying float vSide,vAlpha;${LINE_COMMON}
+ void main(){
+  mat4 m=projectionMatrix*modelViewMatrix;vec4 eye=modelViewMatrix*vec4(position,1.);
+  vec4 c=projectionMatrix*eye,a=m*vec4(aBefore,1.),b=m*vec4(aAfter,1.);
+  vec2 along=(b.xy/max(b.w,.1)-a.xy/max(a.w,.1))*uPixel;
+  vec2 across=length(along)>1e-6?normalize(vec2(-along.y,along.x)):vec2(0.);
+  float w=uWidth*clamp(13.*uNear/max(-eye.z,uNear),.7,1.6);
+  c.xy+=across/uPixel*aSide*w*c.w;
+  gl_Position=c;vSide=aSide*w;vAlpha=.95*seen(aRaw,-eye.z);
  }`,
-          });
-          stars = new LineSegments(geometry, material);
-          stars.frustumCulled = false;
-          nebula.add(stars);
+                fragmentShader: `varying float vSide,vAlpha;uniform float uWidth;
+ void main(){
+  float edge=1.-smoothstep(uWidth*.45,uWidth,abs(vSide));
+  float a=vAlpha*edge;if(a<.003)discard;gl_FragColor=vec4(.882,.878,.839,a);
+ }`,
+              }),
+            );
+            mesh.name = line === real ? "real solutions" : "conjugate pair";
+            mesh.frustumCulled = false;
+            mesh.renderOrder = 2;
+            nebula.add(mesh);
+          }
+          const marks = new BufferGeometry();
+          marks.setAttribute("position", new BufferAttribute(new Float32Array(9), 3));
+          marks.setDrawRange(0, 0);
+          placeMarks = new Points(
+            marks,
+            new ShaderMaterial({
+              uniforms,
+              transparent: true,
+              depthWrite: false,
+              toneMapped: false,
+              vertexShader: `uniform float uShown,uWidth;varying float vAlpha;
+ void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_PointSize=uWidth*6.;vAlpha=uShown;}`,
+              fragmentShader: `varying float vAlpha;
+ void main(){float r=length(gl_PointCoord-.5)*2.;float a=(1.-smoothstep(.72,1.,r))*vAlpha;if(a<.01)discard;gl_FragColor=vec4(.89,.74,.55,a);}`,
+            }),
+          );
+          placeMarks.frustumCulled = false;
+          placeMarks.renderOrder = 3;
+          nebula.add(placeMarks);
         }
         function applyQuality() {
-          if (cloudLevel !== level) buildCloud();
+          if (cloudLevel !== level) buildFabric();
           const q = tiers[level];
           resizeArtworkBuffer(
             renderer,
@@ -3724,85 +3775,68 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
             true,
           );
           quietSky?.setQuality(level, renderer.getPixelRatio());
-          stars.geometry.setDrawRange(0, Math.min(capacity, q.points));
-          uniforms.uSize.value = q.size;
-          uniforms.uOpacity.value = q.opacity * 1.08;
-          uniforms.uScale.value = viewport.height * 0.5 * renderer.getPixelRatio();
-          uniforms.uAspect.value = viewport.width / viewport.height;
+          const ratio = renderer.getPixelRatio();
+          uniforms.uPixel.value.set((viewport.width * ratio) / 2, (viewport.height * ratio) / 2);
+          uniforms.uWidth.value = 1.35 * ratio * Math.max(1, Math.min(viewport.width, viewport.height) / 900);
         }
         function updateCamera() {
-          // The model carries the current angular velocity into its 3.2-second decay.
-          const phase = state.cameraPhase;
-          const a = Math.atan2(85, 245) + phase * 0.72;
-          const radius = 245 - 25 * ease(0, 1, state.progress);
-          camera.position.set(Math.cos(a) * radius, 0, Math.sin(a) * radius);
-          const aftermath = state.captured ? ease(0, 18, state.elapsed - state.eventAt) : 0;
-          const approachFocus =
-            viewport.width < viewport.height ? ease(0.24, 0.84, state.progress) * 0.9 : 0;
-          const focusWeight = approachFocus + (1 - approachFocus) * aftermath;
-          nebula.updateWorldMatrix(true, false);
-          lossFocus.copy(target).applyMatrix4(nebula.matrixWorld);
-          camera.lookAt(
-            -42 + (lossFocus.x + 42) * focusWeight,
-            lossFocus.y * focusWeight,
-            -28 + (lossFocus.z + 28) * focusWeight,
-          );
+          const yaw = state.turn,
+            turned = Math.abs(Math.sin(yaw)),
+            aspect = viewport.width / viewport.height;
+          shown = ease(0.05, 0.62, turned);
+          // Front: the curve stands right of the centre. Turned: the branch point is the centre.
+          const wide = (1.15 + 0.95 * ease(0.1, 1, turned)) * UNIT,
+            half = Math.max(HALF, wide / aspect),
+            offset = Math.min(0.3, 0.34 * aspect) * UNIT * (1 - ease(0, 0.7, turned)),
+            pitch = 0.2 * Math.abs(yaw) + viewX * 0.05;
+          camera.fov = (2 * Math.atan(half / DISTANCE) * 180) / Math.PI;
+          camera.updateProjectionMatrix();
+          world.rotation.set(pitch, yaw, 0);
+          const raise = (aspect < 1 ? 0 : 0.3) * UNIT * (1 - ease(0, 0.7, turned));
+          camera.position.set(offset, raise, DISTANCE);
+          camera.lookAt(offset, raise, 0);
           camera.updateMatrixWorld();
+          uniforms.uShown.value = shown;
         }
-        function orbit(progress, out) {
-          lookup.pairAt(progress, pairSample);
-          const gap = pairSample[1] - pairSample[0],
-            r = initialRadius * Math.sqrt(Math.max(0, gap / model.gapStart)),
-            angle = (pairSample[0] - wStart) * 1.8 + state.turn * 0.23 * ease(0, 0.12, progress);
-          return out
-            .copy(target)
-            .addScaledVector(base, Math.cos(angle) * r)
-            .addScaledVector(tangent, Math.sin(angle) * r)
-            .addScaledVector(axis, Math.sin(angle * 0.72) * r * 0.19);
-        }
-        function simulate(dt = 1 / 60, snap = false) {
-          world.rotation.set(viewX, viewY, 0);
-          const aftermathAge = state.captured ? Math.max(0, state.elapsed - state.eventAt) : 0;
-          const fieldTime = state.captured
-            ? state.eventAt + 1.8 * (1 - Math.exp(-aftermathAge / 1.8))
-            : state.elapsed;
-          nebula.rotation.set(0, fieldTime * 0.044, fieldTime * 0.029);
-          updateCamera();
-          orbit(state.progress, pos);
-          if (snap) {
-            orbit(Math.min(0.99999, state.progress + 2e-4), projected);
-            delta.subVectors(projected, pos);
-          } else delta.subVectors(pos, previousPos);
-          if (delta.lengthSq() > 1e-8) {
-            delta.normalize();
-            rotation.setFromUnitVectors(forward, delta);
-            if (snap) vesselRoot.quaternion.copy(rotation);
-            else vesselRoot.quaternion.slerp(rotation, 1 - Math.exp(-dt * 8));
+        // Before the edge the craft is on the lower real branch; after it, on one conjugate branch.
+        function craftAt(progress, age, out) {
+          if (age < 0) {
+            const w = lookup.pairAt(progress, pairSample)[0];
+            return place(w * Math.exp(w) - EDGE, w + 1, 0, out);
           }
-          previousPos.copy(pos);
+          return complexPoint(state.scarAngle * (1 - Math.exp(-age / 4.2)), out);
+        }
+        const pairSample = new Float64Array(2);
+        function simulate(dt = 1 / 60, snap = false) {
+          updateCamera();
+          const age = state.captured ? Math.max(0, state.elapsed - state.eventAt) : -1;
+          craftAt(state.progress, age, pos);
+          if (state.captured) craftAt(1, age + 0.05, ahead);
+          else craftAt(Math.min(1, state.progress + 0.002), -1, ahead);
+          delta.subVectors(ahead, pos);
+          if (delta.lengthSq() > 1e-10) {
+            rotation.setFromUnitVectors(forward, delta.normalize());
+            if (snap) vesselRoot.quaternion.copy(rotation);
+            else vesselRoot.quaternion.slerp(rotation, 1 - Math.exp(-dt * 3));
+          }
           vesselRoot.position.copy(pos);
-          vessel.rotation.set(0.48, state.turn * 0.12, 0.25);
-          vesselRoot.scale.setScalar(Math.max(1e-3, 0.5 * (7.2 - 2.1 * state.progress)));
-          vesselRoot.visible = !state.captured;
-          // Remove self-shadow before the observation mask cuts through the hull.
-          if (vessel.hullShadow)
-            vessel.hullShadow.intensity = 0.94 * (1 - ease(0.64, 0.72, state.progress));
-          vessel.updateObservedLoss(
-            state.progress,
-            (model.branch[1] - model.branch[0]) / lossStartGap,
+          vessel.rotation.set(1.95, state.elapsed * 0.05, 0.25);
+          // A steady size on the screen: about one sixteenth of the shorter side.
+          vesselRoot.scale.setScalar(
+            (Math.tan((camera.fov * Math.PI) / 360) * DISTANCE * Math.min(1, camera.aspect) * 2) / 92,
           );
-          core.scale.setScalar(1 + state.progress * 0.28);
-          core.visible = !state.captured;
-          uniforms.uTurn.value = state.turn;
-          uniforms.uPull.value = state.progress;
-          hover += (hoverTarget - hover) * (1 - Math.exp(-Math.max(0, dt) * 12));
-          uniforms.uPress.value = state.press;
-          uniforms.uHover.value = hover;
-          uniforms.uScar.value = state.scar;
-          uniforms.uAftermath.value = state.captured
-            ? ease(0, 18, state.elapsed - state.eventAt)
-            : 0;
-          uniforms.uScarAngle.value = state.scarAngle;
+          // Crossing the edge, the hull leaves the real picture. Turning the view brings it back.
+          const edge = 1 - clamp2((model.branch[1] - model.branch[0]) / lossStartGap, 0, 1),
+            hidden = (state.captured ? 1 : edge) * (1 - shown);
+          vesselRoot.visible = hidden < 0.995;
+          if (vessel.hullShadow) vessel.hullShadow.intensity = 0.94 * (1 - ease(0, 0.12, hidden));
+          vessel.updateObservedLoss(1, 1 - hidden);
+          keyLight.position.set(
+            camera.position.x - 0.7 * DISTANCE,
+            0.9 * DISTANCE,
+            0.9 * DISTANCE,
+          );
+          if (placeMarks) placeMarks.visible = shown > 0.01;
         }
         function resize() {
           if (!renderer) return;
@@ -3813,7 +3847,7 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
         }
         function centerScreen() {
           nebula.updateWorldMatrix(true, false);
-          projected.copy(target).applyMatrix4(nebula.matrixWorld).project(camera);
+          projected.set(0, 0, 0).applyMatrix4(nebula.matrixWorld).project(camera);
           return [
             viewport.left + (projected.x * 0.5 + 0.5) * viewport.width,
             viewport.top + (-projected.y * 0.5 + 0.5) * viewport.height,
@@ -3844,7 +3878,6 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
           renderer.domElement.setPointerCapture(e.pointerId);
           model.setHeld(true);
           contactPoint(e.clientX, e.clientY);
-          hoverTarget = 0;
           updatePair();
           mark.classList.add("active");
           hint.style.opacity = "0";
@@ -3853,7 +3886,6 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
         function move(e) {
           if (!pointers.has(e.pointerId) && e.pointerType !== "touch" && !paused && !lost) {
             contactPoint(e.clientX, e.clientY);
-            hoverTarget = 1;
           }
           x = ((e.clientX - viewport.left) / viewport.width - 0.5) * 2;
           y = (0.5 - (e.clientY - viewport.top) / viewport.height) * 2;
@@ -3872,16 +3904,13 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
             if (previousDistance > 20 && pairDistance > 20) {
               let angle = pairAngle - previousAngle;
               angle = Math.atan2(Math.sin(angle), Math.cos(angle));
-              model.input(Math.log(previousDistance / pairDistance) * 0.5, angle * 0.4);
+              model.input(Math.log(previousDistance / pairDistance) * 0.5, angle * 0.5);
             }
             const [a, b] = [...pointers.values()];
             contactPoint((a.x + b.x) / 2, (a.y + b.y) / 2);
           } else {
-            const [cx, cy] = centerScreen(),
-              ux = p.x - cx,
-              uy = p.y - cy,
-              n = Math.max(span * 0.04, Math.hypot(ux, uy));
-            model.input(-(dx * ux + dy * uy) / n / span, (-dx * uy + dy * ux) / n / span);
+            // Up: toward the edge. Left and right: the observer walks around the picture.
+            model.input((-dy / span) * 0.95, (dx / span) * 0.9);
             p.x = e.clientX;
             p.y = e.clientY;
             contactPoint(e.clientX, e.clientY);
@@ -3901,15 +3930,15 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
           for (const id of [...pointers.keys()]) up(id);
           keys.clear();
           model.setHeld(false);
-          hoverTarget = 0;
         }
         function reset() {
           journeyMemory?.newVoyage();
           release();
           if (!liveCaptureAlreadyStored) placeHistory.commit(state);
           liveCaptureAlreadyStored = false;
-          syncPlaceHistory();
           model.reset();
+          syncPlaceHistory();
+          unseen = null;
           audio.reset();
           x = y = viewX = viewY = 0;
           lastTick = lastDraw = 0;
@@ -3934,18 +3963,25 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
             audio.gesture();
           }
         }
+        let unseen = null; // when the craft left the front view without the view being turned
         function advance(dt) {
           if (keys.has("ArrowUp")) model.input(dt * 0.3);
           if (keys.has("ArrowDown")) model.input(-dt * 0.3);
-          if (keys.has("ArrowLeft")) model.input(0, -dt * 0.5);
-          if (keys.has("ArrowRight")) model.input(0, dt * 0.5);
+          if (keys.has("ArrowLeft")) model.input(0, -dt * 0.3);
+          if (keys.has("ArrowRight")) model.input(0, dt * 0.3);
           if (model.update(dt)) {
             audio.capture();
             mark.classList.remove("active");
-            show(
-              "\uD0D0\uC0AC\uC120\uC774 \uC0AC\uB77C\uC9C4 \uC790\uB9AC\uC5D0 \uBE48\uD2C8\uC774 \uB0A8\uC2B5\uB2C8\uB2E4",
-              7,
-            );
+            unseen = state.elapsed;
+          }
+          // Silence first. Only if the view stays in front does a line point to the other side.
+          if (unseen !== null && shown > 0.5) {
+            unseen = null;
+            hint.style.opacity = "0";
+          }
+          if (unseen !== null && state.elapsed - unseen > 3.2) {
+            unseen = Infinity;
+            show("시선을 옆으로 돌려 보세요.", Infinity);
           }
           const follow = 1 - Math.exp(-dt * 1.4),
             tilt = state.held ? 0.16 : 0.45;
@@ -4055,8 +4091,8 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
           scene = new Scene();
           scene.background = new Color("#061029");
           quietSky = createQuietStars(level);
-          scene.add(quietSky.points);
-          camera = new PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 1800);
+          // No star field here: in front there is one curve and nothing else.
+          camera = new PerspectiveCamera(16, innerWidth / innerHeight, 20, 6000);
           renderer = new WebGLRenderer({
             antialias: level > 0,
             alpha: false,
@@ -4070,20 +4106,15 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
           canvas.tabIndex = 0;
           canvas.setAttribute(
             "aria-label",
-            "\uC131\uC6B4\uC758 \uC911\uC2EC\uC744 \uD5A5\uD574 \uBC00\uACE0 \uBC14\uAE65\uC73C\uB85C \uB2F9\uAE41\uB2C8\uB2E4. \uB450 \uC190\uAC00\uB77D\uC744 \uC624\uBBC0\uB9AC\uAC70\uB098 \uBC8C\uB824 \uC811\uADFC \uAE4A\uC774\uB97C \uC870\uC808\uD569\uB2C8\uB2E4. \uBC29\uD5A5\uD0A4\uB3C4 \uC0AC\uC6A9\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. P\uB294 \uC77C\uC2DC \uC815\uC9C0, R\uC740 \uC0C8 \uD56D\uD574\uC785\uB2C8\uB2E4.",
+            "곡선 하나와 탐사선. 위로 밀면 탐사선이 경계로 다가가고 아래로 당기면 물러납니다. 좌우로 끌면 시선이 돌아갑니다. 방향키도 사용할 수 있습니다. P는 일시 정지, R은 새 항해입니다.",
           );
           document.body.prepend(canvas);
           world = new Group();
           nebula = new Group();
           world.add(nebula);
           scene.add(world);
-          buildCloud();
-          core = new Mesh(
-            new SphereGeometry(2, 16, 12),
-            new MeshBasicMaterial({ color: 11450556 }),
-          );
-          core.position.copy(target);
-          nebula.add(core);
+          buildFabric();
+          buildCurves();
           vesselRoot = new Group();
           vessel = createVessel();
           vessel.updateObservedLoss = installObservationLoss(vessel);
@@ -4091,11 +4122,9 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
           nebula.add(vesselRoot);
           scene.add(new HemisphereLight(12900063, 1251100, 0.055));
           const key = new DirectionalLight(14738920, 3.2);
-          // A single existing light approximates illumination from the selected fold.
-          key.position.copy(target);
-          key.position.z += 3;
+          keyLight = key;
           key.target = vesselRoot;
-          nebula.add(key);
+          scene.add(key);
           vessel.hullShadow = window.TRHullLight(renderer, vessel, key);
           const rim = new DirectionalLight(8697551, 0.06);
           rim.position.set(-180, -40, -70);
@@ -4206,9 +4235,9 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
             paint: draw,
             now: () => state.elapsed,
             summary: () => [
-              `\uC811\uADFC ${Math.round(state.progress * 100)}% \xB7 ${state.captured ? "\uD3EC\uD68D \uC774\uD6C4" : "\uAD00\uCE21 \uC911"}`,
-              `\uC7A5\uC18C\uC5D0 \uB0A8\uC740 \uD754\uC801 ${getPlaceHistory().records.length}\uAC1C`,
-              "\uAC1C\uC785\uD558\uC9C0 \uC54A\uC544\uB3C4 \uB450 \uAC08\uB798\uC758 \uD750\uB984\uC740 \uACC4\uC18D\uB429\uB2C8\uB2E4.",
+              `접근 ${Math.round(state.progress * 100)}% · ${state.captured ? "경계를 넘은 뒤" : "경계를 넘기 전"}`,
+              `시선 ${Math.round((Math.abs(state.turn) * 180) / Math.PI)}도`,
+              `보이지 않는 쪽에 남은 자리 ${getPlaceHistory().records.length}곳`,
             ],
             continuation: getPlaceHistory,
             restore: restorePlaceHistory,
@@ -4240,11 +4269,10 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
                   ...model.snapshot(),
                   quality: names[level],
                   stellarBackground: quietSky.snapshot(),
-                  points: tiers[level].points,
+                  fabricLines: tiers[level].lines * 4,
+                  shown,
                   lines: renderer.info.render.lines,
-                  branchRibbons: true,
                   fullframe: true,
-                  hover,
                   contact: contactNdc.toArray(),
                   pointerPositions: [...pointers.entries()].map(([id, p]) => ({
                     id,
@@ -4263,9 +4291,7 @@ q1ObservedPosition=(q1ObservedFrame*modelMatrix*observedLocal).xyz;`,
                   position: vesselRoot.position.toArray(),
                   vesselVisible: vesselRoot.visible,
                   nebulaRotation: nebula.rotation.toArray().slice(0, 3),
-                  aftermath: uniforms.uAftermath.value,
-                  lossFocus: lossFocus.toArray(),
-                  visualRule: "branch-gap-approach / persistent-domain-loss",
+                  visualRule: "real curve in front / conjugate pair when turned",
                   center: centerScreen(),
                   viewport: { ...viewport },
                   qualityChanges,

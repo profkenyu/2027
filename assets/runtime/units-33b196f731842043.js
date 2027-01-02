@@ -2534,7 +2534,7 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
       return t;
     };
     const O = [
-        frame(1.845, 1.91, 4.95, 0.34, -2.15),
+        bay === "rover" ? frame(1.864, 1.892, 4.993, 0.347, -2.74) : frame(1.845, 1.91, 4.95, 0.34, -2.15), // the hall of TR-Q1 begins here
         frame(1.9, 1.86, 5.07, 0.36, -3.84),
         frame(1.94, 1.82, 5.11, 0.38, -3.84),
         frame(1.94, 1.82, 5.11, 0.38, -3.98),
@@ -2575,11 +2575,17 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
       ),
     );
     // bay interior: listed from the back to the front, so that the lining faces the inside of the bay
-    bridge.dark.push(
-      crease(tube(frame(1.695, 1.98, 4.94, 0.18, 0.79), frame(1.695, 1.98, 4.94, 0.18, -3.3)), 28),
-      box0(3.4, 2.95, 0.05, [0, 3.48, 0.8]),
-    );
-    bridge.ti.push(box0(3.4, 0.05, 4.4, [0, 2.0, -1.4]));
+    if (bay === "rover") {
+      bridge.ti.push(crease(tube(frame(1.63, 2.02, 4.89, 0.13, -2.68), frame(1.63, 2.02, 4.89, 0.13, -3.2)), 28));
+      roverHall(bridge);
+    }
+    else {
+      bridge.dark.push(
+        crease(tube(frame(1.695, 1.98, 4.94, 0.18, 0.79), frame(1.695, 1.98, 4.94, 0.18, -3.3)), 28),
+        box0(3.4, 2.95, 0.05, [0, 3.48, 0.8]),
+      );
+      bridge.ti.push(box0(3.4, 0.05, 4.4, [0, 2.0, -1.4]));
+    }
     const rig =
       bay === "rover" ? roverBay(g, bridge, keep, ramp, plates) : bayInsert(g, id, bay, bridge);
     // four swivelling thrusters on the shoulders: each turns its bell where it is needed
@@ -2875,6 +2881,141 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
     const swivels = aiming ? movingSwivels(g, seats) : null;
     return { group: g, shell, swivels, gear, legs: gear.legs, uplink, beacon, sections: groups, ...rig };
   }
+  // Hall of TR-Q1. The rover is turned on the spot inside, so the hall is a barrel vault whose rear end is a half
+  // dome about the axis of the turntable, wide enough for the rear wheels, which reach 2.05 m from it. Ribs carry the load of the wheel clamps (z ±0.98 from that axis) from
+  // the floor into a belt at the height of the outer load ring; white quilted panels keep the hall warm.
+  const HALL = { z: -1.2, half: 2.28, floor: 2.02, top: 4.92, bend: 1.0, front: -2.7, belt: [2.74, 2.93], eye: 0.36 };
+  function roverHall(bridge) {
+    const { z: Z, half: H, floor: F, top: T, bend: B, front, belt, eye } = HALL,
+      low = TIER === "low",
+      // the section, from the floor over the shoulder to the axis: distance along it -> [offset, height, inward normal]
+      wall = T - B - F,
+      arc = (Math.PI / 2) * B,
+      section = (s) => {
+        if (s <= wall) return [H, F + s, -1, 0];
+        const a = Math.min((s - wall) / B, Math.PI / 2);
+        return [H - B + B * Math.cos(a) - Math.max(0, s - wall - arc), T - B + B * Math.sin(a), -Math.cos(a), -Math.sin(a)];
+      },
+      // the plan: z along the straight walls, then the angle about the turntable; q runs 0..1 straight, 1..2 round
+      place = (q, h, y) => {
+        const s = q < 0 ? -1 : 1,
+          k = Math.abs(q);
+        return k >= 1 ? V3(s * h, y, lerp(Z, front, k - 1)) : V3(s * h * Math.sin((k * Math.PI) / 2), y, Z + h * Math.cos((k * Math.PI) / 2));
+      },
+      at = (q, s, lift = 0) => {
+        const [h, y, nh, ny] = section(s);
+        return place(q, h + nh * lift, y + ny * lift);
+      },
+      z2q = (z) => 1 + (z - Z) / (front - Z),
+      deg = (a) => 1 - a / 90;
+    const total = wall + arc + H - B,
+      ribs = [z2q(front + 0.07), z2q(-1.95), 1, deg(30), deg(70)],
+      stations = [...ribs, ...ribs.map((q) => -q).reverse()].sort((a, b) => a - b);
+    // quilted panels between the ribs
+    const s0 = -0.02,
+      bands = [
+        [s0, belt[0] - F],
+        [belt[1] - F, wall],
+        [wall, null],
+      ],
+      // the ceiling runs to the keel in the straight part and to the hub in the round part
+      end = (q) => total - (Math.abs(q) > 1 ? 0.03 : eye - 0.02),
+      // round the shoulder in equal steps, the same for ribs and panels
+      bendSteps = low ? 3 : 6,
+      cells = [];
+    for (let i = 1; i < stations.length; i++)
+      for (const [a, b] of bands) {
+        const [q0, q1] = [stations[i - 1], stations[i]],
+          nu = low ? 2 : 6,
+          close = b ?? end((q0 + q1) / 2),
+          steps = b ? range(low ? 3 : 7, (i, u) => lerp(a, b, u)) : [...range(bendSteps + 1, (i, u) => wall + arc * u), ...(low ? [close] : [lerp(wall + arc, close, 0.34), lerp(wall + arc, close, 0.8), close])],
+          nv = steps.length - 1,
+          p = (u, v) => {
+            const e = (t) => 1 - Math.abs(2 * t - 1) ** 6,
+              s = steps[Math.round(v * nv)];
+            v = (s - a) / (close - a);
+            return at(lerp(q0, q1, u), s, low ? 0.012 : -0.02 + 0.055 * e(u) * e(v));
+          },
+          t = [];
+        for (let m = 0; m < nu; m++)
+          for (let k = 0; k < nv; k++) {
+            const [A, C, D, E] = [p(m / nu, k / nv), p((m + 1) / nu, k / nv), p((m + 1) / nu, (k + 1) / nv), p(m / nu, (k + 1) / nv)];
+            for (const v of [A, D, C, A, E, D]) t.push(v.x, v.y, v.z);
+          }
+        cells.push(crease(t, 60));
+      }
+    bridge.white.push(...cells);
+    // ribs: deep at the floor, slender in the vault, ending at the ring round the axis
+    for (const q of stations) {
+      const marks = [0, belt[0] - F, wall * 0.6, ...range(bendSteps + 1, (i, u) => wall + arc * u), lerp(wall + arc, end(q), 0.5), end(q)],
+        side = place(q, H, 0).sub(place(q, H - 1, 0)),
+        along_ = V3(-side.z, 0, side.x).setLength(0.05),
+        rings = marks.map((s) => {
+          const d = lerp(0.14, 0.085, Math.min(1, (s / total) * 1.6));
+          const outer = at(q, s, -0.03),
+            inner = at(q, s, d);
+          return [
+            outer.clone().add(along_),
+            inner.clone().addScaledVector(along_, 0.8),
+            inner.clone().addScaledVector(along_, -0.8),
+            outer.clone().sub(along_),
+          ];
+        });
+      bridge.ti.push(loft(rings, { angle: 30 }));
+    }
+    // belt at the height of the load ring
+    const path = range(low ? 17 : 33, (i, u) => lerp(-1.96, 1.96, u));
+    bridge.ti.push(
+      loft(
+        path.map((q) =>
+          [
+            [H + 0.03, belt[0]],
+            [H - 0.055, belt[0] + 0.02],
+            [H - 0.055, belt[1] - 0.02],
+            [H + 0.03, belt[1]],
+          ].map(([h, y]) => place(q, h, y)),
+        ),
+        { angle: 30 },
+      ),
+    );
+    // ceiling: a slim keel along the straight part, and the hub on the axis of the turntable where the ribs meet
+    bridge.ti.push(
+      box0(0.1, 0.09, Z - front, [0, T - 0.045, (Z + front) / 2]),
+      turn([[0, T - 0.1], [eye - 0.06, T - 0.1], [eye, T - 0.05], [eye, T], [0, T]], low ? 20 : 40).translate(0, 0, Z),
+    );
+    // floor round the turntable, and the two cheeks that close the hall against the portal
+    const plan = [
+      [-1.62, -3.6],
+      [1.62, -3.6],
+      [1.62, front],
+      [H, front],
+      ...range(low ? 9 : 17, (i, u) => [(H + 0.1) * Math.cos(Math.PI * u), Z + (H + 0.1) * Math.sin(Math.PI * u)]),
+      [-H, front],
+      [-1.62, front],
+    ];
+    bridge.dark.push(
+      floorPlate(plan, 1.97, F),
+      ...both(prism([[1.6, F], [H, F], [H, T - B], ...range(low ? 4 : 7, (i, u) => { const a = 0.05 + u * 1.19; return [H - B + B * Math.cos(a), T - B + B * Math.sin(a)]; }), [1.6, T - 0.06]], front - 0.03, front, { c: 0, corner: 0, n: 1 })),
+    );
+    // umbilical for the parked rover: head and line on the rear wall, clear of the turning rover
+    const back = Z + H;
+    bridge.ti.push(block(0.5, 0.44, 0.14, [0, 3.2, back - 0.09], [0, 0, 0], 0.03));
+    bridge.black.push(
+      drum(0.075, 0.05, "z", [0.12, 3.14, back - 0.18], low ? 10 : 20, 0.01),
+      pipe([V3(-0.14, 3.1, back - 0.12), V3(-0.14, 2.6, back - 0.12), V3(-0.14, 2.0, back - 0.12)], 0.03, { fillet: 0.1 }),
+    );
+  }
+  // flat plate from a star-shaped outline [x, z] about the first two points' middle
+  function floorPlate(plan, y0, y1) {
+    const t = [],
+      c = [0, -1.9];
+    plan.forEach((a, i) => {
+      const b = plan[(i + 1) % plan.length];
+      t.push(c[0], y1, c[1], b[0], y1, b[1], a[0], y1, a[1]);
+      t.push(c[0], y0, c[1], a[0], y0, a[1], b[0], y0, b[1]);
+    });
+    return crease(t, 30);
+  }
   // Bay of TR-Q1: turntable with wheel clamps, and the ramp in the portal
   function roverBay(g, bridge, keep, open, plates) {
     const [x, y, z] = [0.69, 2.04, -1.2]; // wheel track, floor, turntable centre
@@ -2926,7 +3067,6 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
       ),
     );
     bridge.black.push(...both(box0(0.4, 0.008, 0.72, [x, y - 0.012, -3.2])));
-    bridge.white.push(...both(box0(0.04, 0.05, 3.6, [1.67, 4.4, -1.6])));
     // Wheel clamps, one mesh per side because each side closes as one: a triangular frame between a cup on
     // the hub and two shoes under the tread, on a foot. The lock pins are separate, they drop through the
     // foot and the deck. Drawn closed at x 0.927; index.html draws the same clamp (povHoldDowns).
@@ -5991,7 +6131,20 @@ globalThis.createPlanetaryUnits = function createPlanetaryUnits(THREE, host = {}
       });
       return { rail, side: s, winches: rail.userData.winches };
     });
-    writeParts(chassis, { ...partList(), ti, black }, "porter-frame");
+    // The loaded way out runs tail first: each girder tip carries a sensor slot and a lamp.
+    const tail = partList();
+    for (const s of [-1, 1]) {
+      ti.push(block(1.3, 1.16, 0.62, [s * X, 4.25, -13.72], [0, 0, 0], 0.13));
+      black.push(block(1.02, 0.44, 0.06, [s * X, 4.42, -14.03], [0, 0, 0], 0.03));
+      tail.lamp.push(block(0.92, 0.17, 0.06, [s * X, 3.95, -14.03], [0, 0, 0], 0.03));
+      for (const x of [-0.24, 0.24])
+        tail.glass.push(
+          xform(disc(0.13, 0.05, 20, 0.02), { r: [-PI / 2, 0, 0], p: [s * X + x, 4.42, -14.07] }),
+        );
+    }
+    writeParts(chassis, { ...tail, ti, black }, "porter-frame").forEach((m) => {
+      if (m.material === FIN.lamp) m.castShadow = false;
+    });
     const at = V3(0, 0, 0),
       size = V3(1, 1, 1),
       none = new Quaternion(),

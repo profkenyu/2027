@@ -1453,24 +1453,26 @@ html.ti-venue #opening-links {
             }
             solid(deck, level(0.03, 0), level(0.03, -0.06), 5);
           }
-        // floor beams under the bay floor, one below each pair of clamps, tied to the side sills
+        // floor beams under the bay floor, one below each pair of clamps, tied to the ribs of the hall
         for (let end of [-1, 1]) {
           let z = TT_Z + end * HD.z,
+            wall = end < 0 ? 2.28 : 2.06,
+            sill = wall - 0.08,
             beam = (a, b) => {
               for (let p of [a, b]) push(...p, 15);
             };
           for (let w of [-0.05, 0.05]) {
-            for (let y of [1.88, 1.98]) beam([-1.62, y, z + w], [1.62, y, z + w]);
+            for (let y of [1.88, 1.98]) beam([-sill, y, z + w], [sill, y, z + w]);
             for (let s of [-1, 1]) {
-              beam([s * 1.62, 1.88, z + w], [s * 1.7, 2.03, z + w]);
-              beam([s * 1.62, 1.88, z + w], [s * 1.62, 1.98, z + w]);
+              beam([s * sill, 1.88, z + w], [s * wall, 2.03, z + w]);
+              beam([s * sill, 1.88, z + w], [s * sill, 1.98, z + w]);
             }
           }
           for (let s of [-1, 1])
             for (let [x, y] of [
-              [1.62, 1.88],
-              [1.62, 1.98],
-              [1.7, 2.03],
+              [sill, 1.88],
+              [sill, 1.98],
+              [wall, 2.03],
             ])
               beam([s * x, y, z - 0.05], [s * x, y, z + 0.05]);
         }
@@ -5462,16 +5464,16 @@ html.ti-venue #opening-links {
       var SCENE_MODEL_ASSETS = Object.freeze({
         opening: {
           high: {
-            file: "high-c3b0844d10a2e039.json",
-            bytes: 662552,
+            file: "high-38ffad00a4962b1b.json",
+            bytes: 685404,
           },
           mid: {
-            file: "mid-bcd19b828afe4f19.json",
-            bytes: 662551,
+            file: "mid-bf36871f4659a9e6.json",
+            bytes: 685403,
           },
           low: {
-            file: "low-c81577b55aefcb0a.json",
-            bytes: 429768,
+            file: "low-9b173688a5f53340.json",
+            bytes: 444908,
           },
         },
       });
@@ -6322,7 +6324,7 @@ html.ti-venue #opening-links {
         )
           return;
         engineRequested = true;
-        const url = journeyURL("planet-engine.js?v=a8667bd080caadd4");
+        const url = journeyURL("planet-engine.js?v=cb7c000ff6d191de");
         const link = document.createElement("link");
         if (link.relList?.supports?.("prefetch")) {
           link.rel = "prefetch";

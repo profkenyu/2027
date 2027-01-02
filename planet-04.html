@@ -535,6 +535,20 @@ body #intro p {
   }
 }
 </style>
+<style id="row-matches-title">
+/* The bottom-left row has the size, spacing and brightness of the title at the top left.
+   Hangul and the icon are set by eye to the height of the Latin capitals. Boxes stay 44 px. */
+:root { --title-size: 9px; --title-space: .18em; --title-color: #7f8a91; }
+@media (max-width: 600px) { :root { --title-space: .12em; } }
+body footer nav :is(a, button) {
+  font-size: var(--title-size) !important;
+  letter-spacing: var(--title-space) !important;
+  line-height: 1.4 !important;
+}
+body footer nav :is(a, button):not(#open-basin) { color: var(--title-color); }
+body footer nav #sound svg { width: 1.3em; height: 1.3em; stroke-width: 1.7; }
+body footer nav :is(a, button):not(#open-basin):is(:hover, :focus-visible) { color: #fff; }
+</style>
 </head>
   <body>
     <div class="matte top"></div>
@@ -575,14 +589,14 @@ body #intro p {
       </nav>
     </footer>
     <script defer src="assets/runtime/rover-energy-0394e7fdf7845790.js"></script>
-    <script defer src="assets/runtime/units-978f5b82cbae10c7.js"></script>
+    <script defer src="assets/runtime/units-33b196f731842043.js"></script>
     <script defer src="assets/runtime/landing-load-1316feeb587db9e9.js"></script>
     <script defer src="assets/runtime/ramp-toe-8d3bb9faa34569cd.js"></script>
     <script defer src="assets/runtime/bay-purge-a284c286d15eafe4.js"></script>
     <script defer src="assets/runtime/sun-shadow-26e1686d17f63d72.js"></script>
     <script defer src="assets/runtime/landing-exhaust-97dcc87e09e635d6.js"></script>
     <script defer src="assets/runtime/ground-relief-710626b07fd55478.js"></script>
-    <script defer src="assets/runtime/planet4-ground-5509edddf4387ebe.js"></script>
+    <script defer src="assets/runtime/planet4-ground-7fd2c888bfff0d4c.js"></script>
     <script defer src="assets/runtime/ground-heat-90e099d2438fffc1.js"></script>
     <script defer src="assets/runtime/wheel-tracks-25a9aab677b668e2.js"></script>
     <script type="module">
@@ -5151,7 +5165,7 @@ var flightSun = (passage) => new Vector3(passage === 2 ? -28 : 28, 24, 26);
 const landerLift = { value: 0 };
 const LANDER_LIGHT = `uniform float flightLift;
       #define HULL_LIFT flightLift
-      #define HULL_SHELTER (1.-.85*smoothstep(1.75,1.95,vHullPosition.y)*smoothstep(5.15,4.96,vHullPosition.y)*smoothstep(3.62,2.2,length(vHullPosition.xz)))`;
+      #define HULL_SHELTER (1.-.66*smoothstep(1.75,1.95,vHullPosition.y)*smoothstep(5.15,4.96,vHullPosition.y)*smoothstep(3.62,2.2,length(vHullPosition.xz)))`;
 function flightMaterial(rgb, kind, tier2 = "mid", profile = null) {
   const properties = {
     ceramic: [0.7, 0.025],
@@ -10198,17 +10212,8 @@ try {
     { DataTexture, RepeatWrapping, LinearFilter, LinearMipmapLinearFilter },
     surface.material,
     tier,
-    {
-      // Before the settlement the whole floor lies under snow, also beyond the modelled field.
-      fields: `vec2 snowBend=vec2(sin(basinPosition.z*.0017),sin(basinPosition.x*.0021))*95.;
-      float snowField=(1.-smoothstep(380.,1550.,length((basinPosition.xz-vec2(-1456.,3190.)+snowBend)*vec2(1.15,.62))))
-        *smoothstep(1360.,1635.,-basinPosition.y)*(1.-smoothstep(.16,.70,basinSlope));
-      float snowShelf=.54*(1.-smoothstep(.16,.30,basinSlope))*smoothstep(1290.,1430.,-basinPosition.y);`,
-      cover: "max(frost,max(snowField,snowShelf))",
-      tint: "mix(vec3(.635,.648,.645),vec3(.52,.555,.56),frost)",
-      share: 0.96,
-      soft: 0.09,
-    },
+    // Shared with the arrival, the settlement and the ending (assets/runtime/planet4-ground-*.js).
+    window.BTKPlanet4?.snow(),
   );
   // Beds, joints, plateau and air: assets/runtime/planet4-ground-*.js. After the snow, which it reads.
   window.BTKPlanet4?.ground(window.BTKLibraries, {

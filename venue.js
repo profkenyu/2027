@@ -98,6 +98,9 @@
  *
  * Station: 90 s without input -> the interface recedes and the work runs on its own
  * dynamics; 180 s -> the screen fades to black and returns to the selection screen.
+ * A work that is its own return page starts a new observation or voyage instead, once
+ * after each visitor who touched it. DELAY falls to the horizon by itself in 16 s, so it
+ * starts again after every 180 s without input.
  * Projector: START is pressed by the room, planet 4 settles by itself, and the ending
  * holds 20 s of black before the opening returns. Both roles hide the cursor, block
  * pinch / keyboard zoom, the context menu, link dragging and links that leave the site.
@@ -365,6 +368,21 @@ body[data-lift-off] > #ti-venue-place { visibility: hidden; }`;
   };
 
   /* ---------- station: autonomous phase and return ---------- */
+  // Set by any press, key or wheel; cleared when the work has started again.
+  let touched = false;
+  for (const type of ["pointerdown", "keydown", "wheel", "touchstart"])
+    addEventListener(type, () => (touched = true), { capture: true, passive: true });
+  const startAgain = () => {
+    const restart =
+      sub && (touched || page === "delay.html") && document.getElementById("restart");
+    if (!restart) return;
+    touched = false;
+    veilOn();
+    setTimeout(() => {
+      restart.click();
+      setTimeout(() => veil.classList.remove("on"), 300);
+    }, 2100);
+  };
   const isHome = () => {
     const h = new URL(config.home);
     return h.pathname === location.pathname;
@@ -382,6 +400,7 @@ body[data-lift-off] > #ti-venue-place { visibility: hidden; }`;
           lastInput = performance.now();
           document.querySelectorAll("dialog[open]").forEach((d) => d.close?.());
           scrollTo({ top: 0, behavior: "smooth" });
+          startAgain();
         } else leave(config.home);
       }
     }, 1000);

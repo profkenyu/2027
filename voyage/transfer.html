@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <script src="../venue.js"></script>
-    <script src="../hull-light.js?v=11"></script><script defer src="../assets/runtime/units-978f5b82cbae10c7.js"></script><script src="../site-ui.js?v=7777f81ae93d8a58" defer></script>
+    <script src="../hull-light.js?v=11"></script><script defer src="../assets/runtime/units-33b196f731842043.js"></script><script src="../site-ui.js?v=7777f81ae93d8a58" defer></script>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
     <link rel="icon" href="../favicon.ico" sizes="16x16 32x32 48x48" />
@@ -651,7 +651,7 @@ body[data-return-base] .topbar {
     <header>
       <p class="series-context">항해의 조건 · 01 / 03</p>
       <h1>DUAL GALAXY / TRANSFER</h1>
-      <p>추력과 중력이 바꾸는 두 세계의 통로</p>
+      <p>건너가는 것과 머무는 것은 다르다.</p>
     </header>
 
     <div id="hint" aria-label="조작법"
@@ -707,13 +707,15 @@ body[data-return-base] .topbar {
       <h2 id="record-title">두 중력권 사이의 항해</h2>
       <p>
         손끝으로 바꾼 속도와 두 천체의 중력이 함께 항로를 결정합니다. 두 중력권 사이에 통로가 열려도, 그곳을 지날 수 있는지는
-        탐사선이 어느 방향으로 얼마나 빠르게 움직이는지에 달려 있습니다.</p>
+        탐사선이 어느 방향으로 얼마나 빠르게 움직이는지에 달려 있습니다. 건너온 뒤에도 통로는 열려 있습니다. 그곳에 머물려면
+        속도를 줄여 통로를 닫아야 하며, 그때 떠나온 쪽으로 돌아가는 길도 닫힙니다.</p>
       <h3>조작 방법</h3>
       <p>
         화면을 누른 채 당겨 보세요. 당기는 방향과 거리에 따라 추력의 방향과 세기가 달라집니다.
         점선은 지금 추진을 멈추면 탐사선이 지나갈 길을 보여 줍니다. 손을 떼면 추력이 사라집니다.
         탐사선은 두 천체의 중력을 받으며 계속 나아갑니다. 점선은 서서히 사라지고 지나온 항적은 실선으로 남습니다.
-        두 손가락을 돌리거나 Shift 키를 누른 채 드래그하면 주 엔진을 쓰지 않고 자세를 바꿀 수 있습니다. 추진제는 한정되어
+        두 손가락을 돌리거나 Shift 키를 누른 채 드래그하면 주 엔진을 쓰지 않고 자세를 바꿀 수 있습니다. 건너온 뒤 나아가는 방향의 반대로 끌면 속도가 줄고, 충분히
+        느려지면 통로가 닫힙니다. 추진제는 한정되어
         있으므로 짧게 추진한 뒤 손을 놓고 항로의 변화를 살펴보세요. 좌우 방향키로 자세를 바꾸고
         Space로 추진할 수도 있습니다. P로 잠시 멈추거나 이어 가고, R로 새 항해를 시작합니다. M으로 소리를 켜거나 끕니다.
       </p>
@@ -753,8 +755,9 @@ body[data-return-base] .topbar {
         생명유지 장치의 성능을 예측하지 않으며, 추진제와 궤도 계산은 이 모형과 분리됩니다.
       </p>
       <p>
-        탐사선이 L1 부근을 지나 다른 중력권에 들어서는 순간, 한 차례의 교신이 기록됩니다. 그 시점은 추진한 방향과 시간에
-        따라 달라집니다.</p>
+        탐사선이 두 번째 중력권에서 속도를 줄여 야코비 상수가 L1의 값 C = 4를 넘으면, 두 영역을 잇던 통로가 끊어집니다. 그
+        순간을 한 차례 기록하고, 시점이 물러나 두 세계를 함께 보여 줍니다. 통로가 닫히는 조건은 계산한 값입니다. 떠나온 세계가
+        어두워지는 것과 뒤돌아보는 시점은 작품의 연출입니다. 다시 속도를 높여 통로를 열면 그 세계도 다시 밝아집니다.</p>
       <h3>자료</h3>
       <p>
         <a
@@ -2065,7 +2068,7 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
         const STAGES = ["조작 전", "조작 직후", "\uC2DC\uAC04\uC774 \uC9C0\uB09C \uB4A4"];
         const EVENT_RULES = {
           echo: { title: "\uC815\uB82C", peak: 1.4, after: 10 },
-          transfer: { title: "\uD1B5\uACFC", peak: 0, after: 12 },
+          transfer: { title: "통로의 변화", peak: 4, after: 14 },
           delay: { title: "\uC2E0\uD638\uC758 \uADC0\uD658", peak: 0, after: 9 },
           abyss: { title: "\uC18C\uC2E4", peak: 0, after: 6 },
         };
@@ -2986,13 +2989,15 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
             crossAt = 0,
             crossingY = 0,
             eventAt = null,
+            settled = false, // in the second world with the neck behind closed
+            settledAt = null,
             status = "coast",
             inputCount = 0,
             initialC = jacobi(s),
             coastC = initialC,
             maxDrift = 0,
             maxWorkError = 0;
-          const result = { event: false, collision: false, escaped: false };
+          const result = { event: false, settled: false, collision: false, escaped: false };
           function reset2() {
             s.set(initialState());
             elapsed = physicalTime = 0;
@@ -3002,7 +3007,8 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
             throttle = 0;
             holding = pointing = active = transferred = crossed = false;
             requestedPower = 1;
-            eventAt = null;
+            eventAt = settledAt = null;
+            settled = false;
             crossAt = crossingY = 0;
             status = "coast";
             inputCount = 0;
@@ -3018,7 +3024,7 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
             requestedPower = clamp3(power, 0, 1);
           }
           function update2(seconds) {
-            result.event = result.collision = result.escaped = false;
+            result.event = result.settled = result.collision = result.escaped = false;
             if (status === "collision" || status === "escaped") return result;
             let left = Math.max(0, seconds) * RATE;
             while (left > 1e-12) {
@@ -3074,6 +3080,14 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
                 result.event = true;
                 status = "transferred";
               }
+              // C > C1 = 4 cuts the region of motion in two. A narrow band avoids flicker.
+              if (transferred && !settled && C > C1 + 0.004 && s[0] > 0.05 && s[0] < 1.2) {
+                settled = true;
+                if (settledAt === null) {
+                  settledAt = elapsed;
+                  result.settled = true;
+                }
+              } else if (settled && C < C1 - 0.002) settled = false;
               if (Math.hypot(s[0], s[1]) > 3) {
                 status = "escaped";
                 result.escaped = true;
@@ -3110,6 +3124,12 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
             get eventAt() {
               return eventAt;
             },
+            get settled() {
+              return settled;
+            },
+            get settledAt() {
+              return settledAt;
+            },
             snapshot() {
               return {
                 state: Array.from(s),
@@ -3124,6 +3144,8 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
                 status,
                 transferred,
                 eventAt,
+                settled,
+                settledAt,
                 crossingY,
                 jacobi: jacobi(s),
                 initialC,
@@ -3173,7 +3195,7 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
         var camera;
         var stars;
         var field;
-        var vessel, warmStar, coolStar;
+        var vessel, warmStar, coolStar, leftCore;
         var plume;
         var servicePanel;
         var qualityChanges = 0;
@@ -3236,6 +3258,13 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
           uFade: { value: 0 },
         };
         var fieldUniforms = { uC: { value: 4.018 }, uFade: { value: 0 }, uPassage: { value: 0 } };
+        // Shared by both images of the two worlds.
+        var leftDark = { value: 0 },
+          lookWide = { value: 0 };
+        for (const u of [starUniforms, fieldUniforms]) {
+          u.uLeft = leftDark;
+          u.uLook = lookWide;
+        }
         function say(text, seconds = 5) {
           notice.textContent = text;
           notice.classList.toggle("visible", !!text);
@@ -3765,7 +3794,7 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
             depthWrite: false,
             blending: NormalBlending,
             toneMapped: false,
-            vertexShader: `attribute vec4 aOrbit;attribute vec3 aTone;uniform float uTime,uPixel,uHeight,uJacobi,uFade,uScale;varying vec3 vColor;varying float vAlpha;
+            vertexShader: `attribute vec4 aOrbit;attribute vec3 aTone;uniform float uTime,uPixel,uHeight,uJacobi,uFade,uScale,uLeft,uLook;varying vec3 vColor;varying float vAlpha;
  void main(){
   float r=aOrbit.x,side=aOrbit.z;
   float angle=aOrbit.y+(sqrt(.5/(r*r*r))-1.)*uTime*.14;
@@ -3782,7 +3811,8 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
   float tilt=mix(.10,-.14,side);
   float elevation=aOrbit.w+local.y*tilt+sin(angle*2.+side*1.3)*r*r*.075+atan((omega-uJacobi)*.7)*.1;
   vec4 mv=modelViewMatrix*vec4(q.x*uScale,elevation*uScale,-q.y*uScale,1.);
-  vAlpha*=mix(.22,1.,exp(-max(-mv.z-250.,0.)/1200.));
+  vAlpha*=mix(mix(.22,1.,exp(-max(-mv.z-250.,0.)/1200.)),.8,uLook);
+  vAlpha*=mix(1.,.14,uLeft*(1.-smoothstep(-.06,.02,q.x)));
   gl_Position=projectionMatrix*mv;gl_PointSize=clamp(uPixel*aTone.z*(1.+.018*uHeight/max(1.,-mv.z)),.65,2.5);
  }`,
             fragmentShader: `varying vec3 vColor;varying float vAlpha;void main(){float r=length(gl_PointCoord-.5)*2.;if(r>1.)discard;float a=(1.-smoothstep(.2,1.,r))*vAlpha;gl_FragColor=vec4(vColor,a);}`,
@@ -3811,7 +3841,7 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
         gl_Position=projectionMatrix*eye;
       }`,
             fragmentShader: `
-      uniform float uC,uFade,uPassage; varying vec2 p; varying float vDepth;
+      uniform float uC,uFade,uPassage,uLeft,uLook; varying vec2 p; varying float vDepth;
       void main(){
         float r1=max(length(p+vec2(.5,0.)),.035);
         float r2=max(length(p-vec2(.5,0.)),.035);
@@ -3826,9 +3856,10 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
         float allowed=smoothstep(-.02,.025,f);
         float edge=(1.-smoothstep(1.6,1.9,abs(p.x)))*(1.-smoothstep(1.25,1.6,abs(p.y)));
         float cores=smoothstep(.045,.11,min(r1,r2));
-        float distanceFade=mix(.18,1.,exp(-max(vDepth-300.,0.)/1450.));
+        float distanceFade=mix(mix(.18,1.,exp(-max(vDepth-300.,0.)/1450.)),1.25,uLook);
+        float departed=mix(1.,.16,uLeft*(1.-smoothstep(-.06,.02,p.x)));
         float strata=contour*(.014+.038*quiet)*(.35+.65*allowed)*(1.-uPassage*.16);
-        float a=(strata+boundary*(.20+.65*neck))*edge*cores*distanceFade*uFade;
+        float a=(strata+boundary*(.20+.65*neck))*edge*cores*distanceFade*departed*uFade;
         vec3 color=mix(vec3(.39,.42,.43),vec3(.72,.74,.71),allowed);
         color=mix(color,vec3(.82,.83,.79),boundary*.7);
         gl_FragColor=vec4(color,a*1.06);
@@ -3872,8 +3903,32 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
             focus.y + distance * (0.52 + observer.y * 0.055),
             focus.z + distance * 0.86,
           );
-          camera.lookAt(focus);
+          // Once, when the neck closes behind: step back until both worlds are in the picture.
+          const look = lookBack();
+          lookWide.value = look;
+          if (look > 0) {
+            const half = Math.tan((camera.fov * Math.PI) / 360) * Math.max(camera.aspect, 1),
+              wide = (1.12 * S) / half;
+            wideView.set(0.08, 0.52, 0.86).normalize().multiplyScalar(wide);
+            camera.position.lerp(wideView, look);
+            lookTarget.copy(focus).multiplyScalar(1 - look);
+            camera.lookAt(lookTarget);
+          } else camera.lookAt(focus);
           camera.updateMatrixWorld();
+        }
+        const wideView = new Vector3(),
+          lookTarget = new Vector3(),
+          LOOK_IN = 3.2,
+          LOOK_HOLD = 4.2,
+          LOOK_OUT = 3.4;
+        let lookCut = null; // a touch ends the look back at once
+        function lookBack() {
+          if (sim.settledAt === null) return 0;
+          const ease = (x) => MathUtils.smootherstep(x, 0, 1),
+            t = sim.elapsed - sim.settledAt;
+          let k = ease(t / LOOK_IN) * (1 - ease((t - LOOK_IN - LOOK_HOLD) / LOOK_OUT));
+          if (lookCut !== null) k *= 1 - ease((sim.elapsed - lookCut) / 1.1);
+          return k;
         }
         function resize() {
           if (!renderer) return;
@@ -4064,7 +4119,11 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
           shipQ.setFromUnitVectors(up, axis);
           vessel.quaternion.copy(shipQ);
           const scale = width < height ? 5 : 4.8;
-          vessel.scale.setScalar(scale);
+          vessel.scale.setScalar(scale * (1 + 0.6 * lookWide.value));
+          if (leftCore)
+            leftCore.mesh.material.color
+              .copy(leftCore.color)
+              .multiplyScalar(1 - 0.8 * leftDark.value);
           vessel.visible = sim.status !== "collision";
           setSurveyorPlume(plume, sim.throttle, 1, 0, level, sim.elapsed);
           const thermal = clamp3((operations.s.temperature - 290) / 8, 0, 1);
@@ -4114,6 +4173,7 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
           try {
             host.setPointerCapture(e.pointerId);
           } catch {}
+          if (lookWide.value > 0 && lookCut === null) lookCut = sim.elapsed;
           if (touches.size === 1) {
             pointer = e.pointerId;
             anchorX = e.clientX;
@@ -4204,6 +4264,9 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
           keys.clear();
           paused = false;
           sim.reset();
+          lookCut = null;
+          leftDark.value = lookWide.value = 0;
+          advised = false;
           resetTransitTrail();
           operations.reset();
           audio.resetService();
@@ -4228,6 +4291,7 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
           audio.update();
           say(value ? "\uAD00\uCE21 \uC77C\uC2DC \uC815\uC9C0" : "", Infinity);
         }
+        let advised = false;
         function update(dt) {
           if (keys.has("ArrowLeft") || keys.has("KeyA")) desired += dt * 1.25;
           if (keys.has("ArrowRight") || keys.has("KeyD")) desired -= dt * 1.25;
@@ -4240,16 +4304,25 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
           const result = sim.update(dt);
           recordTransitTrail();
           operations.update(dt, sim.throttle, sim.transferred, sim.status !== "collision");
+          leftDark.value = clamp3(leftDark.value + (sim.settled ? dt / 5.5 : -dt / 2), 0, 1);
           updateCamera(dt);
           previewOpacity +=
             ((pointer !== null ? 1 : 0) - previewOpacity) *
             (1 - Math.exp(-dt / (pointer !== null ? 0.1 : 0.38)));
           if (result.event) {
-            say(
-              "중력권 이동 확인 \xB7 \uB450 \uBC88\uC9F8 \uC911\uB825\uAD8C\uC758 \uD56D\uB85C\uC5D0 \uC9C4\uC785\uD588\uC2B5\uB2C8\uB2E4.",
-              9,
-            );
+            say("건너왔습니다. 통로는 아직 열려 있습니다.", 6);
             audio.event();
+          } else if (result.settled) say("통로가 닫혔습니다.", 8);
+          else if (
+            !advised &&
+            sim.transferred &&
+            sim.settledAt === null &&
+            sim.elapsed - sim.eventAt > 6.5 &&
+            sim.fuel > 1e-8 &&
+            pointer === null
+          ) {
+            advised = true;
+            say("나아가는 방향의 반대로 끌면 속도가 줄어듭니다.", 9);
           } else if (result.collision) {
             release();
             say(
@@ -4410,6 +4483,7 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
             const core = new Mesh(new SphereGeometry(1.1, 12, 8), new MeshBasicMaterial({ color }));
             core.position.x = side * S;
             scene.add(core);
+            if (side < 0) leftCore = { mesh: core, color: core.material.color.clone() };
           }
           resize();
           const observerSize = new ResizeObserver(resize);
@@ -4502,12 +4576,12 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
           });
           journeyMemory = createExhibitionMemory({
             id: "transfer",
-            eventAt: () => sim.eventAt,
+            eventAt: () => sim.settledAt,
             canvas: () => renderer.domElement,
             paint: render,
             now: () => sim.elapsed,
             summary: () => [
-              `${sim.transferred ? "중력권을 옮긴 뒤에도 항해 중" : "두 중력권 사이를 항해 중"} \xB7 \uCD94\uC9C4\uC81C ${Math.round((sim.fuel / INITIAL_FUEL) * 100)}%`,
+              `${sim.settled ? "통로를 닫고 두 번째 중력권에 머무는 중" : sim.transferred ? "건너왔지만 통로는 열려 있음" : "두 중력권 사이를 항해 중"} \xB7 \uCD94\uC9C4\uC81C ${Math.round((sim.fuel / INITIAL_FUEL) * 100)}%`,
               `장비용 축전지 충전율 ${Math.round(operations.snapshot().charge * 100)}% \xB7 \uC628\uB3C4 ${operations.s.temperature.toFixed(1)} K`,
               `\uC6B4\uC804 \uC0C1\uD0DC: ${{ cooling: "냉각 중", observe: "관측 중", reserve: "관측 장치 대기" }[operations.snapshot().mode]}`,
             ],
@@ -4552,6 +4626,8 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
                 predictionFinite: predictionData.every(Number.isFinite),
                 observerFocus: focus.toArray(),
                 approachZoom,
+                lookBack: lookWide.value,
+                leftDark: leftDark.value,
                 sceneScale: S,
                 palette: "near-achromatic",
                 observer: observer.toArray(),

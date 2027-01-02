@@ -908,8 +908,8 @@ function createPadSite(surface, surveyor, tier) {
           bells: 1,
         })),
       ],
-      crust: [0.7, 0.72, 0.76],
-      water: [0.47, 0.51, 0.56],
+      crust: [0.65, 0.69, 0.755],
+      water: [0.45, 0.54, 0.64],
       tier,
     });
   const marks = BTKPadMarks.create(kit, {
@@ -22658,7 +22658,7 @@ try {
   const penumbraReady = BTKSunShadow.installPenumbra(ShaderChunk, tier);
   // The craft receive the light of the ground below them (assets/runtime/ground-relief-*.js).
   window.BTKGroundRelief?.light(ShaderChunk, {
-    floor: [0.44, 0.413, 0.378],
+    floor: [0.6, 0.61, 0.6],
     plain: [0.248, 0.154, 0.113],
   });
   renderer = new WebGLRenderer({
@@ -22770,6 +22770,8 @@ try {
       { DataTexture, RepeatWrapping, LinearFilter, LinearMipmapLinearFilter },
       environment.surface.material,
       tier,
+      // Thawed where the model has, or had, water.
+      window.BTKPlanet4?.snow({ thaw: true }),
     );
     // Beds, joints, plateau and air: assets/runtime/planet4-ground-*.js. After the snow, which it reads.
     window.BTKPlanet4?.ground(window.BTKLibraries, {
@@ -22779,7 +22781,7 @@ try {
       tier,
       bankCuts,
       impacts,
-      floorTone: [0.4, 0.36, 0.31],
+      floorTone: [0.6, 0.61, 0.6],
     });
     // Cut into the ground before the first frame, so that nothing is built during the scene.
     const pads = createPadSite(environment.surface, surveyor, tier);

@@ -452,6 +452,20 @@ body #line small[lang="en"] {
   color: #c3cfd3;
 }
 </style>
+<style id="row-matches-title">
+/* The bottom-left row has the size, spacing and brightness of the title at the top left.
+   Hangul and the icon are set by eye to the height of the Latin capitals. Boxes stay 44 px. */
+:root { --title-size: 9px; --title-space: .18em; --title-color: #919ba1; }
+@media (max-width: 600px) { :root { --title-space: .12em; } }
+body footer nav :is(a, button) {
+  font-size: var(--title-size) !important;
+  letter-spacing: var(--title-space) !important;
+  line-height: 1.4 !important;
+}
+body footer nav :is(a, button):not(#open-basin) { color: var(--title-color); }
+body footer nav #sound svg { width: 1.3em; height: 1.3em; stroke-width: 1.7; }
+body footer nav :is(a, button):not(#open-basin):is(:hover, :focus-visible) { color: #fff; }
+</style>
 </head>
   <body data-phase="arrival">
     <div id="cut" aria-hidden="true"></div>
@@ -489,16 +503,16 @@ body #line small[lang="en"] {
     </footer>
 
     <script defer src="assets/runtime/libraries-539740ce1c828cb3.js"></script>
-    <script defer src="assets/runtime/units-978f5b82cbae10c7.js"></script>
+    <script defer src="assets/runtime/units-33b196f731842043.js"></script>
     <script defer src="assets/runtime/landing-load-1316feeb587db9e9.js"></script>
     <script defer src="assets/runtime/landing-exhaust-97dcc87e09e635d6.js"></script>
     <script defer src="assets/runtime/ground-relief-710626b07fd55478.js"></script>
-    <script defer src="assets/runtime/planet4-ground-5509edddf4387ebe.js"></script>
+    <script defer src="assets/runtime/planet4-ground-7fd2c888bfff0d4c.js"></script>
     <script defer src="assets/runtime/ground-heat-90e099d2438fffc1.js"></script>
     <script defer src="assets/runtime/wheel-tracks-25a9aab677b668e2.js"></script>
     <script defer src="assets/runtime/pad-marks-5769d0a746a5d91f.js"></script>
     <script defer src="assets/runtime/sun-shadow-26e1686d17f63d72.js"></script>
     <script defer src="assets/runtime/aurora-323fb4ea6b57ed57.js"></script>
-    <script defer src="assets/runtime/settlement-c93c3d76d290d262.js"></script>
+    <script defer src="assets/runtime/settlement-6bbda5ac78c2e432.js"></script>
   </body>
 </html>

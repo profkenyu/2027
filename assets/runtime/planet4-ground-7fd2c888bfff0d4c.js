@@ -12,9 +12,13 @@
  *   눈(BTKGroundRelief.snow)을 입힌 다음에 부릅니다. 눈의 그림(snowRelief, snowSkin)을 함께 읽기 때문입니다.
  *   셰이더의 문장을 찾아 바꾸므로, 땅의 재질(createSurface)을 고치면 이 파일의 put()도 확인합니다. 못 찾으면 오류를 냅니다.
  *
+ * 눈: 네 화면이 같은 눈(snow)을 씁니다. 협곡의 바닥 전체를 덮고, 그 위로는 바람에 날려 쌓인 눈(DRIFT)이 하늘이 덜 보이는
+ *   낮은 곳, 바람을 등진 면, 그늘, 완만한 턱에 먼저 얹힙니다. 가파른 바위에는 없습니다. 정착 장면과 마지막 장면(thaw)에서는 분지 모형에
+ *   물이 있거나 젖었던 자리에 눈을 그리지 않습니다. 색과 결에만 쓰며 분지 모형의 물과 얼음, 기록값은 바뀌지 않습니다.
+ *
  * 물리: 태양의 방향과 땅의 그림자, 높이에 따라 옅어지는 공기를 지나는 빛의 감쇠.
  * 근사: 되비친 빛은 한 번만, 16방향에서 모읍니다. 공기는 메시의 꼭짓점에서 계산합니다.
- * 연출: 층의 순서와 두께(UNIT, CLIFF)와 색, 절리, 구덩이의 모양, 공기의 짙기와 색.
+ * 연출: 모형 밖의 눈이 놓이는 범위와 양, 층의 순서와 두께(UNIT, CLIFF)와 색, 절리, 구덩이의 모양, 공기의 짙기와 색.
  */
 window.BTKPlanet4 = (() => {
   "use strict";
@@ -34,6 +38,29 @@ window.BTKPlanet4 = (() => {
   // Air: colour of the light it scatters, and more of it towards the sun (as drawn under the light of
   // these pages); extinction at the floor of the canyon (1/m) and the height over which it falls by e.
   const AIR = { colour: [0.205, 0.125, 0.07], glow: [0.13, 0.062, 0.024], thin: 9.5e-5, scale: 2200 };
+
+  // The snow of the canyon, one for all four pages: handed to BTKGroundRelief.snow(). The whole floor lies under
+  // it (snowField) and the gentler ledges hold some (snowShelf). `frost` is the ice of the water model.
+  // thaw: once the installations warm the ground, none lies where the model has, or had, liquid water.
+  const snow = ({ thaw = false } = {}) => ({
+    fields: `vec2 snowBend=vec2(sin(basinPosition.z*.0017),sin(basinPosition.x*.0021))*95.;
+      float snowField=(1.-smoothstep(380.,1550.,length((basinPosition.xz-vec2(-1456.,3190.)+snowBend)*vec2(1.15,.62))))
+        *smoothstep(1360.,1635.,-basinPosition.y)*(1.-smoothstep(.16,.70,basinSlope));
+      float snowShelf=.54*(1.-smoothstep(.16,.30,basinSlope))*smoothstep(1290.,1430.,-basinPosition.y);`,
+    cover: thaw
+      ? "max(frost,max(snowField,snowShelf)*(1.-smoothstep(.001,.02,basinState.g+basinState.a)))"
+      : "max(frost,max(snowField,snowShelf))",
+    tint: "mix(vec3(.635,.648,.645),vec3(.52,.555,.56),frost)",
+    share: 0.96,
+    // From several kilometres up the broken edge would only repeat itself: there the cover thins out evenly.
+    soft: thaw ? "mix(.09,.55,smoothstep(3500.,7500.,length(vViewPosition)))" : 0.09,
+  });
+
+  // Snow that the wind has carried beyond that, onto the ledges and lee slopes above the floor.
+  // reach: metres from the landing basin over which it thins out, longer along the canyon. ledge: how deep below
+  // the plateau the first ledges carry some. open, lee: cover on open ground and, on top of it, in shelter.
+  // hold: 1, or less where dry, cold snow stays on steeper ground.
+  const DRIFT = { reach: [1100, 2600], ledge: [980, 1330], open: 0.47, lee: 0.4, hold: 0.78 };
 
   function groundGLSL({ bankCuts, impacts }) {
     const bankA = bankCuts.map(
@@ -740,7 +767,8 @@ window.BTKPlanet4 = (() => {
       put(
         "diffuseColor.rgb=mix(diffuseColor.rgb,snowColor,snowHold);",
         `diffuseColor.rgb=mix(diffuseColor.rgb*p4Grain,p4Bare,p4Rock);
-      diffuseColor.rgb=mix(diffuseColor.rgb,snowColor,snowHold);`,
+      diffuseColor.rgb=mix(diffuseColor.rgb,snowColor,snowHold);
+      frost=max(frost,snowHold);`,
       );
       // Rough ground mirrors the sky no differently from how it scatters it (three.js turns the mirrored
       // ray into the normal as the roughness nears 1), so one reading of the sky serves both.
@@ -757,8 +785,24 @@ window.BTKPlanet4 = (() => {
       put("near=texture2D(snowSkin,q/4.);", `near=vec4(.5);
         if(length(vViewPosition)<${num(tier === "low" ? 160 : tier === "mid" ? 260 : 400)})near=p4Read(snowSkin,q,vec2(4.));`);
       put("buried=snowClosed;", "if(p4Rock>0.||(p4Away>0.&&!snowClosed))p4Detail();\n      buried=snowClosed;");
+      // Shelter: hollows that see little sky, the side away from the wind, and shade. Steep ground holds none,
+      // and where the model has water or wet ground (thaw round the installations) none is added.
+      const cover = code.match(/float snowCover=(.+);/);
+      if (!cover) throw new Error("planet 4: no snow cover");
+      put(cover[0], `float snowCover=${cover[1]};
+      if(snowCover<.998&&basinPosition.y<-${num(DRIFT.ledge[0])}&&basinSlope*${num(DRIFT.hold)}<.36){
+        vec2 away=(basinPosition.xz-vec2(-1430.,3260.)+vec2(sin(basinPosition.z*.0031),sin(basinPosition.x*.0043))*60.)*vec2(1.15,.62);
+        float shelter=smoothstep(.10,.50,1.-basinAO)+.45*smoothstep(.02,.30,dot(basinNormal.xz,vec2(.914,.406)))+.35*(1.-basinSun);
+        float far=length(away);
+        float drift=(${num(DRIFT.open)}+${num(DRIFT.lee)}*min(shelter,1.)+.11*(1.-smoothstep(${num(DRIFT.reach[0])},${num(DRIFT.reach[0])}*1.7,far)))
+          *(1.-smoothstep(.15,.36,basinSlope*${num(DRIFT.hold)}))*(1.-.35*smoothstep(.25,.50,p4Mesh))
+          *smoothstep(${num(DRIFT.ledge[0])},${num(DRIFT.ledge[1])},-basinPosition.y)*(1.-smoothstep(${num(DRIFT.reach[0])},${num(DRIFT.reach[1])},far))
+          *(1.-smoothstep(.001,.02,basinState.g+basinState.a));
+        // Less than .05 would hardly show and still be read: it counts as none.
+        snowCover=max(snowCover,drift-.05);
+      }`);
       // Snow lies on what is level: on the ledges, not on the faces between them.
-      put("snowGround(basinPosition,snowCover,bedEdge*bedWall,basinSlope,", "snowGround(basinPosition,snowCover,bedEdge*bedWall*(1.-p4Rock),clamp(basinSlope-p4Rock*.60*p4Lean.y,0.,1.),");
+      put("snowGround(basinPosition,snowCover,bedEdge*bedWall,basinSlope,", `snowGround(basinPosition,snowCover,bedEdge*bedWall*(1.-p4Rock),clamp((basinSlope-p4Rock*.60*p4Lean.y)*${num(DRIFT.hold)},0.,1.),`);
       put(
         "#include <normal_fragment_begin>",
         `#include <normal_fragment_begin>
@@ -786,8 +830,8 @@ window.BTKPlanet4 = (() => {
       );
       shader.fragmentShader = code;
     };
-    material.customProgramCacheKey = () => key() + "-planet4-ground-v3";
+    material.customProgramCacheKey = () => key() + "-planet4-ground-v5";
     material.needsUpdate = true;
   }
-  return Object.freeze({ ground });
+  return Object.freeze({ ground, snow });
 })();

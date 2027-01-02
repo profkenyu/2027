@@ -2,7 +2,7 @@
 <html lang="ko"
   ><head
     ><meta charset="utf-8" /><script src="../venue.js"></script>
-    <script src="../hull-light.js?v=11"></script><script defer src="../assets/runtime/units-978f5b82cbae10c7.js"></script><script src="../site-ui.js?v=7777f81ae93d8a58" defer></script>
+    <script src="../hull-light.js?v=11"></script><script defer src="../assets/runtime/units-33b196f731842043.js"></script><script src="../site-ui.js?v=7777f81ae93d8a58" defer></script>
     <meta
       name="viewport"
       content="width=device-width,initial-scale=1,viewport-fit=cover"
@@ -437,7 +437,7 @@ body[data-return-base] .topbar {
     ><main id="view" tabindex="0" aria-label="람베르트 성운. 위아래로 끌어 두 갈래의 간격을 바꾸고, 좌우로 끌어 흐름을 비틉니다. 방향키로도 조작할 수 있습니다."></main
     ><header
       ><p class="series-context">관측의 조건 · 01 / 04</p><h1>LAMBERT NEBULA / FOLD</h1
-      ><p>두 갈래가 하나의 경계에 닿고, 손을 되돌리면 다시 펼쳐집니다.</p></header
+      ><p>같은 자리로 돌아왔으나, 같은 쪽은 아니다.</p></header
     ><div id="hint"
       ><span class="control-help">Mouse (상하 드래그·휠: 간격 / 좌우 드래그: 비틀림)</span
       ><span class="control-help">Touch (한 손가락으로 위아래로 밀어 간격 조절 / 두 손가락을 돌려 비틀기)</span></div
@@ -471,8 +471,9 @@ body[data-return-base] .topbar {
         흐름이 비틀립니다. 두 손가락을 오므리면 두 갈래가 모이고, 벌리면 멀어집니다. 두 손가락을 돌리면 흐름이
         비틀립니다.</p
       ><p
-        >두 갈래가 가까워지면 잠시 하나의 경계로 겹칩니다. 간격이 충분히 좁아진 순간을 첫 만남으로 기록합니다. 아래로 당기거나
-        휠을 반대로 돌리면 두 갈래가 다시 벌어집니다. 탐사선은 경계에 남습니다.</p
+        >두 갈래가 가까워지면 시점이 나선의 축으로 옮겨 가고, 두 흐름은 얇은 원 하나로 겹칩니다. 간격이 충분히 좁아진 순간을 첫
+        만남으로 기록합니다. 아래로 당기거나 휠을 반대로 돌리면 두 갈래가 다시 벌어집니다. 이때 탐사선은 들어갈 때와 다른
+        갈래를 따라 나옵니다.</p
       ><p
         >위아래 방향키로 간격을, 좌우 방향키로 비틀림을 조절합니다. P 또는 Space로 관측을 잠시 멈추거나 이어 가고, R로
         새 관측을 시작합니다. M으로 소리를 켜면 두 갈래의 변화가 짧은 두 음으로 들립니다. 두 갈래가
@@ -491,9 +492,10 @@ body[data-return-base] .topbar {
       ><h3>C · 예술적 해석</h3
       ><p
         >두 분지의 함숫값을 청색과 적갈색 나선의 반지름으로 옮겼습니다. 손끝으로 입력값을 바꾸면 두 나선의 간격이 달라집니다.
-        TR-Q1 탐사선은 W₋₁을 따라 안쪽으로 감기며, 두 함숫값이 −1로 만나 반지름이 같아지는 순간에도
-        경계에 남습니다. 입력값은 실수해가 있는 범위에 머물러 언제든 두 갈래를 다시 펼칠 수 있습니다. 나선의
-        배치와 회전, 탐사선의 접근 속도, 시점의 공전과 짧은 침묵은 작품을 위한 연출입니다.</p
+        TR-Q1 탐사선은 처음에 W₋₁을 따라 안쪽으로 감깁니다. 두 함숫값이 −1로 만나는 점에서는 어느 갈래에
+        있었는지 구별할 수 없습니다. 다시 벌어질 때 탐사선을 다른 갈래로 내보내는 것은 수학이 정한 결과가 아니라 작품의
+        선택입니다. 입력값은 실수해가 있는 범위에 머물러 언제든 두 갈래를 다시 펼칠 수 있습니다. 나선의 배치와 회전, 탐사선의
+        접근 속도, 시점의 공전, 만남에서 축으로 옮겨 가는 시점과 작아지는 탐사선은 작품을 위한 연출입니다.</p
       ><p
         ><a href="https://dlmf.nist.gov/4.13" target="_blank" rel="noopener noreferrer"
           >NIST DLMF · Lambert W 함수</a
@@ -1791,6 +1793,9 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
     y: 0,
     press: 0,
     joined: false,
+    side: true, // true: the vessel is on W-1, false: on W0
+    orbit: 0, // seconds of free orbit; stops while the view stands on the axis
+    axisSign: 1,
     event: false,
     eventAt: null,
     paused: false,
@@ -1832,6 +1837,7 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
     uCompress: { value: 0 },
     uTwist: { value: 0 },
     uPress: { value: 0 },
+    uFar: { value: 0 },
     uContact: { value: new Vector2() },
     uAspect: { value: innerWidth / innerHeight },
   };
@@ -1980,10 +1986,10 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
       blending: AdditiveBlending,
       toneMapped: false,
       vertexShader: `
- attribute vec4 aSeed;uniform sampler2D uTable;uniform float uTime,uCompress,uTwist,uPress,uAspect;uniform vec2 uContact;varying vec3 vColor;varying float vAlpha;
+ attribute vec4 aSeed;uniform sampler2D uTable;uniform float uTime,uCompress,uTwist,uPress,uAspect,uFar;uniform vec2 uContact;varying vec3 vColor;varying float vAlpha;
  float W(float x,float lower){float neg=max(lower,1.-step(-.00001,x));float range=mix(5.,.3678694411714423,neg);float u=sqrt(clamp((x+.3678794411714423)/range,0.,1.)),p=u*4095.,i=min(4094.,floor(p));vec4 q=mix(texture2D(uTable,vec2((i+.5)/4096.,.5)),texture2D(uTable,vec2((i+1.5)/4096.,.5)),p-i);return mix(mix(q.b,q.r,neg),q.g,lower);}
  vec3 form(float w,float phase){float r=abs(w)*12.;float angle=phase+uTwist*(.2+.8*exp(-r*r/2000.));return vec3(cos(angle)*r,sin(angle)*r,phase*.6-40.);}
- void main(){float branch=aSeed.y;float initialW=W(aSeed.x,branch);vec3 original=form(initialW,aSeed.z);vec4 projected=projectionMatrix*modelViewMatrix*vec4(original,1.);vec2 screen=projected.xy/max(.1,projected.w),d=(screen-uContact)*vec2(uAspect,1.);float touch=exp(-dot(d,d)/.045)*uPress*step(0.,projected.w);float argument=-.3678794411714423+(aSeed.x+.3678794411714423)*pow(1.-uCompress,2.);argument=max(-.3678794411714423,argument-touch*.004*(1.-uCompress));float w=W(max(argument,-.3678794411714423),branch);vec3 p=form(w,aSeed.z);p.z+=touch*2.;vec4 eye=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*eye;float endpoint=smoothstep(0.,5.,aSeed.z)*(1.-smoothstep(120.,125.664,aSeed.z));float farFade=exp(-max(-eye.z-70.,0.)/190.);float nearFade=smoothstep(4.,22.,-eye.z);float radialFade=exp(-max(abs(w)*12.-45.,0.)/70.);vColor=mix(vec3(.72,.42,.28),vec3(.25,.54,.66),branch);vColor=mix(vColor,vec3(.5,.59,.61),uCompress*.5);vAlpha=endpoint*farFade*nearFade*radialFade*(.155+.045*aSeed.w)*smoothstep(0.,5.,uTime)/(1.+pow(uCompress,8.)*2.);
+ void main(){float branch=aSeed.y;float initialW=W(aSeed.x,branch);vec3 original=form(initialW,aSeed.z);vec4 projected=projectionMatrix*modelViewMatrix*vec4(original,1.);vec2 screen=projected.xy/max(.1,projected.w),d=(screen-uContact)*vec2(uAspect,1.);float touch=exp(-dot(d,d)/.045)*uPress*step(0.,projected.w);float argument=-.3678794411714423+(aSeed.x+.3678794411714423)*pow(1.-uCompress,2.);argument=max(-.3678794411714423,argument-touch*.004*(1.-uCompress));float w=W(max(argument,-.3678794411714423),branch);vec3 p=form(w,aSeed.z);p.z+=touch*2.;vec4 eye=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*eye;float endpoint=smoothstep(0.,5.,aSeed.z)*(1.-smoothstep(120.,125.664,aSeed.z));float farFade=mix(exp(-max(-eye.z-70.,0.)/190.),.5,uFar);float nearFade=smoothstep(4.,22.,-eye.z);float radialFade=exp(-max(abs(w)*12.-45.,0.)/70.);vColor=mix(vec3(.72,.42,.28),vec3(.25,.54,.66),branch);vColor=mix(vColor,vec3(.5,.59,.61),uCompress*.5);vAlpha=endpoint*farFade*nearFade*radialFade*(.155+.045*aSeed.w)*smoothstep(0.,5.,uTime)/(1.+pow(uCompress,8.)*2.)*mix(1.,.32,uFar);
  }`,
       fragmentShader: `varying vec3 vColor;varying float vAlpha;void main(){if(vAlpha<.001)discard;gl_FragColor=vec4(vColor,vAlpha);
  #include <colorspace_fragment>
@@ -2029,6 +2035,8 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
       targetCompression: state.targetCompression,
       gap: gap(),
       twist: state.twist,
+      side: state.side ? "W-1" : "W0",
+      onAxis: axisBlend(),
       paused: state.paused,
       lost: state.lost,
       ready: state.ready,
@@ -2064,8 +2072,14 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
     const joined = gap() < 0.003;
     if (joined === state.joined) return;
     state.joined = joined;
-    if (!joined) return report("두 갈래가 다시 벌어집니다.");
-    report("두 갈래가 하나의 경계에 닿았습니다. 다시 펼칠 수 있습니다.");
+    if (!joined) {
+      // At the branch point both answers are -1. Leaving it, the vessel takes the other one.
+      state.side = !state.side;
+      return report(
+        state.side ? "바깥 갈래로 나왔습니다." : "안쪽 갈래로 나왔습니다.",
+      );
+    }
+    report("");
     if (state.event) return;
     state.event = true;
     state.eventAt = state.time;
@@ -2158,6 +2172,8 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
     state.compression = state.targetCompression = 0;
     state.twist = 0;
     state.joined = false;
+    state.side = true;
+    state.orbit = 0;
     state.event = false;
     state.eventAt = null;
     state.paused = false;
@@ -2183,6 +2199,7 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
   }
   function update(dt) {
     state.time += dt;
+    state.orbit += dt * (1 - axisBlend());
     const follow = 1 - Math.exp(-dt * 9);
     state.compression += (state.targetCompression - state.compression) * follow;
     if (state.targetCompression === 1 && state.compression > 0.9999) state.compression = 1;
@@ -2200,27 +2217,61 @@ dispatchEvent(new CustomEvent("observe",{detail:this}))}}get coordinateSystem(){
   function poseVessel() {
     if (!vessel) return;
     const x = EDGE + 0.23 * (1 - state.compression) * (1 - state.compression),
-      w = wAt(x, true),
+      w = wAt(x, state.side),
       r = absW(w) * 12,
       phase = 200 / 3 + (w + 1) * 3.6,
       angle = phase + state.twist * (0.2 + 0.8 * Math.exp((-r * r) / 2000));
     vessel.position.set(Math.cos(angle) * r, Math.sin(angle) * r, phase * 0.6 - 40);
     vessel.rotation.set(0.48 + (w + 1) * 0.09, state.twist * 0.12, 0.25 + (w + 1) * 0.9);
-    vessel.scale.setScalar(2.2);
+    vessel.scale.setScalar(2.2 * (1 - 0.62 * axisBlend())); // stays small beside the circle
     vessel.visible = true;
   }
+  // 0: free orbit. 1: the observer stands on the axis of both spirals.
+  function axisBlend() {
+    const k = clamp((state.compression - 0.55) / 0.43);
+    return k * k * (3 - 2 * k);
+  }
+  const viewAxis = new Vector3(),
+    viewDir = new Vector3(),
+    FREE_TARGET_Z = -3;
   function absW(w) {
     return Math.abs(w);
+  }
+  // As the two answers meet, the observer moves onto the axis and the lens lengthens:
+  // the depth of the spirals leaves the picture and one thin circle remains.
+  function placeView(radius) {
+    const k = axisBlend(),
+      portrait = innerWidth < innerHeight,
+      targetZ = FREE_TARGET_Z * (1 - k);
+    world.updateMatrixWorld(true);
+    viewAxis.set(0, 0, 1).transformDirection(nebula.matrixWorld);
+    viewDir.copy(camera.position);
+    viewDir.z -= FREE_TARGET_Z;
+    viewDir.normalize();
+    if (k === 0) state.axisSign = viewAxis.dot(viewDir) < 0 ? -1 : 1; // held during the move
+    viewDir.lerp(viewAxis.multiplyScalar(state.axisSign), k).normalize();
+    const half = Math.tan(((portrait ? 55 : 50) * Math.PI) / 360) * radius,
+      ring = 23 / Math.min(1, innerWidth / innerHeight),
+      want = half + (ring - half) * k,
+      dist = radius * Math.pow(14, k);
+    camera.position.copy(viewDir).multiplyScalar(dist);
+    camera.position.z += targetZ;
+    camera.fov = (2 * Math.atan(want / dist) * 180) / Math.PI;
+    camera.near = dist > 400 ? dist - 200 : 0.1;
+    camera.far = dist + 1100;
+    camera.updateProjectionMatrix();
+    camera.lookAt(0, 0, targetZ);
+    uniforms.uFar.value = k;
   }
   function paint() {
     poseVessel();
     const motion = matchMedia("(prefers-reduced-motion:reduce)").matches ? 0.25 : 1;
     world.rotation.set(state.viewX, state.viewY, 0);
-    nebula.rotation.set(0, state.time * 0.042 * motion, state.time * 0.03 * motion);
-    const theta = 0.54 + state.time * 0.15 * motion;
+    nebula.rotation.set(0, state.orbit * 0.042 * motion, state.time * 0.03 * motion);
+    const theta = 0.54 + state.orbit * 0.15 * motion;
     const radius = innerWidth < innerHeight ? 190 : 175;
     camera.position.set(Math.cos(theta) * radius, 8, Math.sin(theta) * radius);
-    camera.lookAt(0, 0, -3);
+    placeView(radius);
     uniforms.uTime.value = state.time;
     uniforms.uCompress.value = state.compression;
     uniforms.uTwist.value = state.twist;
